@@ -43,19 +43,19 @@ test('a typed seed opens a tab with the engine report', async ({ page }) => {
     'aria-current',
     'location'
   )
-  const floor1 = page.locator('[data-floor-depth="1"]')
-  await floor1.getByRole('button', { name: 'Wand of frost' }).click()
+  const floor6 = page.locator('[data-floor-depth="6"]')
+  await floor6.getByRole('button', { name: 'Wand of frost' }).click()
   const detail = page.locator('[data-slot="item-detail"]')
-  await expect(detail).toContainText('Floor 1, Heap')
+  await expect(detail).toContainText('Floor 6, Crystal Chest')
   await page.keyboard.press('Escape')
   await expect(detail).toHaveCount(0)
 
   // Titles follow the game, with the effect in its glow's hue.
   await page
     .locator('[data-floor-depth="7"]')
-    .getByRole('button', { name: /^Blazing assassin's blade/ })
+    .getByRole('button', { name: /^Blazing katana/ })
     .click()
-  await expect(detail).toContainText("Blazing assassin's blade")
+  await expect(detail).toContainText('Blazing katana')
   const effect = detail.locator('[data-item-effect]')
   const colors = await effect.evaluate((node) => ({
     effect: getComputedStyle(node).color,
@@ -215,7 +215,7 @@ test('the engine times the Catalyst and fills pots and reward outlooks', async (
     .getByRole('dialog')
     .filter({ hasText: 'Wand reward outlook' })
   await expect(outlook).toContainText('Wand 1')
-  await expect(outlook).toContainText('33%')
+  await expect(outlook).toContainText('20%')
   await page.keyboard.press('Escape')
   await page
     .locator('[data-quest="imp"]')

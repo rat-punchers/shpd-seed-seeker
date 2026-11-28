@@ -38,7 +38,7 @@ def item_row(record, vault_option=None):
 def main():
     jobs = [(seed, 0) for seed in (
         "AAA-AAA-AAA", "AAA-AAA-AAB", "AAA-AAA-AAC", "ABC-DEF-GHI",
-        "ZZZ-ZZZ-ZZZ", "CVB-VKT-LUY", "AAA-AAA-AIC", "AAA-AAA-AFG", "AAA-AAA-AAR",
+        "ZZZ-ZZZ-ZZZ", "CVB-VKT-LUY", "AAA-AAA-AIC", "AAA-AAA-AED", "AAA-AAA-AAR",
     )]
     jobs += [("AAA-AAA-AAF", mask) for mask in (0, 8, 32, 64, 104)]
     rows = []
@@ -66,7 +66,7 @@ def main():
                              occupied=sorted(m["cell"] for m in level["mobs"]),
                              mobs=sorted(ordinary), items=sorted(i for i in items if i)))
         print(seed, mask, flush=True)
-    fixture = ROOT / "crates/seedfinder-core/tests/fixtures/main-floors-v4.0.2.json"
+    fixture = ROOT / "crates/seedfinder-core/tests/fixtures/main-floors-v4.0.3.json"
     fixture.write_text('{\n  "source": ' + json.dumps(document["records"][0]["game_jar_sha256"])
                        + ',\n  "floors": [\n'
                        + ',\n'.join('    ' + json.dumps(row, separators=(",", ":")) for row in rows)

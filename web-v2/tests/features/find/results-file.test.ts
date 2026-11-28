@@ -83,7 +83,7 @@ describe('results file', () => {
     const decoded = decodeResultsFile(text)
     expect(decoded.appVersion).toBe('0.1.0')
     // A file written today carries the game version this engine targets.
-    expect(decoded.shpdVersion).toBe('4.0.2')
+    expect(decoded.shpdVersion).toBe('4.0.3')
     expect(decoded.query).toEqual(loadedQuery)
     expect(decoded.seeds).toEqual(['AAA-AAA-BUH', 'ABC-DEF-GHI'])
     expect(decoded.dropped).toBe(0)

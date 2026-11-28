@@ -767,6 +767,9 @@ impl RoomCharacterRules for SewerSpatialRules {
         point: Point,
     ) -> bool {
         let room = &rooms[room_id];
+        if matches!(room.kind, RoomKind::Special(SpecialRoomKind::Shop)) {
+            return false;
+        }
         if !room.inside(point) {
             return false;
         }
@@ -1355,7 +1358,7 @@ mod tests {
         let batched = generator.generate_batch(&seeds, 4);
 
         assert_eq!(batched, scalar);
-        assert_eq!(scalar[0].items.len(), 16);
+        assert_eq!(scalar[0].items.len(), 14);
         assert_eq!(scalar[0].seed, DungeonSeed::MIN);
     }
 

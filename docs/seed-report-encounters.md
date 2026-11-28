@@ -40,7 +40,7 @@ during play, so the engine lists neither and `chance` is always absent.
 
 `crates/seedfinder-core/tests/fixtures/seed-report-encounters.json` holds,
 per floor 1–24, every non-NPC mob class and the engine ids of the items it
-carries, from the official v4.0.2 JAR's `--map-contents` level records for 8
+carries, from the official v4.0.3 JAR's `--map-contents` level records for 8
 runs: `AAA-AAA-AAA`, `RZN-LKU-EFS`, `BAD-RAT-KNG`, `ZZZ-ZZZ-ZZZ`, the daily
 run `2026-01-01`, `AAA-AAA-AAA` with challenge mask 111 and with Mimic Tooth,
 and `RZN-LKU-EFS` with Rat Skull. `report::encounter_parity` checks mob

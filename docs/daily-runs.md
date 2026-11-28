@@ -4,14 +4,14 @@ The apps and CLI scout the daily run for a selected UTC calendar date. The
 date picker accepts past and future dates; **Today** reads the UTC date when
 pressed, so it remains correct across midnight and in every device time zone.
 
-The pinned game's [`Dungeon.initSeed`](https://github.com/00-Evan/shattered-pixel-dungeon/blob/57a4e06a4caf162446d1c28caa7983f0493fecf0/core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/Dungeon.java#L206-L212)
+The pinned game's [`Dungeon.initSeed`](https://github.com/00-Evan/shattered-pixel-dungeon/blob/0fbf411d7e785c4cd99e2459d5361e2c534d65f6/core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/Dungeon.java#L206-L212)
 computes `UTC midnight Unix milliseconds + 5_429_503_678_976`. This value is
 outside the normal seed-code range. Converting it to nine letters, reducing it
 modulo `26^9`, or entering the date as a custom text seed produces a different
 run. For example, `2026-09-25` has the raw seed `7_219_798_078_976`.
 
 All dates use the app's pinned generation version, currently Shattered Pixel
-Dungeon 4.0.2. The game itself permits 4.0 dailies starting on April 1, 2026.
+Dungeon 4.0.3. The game itself permits 4.0 dailies starting on April 1, 2026.
 Earlier dates are extrapolations with this engine, not replays of older game
 versions. Future dates likewise assume this game version.
 

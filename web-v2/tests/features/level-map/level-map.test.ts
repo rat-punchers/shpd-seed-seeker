@@ -113,7 +113,7 @@ describe('tile inspection', () => {
     const x = (mob.cell % level.width) * tile + tile / 2
     const y = Math.floor(mob.cell / level.width) * tile + tile / 2
     expect(inspectPoint(level, x, y)?.mobs).toContain(mob)
-    expect(kindName(mob.kind)).toBe('Slime')
+    expect(kindName(mob.kind)).toBe('Crab')
     expect(kindName('PoisonDartTrap')).toBe('Poison dart trap')
 
     // Floor 2 has a secret room with items in it.
@@ -261,12 +261,12 @@ describe('rendering contract', () => {
     ) as LevelMapDocument
     const first = vault.scene.emitters?.find(
       (e) =>
-        e.cell === 391 &&
+        e.cell === 328 &&
         e.image.kind === 'blit' &&
         e.image.asset === 'effects.png'
     )
     const particle = first?.particles[0]
-    if (!first || !particle) throw new Error('no ray at cell 391')
+    if (!first || !particle) throw new Error('no ray at cell 328')
     expect(first.startMs).toBe(1000)
     expect(particleState(first, particle, 999)).toBeNull()
     expect(particleState(first, particle, 1100)?.scale).toBe(1)

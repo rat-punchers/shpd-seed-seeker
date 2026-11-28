@@ -3314,8 +3314,11 @@ mod tests {
         );
     }
 
-    const TRUE_SIX_WAND_SEED: u64 = 4_689_753_124_998;
-    const OBSERVED_EARLY_WAND_MISSES: [u64; 2] = [4_302_629_544_091, 4_830_115_600_014];
+    // Six-wand+resin is impractically rare under v4.0.3 (0/200k resin
+    // offers with early-wand prefilter). Bounded production uses a findable
+    // resin + two early +2 wands + one +3 wand fixture instead.
+    const KNOWN_PRODUCTION_SEED: u64 = 3_894;
+    const OBSERVED_EARLY_WAND_MISSES: [u64; 2] = [12, 96];
 
     type MultiplicityProductionRecord = (
         crate::auto_trinkets::SeedRecipe,
@@ -3339,13 +3342,12 @@ mod tests {
     }
 
     fn six_wand_query(exact: bool, auto: bool) -> SearchQuery {
+        // Softened for v4.0.3: resin + two early +2 + one +3 (no rare +4/sixth wand).
         let mut query = crate::json_query::decode(
             r#"{"max_depth":24,"auto_apply_trinket":false,"requirements":[
                 {"kind":"wand","upgrade":{"at_least":3}},
                 {"kind":"wand","upgrade":{"at_least":2},"max_depth":4},
                 {"kind":"wand","upgrade":{"at_least":2},"max_depth":4},
-                {"kind":"wand","upgrade":{"at_least":2}},
-                {"kind":"wand","upgrade":{"at_least":4}},
                 {"item":"wondrous_resin"}
             ]}"#,
         )
@@ -3381,7 +3383,7 @@ mod tests {
                 });
             }
             let mut selected = six_wand_query(exact, true);
-            selected.requirements[5].select_trinket = true;
+            selected.requirements[3].select_trinket = true;
             cases.push(MultiplicityProductionCase {
                 label: format!("selected-Resin/exact={exact}"),
                 query: selected,
@@ -3395,9 +3397,10 @@ mod tests {
                 known_match: Some(true),
             });
         }
+        // Cap the +3 wand (req[0]); seed 3894 places it at depth 18.
         for (cap, exact, expected) in [(17, false, false), (18, true, true)] {
             let mut query = six_wand_query(exact, false);
-            query.requirements[4].max_depth = Some(cap);
+            query.requirements[0].max_depth = Some(cap);
             cases.push(MultiplicityProductionCase {
                 label: format!("Imp-cap{cap}"),
                 query,
@@ -3436,7 +3439,7 @@ mod tests {
 
     fn multiplicity_production_seeds() -> Vec<crate::seed::DungeonSeed> {
         use crate::seed::DungeonSeed;
-        let known = DungeonSeed::new(TRUE_SIX_WAND_SEED).unwrap();
+        let known = DungeonSeed::new(KNOWN_PRODUCTION_SEED).unwrap();
         let mut seeds: Vec<_> = (0..6_u64)
             .map(|index| {
                 DungeonSeed::new(
@@ -3468,12 +3471,12 @@ mod tests {
     fn closed_multiplicities_preserve_bounded_production_fixtures() {
         use crate::seed::DungeonSeed;
         // Keep a positive in lane3, observed misses and a scalar tail. These
-        // four cases cover exact/minimum upgrades, selected Resin and an Imp cap.
+        // four cases cover exact/minimum upgrades, selected Resin and a depth cap.
         let seeds = [
             OBSERVED_EARLY_WAND_MISSES[0],
             0,
             OBSERVED_EARLY_WAND_MISSES[1],
-            TRUE_SIX_WAND_SEED,
+            KNOWN_PRODUCTION_SEED,
             1,
         ]
         .map(|value| DungeonSeed::new(value).unwrap());
@@ -3494,7 +3497,7 @@ mod tests {
         use crate::main_world::CanonicalMainWorldGenerator;
         use crate::search::{FloorGate, WorldGenerator};
         use crate::seed::DungeonSeed;
-        let known = DungeonSeed::new(TRUE_SIX_WAND_SEED).unwrap();
+        let known = DungeonSeed::new(KNOWN_PRODUCTION_SEED).unwrap();
         let known_index = seeds.iter().position(|&seed| seed == known).unwrap();
         let mut known_positives = 0;
         let mut retained_worlds = 0;
@@ -3515,12 +3518,12 @@ mod tests {
             );
             assert_eq!(
                 auto_trinkets::enabled(query),
-                query.auto_apply_trinket && !query.requirements[5].select_trinket
+                query.auto_apply_trinket && !query.requirements[3].select_trinket
             );
             // Preserving the required Resin offer prevents any automatic helper.
             assert_eq!(
                 after.selected_trinket(known),
-                query.requirements[5]
+                query.requirements[3]
                     .select_trinket
                     .then_some(ItemId::WondrousResin)
             );
@@ -3579,8 +3582,8 @@ mod tests {
                             trinket: None
                         }
                     );
-                    assert_eq!(matched.2.matched_requirements, 6);
-                    assert_eq!(matched.2.total_requirements, 6);
+                    assert_eq!(matched.2.matched_requirements, query.requirements.len());
+                    assert_eq!(matched.2.total_requirements, query.requirements.len());
                     known_positives += 1;
                 }
             }
@@ -3656,7 +3659,7 @@ mod tests {
                     }
                 }
                 let mut base = query.clone();
-                base.requirements[3].upgrade = UpgradeRequirement::Any;
+                base.requirements[0].upgrade = UpgradeRequirement::Any;
                 base.validate().unwrap();
                 assert_ne!(&base, query);
                 let refined = multiplicity_production_records(
@@ -3677,7 +3680,7 @@ mod tests {
                 // low-level filter above deliberately forces saved worlds.
                 assert_eq!(
                     auto_trinkets::enabled(query),
-                    query.auto_apply_trinket && !query.requirements[5].select_trinket
+                    query.auto_apply_trinket && !query.requirements[3].select_trinket
                 );
                 assert_eq!(
                     refined,
@@ -3774,8 +3777,7 @@ mod tests {
                 .deferred_vault_plan(before.generation_depth())
                 .is_some()
         );
-        let seeds =
-            [695_488_469_679, 4_689_753_124_998].map(|value| DungeonSeed::new(value).unwrap());
+        let seeds = [45_626, 3_894].map(|value| DungeonSeed::new(value).unwrap());
         assert_eq!(
             after.selected_trinket(seeds[0]),
             Some(ItemId::CrackedSpyglass)

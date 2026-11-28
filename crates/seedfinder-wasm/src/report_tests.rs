@@ -170,7 +170,7 @@ fn trinket_wire_order_catalog_and_or_search_agree() {
     // The matching Mimic Tooth offer marks the Catalyst that stands for it.
     assert_eq!(catalyst(&output)["matched"], true);
     let catalog: Value = serde_json::from_str(include_str!(
-        "../../../android/app/src/main/assets/third_party/shattered-pixel-dungeon/catalog-v4.0.2.json"
+        "../../../android/app/src/main/assets/third_party/shattered-pixel-dungeon/catalog-v4.0.3.json"
     ))
     .unwrap();
     for entry in catalog["entries"]

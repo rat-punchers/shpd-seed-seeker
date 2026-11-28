@@ -919,6 +919,9 @@ impl RoomCharacterRules for CavesSpatialRules {
         point: Point,
     ) -> bool {
         let selected = &rooms[room];
+        if matches!(selected.kind, RoomKind::Special(SpecialRoomKind::Shop)) {
+            return false;
+        }
         if matches!(selected.kind, RoomKind::Quest(_)) {
             return quest_can_place_character(level, rooms, room, point, &self.quest_state);
         }

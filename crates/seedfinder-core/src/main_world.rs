@@ -1180,7 +1180,7 @@ mod tests {
             vec![
                 ItemId::PlateArmor,
                 ItemId::ThrowingHammer,
-                ItemId::WarHammer,
+                ItemId::Greataxe,
                 ItemId::IncendiaryDart,
             ]
         );
@@ -1212,7 +1212,7 @@ mod tests {
         let seed = DungeonSeed::from_code("AAA-AAA-AAB").unwrap();
         let world = generate_main_world(seed, 24).unwrap();
         let imp_ring = world.items.iter().find(|value| {
-            value.item == ItemId::RingElements
+            value.item == ItemId::RingEvasion
                 && value.upgrade == 4
                 && value.depth == 18
                 && !value.cursed
@@ -1228,7 +1228,7 @@ mod tests {
             requirements: vec![Requirement {
                 kind: ItemKind::Ring,
                 weapon_category: None,
-                item: Some(ItemId::RingElements),
+                item: Some(ItemId::RingEvasion),
                 tier: TierRequirement::Any,
                 upgrade: crate::query::UpgradeRequirement::Exact(4),
                 effect: EffectRequirement::Any,
@@ -1571,7 +1571,7 @@ mod deferred_vault_tests {
     fn deferred_vault_smoke_preserves_worlds_recipes_replays_and_witnesses() {
         // A rejected seed, a surviving vault blade, and a blade requiring
         // Mimic Tooth. Keep positive/negative and retained-auto coverage in CI.
-        let seeds = [0, 20_013_756, 20_013_125].map(|value| DungeonSeed::new(value).unwrap());
+        let seeds = [0, 5, 67].map(|value| DungeonSeed::new(value).unwrap());
         check_deferred_search(
             &seeds,
             &DEFERRED_SEARCH_REQUIREMENTS[1..2],

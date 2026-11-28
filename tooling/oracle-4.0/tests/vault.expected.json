@@ -1,10 +1,10 @@
 {
   "schema": "shpd-vault-parity-fixture/v1",
-  "game_version": "4.0.2",
-  "game_jar_sha256": "bcefd52a9c14f69c69d3ccc08a212cdd3830b2dc60d78d80895cd803fa1ec602",
+  "game_version": "4.0.3",
+  "game_jar_sha256": "0976b88673e442e8ec054e00f21d77fff048db271d09a59bb247337695e883be",
   "runtime": {
-    "java_version": "25.0.4.1",
-    "java_vendor": "Eclipse Adoptium",
+    "java_version": "27.0.1.1",
+    "java_vendor": "Homebrew",
     "java_vm": "OpenJDK 64-Bit Server VM"
   },
   "imp_reward_option_columns": [
@@ -59,7 +59,7 @@
       "imp_reward_options": [
         [
           0,
-          "AlchemistsToolkit",
+          "DriedRose",
           "artifact",
           5,
           false,
@@ -68,7 +68,7 @@
         ],
         [
           1,
-          "RingOfSharpshooting",
+          "RingOfForce",
           "ring",
           3,
           false,
@@ -86,7 +86,7 @@
         ],
         [
           3,
-          "Javelin",
+          "Tomahawk",
           "weapon",
           3,
           false,
@@ -104,7 +104,7 @@
         ],
         [
           5,
-          "WandOfMagicMissile",
+          "WandOfBlastWave",
           "wand",
           2,
           false,
@@ -124,7 +124,7 @@
         "exit": 2914,
         "mob_count": 48,
         "heap_count": 47,
-        "generator_state_hash": -771439978,
+        "generator_state_hash": -261104673,
         "rooms": [
           [
             "VaultAlternatingFireRoom",
@@ -526,7 +526,7 @@
             444,
             "VaultFinalRoom",
             "HEAP",
-            "Javelin",
+            "Tomahawk",
             "weapon",
             3,
             false,
@@ -538,7 +538,7 @@
             570,
             "VaultFinalRoom",
             "HEAP",
-            "AlchemistsToolkit",
+            "DriedRose",
             "artifact",
             5,
             false,
@@ -574,7 +574,7 @@
             948,
             "VaultFinalRoom",
             "HEAP",
-            "WandOfMagicMissile",
+            "WandOfBlastWave",
             "wand",
             2,
             false,
@@ -622,7 +622,7 @@
             1074,
             "VaultFinalRoom",
             "HEAP",
-            "RingOfSharpshooting",
+            "RingOfForce",
             "ring",
             3,
             false,
@@ -994,8 +994,8 @@
           "shop_state": true
         },
         "generator_hash": [
-          -771439978,
-          -771439978
+          -261104673,
+          -261104673
         ]
       },
       "generator_checkpoints": [
@@ -1003,37 +1003,37 @@
           15,
           0,
           "CavesBossLevel",
-          -549416256
+          -1902559170
         ],
         [
           16,
           0,
           "CityLevel",
-          -2065203777
+          -1947203252
         ],
         [
           17,
           0,
           "CityLevel",
-          1887811355
+          1591094214
         ],
         [
           18,
           0,
           "CityLevel",
-          -224125907
+          1095129763
         ],
         [
           19,
           0,
           "CityLevel",
-          -771439978
+          -261104673
         ],
         [
           17,
           1,
           "VaultLevel",
-          -771439978
+          -261104673
         ]
       ]
     },
@@ -1044,16 +1044,16 @@
       "imp_reward_options": [
         [
           0,
-          "ChaliceOfBlood",
+          "SandalsOfNature",
           "artifact",
-          5,
+          2,
           false,
           null,
           1
         ],
         [
           1,
-          "RingOfElements",
+          "RingOfEvasion",
           "ring",
           4,
           false,
@@ -1089,7 +1089,7 @@
         ],
         [
           5,
-          "WandOfFrost",
+          "WandOfLightning",
           "wand",
           4,
           false,
@@ -1109,7 +1109,7 @@
         "exit": 1694,
         "mob_count": 46,
         "heap_count": 51,
-        "generator_state_hash": 189573615,
+        "generator_state_hash": -239986508,
         "rooms": [
           [
             "VaultEnemyCenterRoom",
@@ -1571,7 +1571,7 @@
             1074,
             "VaultFinalRoom",
             "HEAP",
-            "WandOfFrost",
+            "WandOfLightning",
             "wand",
             4,
             false,
@@ -1619,7 +1619,7 @@
             1200,
             "VaultFinalRoom",
             "HEAP",
-            "RingOfElements",
+            "RingOfEvasion",
             "ring",
             4,
             false,
@@ -1715,9 +1715,9 @@
             1704,
             "VaultFinalRoom",
             "HEAP",
-            "ChaliceOfBlood",
+            "SandalsOfNature",
             "artifact",
-            5,
+            2,
             false,
             null,
             1,
@@ -1991,8 +1991,8 @@
           "shop_state": true
         },
         "generator_hash": [
-          189573615,
-          189573615
+          -239986508,
+          -239986508
         ]
       },
       "generator_checkpoints": [
@@ -2000,37 +2000,37 @@
           15,
           0,
           "CavesBossLevel",
-          96861093
+          -118880564
         ],
         [
           16,
           0,
           "CityLevel",
-          284566459
+          -2125672848
         ],
         [
           17,
           0,
           "CityLevel",
-          1830026221
+          1399263762
         ],
         [
           18,
           0,
           "CityLevel",
-          1031647958
+          1588726333
         ],
         [
           19,
           0,
           "CityLevel",
-          189573615
+          -239986508
         ],
         [
           18,
           1,
           "VaultLevel",
-          189573615
+          -239986508
         ]
       ]
     },
@@ -2050,7 +2050,7 @@
         ],
         [
           1,
-          "RingOfHaste",
+          "RingOfSharpshooting",
           "ring",
           2,
           false,
@@ -2059,7 +2059,7 @@
         ],
         [
           2,
-          "Greatshield",
+          "WarHammer",
           "weapon",
           2,
           false,
@@ -2086,7 +2086,7 @@
         ],
         [
           5,
-          "WandOfCorrosion",
+          "WandOfMagicMissile",
           "wand",
           2,
           false,
@@ -2106,7 +2106,7 @@
         "exit": 2914,
         "mob_count": 48,
         "heap_count": 52,
-        "generator_state_hash": -2127965508,
+        "generator_state_hash": -1082184858,
         "rooms": [
           [
             "VaultCircleRoom",
@@ -2494,7 +2494,7 @@
             318,
             "VaultFinalRoom",
             "HEAP",
-            "RingOfHaste",
+            "RingOfSharpshooting",
             "ring",
             2,
             false,
@@ -2530,7 +2530,7 @@
             570,
             "VaultFinalRoom",
             "HEAP",
-            "Greatshield",
+            "WarHammer",
             "weapon",
             2,
             false,
@@ -2578,7 +2578,7 @@
             822,
             "VaultFinalRoom",
             "HEAP",
-            "WandOfCorrosion",
+            "WandOfMagicMissile",
             "wand",
             2,
             false,
@@ -3003,8 +3003,8 @@
           "shop_state": true
         },
         "generator_hash": [
-          -2127965508,
-          -2127965508
+          -1082184858,
+          -1082184858
         ]
       },
       "generator_checkpoints": [
@@ -3012,37 +3012,37 @@
           15,
           0,
           "CavesBossLevel",
-          -521548173
+          -186552257
         ],
         [
           16,
           0,
           "CityLevel",
-          -22220433
+          -214072765
         ],
         [
           17,
           0,
           "CityLevel",
-          446007927
+          498676367
         ],
         [
           18,
           0,
           "CityLevel",
-          -458654972
+          24492610
         ],
         [
           19,
           0,
           "CityLevel",
-          -2127965508
+          -1082184858
         ],
         [
           19,
           1,
           "VaultLevel",
-          -2127965508
+          -1082184858
         ]
       ]
     }

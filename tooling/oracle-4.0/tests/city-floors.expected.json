@@ -1,10 +1,10 @@
 {
   "schema": "shpd-city-parity-fixture/v3",
-  "game_version": "4.0.2",
-  "game_jar_sha256": "bcefd52a9c14f69c69d3ccc08a212cdd3830b2dc60d78d80895cd803fa1ec602",
+  "game_version": "4.0.3",
+  "game_jar_sha256": "0976b88673e442e8ec054e00f21d77fff048db271d09a59bb247337695e883be",
   "runtime": {
-    "java_version": "25.0.4.1",
-    "java_vendor": "Eclipse Adoptium",
+    "java_version": "27.0.1.1",
+    "java_vendor": "Homebrew",
     "java_vm": "OpenJDK 64-Bit Server VM"
   },
   "generator_checkpoint_columns": [
@@ -43,27 +43,27 @@
         [
           15,
           "CavesBossLevel",
-          -521548173
+          -186552257
         ],
         [
           16,
           "CityLevel",
-          -22220433
+          -214072765
         ],
         [
           17,
           "CityLevel",
-          446007927
+          498676367
         ],
         [
           18,
           "CityLevel",
-          -458654972
+          24492610
         ],
         [
           19,
           "CityLevel",
-          -2127965508
+          -1082184858
         ]
       ],
       "levels": [
@@ -75,34 +75,34 @@
             39,
             37
           ],
-          "map_hash": -349605781,
+          "map_hash": -1592197877,
           "entrance": 1186,
           "exit": 383,
-          "generator_state_hash": -22220433,
+          "generator_state_hash": -214072765,
           "mobs": [
             [
               "Elemental$FireElemental",
-              308
+              264
             ],
             [
               "Warlock",
-              539
+              694
             ],
             [
-              "Ghoul",
-              687
-            ],
-            [
-              "Elemental$FireElemental",
+              "Warlock",
               799
             ],
             [
               "Ghoul",
-              1045
+              800
             ],
             [
               "Ghoul",
-              1214
+              1048
+            ],
+            [
+              "Ghoul",
+              1059
             ],
             [
               "Shopkeeper",
@@ -121,39 +121,35 @@
           "map_hash": 1878564159,
           "entrance": 679,
           "exit": 1601,
-          "generator_state_hash": 446007927,
+          "generator_state_hash": 498676367,
           "mobs": [
             [
-              "Mimic",
+              "Elemental$FrostElemental",
               144
             ],
             [
-              "Warlock",
-              257
+              "Ghoul",
+              598
+            ],
+            [
+              "Ghoul",
+              1060
             ],
             [
               "Elemental$FrostElemental",
-              480
+              1101
             ],
             [
-              "Ghoul",
-              941
-            ],
-            [
-              "Ghoul",
-              983
+              "Warlock",
+              1167
             ],
             [
               "Elemental$ShockElemental",
-              988
-            ],
-            [
-              "Elemental$ShockElemental",
-              997
+              1550
             ],
             [
               "Monk",
-              1725
+              1837
             ]
           ]
         },
@@ -165,10 +161,10 @@
             43,
             37
           ],
-          "map_hash": -1061092348,
-          "entrance": 338,
+          "map_hash": 345934753,
+          "entrance": 381,
           "exit": 1080,
-          "generator_state_hash": -458654972,
+          "generator_state_hash": 24492610,
           "mobs": [
             [
               "SentryRoom$Sentry",
@@ -176,27 +172,31 @@
             ],
             [
               "Ghoul",
-              501
-            ],
-            [
-              "Warlock",
-              547
-            ],
-            [
-              "Warlock",
-              594
+              460
             ],
             [
               "Monk",
+              683
+            ],
+            [
+              "Warlock",
               749
             ],
             [
-              "Elemental$FireElemental",
-              1012
+              "Monk",
+              977
+            ],
+            [
+              "Warlock",
+              992
             ],
             [
               "Golem",
-              1039
+              1036
+            ],
+            [
+              "Elemental$FrostElemental",
+              1071
             ]
           ]
         },
@@ -208,38 +208,42 @@
             37,
             46
           ],
-          "map_hash": 851610946,
+          "map_hash": -1619415249,
           "entrance": 461,
           "exit": 397,
-          "generator_state_hash": -2127965508,
+          "generator_state_hash": -1082184858,
           "mobs": [
             [
               "Elemental$ShockElemental",
-              279
+              202
             ],
             [
               "Golem",
-              325
-            ],
-            [
-              "Warlock",
               471
             ],
             [
               "Golem",
-              834
-            ],
-            [
-              "Monk",
-              1135
+              907
             ],
             [
               "Golem",
-              1248
+              1123
             ],
             [
               "Monk",
-              1271
+              1138
+            ],
+            [
+              "Mimic",
+              1227
+            ],
+            [
+              "Monk",
+              1264
+            ],
+            [
+              "Warlock",
+              1345
             ],
             [
               "Warlock",
@@ -272,10 +276,10 @@
           16,
           "locked_chest",
           0,
-          1176,
+          537,
           "LOCKED_CHEST",
-          "WandOfMagicMissile",
-          "wand",
+          "ThrowingHammer",
+          "weapon",
           0,
           false,
           null,
@@ -304,7 +308,7 @@
           0,
           1312,
           "FOR_SALE",
-          "Katana",
+          "AssassinsBlade",
           "weapon",
           0,
           false,
@@ -344,14 +348,14 @@
           }
         ],
         [
-          17,
-          "mimic",
-          1,
-          144,
-          null,
-          "ThrowingHammer",
-          "weapon",
+          18,
+          "chest",
           0,
+          579,
+          "CHEST",
+          "PlateArmor",
+          "armor",
+          1,
           false,
           null,
           {
@@ -360,10 +364,10 @@
         ],
         [
           18,
-          "chest",
+          "heap",
           0,
-          579,
-          "CHEST",
+          851,
+          "HEAP",
           "PlateArmor",
           "armor",
           0,
@@ -381,9 +385,9 @@
           "HEAP",
           "Javelin",
           "weapon",
-          1,
-          true,
-          "Sacrificial",
+          0,
+          false,
+          null,
           {
             "kind": "independent"
           }
@@ -394,11 +398,11 @@
           0,
           1364,
           "HEAP",
-          "Trident",
+          "Javelin",
           "weapon",
-          1,
-          false,
-          null,
+          0,
+          true,
+          "Sacrificial",
           {
             "kind": "independent"
           }
@@ -406,29 +410,14 @@
         [
           18,
           "skeleton",
-          2,
+          3,
           1001,
           "SKELETON",
-          "RingOfSharpshooting",
-          "ring",
-          0,
-          false,
-          null,
-          {
-            "kind": "independent"
-          }
-        ],
-        [
-          19,
-          "heap",
-          0,
-          399,
-          "HEAP",
-          "ThrowingHammer",
+          "Greatshield",
           "weapon",
           0,
           true,
-          "Friendly",
+          "Wondrous",
           {
             "kind": "independent"
           }
@@ -456,7 +445,7 @@
           1,
           null,
           null,
-          "RingOfHaste",
+          "RingOfSharpshooting",
           "ring",
           2,
           false,
@@ -473,7 +462,7 @@
           2,
           null,
           null,
-          "Greatshield",
+          "WarHammer",
           "weapon",
           2,
           false,
@@ -524,7 +513,7 @@
           5,
           null,
           null,
-          "WandOfCorrosion",
+          "WandOfMagicMissile",
           "wand",
           2,
           false,
@@ -541,8 +530,8 @@
           0,
           541,
           "SKELETON",
-          "ScaleArmor",
-          "armor",
+          "Katana",
+          "weapon",
           2,
           false,
           null,
@@ -562,12 +551,12 @@
         [
           15,
           "CavesBossLevel",
-          96861093
+          -118880564
         ],
         [
           16,
           "CityLevel",
-          284566459
+          -2125672848
         ]
       ],
       "levels": [
@@ -582,27 +571,27 @@
           "map_hash": 129683275,
           "entrance": 1420,
           "exit": 194,
-          "generator_state_hash": 284566459,
+          "generator_state_hash": -2125672848,
           "mobs": [
             [
               "Ghoul",
-              230
+              233
             ],
             [
               "Ghoul",
-              656
+              583
             ],
             [
               "Ghoul",
-              695
-            ],
-            [
-              "Elemental$FrostElemental",
-              1076
+              1106
             ],
             [
               "Shopkeeper",
               1171
+            ],
+            [
+              "Elemental$FrostElemental",
+              1182
             ]
           ]
         }
@@ -614,7 +603,7 @@
           0,
           1641,
           "CRYSTAL_CHEST",
-          "SandalsOfNature",
+          "HornOfPlenty",
           "artifact",
           0,
           false,
@@ -646,13 +635,13 @@
           16,
           "heap",
           0,
-          89,
+          581,
           "HEAP",
-          "WandOfLightning",
-          "wand",
-          1,
-          false,
-          null,
+          "ScaleArmor",
+          "armor",
+          0,
+          true,
+          "Corrosion",
           {
             "kind": "independent"
           }
@@ -729,12 +718,12 @@
         [
           15,
           "CavesBossLevel",
-          577658192
+          -529789869
         ],
         [
           16,
           "CityLevel",
-          288442961
+          -1250651564
         ]
       ],
       "levels": [
@@ -746,34 +735,30 @@
             52,
             32
           ],
-          "map_hash": -1593653441,
+          "map_hash": 386126572,
           "entrance": 997,
           "exit": 667,
-          "generator_state_hash": 288442961,
+          "generator_state_hash": -1250651564,
           "mobs": [
             [
               "Warlock",
-              236
-            ],
-            [
-              "Ghoul",
-              754
-            ],
-            [
-              "Ghoul",
-              796
+              291
             ],
             [
               "Elemental$FrostElemental",
-              822
-            ],
-            [
-              "Mimic",
-              850
+              616
             ],
             [
               "Ghoul",
-              1071
+              847
+            ],
+            [
+              "Ghoul",
+              962
+            ],
+            [
+              "Ghoul",
+              1174
             ],
             [
               "Shopkeeper",
@@ -783,6 +768,21 @@
         }
       ],
       "items": [
+        [
+          16,
+          "heap",
+          0,
+          1119,
+          "HEAP",
+          "WarScythe",
+          "weapon",
+          1,
+          false,
+          null,
+          {
+            "kind": "independent"
+          }
+        ],
         [
           16,
           "shop",
@@ -855,12 +855,12 @@
         [
           15,
           "CavesBossLevel",
-          -783043934
+          -1872467780
         ],
         [
           16,
           "CityLevel",
-          1020089476
+          -1386205861
         ]
       ],
       "levels": [
@@ -875,7 +875,7 @@
           "map_hash": -1234450086,
           "entrance": 350,
           "exit": 1176,
-          "generator_state_hash": 1020089476,
+          "generator_state_hash": -1386205861,
           "mobs": [
             [
               "Shopkeeper",
@@ -895,15 +895,15 @@
             ],
             [
               "Elemental$FrostElemental",
-              578
+              547
             ],
             [
               "Ghoul",
-              752
+              624
             ],
             [
               "Ghoul",
-              831
+              828
             ],
             [
               "Mimic",
@@ -911,7 +911,7 @@
             ],
             [
               "Ghoul",
-              1004
+              904
             ],
             [
               "Warlock",
@@ -942,7 +942,7 @@
           0,
           1509,
           "CHEST",
-          "TalismanOfForesight",
+          "SkeletonKey",
           "artifact",
           0,
           true,
@@ -1002,7 +1002,7 @@
           0,
           241,
           "FOR_SALE",
-          "SkeletonKey",
+          "DriedRose",
           "artifact",
           0,
           false,
@@ -1017,7 +1017,7 @@
           0,
           242,
           "FOR_SALE",
-          "Tomahawk",
+          "Javelin",
           "weapon",
           0,
           false,

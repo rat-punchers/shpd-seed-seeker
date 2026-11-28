@@ -30,7 +30,7 @@ for (const viewport of VIEWPORTS) {
     })
     const subtitle = page
       .getByRole('complementary')
-      .getByText('Shattered Pixel Dungeon v4.0.2', { exact: true })
+      .getByText('Shattered Pixel Dungeon v4.0.3', { exact: true })
     const theme = page.getByRole('button', { name: /^Theme:/ })
     await expect(title).toBeVisible()
     await expect(subtitle).toBeVisible()

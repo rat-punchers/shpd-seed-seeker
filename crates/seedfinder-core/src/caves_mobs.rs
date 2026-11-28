@@ -293,14 +293,15 @@ pub fn create_caves_mobs<R: RoomCharacterRules>(
     finder.build_distance_map_limited(entrance_cell, &entrance_walkable, 8);
 
     let mut queue = CavesMobQueue::default();
-    let mut pending = None;
-    let mut remaining = requested_count;
+    let requested = usize::try_from(requested_count).unwrap_or_default();
+    let mut spawning = Vec::with_capacity(requested);
+    while spawning.len() < requested {
+        spawning.push(queue.create_mob(level.depth, random));
+    }
     let mut room_index = 0_usize;
-    let mut placed = Vec::with_capacity(usize::try_from(requested_count).unwrap_or_default());
-    while remaining > 0 {
-        let mob = pending
-            .take()
-            .unwrap_or_else(|| queue.create_mob(level.depth, random));
+    let mut placed = Vec::with_capacity(requested);
+    while !spawning.is_empty() {
+        let mob = spawning[0];
         if room_index == standard_rooms.len() {
             room_index = 0;
         }
@@ -320,13 +321,13 @@ pub fn create_caves_mobs<R: RoomCharacterRules>(
             &occupied,
             random,
         ) {
-            remaining -= 1;
+            spawning.remove(0);
             occupied[cell] = true;
             level.mark_mob(cell);
             placed.push(PlacedCavesMob { mob, cell });
 
-            if remaining > 0 && random.int_bound(4) == 0 {
-                let second = queue.create_mob(level.depth, random);
+            if level.depth > 1 && !spawning.is_empty() && random.int_bound(4) == 0 {
+                let second = spawning[0];
                 if let Some(second_cell) = try_place_mob(
                     level,
                     flags,
@@ -340,19 +341,15 @@ pub fn create_caves_mobs<R: RoomCharacterRules>(
                     &occupied,
                     random,
                 ) {
-                    remaining -= 1;
+                    spawning.remove(0);
                     occupied[second_cell] = true;
                     level.mark_mob(second_cell);
                     placed.push(PlacedCavesMob {
                         mob: second,
                         cell: second_cell,
                     });
-                } else {
-                    pending = Some(second);
                 }
             }
-        } else {
-            pending = Some(mob);
         }
     }
 
@@ -678,11 +675,11 @@ mod tests {
         assert_eq!(
             sorted_spatial(&result),
             [
-                "RedShaman@79:None",
-                "Bat@149:None",
-                "Brute@185:None",
-                "Bat@225:None",
-                "Bat@571:None",
+                "Bat@90:None",
+                "RedShaman@113:None",
+                "Brute@194:None",
+                "Bat@249:None",
+                "Bat@472:None",
             ]
         );
         assert_eq!(next, -1_109_942_638_033_487_682);
@@ -692,14 +689,14 @@ mod tests {
         assert_eq!(
             sorted_spatial(&result),
             [
-                "BlueShaman@92:None",
-                "Dm200@148:Some(Weapon)",
-                "Bat@185:None",
+                "Bat@83:None",
+                "BlueShaman@155:None",
+                "Dm200@185:Some(Weapon)",
                 "Spinner@215:None",
-                "Brute@250:None",
-                "Brute@291:None",
-                "Spinner@507:None",
-                "PurpleShaman@573:None",
+                "Brute@228:None",
+                "Brute@284:None",
+                "PurpleShaman@471:None",
+                "Spinner@575:None",
             ]
         );
         assert_eq!(next, -3_724_060_226_511_313_812);
@@ -712,13 +709,13 @@ mod tests {
         assert_eq!(
             sorted_spatial(&result),
             [
-                "Ghoul@81:None",
-                "Dm200@83:Some(Weapon)",
-                "Spinner@121:None",
-                "Dm200@296:Some(Armor)",
-                "Spinner@439:None",
-                "RedShaman@572:None",
-                "Bat@608:None",
+                "Dm200@149:Some(Armor)",
+                "Ghoul@184:None",
+                "Bat@185:None",
+                "Spinner@228:None",
+                "Dm200@296:Some(Weapon)",
+                "Spinner@469:None",
+                "RedShaman@607:None",
             ]
         );
         assert!(level.mob_cells[182]);

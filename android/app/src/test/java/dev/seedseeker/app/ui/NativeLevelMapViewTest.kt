@@ -95,7 +95,7 @@ class NativeLevelMapViewTest {
     @Test fun inspectionDecodesGeneratedUpgradesEnchantmentsAndCurses() = runBlocking {
         val bundle = LevelMaps.load(LevelMapRequest("AAA-AAA-AAA", 7, 0, null))
         val items = bundle.map.itemTooltips.flatMap { it.items }
-        val enchanted = items.first { it.name == "Blazing Assassin's Blade" }
+        val enchanted = items.first { it.name == "Blazing Katana" }
         assertEquals(0, enchanted.upgrade)
         assertEquals("Blazing", enchanted.enchantment)
         assertFalse(enchanted.cursed)

@@ -34,7 +34,7 @@ public sealed class LevelMapTests
     {
         var map = NativeEngine.LevelMap(LevelMapDocument.Request("AAA-AAA-AAA", 7, 0, new QuerySettings(), "none"));
         var items = map.ItemTooltips.SelectMany(tip => tip.Items).ToArray();
-        var enchanted = items.First(item => item.Name == "Blazing Assassin's Blade");
+        var enchanted = items.First(item => item.Name == "Blazing Katana");
         Assert.Equal(0, enchanted.Upgrade); Assert.Equal("Blazing", enchanted.Enchantment);
         Assert.False(enchanted.Cursed); Assert.Null(enchanted.Curse);
         Assert.Equal(new[] { 255, 68, 0 }, enchanted.Glow!.Color); Assert.Equal(1000, enchanted.Glow.PeriodMs);
@@ -51,8 +51,8 @@ public sealed class LevelMapTests
         var natural = new HashSet<string> { "unstable_spellbook", "sandals_of_nature", "alchemists_toolkit", "skeleton_key" };
         Assert.True(natural.SetEquals(ScoutChoices.AvailableArtifacts(world.Items, new HashSet<int>())));
         var query = new QuerySettings { AutoApplyTrinket = false, Requirements = [
-            new() { Kind = ItemKind.Ring, Item = ItemCatalog.Find("ring_haste"), UpgradeMatch = UpgradeMatch.Any, Source = ScoutItemSource.ImpReward },
-            new() { Kind = ItemKind.Wand, Item = ItemCatalog.Find("wand_prismatic_light"), UpgradeMatch = UpgradeMatch.Any, Source = ScoutItemSource.CrystalChest },
+            new() { Kind = ItemKind.Wand, Item = ItemCatalog.Find("wand_corrosion"), UpgradeMatch = UpgradeMatch.Any, Source = ScoutItemSource.CrystalChest },
+            new() { Kind = ItemKind.Weapon, Item = ItemCatalog.Find("force_cube"), UpgradeMatch = UpgradeMatch.Any, Source = ScoutItemSource.VaultTreasure },
         ] };
         var marks = NativeEngine.ScoutMatches(world.Seed, 0, query);
         Assert.Equal(2, marks.MatchedRequirements);

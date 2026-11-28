@@ -7,8 +7,8 @@ import sys
 
 
 ORACLE_SCHEMA = "shpd-parity-oracle/v2"
-GAME_VERSION = "4.0.2"
-GAME_JAR_SHA256 = "bcefd52a9c14f69c69d3ccc08a212cdd3830b2dc60d78d80895cd803fa1ec602"
+GAME_VERSION = "4.0.3"
+GAME_JAR_SHA256 = "0976b88673e442e8ec054e00f21d77fff048db271d09a59bb247337695e883be"
 
 
 def load_ndjson(path: pathlib.Path):
@@ -67,8 +67,8 @@ def main():
     run_init = one(records, "run_init")
     level = one(records, "level")
     assert run_init["game_version"] == GAME_VERSION
-    assert run_init["game_version_code"] == 922
-    assert run_init["game_commit"] == "57a4e06a4caf162446d1c28caa7983f0493fecf0"
+    assert run_init["game_version_code"] == 932
+    assert run_init["game_commit"] == "0fbf411d7e785c4cd99e2459d5361e2c534d65f6"
     assert run_init["game_jar_sha256"] == GAME_JAR_SHA256
     assert run_init["effective_game_version"] == GAME_VERSION + "-INDEV"
     assert run_init["seed_code"] == "AAA-AAA-AAA"

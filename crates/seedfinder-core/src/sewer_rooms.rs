@@ -28,7 +28,8 @@ use crate::painter::{
 };
 use crate::rng::{FastBound, RandomStack};
 use crate::room::{
-    ConnectionRoomKind, DoorType, Room, RoomId, RoomKind, SizeCategory, StandardRoomKind,
+    ConnectionRoomKind, DoorType, Room, RoomId, RoomKind, SizeCategory, SpecialRoomKind,
+    StandardRoomKind,
 };
 use crate::run::{GeneratorCategory, GeneratorState};
 
@@ -211,6 +212,9 @@ impl<C> SewerRoomDispatcher<C> {
         room: RoomId,
         point: Point,
     ) -> bool {
+        if matches!(rooms[room].kind, RoomKind::Special(SpecialRoomKind::Shop)) {
+            return false;
+        }
         if !self.can_place_item(level, rooms, room, point) {
             return false;
         }

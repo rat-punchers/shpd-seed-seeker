@@ -1001,6 +1001,9 @@ impl RoomCharacterRules for HallsSpatialRules {
         point: Point,
     ) -> bool {
         let selected = &rooms[room];
+        if matches!(selected.kind, RoomKind::Special(SpecialRoomKind::Shop)) {
+            return false;
+        }
         if matches!(
             selected.kind,
             RoomKind::Quest(_) | RoomKind::Special(SpecialRoomKind::DemonSpawner)
@@ -1148,17 +1151,17 @@ mod tests {
 
     #[test]
     fn halls_lore_page_matches_its_official_drop_cell() {
-        // Official v4.0.2 JAR: seed 17, depth 24, attrition page at cell 560.
+        // Official v4.0.3 JAR: seed 17, depth 24, attrition page at cell 862.
         let floor = generate_halls_prefix(DungeonSeed::new(17).unwrap(), 24)
             .pop()
             .unwrap();
         assert_eq!(
-            floor.painted.level.map.cells[560],
+            floor.painted.level.map.cells[862],
             crate::geometry::terrain::EMPTY
         );
-        assert!(!floor.flags.los_blocking[560]);
+        assert!(!floor.flags.los_blocking[862]);
         assert!(floor.regular_items.placements.iter().any(|placement| {
-            placement.cell == 560
+            placement.cell == 862
                 && placement.items
                     == vec![RegularItem::Queued(QueuedItemKind::Other(
                         "RegionLorePage$Halls",
@@ -1191,7 +1194,7 @@ mod tests {
             vec![
                 ItemId::PlateArmor,
                 ItemId::ThrowingHammer,
-                ItemId::WarHammer,
+                ItemId::Greataxe,
                 ItemId::IncendiaryDart,
             ]
         );

@@ -1,8 +1,8 @@
 {
   "format": "seed-seeker-seed-report",
   "schemaVersion": 1,
-  "shpdVersion": "4.0.2",
-  "shpdCommit": "57a4e06a4caf162446d1c28caa7983f0493fecf0",
+  "shpdVersion": "4.0.3",
+  "shpdCommit": "0fbf411d7e785c4cd99e2459d5361e2c534d65f6",
   "status": "complete",
   "notes": [
     "Floor items and encounters leave out the Blacksmith mines and the Imp's vault, apart from the vault's treasure equipment."
@@ -1679,13 +1679,6 @@
         "depth": 13,
         "order": [
           {
-            "id": "unstable_spellbook",
-            "name": "Unstable Spellbook",
-            "description": "This Tome is in surprising good condition given its age. It fizzes and crackles as you move the pages, surging with unstable energy. If you read from this book, there's no telling what spell you might cast.",
-            "spriteIndex": 246,
-            "matched": false
-          },
-          {
             "id": "sandals_of_nature",
             "name": "Sandals of Nature",
             "description": "What initially seem like sandals made of twine are actually two plants! They seem very weak and pale, perhaps they need to be given nutrients?",
@@ -2560,72 +2553,6 @@
           }
         },
         {
-          "id": "shuriken",
-          "name": "Shuriken",
-          "category": "weapon",
-          "description": "These star-shaped pieces of metal with razor-sharp blades can be quickly thrown while on the move.",
-          "spriteIndex": 149,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 1,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 3,
-              "max": 3
-            },
-            "tier": {
-              "min": 2,
-              "max": 2
-            },
-            "level": {
-              "min": 0,
-              "max": 0
-            }
-          }
-        },
-        {
-          "id": "wand_frost",
-          "name": "Wand of frost",
-          "category": "wand",
-          "description": "This wand seems to be made out of some kind of magical ice. It grows brighter towards its rounded tip. It feels very cold when held, but somehow your hand stays warm.",
-          "spriteIndex": 210,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 1,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            },
-            "level": {
-              "min": 0,
-              "max": 0
-            }
-          }
-        },
-        {
           "id": "stone_of_aggression",
           "name": "Stone of aggression",
           "category": "stone",
@@ -2707,6 +2634,60 @@
           }
         },
         {
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 1,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 52,
+              "max": 52
+            }
+          }
+        },
+        {
+          "id": "stone_of_shock",
+          "name": "Stone of shock",
+          "category": "stone",
+          "description": "This runestone unleashes a blast of electrical energy which briefly stuns all nearby targets, and grants the thrower wand charge for each target hit.",
+          "spriteIndex": 347,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 1,
+          "source": "chest",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
           "id": "scroll_of_rage",
           "name": "Scroll of rage",
           "category": "scroll",
@@ -2723,7 +2704,7 @@
           "cursed": false,
           "secret": false,
           "depth": 1,
-          "source": "chest",
+          "source": "heap",
           "accessibility": {
             "type": "independent"
           },
@@ -2829,16 +2810,12 @@
       ],
       "encounters": [
         {
-          "mob": "albino",
-          "quantity": 1
-        },
-        {
           "mob": "piranha",
           "quantity": 3
         },
         {
           "mob": "rat",
-          "quantity": 5
+          "quantity": 6
         },
         {
           "mob": "snake",
@@ -2937,41 +2914,6 @@
             "level": {
               "min": 1,
               "max": 1
-            }
-          }
-        },
-        {
-          "id": "spear",
-          "name": "Spear",
-          "category": "weapon",
-          "description": "A slender wooden rod tipped with sharpened iron.",
-          "spriteIndex": 106,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 2,
-          "source": "skeleton",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            },
-            "tier": {
-              "min": 2,
-              "max": 2
-            },
-            "level": {
-              "min": 0,
-              "max": 0
             }
           }
         },
@@ -3345,16 +3287,16 @@
           }
         },
         {
-          "id": "scroll_of_recharging",
-          "name": "Scroll of recharging",
-          "category": "scroll",
-          "description": "The raw magical power bound up in this parchment will charge up all the user's wands over time when released.",
-          "spriteIndex": 312,
+          "id": "potion_of_toxic_gas",
+          "name": "Potion of toxic gas",
+          "category": "potion",
+          "description": "Uncorking or shattering this pressurized glass will cause its contents to explode into a deadly cloud of toxic green gas. You might choose to fling this potion at distant enemies instead of uncorking it by hand.",
+          "spriteIndex": 353,
           "icon": [
-            32,
-            16,
+            40,
+            40,
             7,
-            5
+            7
           ],
           "upgrade": 0,
           "effect": null,
@@ -3378,15 +3320,75 @@
           }
         },
         {
-          "id": "potion_of_toxic_gas",
-          "name": "Potion of toxic gas",
+          "id": "potion_of_healing",
+          "name": "Potion of healing",
           "category": "potion",
-          "description": "Uncorking or shattering this pressurized glass will cause its contents to explode into a deadly cloud of toxic green gas. You might choose to fling this potion at distant enemies instead of uncorking it by hand.",
-          "spriteIndex": 353,
+          "description": "This elixir will rapidly restore your health and instantly cure many ailments.",
+          "spriteIndex": 358,
           "icon": [
+            8,
             40,
+            6,
+            7
+          ],
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 2,
+          "source": "chest",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 2,
+          "source": "chest",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 91,
+              "max": 91
+            }
+          }
+        },
+        {
+          "id": "potion_of_liquid_flame",
+          "name": "Potion of liquid flame",
+          "category": "potion",
+          "description": "This flask contains an unstable compound which will burst violently into flame upon exposure to open air.",
+          "spriteIndex": 359,
+          "icon": [
+            32,
             40,
-            7,
+            5,
             7
           ],
           "upgrade": 0,
@@ -3411,15 +3413,48 @@
           }
         },
         {
-          "id": "scroll_of_identify",
-          "name": "Scroll of identify",
+          "id": "scroll_of_recharging",
+          "name": "Scroll of recharging",
           "category": "scroll",
-          "description": "This scroll permanently reveals all of the secrets of a single item.",
-          "spriteIndex": 306,
+          "description": "The raw magical power bound up in this parchment will charge up all the user's wands over time when released.",
+          "spriteIndex": 312,
           "icon": [
-            8,
+            32,
             16,
-            4,
+            7,
+            5
+          ],
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 2,
+          "source": "chest",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
+          "id": "potion_of_paralytic_gas",
+          "name": "Potion of paralytic gas",
+          "category": "potion",
+          "description": "Upon exposure to open air, the liquid in this flask will vaporize into a numbing yellow haze. Anyone who inhales the cloud will be paralyzed instantly, unable to move for some time after the cloud dissipates. This item can be thrown at distant enemies to catch them within the effect of the gas.",
+          "spriteIndex": 357,
+          "icon": [
+            72,
+            40,
+            7,
             7
           ],
           "upgrade": 0,
@@ -3427,7 +3462,7 @@
           "cursed": false,
           "secret": false,
           "depth": 2,
-          "source": "heap",
+          "source": "chest",
           "accessibility": {
             "type": "independent"
           },
@@ -3840,11 +3875,80 @@
           }
         },
         {
-          "id": "leather_armor",
-          "name": "Leather armor",
-          "category": "armor",
-          "description": "Armor made from tanned monster hide. Not as light as cloth armor but provides better protection.",
-          "spriteIndex": 177,
+          "id": "ring_tenacity",
+          "name": "Ring of tenacity",
+          "category": "ring",
+          "description": "When worn, this ring will allow the wearer to resist normally mortal strikes. The more injured the user is, the more resistant they will be to damage. A cursed ring will instead make it easier for enemies to execute the wearer.",
+          "spriteIndex": 234,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 3,
+          "source": "mimic",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            },
+            "level": {
+              "min": 0,
+              "max": 0
+            }
+          }
+        },
+        {
+          "id": "shuriken",
+          "name": "Shuriken",
+          "category": "weapon",
+          "description": "These star-shaped pieces of metal with razor-sharp blades can be quickly thrown while on the move.",
+          "spriteIndex": 149,
+          "upgrade": 1,
+          "effect": {
+            "name": "Shocking",
+            "kind": "enchantment"
+          },
+          "cursed": false,
+          "secret": false,
+          "depth": 3,
+          "source": "mimic",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 3,
+              "max": 3
+            },
+            "tier": {
+              "min": 2,
+              "max": 2
+            },
+            "level": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
+          "id": "tomahawk",
+          "name": "Tomahawk",
+          "category": "weapon",
+          "description": "These throwing axes have a serrated edge that tears as they stick to an enemy.",
+          "spriteIndex": 155,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -3861,43 +3965,12 @@
           "conditions": [],
           "ranges": {
             "quantity": {
-              "min": 1,
-              "max": 1
+              "min": 3,
+              "max": 3
             },
             "tier": {
-              "min": 2,
-              "max": 2
-            },
-            "level": {
-              "min": 0,
-              "max": 0
-            }
-          }
-        },
-        {
-          "id": "ring_tenacity",
-          "name": "Ring of tenacity",
-          "category": "ring",
-          "description": "When worn, this ring will allow the wearer to resist normally mortal strikes. The more injured the user is, the more resistant they will be to damage. A cursed ring will instead make it easier for enemies to execute the wearer.",
-          "spriteIndex": 234,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": true,
-          "secret": false,
-          "depth": 3,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
+              "min": 4,
+              "max": 4
             },
             "level": {
               "min": 0,
@@ -3943,7 +4016,7 @@
           "cursed": false,
           "secret": false,
           "depth": 3,
-          "source": "chest",
+          "source": "heap",
           "accessibility": {
             "type": "independent"
           },
@@ -3954,17 +4027,23 @@
           "conditions": [],
           "ranges": {
             "quantity": {
-              "min": 94,
-              "max": 94
+              "min": 74,
+              "max": 74
             }
           }
         },
         {
-          "id": "stormvine_seed",
-          "name": "Seed of stormvine",
-          "category": "seed",
-          "description": "Throw this seed to the place where you want to grow a plant.\n\nGravity affects the stormvine plant strangely, allowing its whispy blue tendrils to 'hang' on the air. Anything caught in the vine is affected by this, and becomes disoriented.",
-          "spriteIndex": 389,
+          "id": "potion_of_experience",
+          "name": "Potion of experience",
+          "category": "potion",
+          "description": "The storied experiences of multitudes of battles reduced to liquid form, this draught will instantly raise your experience level.",
+          "spriteIndex": 360,
+          "icon": [
+            88,
+            40,
+            7,
+            7
+          ],
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -4117,6 +4196,26 @@
           "quantity": 3
         },
         {
+          "mob": "mimic",
+          "quantity": 1,
+          "rewards": [
+            {
+              "item": "ring_tenacity",
+              "category": "ring",
+              "cursed": false,
+              "prediction": "generated_with_floor"
+            },
+            {
+              "item": "shuriken",
+              "category": "weapon",
+              "level": 1,
+              "cursed": false,
+              "effect": "Shocking",
+              "prediction": "generated_with_floor"
+            }
+          ]
+        },
+        {
           "mob": "snake",
           "quantity": 1
         },
@@ -4244,16 +4343,16 @@
           }
         },
         {
-          "id": "potion_of_healing",
-          "name": "Potion of healing",
+          "id": "potion_of_haste",
+          "name": "Potion of haste",
           "category": "potion",
-          "description": "This elixir will rapidly restore your health and instantly cure many ailments.",
-          "spriteIndex": 358,
+          "description": "Drinking this oddly sweet liquid will imbue you with tremendous energy for a short time, allowing you to run at high speeds.",
+          "spriteIndex": 363,
           "icon": [
-            8,
+            48,
             40,
             6,
-            7
+            6
           ],
           "upgrade": 0,
           "effect": null,
@@ -4304,15 +4403,15 @@
           }
         },
         {
-          "id": "potion_of_liquid_flame",
-          "name": "Potion of liquid flame",
+          "id": "potion_of_frost",
+          "name": "Potion of frost",
           "category": "potion",
-          "description": "This flask contains an unstable compound which will burst violently into flame upon exposure to open air.",
-          "spriteIndex": 359,
+          "description": "The chemical contained in this potion will evaporate into a freezing cloud upon exposure to open air.",
+          "spriteIndex": 361,
           "icon": [
-            32,
+            24,
             40,
-            5,
+            7,
             7
           ],
           "upgrade": 0,
@@ -4364,33 +4463,6 @@
           }
         },
         {
-          "id": "stone_of_shock",
-          "name": "Stone of shock",
-          "category": "stone",
-          "description": "This runestone unleashes a blast of electrical energy which briefly stuns all nearby targets, and grants the thrower wand charge for each target hit.",
-          "spriteIndex": 347,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 4,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
           "id": "stone_of_intuition",
           "name": "Stone of intuition",
           "category": "stone",
@@ -4418,11 +4490,11 @@
           }
         },
         {
-          "id": "gold",
-          "name": "Gold",
-          "category": "gold",
-          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
-          "spriteIndex": 18,
+          "id": "stone_of_fear",
+          "name": "Stone of fear",
+          "category": "stone",
+          "description": "When this stone is thrown onto a character they will be overwhelmed with terror, and will turn and flee. Attacking a fleeing character will shorten the effect.",
+          "spriteIndex": 338,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -4439,8 +4511,8 @@
           "conditions": [],
           "ranges": {
             "quantity": {
-              "min": 81,
-              "max": 81
+              "min": 1,
+              "max": 1
             }
           }
         },
@@ -4466,21 +4538,21 @@
           "conditions": [],
           "ranges": {
             "quantity": {
-              "min": 98,
-              "max": 98
+              "min": 114,
+              "max": 114
             }
           }
         },
         {
-          "id": "potion_of_paralytic_gas",
-          "name": "Potion of paralytic gas",
-          "category": "potion",
-          "description": "Upon exposure to open air, the liquid in this flask will vaporize into a numbing yellow haze. Anyone who inhales the cloud will be paralyzed instantly, unable to move for some time after the cloud dissipates. This item can be thrown at distant enemies to catch them within the effect of the gas.",
-          "spriteIndex": 357,
+          "id": "scroll_of_identify",
+          "name": "Scroll of identify",
+          "category": "scroll",
+          "description": "This scroll permanently reveals all of the secrets of a single item.",
+          "spriteIndex": 306,
           "icon": [
-            72,
-            40,
-            7,
+            8,
+            16,
+            4,
             7
           ],
           "upgrade": 0,
@@ -4489,6 +4561,39 @@
           "secret": false,
           "depth": 4,
           "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
+          "id": "scroll_of_lullaby",
+          "name": "Scroll of lullaby",
+          "category": "scroll",
+          "description": "Reading this scroll emits a soothing melody which will lull all who hear it into a deep magical sleep. For the reader and their allies the sleep is restorative.",
+          "spriteIndex": 309,
+          "icon": [
+            48,
+            16,
+            7,
+            6
+          ],
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 4,
+          "source": "chest",
           "accessibility": {
             "type": "independent"
           },
@@ -4568,7 +4673,7 @@
       "encounters": [
         {
           "mob": "crab",
-          "quantity": 2
+          "quantity": 3
         },
         {
           "mob": "gnoll",
@@ -4576,7 +4681,7 @@
         },
         {
           "mob": "slime",
-          "quantity": 3
+          "quantity": 2
         },
         {
           "mob": "swarm",
@@ -5081,11 +5186,112 @@
       "appearances": [],
       "items": [
         {
-          "id": "quarterstaff",
-          "name": "Quarterstaff",
+          "id": "ring_tenacity",
+          "name": "Ring of tenacity",
+          "category": "ring",
+          "description": "When worn, this ring will allow the wearer to resist normally mortal strikes. The more injured the user is, the more resistant they will be to damage. A cursed ring will instead make it easier for enemies to execute the wearer.",
+          "spriteIndex": 234,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 6,
+          "source": "crystal_chest",
+          "accessibility": {
+            "type": "choice",
+            "group": 1,
+            "option": 0
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            },
+            "level": {
+              "min": 0,
+              "max": 0
+            }
+          }
+        },
+        {
+          "id": "wand_frost",
+          "name": "Wand of frost",
+          "category": "wand",
+          "description": "This wand seems to be made out of some kind of magical ice. It grows brighter towards its rounded tip. It feels very cold when held, but somehow your hand stays warm.",
+          "spriteIndex": 210,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": true,
+          "secret": false,
+          "depth": 6,
+          "source": "crystal_chest",
+          "accessibility": {
+            "type": "choice",
+            "group": 1,
+            "option": 1
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            },
+            "level": {
+              "min": 0,
+              "max": 0
+            }
+          }
+        },
+        {
+          "id": "mail_armor",
+          "name": "Mail armor",
+          "category": "armor",
+          "description": "Interlocking metal links make for a tough but flexible suit of armor.",
+          "spriteIndex": 178,
+          "upgrade": 1,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 6,
+          "source": "chest",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            },
+            "tier": {
+              "min": 3,
+              "max": 3
+            },
+            "level": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
+          "id": "spear",
+          "name": "Spear",
           "category": "weapon",
-          "description": "A staff of hardwood, its ends are shod with iron.",
-          "spriteIndex": 107,
+          "description": "A slender wooden rod tipped with sharpened iron.",
+          "spriteIndex": 106,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -5221,17 +5427,17 @@
           }
         },
         {
-          "id": "katana",
-          "name": "Katana",
-          "category": "weapon",
-          "description": "A slender sword with a large metal guard above the handle.",
-          "spriteIndex": 126,
-          "upgrade": 1,
+          "id": "mail_armor",
+          "name": "Mail armor",
+          "category": "armor",
+          "description": "Interlocking metal links make for a tough but flexible suit of armor.",
+          "spriteIndex": 178,
+          "upgrade": 0,
           "effect": null,
           "cursed": false,
           "secret": false,
           "depth": 6,
-          "source": "chest",
+          "source": "mimic",
           "accessibility": {
             "type": "independent"
           },
@@ -5246,39 +5452,8 @@
               "max": 1
             },
             "tier": {
-              "min": 4,
-              "max": 4
-            },
-            "level": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
-          "id": "wand_blast_wave",
-          "name": "Wand of blast wave",
-          "category": "wand",
-          "description": "This wand is made of a sort of marbled stone, with gold trim and a round black gem at the tip. It feels very weighty in your hand.",
-          "spriteIndex": 216,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 6,
-          "source": "crystal_chest",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
+              "min": 3,
+              "max": 3
             },
             "level": {
               "min": 0,
@@ -5287,48 +5462,17 @@
           }
         },
         {
-          "id": "ring_tenacity",
-          "name": "Ring of tenacity",
-          "category": "ring",
-          "description": "When worn, this ring will allow the wearer to resist normally mortal strikes. The more injured the user is, the more resistant they will be to damage. A cursed ring will instead make it easier for enemies to execute the wearer.",
-          "spriteIndex": 234,
-          "upgrade": 1,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 6,
-          "source": "crystal_mimic",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            },
-            "level": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
-          "id": "hand_axe",
-          "name": "Hand axe",
-          "category": "weapon",
-          "description": "A light axe, most commonly used for felling trees. The wide blade works well against foes as well.",
-          "spriteIndex": 105,
+          "id": "mail_armor",
+          "name": "Mail armor",
+          "category": "armor",
+          "description": "Interlocking metal links make for a tough but flexible suit of armor.",
+          "spriteIndex": 178,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
           "secret": false,
           "depth": 6,
-          "source": "locked_chest",
+          "source": "mimic",
           "accessibility": {
             "type": "independent"
           },
@@ -5343,12 +5487,309 @@
               "max": 1
             },
             "tier": {
-              "min": 2,
-              "max": 2
+              "min": 3,
+              "max": 3
             },
             "level": {
               "min": 0,
               "max": 0
+            }
+          }
+        },
+        {
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 6,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 178,
+              "max": 178
+            }
+          }
+        },
+        {
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 6,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 116,
+              "max": 116
+            }
+          }
+        },
+        {
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 6,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 114,
+              "max": 114
+            }
+          }
+        },
+        {
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 6,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 12,
+              "max": 12
+            }
+          }
+        },
+        {
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 6,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 9,
+              "max": 9
+            }
+          }
+        },
+        {
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 6,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 8,
+              "max": 8
+            }
+          }
+        },
+        {
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 6,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 11,
+              "max": 11
+            }
+          }
+        },
+        {
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 6,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 12,
+              "max": 12
+            }
+          }
+        },
+        {
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 6,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 10,
+              "max": 10
+            }
+          }
+        },
+        {
+          "id": "chargrilled_meat",
+          "name": "Chargrilled meat",
+          "category": "food",
+          "description": "It looks like a decent steak.",
+          "spriteIndex": 433,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": true,
+          "depth": 6,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
+          "id": "chargrilled_meat",
+          "name": "Chargrilled meat",
+          "category": "food",
+          "description": "It looks like a decent steak.",
+          "spriteIndex": 433,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": true,
+          "depth": 6,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
             }
           }
         },
@@ -5838,345 +6279,15 @@
           }
         },
         {
-          "id": "gold",
-          "name": "Gold",
-          "category": "gold",
-          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
-          "spriteIndex": 18,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 6,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 118,
-              "max": 118
-            }
-          }
-        },
-        {
-          "id": "gold",
-          "name": "Gold",
-          "category": "gold",
-          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
-          "spriteIndex": 18,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 6,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 172,
-              "max": 172
-            }
-          }
-        },
-        {
-          "id": "gold",
-          "name": "Gold",
-          "category": "gold",
-          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
-          "spriteIndex": 18,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 6,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 177,
-              "max": 177
-            }
-          }
-        },
-        {
-          "id": "gold",
-          "name": "Gold",
-          "category": "gold",
-          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
-          "spriteIndex": 18,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 6,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 11,
-              "max": 11
-            }
-          }
-        },
-        {
-          "id": "gold",
-          "name": "Gold",
-          "category": "gold",
-          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
-          "spriteIndex": 18,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 6,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 19,
-              "max": 19
-            }
-          }
-        },
-        {
-          "id": "gold",
-          "name": "Gold",
-          "category": "gold",
-          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
-          "spriteIndex": 18,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 6,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 7,
-              "max": 7
-            }
-          }
-        },
-        {
-          "id": "gold",
-          "name": "Gold",
-          "category": "gold",
-          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
-          "spriteIndex": 18,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 6,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 10,
-              "max": 10
-            }
-          }
-        },
-        {
-          "id": "chargrilled_meat",
-          "name": "Chargrilled meat",
-          "category": "food",
-          "description": "It looks like a decent steak.",
-          "spriteIndex": 433,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": true,
-          "depth": 6,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
-          "id": "chargrilled_meat",
-          "name": "Chargrilled meat",
-          "category": "food",
-          "description": "It looks like a decent steak.",
-          "spriteIndex": 433,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": true,
-          "depth": 6,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
-          "id": "scroll_of_lullaby",
-          "name": "Scroll of lullaby",
-          "category": "scroll",
-          "description": "Reading this scroll emits a soothing melody which will lull all who hear it into a deep magical sleep. For the reader and their allies the sleep is restorative.",
-          "spriteIndex": 309,
-          "icon": [
-            48,
-            16,
-            7,
-            6
-          ],
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 6,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
-          "id": "gold",
-          "name": "Gold",
-          "category": "gold",
-          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
-          "spriteIndex": 18,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 6,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 122,
-              "max": 122
-            }
-          }
-        },
-        {
-          "id": "gold",
-          "name": "Gold",
-          "category": "gold",
-          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
-          "spriteIndex": 18,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 6,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 97,
-              "max": 97
-            }
-          }
-        },
-        {
-          "id": "potion_of_experience",
-          "name": "Potion of experience",
+          "id": "potion_of_purity",
+          "name": "Potion of purity",
           "category": "potion",
-          "description": "The storied experiences of multitudes of battles reduced to liquid form, this draught will instantly raise your experience level.",
-          "spriteIndex": 360,
+          "description": "This magical reagent will quickly neutralize all harmful area-bound effects in a large area. Drinking it will give you temporary immunity to such effects.",
+          "spriteIndex": 355,
           "icon": [
-            88,
+            80,
             40,
-            7,
+            5,
             7
           ],
           "upgrade": 0,
@@ -6197,6 +6308,99 @@
             "quantity": {
               "min": 1,
               "max": 1
+            }
+          }
+        },
+        {
+          "id": "potion_of_liquid_flame",
+          "name": "Potion of liquid flame",
+          "category": "potion",
+          "description": "This flask contains an unstable compound which will burst violently into flame upon exposure to open air.",
+          "spriteIndex": 359,
+          "icon": [
+            32,
+            40,
+            5,
+            7
+          ],
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 6,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
+          "id": "potion_of_mind_vision",
+          "name": "Potion of mind vision",
+          "category": "potion",
+          "description": "After drinking this, your mind will become attuned to the psychic signature of distant creatures, enabling you to sense biological presences through walls. Also this potion will permit you to see through nearby walls and doors.",
+          "spriteIndex": 356,
+          "icon": [
+            16,
+            40,
+            7,
+            5
+          ],
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 6,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 6,
+          "source": "skeleton",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 123,
+              "max": 123
             }
           }
         },
@@ -6315,66 +6519,6 @@
           }
         },
         {
-          "id": "potion_of_haste",
-          "name": "Potion of haste",
-          "category": "potion",
-          "description": "Drinking this oddly sweet liquid will imbue you with tremendous energy for a short time, allowing you to run at high speeds.",
-          "spriteIndex": 363,
-          "icon": [
-            48,
-            40,
-            6,
-            6
-          ],
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 6,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
-          "id": "iron_key",
-          "name": "Iron key",
-          "category": "key",
-          "description": "The notches on this ancient iron key are well worn; its leather lanyard is battered by age. What door might it open?",
-          "spriteIndex": 55,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 6,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
           "id": "crystal_key",
           "name": "Crystal key",
           "category": "key",
@@ -6429,11 +6573,44 @@
           }
         },
         {
-          "id": "golden_key",
-          "name": "Golden key",
+          "id": "iron_key",
+          "name": "Iron key",
           "category": "key",
-          "description": "The notches on this golden key are tiny and intricate. Perhaps it will open a locked chest?",
-          "spriteIndex": 56,
+          "description": "The notches on this ancient iron key are well worn; its leather lanyard is battered by age. What door might it open?",
+          "spriteIndex": 55,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 6,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
+          "id": "potion_of_haste",
+          "name": "Potion of haste",
+          "category": "potion",
+          "description": "Drinking this oddly sweet liquid will imbue you with tremendous energy for a short time, allowing you to run at high speeds.",
+          "spriteIndex": 363,
+          "icon": [
+            48,
+            40,
+            6,
+            6
+          ],
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -6458,13 +6635,18 @@
       ],
       "encounters": [
         {
-          "mob": "crystal_mimic",
+          "mob": "mimic",
           "quantity": 1,
           "rewards": [
             {
-              "item": "ring_tenacity",
-              "category": "ring",
-              "level": 1,
+              "item": "mail_armor",
+              "category": "armor",
+              "cursed": false,
+              "prediction": "generated_with_floor"
+            },
+            {
+              "item": "mail_armor",
+              "category": "armor",
               "cursed": false,
               "prediction": "generated_with_floor"
             }
@@ -6476,7 +6658,7 @@
         },
         {
           "mob": "skeleton",
-          "quantity": 3
+          "quantity": 4
         },
         {
           "mob": "swarm",
@@ -6484,7 +6666,7 @@
         },
         {
           "mob": "thief",
-          "quantity": 1
+          "quantity": 2
         }
       ],
       "branches": []
@@ -6587,11 +6769,11 @@
           }
         },
         {
-          "id": "sickle",
-          "name": "Sickle",
+          "id": "quarterstaff",
+          "name": "Quarterstaff",
           "category": "weapon",
-          "description": "A handheld farming tool that can double as a strong but unwieldy weapon.",
-          "spriteIndex": 109,
+          "description": "A staff of hardwood, its ends are shod with iron.",
+          "spriteIndex": 107,
           "upgrade": 0,
           "effect": {
             "name": "Polarized",
@@ -6625,11 +6807,11 @@
           }
         },
         {
-          "id": "assassins_blade",
-          "name": "Assassin's blade",
+          "id": "katana",
+          "name": "Katana",
           "category": "weapon",
-          "description": "A small wavy blade made of obsidian, difficult to use despite being lightweight, but deadly if it finds the right mark.",
-          "spriteIndex": 124,
+          "description": "A slender sword with a large metal guard above the handle.",
+          "spriteIndex": 126,
           "upgrade": 0,
           "effect": {
             "name": "Blazing",
@@ -6694,6 +6876,79 @@
             "level": {
               "min": 0,
               "max": 0
+            }
+          }
+        },
+        {
+          "id": "scimitar",
+          "name": "Scimitar",
+          "category": "weapon",
+          "description": "A thick curved blade. Its shape allows for faster, yet less powerful attacks.",
+          "spriteIndex": 114,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 7,
+          "source": "chest",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            },
+            "tier": {
+              "min": 3,
+              "max": 3
+            },
+            "level": {
+              "min": 0,
+              "max": 0
+            }
+          }
+        },
+        {
+          "id": "sword",
+          "name": "Sword",
+          "category": "weapon",
+          "description": "A nicely balanced sword. Not too large, but still notably longer than a shortsword.",
+          "spriteIndex": 112,
+          "upgrade": 2,
+          "effect": {
+            "name": "Polarized",
+            "kind": "curse"
+          },
+          "cursed": true,
+          "secret": false,
+          "depth": 7,
+          "source": "locked_chest",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            },
+            "tier": {
+              "min": 3,
+              "max": 3
+            },
+            "level": {
+              "min": 2,
+              "max": 2
             }
           }
         },
@@ -6944,17 +7199,11 @@
           }
         },
         {
-          "id": "potion_of_haste",
-          "name": "Potion of haste",
-          "category": "potion",
-          "description": "Drinking this oddly sweet liquid will imbue you with tremendous energy for a short time, allowing you to run at high speeds.",
-          "spriteIndex": 363,
-          "icon": [
-            48,
-            40,
-            6,
-            6
-          ],
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -6971,8 +7220,8 @@
           "conditions": [],
           "ranges": {
             "quantity": {
-              "min": 1,
-              "max": 1
+              "min": 137,
+              "max": 137
             }
           }
         },
@@ -6998,68 +7247,8 @@
           "conditions": [],
           "ranges": {
             "quantity": {
-              "min": 125,
-              "max": 125
-            }
-          }
-        },
-        {
-          "id": "scroll_of_remove_curse",
-          "name": "Scroll of remove curse",
-          "category": "scroll",
-          "description": "The incantation on this scroll will instantly strip any curses from a single weapon, ring, wand, armor, or artifact.",
-          "spriteIndex": 310,
-          "icon": [
-            16,
-            16,
-            7,
-            7
-          ],
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 7,
-          "source": "chest",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
-          "id": "gold",
-          "name": "Gold",
-          "category": "gold",
-          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
-          "spriteIndex": 18,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 7,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 144,
-              "max": 144
+              "min": 168,
+              "max": 168
             }
           }
         },
@@ -7257,6 +7446,33 @@
               "max": 1
             }
           }
+        },
+        {
+          "id": "golden_key",
+          "name": "Golden key",
+          "category": "key",
+          "description": "The notches on this golden key are tiny and intricate. Perhaps it will open a locked chest?",
+          "spriteIndex": 56,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 7,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            }
+          }
         }
       ],
       "encounters": [
@@ -7270,14 +7486,14 @@
         },
         {
           "mob": "skeleton",
-          "quantity": 4
+          "quantity": 5
         },
         {
           "mob": "statue",
           "quantity": 1,
           "rewards": [
             {
-              "item": "assassins_blade",
+              "item": "katana",
               "category": "weapon",
               "cursed": false,
               "effect": "Blazing",
@@ -7287,7 +7503,7 @@
         },
         {
           "mob": "thief",
-          "quantity": 2
+          "quantity": 1
         }
       ],
       "branches": []
@@ -7323,7 +7539,7 @@
           "source": "chest",
           "accessibility": {
             "type": "choice",
-            "group": 1,
+            "group": 2,
             "option": 1
           },
           "matched": false,
@@ -7339,6 +7555,41 @@
             "level": {
               "min": 0,
               "max": 0
+            }
+          }
+        },
+        {
+          "id": "scroll_of_remove_curse",
+          "name": "Scroll of remove curse",
+          "category": "scroll",
+          "description": "The incantation on this scroll will instantly strip any curses from a single weapon, ring, wand, armor, or artifact.",
+          "spriteIndex": 310,
+          "icon": [
+            16,
+            16,
+            7,
+            7
+          ],
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 8,
+          "source": "heap",
+          "accessibility": {
+            "type": "choice",
+            "group": 2,
+            "option": 0
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
             }
           }
         },
@@ -7362,7 +7613,7 @@
           "source": "heap",
           "accessibility": {
             "type": "choice",
-            "group": 1,
+            "group": 2,
             "option": 0
           },
           "matched": false,
@@ -7397,7 +7648,7 @@
           "source": "heap",
           "accessibility": {
             "type": "choice",
-            "group": 1,
+            "group": 2,
             "option": 0
           },
           "matched": false,
@@ -7424,62 +7675,6 @@
             4,
             7
           ],
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 8,
-          "source": "heap",
-          "accessibility": {
-            "type": "choice",
-            "group": 1,
-            "option": 0
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
-          "id": "gold",
-          "name": "Gold",
-          "category": "gold",
-          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
-          "spriteIndex": 18,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 8,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 170,
-              "max": 170
-            }
-          }
-        },
-        {
-          "id": "stone_of_fear",
-          "name": "Stone of fear",
-          "category": "stone",
-          "description": "When this stone is thrown onto a character they will be overwhelmed with terror, and will turn and flee. Attacking a fleeing character will shorten the effect.",
-          "spriteIndex": 338,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -7535,23 +7730,17 @@
           }
         },
         {
-          "id": "potion_of_frost",
-          "name": "Potion of frost",
-          "category": "potion",
-          "description": "The chemical contained in this potion will evaporate into a freezing cloud upon exposure to open air.",
-          "spriteIndex": 361,
-          "icon": [
-            24,
-            40,
-            7,
-            7
-          ],
+          "id": "icecap_seed",
+          "name": "Seed of icecap",
+          "category": "seed",
+          "description": "Throw this seed to the place where you want to grow a plant.\n\nUpon being touched, an icecap lets out a puff of freezing pollen. The freezing effect is much stronger if the environment is wet.",
+          "spriteIndex": 388,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
           "secret": false,
           "depth": 8,
-          "source": "heap",
+          "source": "chest",
           "accessibility": {
             "type": "independent"
           },
@@ -7734,11 +7923,11 @@
       ],
       "items": [
         {
-          "id": "wand_transfusion",
-          "name": "Wand of transfusion",
+          "id": "wand_blast_wave",
+          "name": "Wand of blast wave",
           "category": "wand",
-          "description": "A fairly plainly shaped wand, it stands out due to its magenta hue and pitch black gem at the tip.",
-          "spriteIndex": 220,
+          "description": "This wand is made of a sort of marbled stone, with gold trim and a round black gem at the tip. It feels very weighty in your hand.",
+          "spriteIndex": 216,
           "upgrade": 3,
           "effect": null,
           "cursed": false,
@@ -7747,7 +7936,7 @@
           "source": "wandmaker_reward",
           "accessibility": {
             "type": "choice",
-            "group": 2,
+            "group": 3,
             "option": 0
           },
           "matched": false,
@@ -7779,11 +7968,11 @@
           }
         },
         {
-          "id": "wand_frost",
-          "name": "Wand of frost",
+          "id": "wand_transfusion",
+          "name": "Wand of transfusion",
           "category": "wand",
-          "description": "This wand seems to be made out of some kind of magical ice. It grows brighter towards its rounded tip. It feels very cold when held, but somehow your hand stays warm.",
-          "spriteIndex": 210,
+          "description": "A fairly plainly shaped wand, it stands out due to its magenta hue and pitch black gem at the tip.",
+          "spriteIndex": 220,
           "upgrade": 3,
           "effect": null,
           "cursed": false,
@@ -7792,7 +7981,7 @@
           "source": "wandmaker_reward",
           "accessibility": {
             "type": "choice",
-            "group": 2,
+            "group": 3,
             "option": 1
           },
           "matched": false,
@@ -7820,6 +8009,44 @@
             "level": {
               "min": 3,
               "max": 3
+            }
+          }
+        },
+        {
+          "id": "leather_armor",
+          "name": "Leather armor",
+          "category": "armor",
+          "description": "Armor made from tanned monster hide. Not as light as cloth armor but provides better protection.",
+          "spriteIndex": 177,
+          "upgrade": 0,
+          "effect": {
+            "name": "Stench",
+            "kind": "curse"
+          },
+          "cursed": true,
+          "secret": false,
+          "depth": 9,
+          "source": "chest",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            },
+            "tier": {
+              "min": 2,
+              "max": 2
+            },
+            "level": {
+              "min": 0,
+              "max": 0
             }
           }
         },
@@ -7884,15 +8111,15 @@
           }
         },
         {
-          "id": "potion_of_purity",
-          "name": "Potion of purity",
+          "id": "potion_of_levitation",
+          "name": "Potion of levitation",
           "category": "potion",
-          "description": "This magical reagent will quickly neutralize all harmful area-bound effects in a large area. Drinking it will give you temporary immunity to such effects.",
-          "spriteIndex": 355,
+          "description": "Drinking this curious liquid will cause you to hover in the air, able to drift effortlessly over traps and pits. Throwing this potion will create a cloud of unrefined gas, disorienting anything caught in it.",
+          "spriteIndex": 362,
           "icon": [
-            80,
+            64,
             40,
-            5,
+            6,
             7
           ],
           "upgrade": 0,
@@ -7901,39 +8128,6 @@
           "secret": false,
           "depth": 9,
           "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
-          "id": "potion_of_liquid_flame",
-          "name": "Potion of liquid flame",
-          "category": "potion",
-          "description": "This flask contains an unstable compound which will burst violently into flame upon exposure to open air.",
-          "spriteIndex": 359,
-          "icon": [
-            32,
-            40,
-            5,
-            7
-          ],
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 9,
-          "source": "chest",
           "accessibility": {
             "type": "independent"
           },
@@ -7960,6 +8154,33 @@
           "cursed": false,
           "secret": false,
           "depth": 9,
+          "source": "chest",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 181,
+              "max": 181
+            }
+          }
+        },
+        {
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 9,
           "source": "heap",
           "accessibility": {
             "type": "independent"
@@ -7971,41 +8192,8 @@
           "conditions": [],
           "ranges": {
             "quantity": {
-              "min": 130,
-              "max": 130
-            }
-          }
-        },
-        {
-          "id": "potion_of_mind_vision",
-          "name": "Potion of mind vision",
-          "category": "potion",
-          "description": "After drinking this, your mind will become attuned to the psychic signature of distant creatures, enabling you to sense biological presences through walls. Also this potion will permit you to see through nearby walls and doors.",
-          "spriteIndex": 356,
-          "icon": [
-            16,
-            40,
-            7,
-            5
-          ],
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 9,
-          "source": "skeleton",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
+              "min": 162,
+              "max": 162
             }
           }
         },
@@ -8175,7 +8363,7 @@
       "encounters": [
         {
           "mob": "dm100",
-          "quantity": 3
+          "quantity": 2
         },
         {
           "mob": "guard",
@@ -8187,7 +8375,7 @@
         },
         {
           "mob": "skeleton",
-          "quantity": 1
+          "quantity": 2
         },
         {
           "mob": "thief",
@@ -8291,11 +8479,11 @@
           }
         },
         {
-          "id": "scimitar",
-          "name": "Scimitar",
+          "id": "sai",
+          "name": "Sai",
           "category": "weapon",
-          "description": "A thick curved blade. Its shape allows for faster, yet less powerful attacks.",
-          "spriteIndex": 114,
+          "description": "Two thin blades meant to be wielded in one hand each. Excellent for tearing down enemies with a flurry of cuts.",
+          "spriteIndex": 116,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -8396,11 +8584,42 @@
           }
         },
         {
-          "id": "mail_armor",
-          "name": "Mail armor",
-          "category": "armor",
-          "description": "Interlocking metal links make for a tough but flexible suit of armor.",
-          "spriteIndex": 178,
+          "id": "wand_frost",
+          "name": "Wand of frost",
+          "category": "wand",
+          "description": "This wand seems to be made out of some kind of magical ice. It grows brighter towards its rounded tip. It feels very cold when held, but somehow your hand stays warm.",
+          "spriteIndex": 210,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": true,
+          "secret": false,
+          "depth": 11,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            },
+            "level": {
+              "min": 0,
+              "max": 0
+            }
+          }
+        },
+        {
+          "id": "mace",
+          "name": "Mace",
+          "category": "weapon",
+          "description": "The large iron head of this weapon inflicts substantial damage.",
+          "spriteIndex": 113,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -8916,15 +9135,15 @@
           }
         },
         {
-          "id": "potion_of_levitation",
-          "name": "Potion of levitation",
+          "id": "potion_of_invisibility",
+          "name": "Potion of invisibility",
           "category": "potion",
-          "description": "Drinking this curious liquid will cause you to hover in the air, able to drift effortlessly over traps and pits. Throwing this potion will create a cloud of unrefined gas, disorienting anything caught in it.",
-          "spriteIndex": 362,
+          "description": "Drinking this potion will render you temporarily invisible. While invisible, enemies will be unable to see you. Physical attacks and magical effects (such as scrolls and wands) will immediately cancel invisibility.",
+          "spriteIndex": 354,
           "icon": [
-            64,
+            56,
             40,
-            6,
+            5,
             7
           ],
           "upgrade": 0,
@@ -8968,7 +9187,7 @@
           "source": "heap",
           "accessibility": {
             "type": "scenarios",
-            "group": 7,
+            "group": 8,
             "mask": "0x3ce"
           },
           "matched": false,
@@ -9003,7 +9222,7 @@
           "source": "heap",
           "accessibility": {
             "type": "scenarios",
-            "group": 7,
+            "group": 8,
             "mask": "0x27d"
           },
           "matched": false,
@@ -9019,16 +9238,16 @@
           }
         },
         {
-          "id": "potion_of_invisibility",
-          "name": "Potion of invisibility",
+          "id": "potion_of_mind_vision",
+          "name": "Potion of mind vision",
           "category": "potion",
-          "description": "Drinking this potion will render you temporarily invisible. While invisible, enemies will be unable to see you. Physical attacks and magical effects (such as scrolls and wands) will immediately cancel invisibility.",
-          "spriteIndex": 354,
+          "description": "After drinking this, your mind will become attuned to the psychic signature of distant creatures, enabling you to sense biological presences through walls. Also this potion will permit you to see through nearby walls and doors.",
+          "spriteIndex": 356,
           "icon": [
-            56,
+            16,
             40,
-            5,
-            7
+            7,
+            5
           ],
           "upgrade": 0,
           "effect": null,
@@ -9038,7 +9257,7 @@
           "source": "heap",
           "accessibility": {
             "type": "scenarios",
-            "group": 7,
+            "group": 8,
             "mask": "0x12b"
           },
           "matched": false,
@@ -9073,7 +9292,7 @@
           "source": "heap",
           "accessibility": {
             "type": "scenarios",
-            "group": 7,
+            "group": 8,
             "mask": "0x97"
           },
           "matched": false,
@@ -9108,7 +9327,7 @@
           "source": "heap",
           "accessibility": {
             "type": "scenarios",
-            "group": 7,
+            "group": 8,
             "mask": "0x380"
           },
           "matched": false,
@@ -9143,7 +9362,7 @@
           "source": "heap",
           "accessibility": {
             "type": "scenarios",
-            "group": 7,
+            "group": 8,
             "mask": "0x70"
           },
           "matched": false,
@@ -9186,16 +9405,16 @@
           }
         },
         {
-          "id": "potion_of_mind_vision",
-          "name": "Potion of mind vision",
-          "category": "potion",
-          "description": "After drinking this, your mind will become attuned to the psychic signature of distant creatures, enabling you to sense biological presences through walls. Also this potion will permit you to see through nearby walls and doors.",
-          "spriteIndex": 356,
+          "id": "scroll_of_teleportation",
+          "name": "Scroll of teleportation",
+          "category": "scroll",
+          "description": "The spell on this parchment instantly transports the reader to a different location on the dungeon level. The scroll prioritizes areas the reader hasn't been to before, though it is not able to teleport past locked doors or barricades. It can, however, reveal hidden doors that lead to new areas.",
+          "spriteIndex": 315,
           "icon": [
-            16,
             40,
+            16,
             7,
-            5
+            7
           ],
           "upgrade": 0,
           "effect": null,
@@ -9429,101 +9648,8 @@
           "conditions": [],
           "ranges": {
             "quantity": {
-              "min": 183,
-              "max": 183
-            }
-          }
-        },
-        {
-          "id": "scroll_of_teleportation",
-          "name": "Scroll of teleportation",
-          "category": "scroll",
-          "description": "The spell on this parchment instantly transports the reader to a different location on the dungeon level. The scroll prioritizes areas the reader hasn't been to before, though it is not able to teleport past locked doors or barricades. It can, however, reveal hidden doors that lead to new areas.",
-          "spriteIndex": 315,
-          "icon": [
-            40,
-            16,
-            7,
-            7
-          ],
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 11,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
-          "id": "potion_of_purity",
-          "name": "Potion of purity",
-          "category": "potion",
-          "description": "This magical reagent will quickly neutralize all harmful area-bound effects in a large area. Drinking it will give you temporary immunity to such effects.",
-          "spriteIndex": 355,
-          "icon": [
-            80,
-            40,
-            5,
-            7
-          ],
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 11,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
-          "id": "gold",
-          "name": "Gold",
-          "category": "gold",
-          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
-          "spriteIndex": 18,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 11,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 252,
-              "max": 252
+              "min": 211,
+              "max": 211
             }
           }
         },
@@ -9836,11 +9962,11 @@
           }
         },
         {
-          "id": "sword",
-          "name": "Sword",
+          "id": "round_shield",
+          "name": "Round shield",
           "category": "weapon",
-          "description": "A nicely balanced sword. Not too large, but still notably longer than a shortsword.",
-          "spriteIndex": 112,
+          "description": "This large shield effectively blocks attacks and makes a decent weapon in a pinch.",
+          "spriteIndex": 115,
           "upgrade": 1,
           "effect": null,
           "cursed": false,
@@ -9871,46 +9997,11 @@
           }
         },
         {
-          "id": "sai",
-          "name": "Sai",
+          "id": "javelin",
+          "name": "Javelin",
           "category": "weapon",
-          "description": "Two thin blades meant to be wielded in one hand each. Excellent for tearing down enemies with a flurry of cuts.",
-          "spriteIndex": 116,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 12,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            },
-            "tier": {
-              "min": 3,
-              "max": 3
-            },
-            "level": {
-              "min": 0,
-              "max": 0
-            }
-          }
-        },
-        {
-          "id": "tomahawk",
-          "name": "Tomahawk",
-          "category": "weapon",
-          "description": "These throwing axes have a serrated edge that tears as they stick to an enemy.",
-          "spriteIndex": 155,
+          "description": "These larger throwing spears are weighted to keep the spike at their tip foremost as they sail through the air.",
+          "spriteIndex": 154,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -9933,41 +10024,6 @@
             "tier": {
               "min": 4,
               "max": 4
-            },
-            "level": {
-              "min": 0,
-              "max": 0
-            }
-          }
-        },
-        {
-          "id": "mace",
-          "name": "Mace",
-          "category": "weapon",
-          "description": "The large iron head of this weapon inflicts substantial damage.",
-          "spriteIndex": 113,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 12,
-          "source": "chest",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            },
-            "tier": {
-              "min": 3,
-              "max": 3
             },
             "level": {
               "min": 0,
@@ -10138,16 +10194,43 @@
           }
         },
         {
-          "id": "potion_of_mind_vision",
-          "name": "Potion of mind vision",
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 12,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 176,
+              "max": 176
+            }
+          }
+        },
+        {
+          "id": "potion_of_purity",
+          "name": "Potion of purity",
           "category": "potion",
-          "description": "After drinking this, your mind will become attuned to the psychic signature of distant creatures, enabling you to sense biological presences through walls. Also this potion will permit you to see through nearby walls and doors.",
-          "spriteIndex": 356,
+          "description": "This magical reagent will quickly neutralize all harmful area-bound effects in a large area. Drinking it will give you temporary immunity to such effects.",
+          "spriteIndex": 355,
           "icon": [
-            16,
+            80,
             40,
-            7,
-            5
+            5,
+            7
           ],
           "upgrade": 0,
           "effect": null,
@@ -10504,6 +10587,37 @@
           }
         },
         {
+          "id": "unstable_spellbook",
+          "name": "Unstable Spellbook",
+          "category": "artifact",
+          "description": "This Tome is in surprising good condition given its age. It fizzes and crackles as you move the pages, surging with unstable energy. If you read from this book, there's no telling what spell you might cast.",
+          "spriteIndex": 246,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 13,
+          "source": "tomb",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            },
+            "level": {
+              "min": 0,
+              "max": 0
+            }
+          }
+        },
+        {
           "id": "battle_axe",
           "name": "Battle axe",
           "category": "weapon",
@@ -10517,7 +10631,7 @@
           "source": "blacksmith_reward",
           "accessibility": {
             "type": "choice",
-            "group": 3,
+            "group": 4,
             "option": 0
           },
           "matched": false,
@@ -10567,7 +10681,7 @@
           "source": "blacksmith_reward",
           "accessibility": {
             "type": "choice",
-            "group": 3,
+            "group": 4,
             "option": 1
           },
           "matched": false,
@@ -10617,7 +10731,7 @@
           "source": "blacksmith_reward",
           "accessibility": {
             "type": "choice",
-            "group": 3,
+            "group": 4,
             "option": 2
           },
           "matched": false,
@@ -10663,7 +10777,7 @@
           "source": "blacksmith_reward",
           "accessibility": {
             "type": "choice",
-            "group": 3,
+            "group": 4,
             "option": 3
           },
           "matched": false,
@@ -10793,125 +10907,71 @@
           }
         },
         {
-          "id": "potion_of_healing",
-          "name": "Potion of healing",
-          "category": "potion",
-          "description": "This elixir will rapidly restore your health and instantly cure many ailments.",
-          "spriteIndex": 358,
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 13,
+          "source": "tomb",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 252,
+              "max": 252
+            }
+          }
+        },
+        {
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 13,
+          "source": "tomb",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 209,
+              "max": 209
+            }
+          }
+        },
+        {
+          "id": "scroll_of_upgrade",
+          "name": "Scroll of upgrade",
+          "category": "scroll",
+          "description": "This scroll will upgrade a single item or set of thrown weapons. Wands will increase in power and number of charges, weapons and armor will deal and block more damage, thrown weapon sets will be fully repaired and more durable, and the effects of rings will intensify.\n\nIt can even weaken or sometimes totally dispel curses, though it is not as potent as a scroll of remove curse. Unfortunately, the upgrading magic can also erase enchantments or glyphs on higher level gear.",
+          "spriteIndex": 304,
           "icon": [
-            8,
-            40,
-            6,
+            0,
+            16,
+            7,
             7
           ],
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 13,
-          "source": "tomb",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
-          "id": "gold",
-          "name": "Gold",
-          "category": "gold",
-          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
-          "spriteIndex": 18,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 13,
-          "source": "tomb",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 204,
-              "max": 204
-            }
-          }
-        },
-        {
-          "id": "gold",
-          "name": "Gold",
-          "category": "gold",
-          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
-          "spriteIndex": 18,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 13,
-          "source": "tomb",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 232,
-              "max": 232
-            }
-          }
-        },
-        {
-          "id": "honeypot",
-          "name": "Honeypot",
-          "category": "other",
-          "description": "This large honeypot is only really lined with honey, instead it houses a giant bee! These sorts of massive bees usually stay in their hives, perhaps the pot is some sort of specialized trapper's cage? The bee seems pretty content inside the pot with its honey, and buzzes at you warily when you look at it.",
-          "spriteIndex": 53,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 13,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
-          "id": "ration",
-          "name": "Ration of food",
-          "category": "food",
-          "description": "Nothing fancy here: dried meat, some biscuits - things like that.",
-          "spriteIndex": 437,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -10961,11 +11021,38 @@
           }
         },
         {
-          "id": "stone_of_aggression",
-          "name": "Stone of aggression",
-          "category": "stone",
-          "description": "When this stone is thrown at an ally or enemy, all nearby enemies will prefer to attack that character for a short time.\n\nBoss enemies cannot be targeted by this effect directly, but it does work on their minions.",
-          "spriteIndex": 336,
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 13,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 174,
+              "max": 174
+            }
+          }
+        },
+        {
+          "id": "ration",
+          "name": "Ration of food",
+          "category": "food",
+          "description": "Nothing fancy here: dried meat, some biscuits - things like that.",
+          "spriteIndex": 437,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -10988,56 +11075,23 @@
           }
         },
         {
-          "id": "scroll_of_rage",
-          "name": "Scroll of rage",
-          "category": "scroll",
-          "description": "When read aloud, this scroll will unleash a great roar that draws all enemies to the reader, and enrages nearby ones.",
-          "spriteIndex": 307,
-          "icon": [
-            64,
-            16,
-            6,
-            6
-          ],
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 13,
-          "source": "skeleton",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
-          "id": "potion_of_haste",
-          "name": "Potion of haste",
+          "id": "potion_of_mind_vision",
+          "name": "Potion of mind vision",
           "category": "potion",
-          "description": "Drinking this oddly sweet liquid will imbue you with tremendous energy for a short time, allowing you to run at high speeds.",
-          "spriteIndex": 363,
+          "description": "After drinking this, your mind will become attuned to the psychic signature of distant creatures, enabling you to sense biological presences through walls. Also this potion will permit you to see through nearby walls and doors.",
+          "spriteIndex": 356,
           "icon": [
-            48,
+            16,
             40,
-            6,
-            6
+            7,
+            5
           ],
           "upgrade": 0,
           "effect": null,
           "cursed": false,
           "secret": false,
           "depth": 13,
-          "source": "chest",
+          "source": "heap",
           "accessibility": {
             "type": "independent"
           },
@@ -11075,17 +11129,23 @@
           "conditions": [],
           "ranges": {
             "quantity": {
-              "min": 162,
-              "max": 162
+              "min": 274,
+              "max": 274
             }
           }
         },
         {
-          "id": "ration",
-          "name": "Ration of food",
-          "category": "food",
-          "description": "Nothing fancy here: dried meat, some biscuits - things like that.",
-          "spriteIndex": 437,
+          "id": "scroll_of_rage",
+          "name": "Scroll of rage",
+          "category": "scroll",
+          "description": "When read aloud, this scroll will unleash a great roar that draws all enemies to the reader, and enrages nearby ones.",
+          "spriteIndex": 307,
+          "icon": [
+            64,
+            16,
+            6,
+            6
+          ],
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -11108,17 +11168,11 @@
           }
         },
         {
-          "id": "scroll_of_upgrade",
-          "name": "Scroll of upgrade",
-          "category": "scroll",
-          "description": "This scroll will upgrade a single item or set of thrown weapons. Wands will increase in power and number of charges, weapons and armor will deal and block more damage, thrown weapon sets will be fully repaired and more durable, and the effects of rings will intensify.\n\nIt can even weaken or sometimes totally dispel curses, though it is not as potent as a scroll of remove curse. Unfortunately, the upgrading magic can also erase enchantments or glyphs on higher level gear.",
-          "spriteIndex": 304,
-          "icon": [
-            0,
-            16,
-            7,
-            7
-          ],
+          "id": "ration",
+          "name": "Ration of food",
+          "category": "food",
+          "description": "Nothing fancy here: dried meat, some biscuits - things like that.",
+          "spriteIndex": 437,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -11180,20 +11234,20 @@
           "quantity": 1
         },
         {
+          "mob": "blue_shaman",
+          "quantity": 2
+        },
+        {
           "mob": "brute",
-          "quantity": 1
+          "quantity": 2
         },
         {
           "mob": "dm200",
           "quantity": 1
         },
         {
-          "mob": "red_shaman",
-          "quantity": 2
-        },
-        {
           "mob": "spinner",
-          "quantity": 2
+          "quantity": 1
         }
       ],
       "branches": [
@@ -11258,37 +11312,6 @@
             "tier": {
               "min": 3,
               "max": 3
-            },
-            "level": {
-              "min": 0,
-              "max": 0
-            }
-          }
-        },
-        {
-          "id": "unstable_spellbook",
-          "name": "Unstable Spellbook",
-          "category": "artifact",
-          "description": "This Tome is in surprising good condition given its age. It fizzes and crackles as you move the pages, surging with unstable energy. If you read from this book, there's no telling what spell you might cast.",
-          "spriteIndex": 246,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": true,
-          "secret": false,
-          "depth": 14,
-          "source": "chest",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
             },
             "level": {
               "min": 0,
@@ -11432,17 +11455,23 @@
           "conditions": [],
           "ranges": {
             "quantity": {
-              "min": 254,
-              "max": 254
+              "min": 232,
+              "max": 232
             }
           }
         },
         {
-          "id": "gold",
-          "name": "Gold",
-          "category": "gold",
-          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
-          "spriteIndex": 18,
+          "id": "scroll_of_terror",
+          "name": "Scroll of terror",
+          "category": "scroll",
+          "description": "When read, this scroll will emit a flash of red light that will overwhelm all enemies in your field of view with terror, and they will turn and flee. Attacking a fleeing enemy will shorten the effect.",
+          "spriteIndex": 314,
+          "icon": [
+            80,
+            16,
+            5,
+            7
+          ],
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -11459,8 +11488,8 @@
           "conditions": [],
           "ranges": {
             "quantity": {
-              "min": 222,
-              "max": 222
+              "min": 1,
+              "max": 1
             }
           }
         },
@@ -11641,11 +11670,11 @@
         },
         {
           "mob": "red_shaman",
-          "quantity": 1
+          "quantity": 2
         },
         {
           "mob": "spinner",
-          "quantity": 3
+          "quantity": 2
         }
       ],
       "branches": []
@@ -11754,11 +11783,11 @@
           }
         },
         {
-          "id": "katana",
-          "name": "Katana",
+          "id": "assassins_blade",
+          "name": "Assassin's blade",
           "category": "weapon",
-          "description": "A slender sword with a large metal guard above the handle.",
-          "spriteIndex": 126,
+          "description": "A small wavy blade made of obsidian, difficult to use despite being lightweight, but deadly if it finds the right mark.",
+          "spriteIndex": 124,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -11859,11 +11888,11 @@
           }
         },
         {
-          "id": "wand_magic_missile",
-          "name": "Wand of magic missile",
-          "category": "wand",
-          "description": "This fairly plain wand launches missiles of pure magical energy. While the wand itself lacks any special effects, it has more available charges and can briefly empower other wands when upgraded.",
-          "spriteIndex": 208,
+          "id": "throwing_hammer",
+          "name": "Throwing hammer",
+          "category": "weapon",
+          "description": "These hefty hammers are designed to be thrown at an enemy. Their smooth all-metal construction means they are quite durable.",
+          "spriteIndex": 158,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -11880,8 +11909,12 @@
           "conditions": [],
           "ranges": {
             "quantity": {
-              "min": 1,
-              "max": 1
+              "min": 3,
+              "max": 3
+            },
+            "tier": {
+              "min": 5,
+              "max": 5
             },
             "level": {
               "min": 0,
@@ -12456,15 +12489,15 @@
           }
         },
         {
-          "id": "potion_of_frost",
-          "name": "Potion of frost",
+          "id": "potion_of_healing",
+          "name": "Potion of healing",
           "category": "potion",
-          "description": "The chemical contained in this potion will evaporate into a freezing cloud upon exposure to open air.",
-          "spriteIndex": 361,
+          "description": "This elixir will rapidly restore your health and instantly cure many ailments.",
+          "spriteIndex": 358,
           "icon": [
-            24,
+            8,
             40,
-            7,
+            6,
             7
           ],
           "upgrade": 0,
@@ -12472,7 +12505,7 @@
           "cursed": false,
           "secret": false,
           "depth": 16,
-          "source": "heap",
+          "source": "chest",
           "accessibility": {
             "type": "independent"
           },
@@ -12499,7 +12532,7 @@
           "cursed": false,
           "secret": false,
           "depth": 16,
-          "source": "heap",
+          "source": "chest",
           "accessibility": {
             "type": "independent"
           },
@@ -12510,29 +12543,23 @@
           "conditions": [],
           "ranges": {
             "quantity": {
-              "min": 337,
-              "max": 337
+              "min": 250,
+              "max": 250
             }
           }
         },
         {
-          "id": "scroll_of_terror",
-          "name": "Scroll of terror",
-          "category": "scroll",
-          "description": "When read, this scroll will emit a flash of red light that will overwhelm all enemies in your field of view with terror, and they will turn and flee. Attacking a fleeing enemy will shorten the effect.",
-          "spriteIndex": 314,
-          "icon": [
-            80,
-            16,
-            5,
-            7
-          ],
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
           "secret": false,
           "depth": 16,
-          "source": "heap",
+          "source": "chest",
           "accessibility": {
             "type": "independent"
           },
@@ -12543,8 +12570,8 @@
           "conditions": [],
           "ranges": {
             "quantity": {
-              "min": 1,
-              "max": 1
+              "min": 355,
+              "max": 355
             }
           }
         },
@@ -12726,7 +12753,7 @@
       "encounters": [
         {
           "mob": "fire_elemental",
-          "quantity": 2
+          "quantity": 1
         },
         {
           "mob": "ghoul",
@@ -12734,7 +12761,7 @@
         },
         {
           "mob": "warlock",
-          "quantity": 1
+          "quantity": 2
         }
       ],
       "branches": []
@@ -12765,41 +12792,6 @@
         }
       ],
       "items": [
-        {
-          "id": "throwing_hammer",
-          "name": "Throwing hammer",
-          "category": "weapon",
-          "description": "These hefty hammers are designed to be thrown at an enemy. Their smooth all-metal construction means they are quite durable.",
-          "spriteIndex": 158,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 17,
-          "source": "mimic",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 3,
-              "max": 3
-            },
-            "tier": {
-              "min": 5,
-              "max": 5
-            },
-            "level": {
-              "min": 0,
-              "max": 0
-            }
-          }
-        },
         {
           "id": "energy_crystal",
           "name": "Energy crystal",
@@ -13018,6 +13010,39 @@
           }
         },
         {
+          "id": "potion_of_haste",
+          "name": "Potion of haste",
+          "category": "potion",
+          "description": "Drinking this oddly sweet liquid will imbue you with tremendous energy for a short time, allowing you to run at high speeds.",
+          "spriteIndex": 363,
+          "icon": [
+            48,
+            40,
+            6,
+            6
+          ],
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 17,
+          "source": "chest",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
           "id": "gold",
           "name": "Gold",
           "category": "gold",
@@ -13039,8 +13064,8 @@
           "conditions": [],
           "ranges": {
             "quantity": {
-              "min": 284,
-              "max": 284
+              "min": 279,
+              "max": 279
             }
           }
         },
@@ -13078,6 +13103,33 @@
           }
         },
         {
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 17,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 274,
+              "max": 274
+            }
+          }
+        },
+        {
           "id": "potion_of_liquid_flame",
           "name": "Potion of liquid flame",
           "category": "potion",
@@ -13109,60 +13161,16 @@
               "max": 1
             }
           }
-        },
-        {
-          "id": "earthroot_seed",
-          "name": "Seed of earthroot",
-          "category": "seed",
-          "description": "Throw this seed to the place where you want to grow a plant.\n\nWhen a creature touches an earthroot, its roots create a kind of immobile natural armor around it.",
-          "spriteIndex": 392,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 17,
-          "source": "mimic",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
         }
       ],
       "encounters": [
         {
           "mob": "frost_elemental",
-          "quantity": 1
+          "quantity": 2
         },
         {
           "mob": "ghoul",
           "quantity": 2
-        },
-        {
-          "mob": "mimic",
-          "quantity": 1,
-          "rewards": [
-            {
-              "item": "earthroot_seed",
-              "category": "seed",
-              "prediction": "generated_with_floor"
-            },
-            {
-              "item": "throwing_hammer",
-              "category": "weapon",
-              "cursed": false,
-              "prediction": "generated_with_floor"
-            }
-          ]
         },
         {
           "mob": "monk",
@@ -13170,7 +13178,7 @@
         },
         {
           "mob": "shock_elemental",
-          "quantity": 2
+          "quantity": 1
         },
         {
           "mob": "warlock",
@@ -13201,14 +13209,17 @@
       "appearances": [],
       "items": [
         {
-          "id": "ring_sharpshooting",
-          "name": "Ring of sharpshooting",
-          "category": "ring",
-          "description": "This ring enhances the wearer's precision and aim, which will make all projectile weapons more damaging and durable. A cursed ring will have the opposite effect.",
-          "spriteIndex": 233,
+          "id": "greatshield",
+          "name": "Greatshield",
+          "category": "weapon",
+          "description": "More like a mobile wall than a shield, this gigantic mass of metal aids defense, but doesn't leave much room for attacking.",
+          "spriteIndex": 132,
           "upgrade": 0,
-          "effect": null,
-          "cursed": false,
+          "effect": {
+            "name": "Wondrous",
+            "kind": "curse"
+          },
+          "cursed": true,
           "secret": false,
           "depth": 18,
           "source": "skeleton",
@@ -13225,6 +13236,10 @@
               "min": 1,
               "max": 1
             },
+            "tier": {
+              "min": 5,
+              "max": 5
+            },
             "level": {
               "min": 0,
               "max": 0
@@ -13237,7 +13252,7 @@
           "category": "armor",
           "description": "Enormous plates of metal are joined together into a suit that provides unmatched protection to any adventurer strong enough to bear its staggering weight.",
           "spriteIndex": 180,
-          "upgrade": 0,
+          "upgrade": 1,
           "effect": null,
           "cursed": false,
           "secret": false,
@@ -13261,41 +13276,6 @@
               "max": 5
             },
             "level": {
-              "min": 0,
-              "max": 0
-            }
-          }
-        },
-        {
-          "id": "trident",
-          "name": "Trident",
-          "category": "weapon",
-          "description": "Massive throwing spears with three deadly prongs on the end. They are powerful, but quite heavy.",
-          "spriteIndex": 157,
-          "upgrade": 1,
-          "effect": null,
-          "cursed": false,
-          "secret": true,
-          "depth": 18,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 3,
-              "max": 3
-            },
-            "tier": {
-              "min": 5,
-              "max": 5
-            },
-            "level": {
               "min": 1,
               "max": 1
             }
@@ -13307,7 +13287,7 @@
           "category": "weapon",
           "description": "These larger throwing spears are weighted to keep the spike at their tip foremost as they sail through the air.",
           "spriteIndex": 154,
-          "upgrade": 1,
+          "upgrade": 0,
           "effect": {
             "name": "Sacrificial",
             "kind": "curse"
@@ -13334,8 +13314,78 @@
               "max": 4
             },
             "level": {
+              "min": 0,
+              "max": 0
+            }
+          }
+        },
+        {
+          "id": "javelin",
+          "name": "Javelin",
+          "category": "weapon",
+          "description": "These larger throwing spears are weighted to keep the spike at their tip foremost as they sail through the air.",
+          "spriteIndex": 154,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": true,
+          "depth": 18,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 3,
+              "max": 3
+            },
+            "tier": {
+              "min": 4,
+              "max": 4
+            },
+            "level": {
+              "min": 0,
+              "max": 0
+            }
+          }
+        },
+        {
+          "id": "plate_armor",
+          "name": "Plate armor",
+          "category": "armor",
+          "description": "Enormous plates of metal are joined together into a suit that provides unmatched protection to any adventurer strong enough to bear its staggering weight.",
+          "spriteIndex": 180,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 18,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
               "min": 1,
               "max": 1
+            },
+            "tier": {
+              "min": 5,
+              "max": 5
+            },
+            "level": {
+              "min": 0,
+              "max": 0
             }
           }
         },
@@ -13394,6 +13444,39 @@
           }
         },
         {
+          "id": "potion_of_frost",
+          "name": "Potion of frost",
+          "category": "potion",
+          "description": "The chemical contained in this potion will evaporate into a freezing cloud upon exposure to open air.",
+          "spriteIndex": 361,
+          "icon": [
+            24,
+            40,
+            7,
+            7
+          ],
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 18,
+          "source": "skeleton",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
           "id": "double_bomb",
           "name": "Two bombs",
           "category": "other",
@@ -13403,6 +13486,39 @@
           "effect": null,
           "cursed": false,
           "secret": true,
+          "depth": 18,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
+          "id": "potion_of_strength",
+          "name": "Potion of strength",
+          "category": "potion",
+          "description": "This powerful liquid will course through your muscles, permanently increasing your strength by one point.",
+          "spriteIndex": 352,
+          "icon": [
+            0,
+            40,
+            7,
+            7
+          ],
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
           "depth": 18,
           "source": "heap",
           "accessibility": {
@@ -13454,44 +13570,11 @@
           }
         },
         {
-          "id": "gold",
-          "name": "Gold",
-          "category": "gold",
-          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
-          "spriteIndex": 18,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 18,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 213,
-              "max": 213
-            }
-          }
-        },
-        {
-          "id": "potion_of_paralytic_gas",
-          "name": "Potion of paralytic gas",
-          "category": "potion",
-          "description": "Upon exposure to open air, the liquid in this flask will vaporize into a numbing yellow haze. Anyone who inhales the cloud will be paralyzed instantly, unable to move for some time after the cloud dissipates. This item can be thrown at distant enemies to catch them within the effect of the gas.",
-          "spriteIndex": 357,
-          "icon": [
-            72,
-            40,
-            7,
-            7
-          ],
+          "id": "firebloom_seed",
+          "name": "Seed of firebloom",
+          "category": "seed",
+          "description": "Throw this seed to the place where you want to grow a plant.\n\nWhen something touches a firebloom, it bursts into flames.",
+          "spriteIndex": 385,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -13514,137 +13597,11 @@
           }
         },
         {
-          "id": "gold",
-          "name": "Gold",
-          "category": "gold",
-          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
-          "spriteIndex": 18,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 18,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 238,
-              "max": 238
-            }
-          }
-        },
-        {
-          "id": "scroll_of_recharging",
-          "name": "Scroll of recharging",
-          "category": "scroll",
-          "description": "The raw magical power bound up in this parchment will charge up all the user's wands over time when released.",
-          "spriteIndex": 312,
-          "icon": [
-            32,
-            16,
-            7,
-            5
-          ],
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 18,
-          "source": "skeleton",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
-          "id": "scroll_of_identify",
-          "name": "Scroll of identify",
-          "category": "scroll",
-          "description": "This scroll permanently reveals all of the secrets of a single item.",
-          "spriteIndex": 306,
-          "icon": [
-            8,
-            16,
-            4,
-            7
-          ],
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 18,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
           "id": "pasty",
           "name": "Pasty",
           "category": "food",
           "description": "An authentic Cornish pasty with a traditional filling of beef and potato. Delicious!",
           "spriteIndex": 438,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 18,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
-          "id": "potion_of_strength",
-          "name": "Potion of strength",
-          "category": "potion",
-          "description": "This powerful liquid will course through your muscles, permanently increasing your strength by one point.",
-          "spriteIndex": 352,
-          "icon": [
-            0,
-            40,
-            7,
-            7
-          ],
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -13762,7 +13719,7 @@
       ],
       "encounters": [
         {
-          "mob": "fire_elemental",
+          "mob": "frost_elemental",
           "quantity": 1
         },
         {
@@ -13775,7 +13732,7 @@
         },
         {
           "mob": "monk",
-          "quantity": 1
+          "quantity": 2
         },
         {
           "mob": "sentry",
@@ -13816,11 +13773,11 @@
       ],
       "items": [
         {
-          "id": "scale_armor",
-          "name": "Scale armor",
-          "category": "armor",
-          "description": "The metal scales sewn onto a leather vest create a flexible, yet protective armor.",
-          "spriteIndex": 179,
+          "id": "katana",
+          "name": "Katana",
+          "category": "weapon",
+          "description": "A slender sword with a large metal guard above the handle.",
+          "spriteIndex": 126,
           "upgrade": 2,
           "effect": null,
           "cursed": false,
@@ -13864,7 +13821,7 @@
           "source": "imp_reward",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 0
           },
           "matched": false,
@@ -13896,11 +13853,11 @@
           }
         },
         {
-          "id": "ring_haste",
-          "name": "Ring of haste",
+          "id": "ring_sharpshooting",
+          "name": "Ring of sharpshooting",
           "category": "ring",
-          "description": "This ring reduces the stress of movement on the wearer, allowing them to run at superhuman speeds. A cursed ring will instead weigh the wearer down.",
-          "spriteIndex": 231,
+          "description": "This ring enhances the wearer's precision and aim, which will make all projectile weapons more damaging and durable. A cursed ring will have the opposite effect.",
+          "spriteIndex": 233,
           "upgrade": 2,
           "effect": null,
           "cursed": false,
@@ -13909,7 +13866,7 @@
           "source": "imp_reward",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 1
           },
           "matched": false,
@@ -13941,11 +13898,11 @@
           }
         },
         {
-          "id": "greatshield",
-          "name": "Greatshield",
+          "id": "war_hammer",
+          "name": "War hammer",
           "category": "weapon",
-          "description": "More like a mobile wall than a shield, this gigantic mass of metal aids defense, but doesn't leave much room for attacking.",
-          "spriteIndex": 132,
+          "description": "Few creatures can withstand the crushing blow of this towering mass of lead and steel, but it takes great strength to use effectively.",
+          "spriteIndex": 129,
           "upgrade": 2,
           "effect": {
             "name": "Lucky",
@@ -13957,7 +13914,7 @@
           "source": "imp_reward",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 2
           },
           "matched": false,
@@ -14009,7 +13966,7 @@
           "source": "imp_reward",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 3
           },
           "matched": false,
@@ -14057,7 +14014,7 @@
           "source": "imp_reward",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 4
           },
           "matched": false,
@@ -14093,11 +14050,11 @@
           }
         },
         {
-          "id": "wand_corrosion",
-          "name": "Wand of corrosion",
+          "id": "wand_magic_missile",
+          "name": "Wand of magic missile",
           "category": "wand",
-          "description": "This wand has an ashen body which opens to a brilliant orange gem.",
-          "spriteIndex": 214,
+          "description": "This fairly plain wand launches missiles of pure magical energy. While the wand itself lacks any special effects, it has more available charges and can briefly empower other wands when upgraded.",
+          "spriteIndex": 208,
           "upgrade": 2,
           "effect": null,
           "cursed": false,
@@ -14106,7 +14063,7 @@
           "source": "imp_reward",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 5
           },
           "matched": false,
@@ -14151,7 +14108,7 @@
           "source": "vault_treasure",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 6
           },
           "matched": false,
@@ -14199,7 +14156,7 @@
           "source": "vault_treasure",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 7
           },
           "matched": false,
@@ -14248,7 +14205,7 @@
           "source": "vault_treasure",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 8
           },
           "matched": false,
@@ -14300,7 +14257,7 @@
           "source": "vault_treasure",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 9
           },
           "matched": false,
@@ -14349,7 +14306,7 @@
           "source": "vault_treasure",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 10
           },
           "matched": false,
@@ -14397,7 +14354,7 @@
           "source": "vault_treasure",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 11
           },
           "matched": false,
@@ -14446,7 +14403,7 @@
           "source": "vault_treasure",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 12
           },
           "matched": false,
@@ -14491,7 +14448,7 @@
           "source": "vault_treasure",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 13
           },
           "matched": false,
@@ -14536,7 +14493,7 @@
           "source": "vault_treasure",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 14
           },
           "matched": false,
@@ -14585,7 +14542,7 @@
           "source": "vault_treasure",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 15
           },
           "matched": false,
@@ -14634,7 +14591,7 @@
           "source": "vault_treasure",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 16
           },
           "matched": false,
@@ -14679,7 +14636,7 @@
           "source": "vault_treasure",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 17
           },
           "matched": false,
@@ -14731,7 +14688,7 @@
           "source": "vault_treasure",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 18
           },
           "matched": false,
@@ -14779,7 +14736,7 @@
           "source": "vault_treasure",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 19
           },
           "matched": false,
@@ -14828,7 +14785,7 @@
           "source": "vault_treasure",
           "accessibility": {
             "type": "choice",
-            "group": 4,
+            "group": 5,
             "option": 20
           },
           "matched": false,
@@ -14864,44 +14821,6 @@
           }
         },
         {
-          "id": "throwing_hammer",
-          "name": "Throwing hammer",
-          "category": "weapon",
-          "description": "These hefty hammers are designed to be thrown at an enemy. Their smooth all-metal construction means they are quite durable.",
-          "spriteIndex": 158,
-          "upgrade": 0,
-          "effect": {
-            "name": "Friendly",
-            "kind": "curse"
-          },
-          "cursed": true,
-          "secret": false,
-          "depth": 19,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 3,
-              "max": 3
-            },
-            "tier": {
-              "min": 5,
-              "max": 5
-            },
-            "level": {
-              "min": 0,
-              "max": 0
-            }
-          }
-        },
-        {
           "id": "energy_crystal",
           "name": "Energy crystal",
           "category": "other",
@@ -14929,15 +14848,15 @@
           }
         },
         {
-          "id": "potion_of_liquid_flame",
-          "name": "Potion of liquid flame",
+          "id": "potion_of_paralytic_gas",
+          "name": "Potion of paralytic gas",
           "category": "potion",
-          "description": "This flask contains an unstable compound which will burst violently into flame upon exposure to open air.",
-          "spriteIndex": 359,
+          "description": "Upon exposure to open air, the liquid in this flask will vaporize into a numbing yellow haze. Anyone who inhales the cloud will be paralyzed instantly, unable to move for some time after the cloud dissipates. This item can be thrown at distant enemies to catch them within the effect of the gas.",
+          "spriteIndex": 357,
           "icon": [
-            32,
+            72,
             40,
-            5,
+            7,
             7
           ],
           "upgrade": 0,
@@ -14962,15 +14881,15 @@
           }
         },
         {
-          "id": "potion_of_levitation",
-          "name": "Potion of levitation",
+          "id": "potion_of_liquid_flame",
+          "name": "Potion of liquid flame",
           "category": "potion",
-          "description": "Drinking this curious liquid will cause you to hover in the air, able to drift effortlessly over traps and pits. Throwing this potion will create a cloud of unrefined gas, disorienting anything caught in it.",
-          "spriteIndex": 362,
+          "description": "This flask contains an unstable compound which will burst violently into flame upon exposure to open air.",
+          "spriteIndex": 359,
           "icon": [
-            64,
+            32,
             40,
-            6,
+            5,
             7
           ],
           "upgrade": 0,
@@ -15061,6 +14980,39 @@
           }
         },
         {
+          "id": "potion_of_levitation",
+          "name": "Potion of levitation",
+          "category": "potion",
+          "description": "Drinking this curious liquid will cause you to hover in the air, able to drift effortlessly over traps and pits. Throwing this potion will create a cloud of unrefined gas, disorienting anything caught in it.",
+          "spriteIndex": 362,
+          "icon": [
+            64,
+            40,
+            6,
+            7
+          ],
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 19,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
           "id": "gold",
           "name": "Gold",
           "category": "gold",
@@ -15082,23 +15034,17 @@
           "conditions": [],
           "ranges": {
             "quantity": {
-              "min": 358,
-              "max": 358
+              "min": 291,
+              "max": 291
             }
           }
         },
         {
-          "id": "scroll_of_identify",
-          "name": "Scroll of identify",
-          "category": "scroll",
-          "description": "This scroll permanently reveals all of the secrets of a single item.",
-          "spriteIndex": 306,
-          "icon": [
-            8,
-            16,
-            4,
-            7
-          ],
+          "id": "stone_of_aggression",
+          "name": "Stone of aggression",
+          "category": "stone",
+          "description": "When this stone is thrown at an ally or enemy, all nearby enemies will prefer to attack that character for a short time.\n\nBoss enemies cannot be targeted by this effect directly, but it does work on their minions.",
+          "spriteIndex": 336,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -15200,12 +15146,82 @@
               "max": 1
             }
           }
+        },
+        {
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 19,
+          "source": "mimic",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 378,
+              "max": 378
+            }
+          }
+        },
+        {
+          "id": "gold",
+          "name": "Gold",
+          "category": "gold",
+          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
+          "spriteIndex": 18,
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 19,
+          "source": "mimic",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 417,
+              "max": 417
+            }
+          }
         }
       ],
       "encounters": [
         {
           "mob": "golem",
           "quantity": 3
+        },
+        {
+          "mob": "mimic",
+          "quantity": 1,
+          "rewards": [
+            {
+              "item": "gold",
+              "category": "gold",
+              "prediction": "generated_with_floor"
+            },
+            {
+              "item": "gold",
+              "category": "gold",
+              "prediction": "generated_with_floor"
+            }
+          ]
         },
         {
           "mob": "monk",
@@ -15316,11 +15332,11 @@
           }
         },
         {
-          "id": "war_hammer",
-          "name": "War hammer",
+          "id": "greataxe",
+          "name": "Greataxe",
           "category": "weapon",
-          "description": "Few creatures can withstand the crushing blow of this towering mass of lead and steel, but it takes great strength to use effectively.",
-          "spriteIndex": 129,
+          "description": "Meant to be wielded over the shoulder, this titanic axe is as powerful as it is heavy.",
+          "spriteIndex": 131,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -16058,11 +16074,11 @@
       "appearances": [],
       "items": [
         {
-          "id": "force_cube",
-          "name": "Force cube",
+          "id": "throwing_hammer",
+          "name": "Throwing hammer",
           "category": "weapon",
-          "description": "These oddly-shaped magical cubes are small enough to hold in your hand, but are incredibly heavy.",
-          "spriteIndex": 159,
+          "description": "These hefty hammers are designed to be thrown at an enemy. Their smooth all-metal construction means they are quite durable.",
+          "spriteIndex": 158,
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -16106,7 +16122,7 @@
           "source": "crystal_chest",
           "accessibility": {
             "type": "choice",
-            "group": 5,
+            "group": 6,
             "option": 0
           },
           "matched": false,
@@ -16126,11 +16142,11 @@
           }
         },
         {
-          "id": "wand_prismatic_light",
-          "name": "Wand of prismatic light",
+          "id": "wand_corrosion",
+          "name": "Wand of corrosion",
           "category": "wand",
-          "description": "This wand is made of a solid piece of translucent crystal, like a long chunk of smooth glass. Small bits of colorful light dance around the tip of the wand, eager to burst forth.",
-          "spriteIndex": 213,
+          "description": "This wand has an ashen body which opens to a brilliant orange gem.",
+          "spriteIndex": 214,
           "upgrade": 1,
           "effect": null,
           "cursed": true,
@@ -16139,8 +16155,39 @@
           "source": "crystal_chest",
           "accessibility": {
             "type": "choice",
-            "group": 5,
+            "group": 6,
             "option": 1
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            },
+            "level": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
+          "id": "wand_prismatic_light",
+          "name": "Wand of prismatic light",
+          "category": "wand",
+          "description": "This wand is made of a solid piece of translucent crystal, like a long chunk of smooth glass. Small bits of colorful light dance around the tip of the wand, eager to burst forth.",
+          "spriteIndex": 213,
+          "upgrade": 1,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 21,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
           },
           "matched": false,
           "resinDonor": false,
@@ -16273,23 +16320,23 @@
           }
         },
         {
-          "id": "potion_of_toxic_gas",
-          "name": "Potion of toxic gas",
-          "category": "potion",
-          "description": "Uncorking or shattering this pressurized glass will cause its contents to explode into a deadly cloud of toxic green gas. You might choose to fling this potion at distant enemies instead of uncorking it by hand.",
-          "spriteIndex": 353,
+          "id": "scroll_of_recharging",
+          "name": "Scroll of recharging",
+          "category": "scroll",
+          "description": "The raw magical power bound up in this parchment will charge up all the user's wands over time when released.",
+          "spriteIndex": 312,
           "icon": [
-            40,
-            40,
+            32,
+            16,
             7,
-            7
+            5
           ],
           "upgrade": 0,
           "effect": null,
           "cursed": false,
           "secret": false,
           "depth": 21,
-          "source": "chest",
+          "source": "skeleton",
           "accessibility": {
             "type": "independent"
           },
@@ -16306,42 +16353,15 @@
           }
         },
         {
-          "id": "gold",
-          "name": "Gold",
-          "category": "gold",
-          "description": "A pile of gold coins. Collect gold coins to spend them later in a shop.",
-          "spriteIndex": 18,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 21,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 316,
-              "max": 316
-            }
-          }
-        },
-        {
-          "id": "scroll_of_teleportation",
-          "name": "Scroll of teleportation",
+          "id": "scroll_of_identify",
+          "name": "Scroll of identify",
           "category": "scroll",
-          "description": "The spell on this parchment instantly transports the reader to a different location on the dungeon level. The scroll prioritizes areas the reader hasn't been to before, though it is not able to teleport past locked doors or barricades. It can, however, reveal hidden doors that lead to new areas.",
-          "spriteIndex": 315,
+          "description": "This scroll permanently reveals all of the secrets of a single item.",
+          "spriteIndex": 306,
           "icon": [
-            40,
+            8,
             16,
-            7,
+            4,
             7
           ],
           "upgrade": 0,
@@ -16481,11 +16501,11 @@
         },
         {
           "mob": "eye",
-          "quantity": 2
+          "quantity": 1
         },
         {
           "mob": "succubus",
-          "quantity": 2
+          "quantity": 3
         }
       ],
       "branches": []
@@ -16513,11 +16533,11 @@
       "appearances": [],
       "items": [
         {
-          "id": "greataxe",
-          "name": "Greataxe",
+          "id": "greatsword",
+          "name": "Greatsword",
           "category": "weapon",
-          "description": "Meant to be wielded over the shoulder, this titanic axe is as powerful as it is heavy.",
-          "spriteIndex": 131,
+          "description": "This towering blade inflicts heavy damage by investing its heft into every swing.",
+          "spriteIndex": 128,
           "upgrade": 1,
           "effect": null,
           "cursed": false,
@@ -16561,7 +16581,7 @@
           "source": "chest",
           "accessibility": {
             "type": "choice",
-            "group": 6,
+            "group": 7,
             "option": 1
           },
           "matched": false,
@@ -16619,50 +16639,15 @@
           }
         },
         {
-          "id": "force_cube",
-          "name": "Force cube",
-          "category": "weapon",
-          "description": "These oddly-shaped magical cubes are small enough to hold in your hand, but are incredibly heavy.",
-          "spriteIndex": 159,
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 22,
-          "source": "heap",
-          "accessibility": {
-            "type": "independent"
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 3,
-              "max": 3
-            },
-            "tier": {
-              "min": 5,
-              "max": 5
-            },
-            "level": {
-              "min": 0,
-              "max": 0
-            }
-          }
-        },
-        {
-          "id": "scroll_of_remove_curse",
-          "name": "Scroll of remove curse",
+          "id": "scroll_of_identify",
+          "name": "Scroll of identify",
           "category": "scroll",
-          "description": "The incantation on this scroll will instantly strip any curses from a single weapon, ring, wand, armor, or artifact.",
-          "spriteIndex": 310,
+          "description": "This scroll permanently reveals all of the secrets of a single item.",
+          "spriteIndex": 306,
           "icon": [
+            8,
             16,
-            16,
-            7,
+            4,
             7
           ],
           "upgrade": 0,
@@ -16673,77 +16658,7 @@
           "source": "heap",
           "accessibility": {
             "type": "choice",
-            "group": 6,
-            "option": 0
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
-          "id": "potion_of_frost",
-          "name": "Potion of frost",
-          "category": "potion",
-          "description": "The chemical contained in this potion will evaporate into a freezing cloud upon exposure to open air.",
-          "spriteIndex": 361,
-          "icon": [
-            24,
-            40,
-            7,
-            7
-          ],
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 22,
-          "source": "heap",
-          "accessibility": {
-            "type": "choice",
-            "group": 6,
-            "option": 0
-          },
-          "matched": false,
-          "resinDonor": false,
-          "excluded": false,
-          "prediction": "exact",
-          "conditions": [],
-          "ranges": {
-            "quantity": {
-              "min": 1,
-              "max": 1
-            }
-          }
-        },
-        {
-          "id": "scroll_of_magic_mapping",
-          "name": "Scroll of magic mapping",
-          "category": "scroll",
-          "description": "When this scroll is read, an image of crystal clarity will be etched into your memory, alerting you to the precise layout of the level and revealing all hidden secrets. The locations of items and creatures will remain unknown.",
-          "spriteIndex": 313,
-          "icon": [
-            56,
-            16,
-            7,
-            7
-          ],
-          "upgrade": 0,
-          "effect": null,
-          "cursed": false,
-          "secret": false,
-          "depth": 22,
-          "source": "heap",
-          "accessibility": {
-            "type": "choice",
-            "group": 6,
+            "group": 7,
             "option": 0
           },
           "matched": false,
@@ -16778,7 +16693,77 @@
           "source": "heap",
           "accessibility": {
             "type": "choice",
-            "group": 6,
+            "group": 7,
+            "option": 0
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
+          "id": "scroll_of_teleportation",
+          "name": "Scroll of teleportation",
+          "category": "scroll",
+          "description": "The spell on this parchment instantly transports the reader to a different location on the dungeon level. The scroll prioritizes areas the reader hasn't been to before, though it is not able to teleport past locked doors or barricades. It can, however, reveal hidden doors that lead to new areas.",
+          "spriteIndex": 315,
+          "icon": [
+            40,
+            16,
+            7,
+            7
+          ],
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 22,
+          "source": "heap",
+          "accessibility": {
+            "type": "choice",
+            "group": 7,
+            "option": 0
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
+          "id": "potion_of_frost",
+          "name": "Potion of frost",
+          "category": "potion",
+          "description": "The chemical contained in this potion will evaporate into a freezing cloud upon exposure to open air.",
+          "spriteIndex": 361,
+          "icon": [
+            24,
+            40,
+            7,
+            7
+          ],
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 22,
+          "source": "heap",
+          "accessibility": {
+            "type": "choice",
+            "group": 7,
             "option": 0
           },
           "matched": false,
@@ -16902,11 +16887,50 @@
           }
         },
         {
-          "id": "sungrass_seed",
-          "name": "Seed of sungrass",
-          "category": "seed",
-          "description": "Throw this seed to the place where you want to grow a plant.\n\nSungrass is renowned for its sap's slow but effective healing properties.",
-          "spriteIndex": 387,
+          "id": "potion_of_toxic_gas",
+          "name": "Potion of toxic gas",
+          "category": "potion",
+          "description": "Uncorking or shattering this pressurized glass will cause its contents to explode into a deadly cloud of toxic green gas. You might choose to fling this potion at distant enemies instead of uncorking it by hand.",
+          "spriteIndex": 353,
+          "icon": [
+            40,
+            40,
+            7,
+            7
+          ],
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 22,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
+          "id": "scroll_of_remove_curse",
+          "name": "Scroll of remove curse",
+          "category": "scroll",
+          "description": "The incantation on this scroll will instantly strip any curses from a single weapon, ring, wand, armor, or artifact.",
+          "spriteIndex": 310,
+          "icon": [
+            16,
+            16,
+            7,
+            7
+          ],
           "upgrade": 0,
           "effect": null,
           "cursed": false,
@@ -17255,20 +17279,17 @@
       ],
       "items": [
         {
-          "id": "plate_armor",
-          "name": "Plate armor",
-          "category": "armor",
-          "description": "Enormous plates of metal are joined together into a suit that provides unmatched protection to any adventurer strong enough to bear its staggering weight.",
-          "spriteIndex": 180,
+          "id": "ring_haste",
+          "name": "Ring of haste",
+          "category": "ring",
+          "description": "This ring reduces the stress of movement on the wearer, allowing them to run at superhuman speeds. A cursed ring will instead weigh the wearer down.",
+          "spriteIndex": 231,
           "upgrade": 0,
-          "effect": {
-            "name": "Stone",
-            "kind": "enchantment"
-          },
+          "effect": null,
           "cursed": false,
           "secret": false,
           "depth": 23,
-          "source": "skeleton",
+          "source": "heap",
           "accessibility": {
             "type": "independent"
           },
@@ -17282,10 +17303,6 @@
               "min": 1,
               "max": 1
             },
-            "tier": {
-              "min": 5,
-              "max": 5
-            },
             "level": {
               "min": 0,
               "max": 0
@@ -17293,16 +17310,16 @@
           }
         },
         {
-          "id": "scroll_of_lullaby",
-          "name": "Scroll of lullaby",
+          "id": "scroll_of_magic_mapping",
+          "name": "Scroll of magic mapping",
           "category": "scroll",
-          "description": "Reading this scroll emits a soothing melody which will lull all who hear it into a deep magical sleep. For the reader and their allies the sleep is restorative.",
-          "spriteIndex": 309,
+          "description": "When this scroll is read, an image of crystal clarity will be etched into your memory, alerting you to the precise layout of the level and revealing all hidden secrets. The locations of items and creatures will remain unknown.",
+          "spriteIndex": 313,
           "icon": [
-            48,
+            56,
             16,
             7,
-            6
+            7
           ],
           "upgrade": 0,
           "effect": null,
@@ -17407,6 +17424,72 @@
           }
         },
         {
+          "id": "scroll_of_lullaby",
+          "name": "Scroll of lullaby",
+          "category": "scroll",
+          "description": "Reading this scroll emits a soothing melody which will lull all who hear it into a deep magical sleep. For the reader and their allies the sleep is restorative.",
+          "spriteIndex": 309,
+          "icon": [
+            48,
+            16,
+            7,
+            6
+          ],
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 23,
+          "source": "heap",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
+          "id": "potion_of_invisibility",
+          "name": "Potion of invisibility",
+          "category": "potion",
+          "description": "Drinking this potion will render you temporarily invisible. While invisible, enemies will be unable to see you. Physical attacks and magical effects (such as scrolls and wands) will immediately cancel invisibility.",
+          "spriteIndex": 354,
+          "icon": [
+            56,
+            40,
+            5,
+            7
+          ],
+          "upgrade": 0,
+          "effect": null,
+          "cursed": false,
+          "secret": false,
+          "depth": 23,
+          "source": "chest",
+          "accessibility": {
+            "type": "independent"
+          },
+          "matched": false,
+          "resinDonor": false,
+          "excluded": false,
+          "prediction": "exact",
+          "conditions": [],
+          "ranges": {
+            "quantity": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        },
+        {
           "id": "scroll_of_mirror_image",
           "name": "Scroll of mirror image",
           "category": "scroll",
@@ -17456,7 +17539,7 @@
           "cursed": false,
           "secret": false,
           "depth": 23,
-          "source": "heap",
+          "source": "chest",
           "accessibility": {
             "type": "independent"
           },
@@ -17993,7 +18076,7 @@
           "source": "heap",
           "accessibility": {
             "type": "scenarios",
-            "group": 8,
+            "group": 9,
             "mask": "0x27d"
           },
           "matched": false,
@@ -18028,7 +18111,7 @@
           "source": "heap",
           "accessibility": {
             "type": "scenarios",
-            "group": 8,
+            "group": 9,
             "mask": "0x3ce"
           },
           "matched": false,
@@ -18044,15 +18127,15 @@
           }
         },
         {
-          "id": "potion_of_invisibility",
-          "name": "Potion of invisibility",
+          "id": "potion_of_levitation",
+          "name": "Potion of levitation",
           "category": "potion",
-          "description": "Drinking this potion will render you temporarily invisible. While invisible, enemies will be unable to see you. Physical attacks and magical effects (such as scrolls and wands) will immediately cancel invisibility.",
-          "spriteIndex": 354,
+          "description": "Drinking this curious liquid will cause you to hover in the air, able to drift effortlessly over traps and pits. Throwing this potion will create a cloud of unrefined gas, disorienting anything caught in it.",
+          "spriteIndex": 362,
           "icon": [
-            56,
+            64,
             40,
-            5,
+            6,
             7
           ],
           "upgrade": 0,
@@ -18063,7 +18146,7 @@
           "source": "heap",
           "accessibility": {
             "type": "scenarios",
-            "group": 8,
+            "group": 9,
             "mask": "0x97"
           },
           "matched": false,
@@ -18098,7 +18181,7 @@
           "source": "heap",
           "accessibility": {
             "type": "scenarios",
-            "group": 8,
+            "group": 9,
             "mask": "0x12b"
           },
           "matched": false,
@@ -18133,7 +18216,7 @@
           "source": "heap",
           "accessibility": {
             "type": "scenarios",
-            "group": 8,
+            "group": 9,
             "mask": "0x70"
           },
           "matched": false,
@@ -18168,7 +18251,7 @@
           "source": "heap",
           "accessibility": {
             "type": "scenarios",
-            "group": 8,
+            "group": 9,
             "mask": "0x380"
           },
           "matched": false,
@@ -18184,16 +18267,16 @@
           }
         },
         {
-          "id": "potion_of_levitation",
-          "name": "Potion of levitation",
+          "id": "potion_of_mind_vision",
+          "name": "Potion of mind vision",
           "category": "potion",
-          "description": "Drinking this curious liquid will cause you to hover in the air, able to drift effortlessly over traps and pits. Throwing this potion will create a cloud of unrefined gas, disorienting anything caught in it.",
-          "spriteIndex": 362,
+          "description": "After drinking this, your mind will become attuned to the psychic signature of distant creatures, enabling you to sense biological presences through walls. Also this potion will permit you to see through nearby walls and doors.",
+          "spriteIndex": 356,
           "icon": [
-            64,
+            16,
             40,
-            6,
-            7
+            7,
+            5
           ],
           "upgrade": 0,
           "effect": null,
@@ -18566,7 +18649,7 @@
         },
         {
           "mob": "eye",
-          "quantity": 2
+          "quantity": 3
         },
         {
           "mob": "scorpio",
@@ -18574,7 +18657,7 @@
         },
         {
           "mob": "succubus",
-          "quantity": 2
+          "quantity": 1
         }
       ],
       "branches": []
@@ -18662,6 +18745,44 @@
       "slots": [
         {
           "slot": 0,
+          "item": "wand_blast_wave",
+          "level": 3,
+          "levelPinned": true,
+          "candidates": [
+            {
+              "item": "wand_blast_wave",
+              "drifts": [
+                0
+              ],
+              "weight": 1
+            },
+            {
+              "item": "wand_frost",
+              "drifts": [
+                -1,
+                2
+              ],
+              "weight": 2
+            },
+            {
+              "item": "wand_transfusion",
+              "drifts": [
+                1
+              ],
+              "weight": 1
+            },
+            {
+              "item": "wand_magic_missile",
+              "drifts": [
+                3
+              ],
+              "weight": 1
+            }
+          ],
+          "scenarioCount": 5
+        },
+        {
+          "slot": 1,
           "item": "wand_transfusion",
           "level": 3,
           "levelPinned": true,
@@ -18674,14 +18795,6 @@
               "weight": 1
             },
             {
-              "item": "wand_frost",
-              "drifts": [
-                1,
-                -2
-              ],
-              "weight": 2
-            },
-            {
               "item": "wand_blast_wave",
               "drifts": [
                 -1
@@ -18689,72 +18802,28 @@
               "weight": 1
             },
             {
-              "item": "wand_magic_missile",
-              "drifts": [
-                2
-              ],
-              "weight": 1
-            },
-            {
-              "item": "wand_corrosion",
-              "drifts": [
-                3
-              ],
-              "weight": 1
-            }
-          ],
-          "scenarioCount": 6
-        },
-        {
-          "slot": 1,
-          "item": "wand_frost",
-          "level": 3,
-          "levelPinned": true,
-          "candidates": [
-            {
               "item": "wand_frost",
-              "drifts": [
-                0
-              ],
-              "weight": 1
-            },
-            {
-              "item": "wand_transfusion",
-              "drifts": [
-                -1
-              ],
-              "weight": 1
-            },
-            {
-              "item": "wand_magic_missile",
               "drifts": [
                 1
               ],
               "weight": 1
             },
             {
-              "item": "wand_blast_wave",
-              "drifts": [
-                -2
-              ],
-              "weight": 1
-            },
-            {
-              "item": "wand_corrosion",
+              "item": "wand_magic_missile",
               "drifts": [
                 2
               ],
               "weight": 1
             },
             {
-              "item": "wand_prismatic_light",
+              "item": "wand_corrosion",
               "drifts": [
                 3
               ],
               "weight": 1
             }
           ],
-          "scenarioCount": 6
+          "scenarioCount": 5
         }
       ]
     },
@@ -18872,7 +18941,7 @@
         },
         {
           "slot": 1,
-          "item": "ring_haste",
+          "item": "ring_sharpshooting",
           "level": 2,
           "levelPinned": false,
           "role": "ring",
@@ -18883,45 +18952,39 @@
           },
           "candidates": [
             {
-              "item": "ring_haste",
+              "item": "ring_sharpshooting",
               "drifts": [
                 0
               ],
               "weight": 1
             },
             {
-              "item": "ring_evasion",
+              "item": "ring_tenacity",
               "drifts": [
-                1,
-                2
+                -2,
+                -3
               ],
               "weight": 2
             },
             {
-              "item": "ring_sharpshooting",
+              "item": "ring_evasion",
+              "drifts": [
+                2,
+                3
+              ],
+              "weight": 2
+            },
+            {
+              "item": "ring_energy",
               "drifts": [
                 -1
               ],
               "weight": 1
             },
             {
-              "item": "ring_energy",
+              "item": "ring_haste",
               "drifts": [
-                -2
-              ],
-              "weight": 1
-            },
-            {
-              "item": "ring_tenacity",
-              "drifts": [
-                -3
-              ],
-              "weight": 1
-            },
-            {
-              "item": "ring_elements",
-              "drifts": [
-                3
+                1
               ],
               "weight": 1
             }
@@ -18930,7 +18993,7 @@
         },
         {
           "slot": 2,
-          "item": "greatshield",
+          "item": "war_hammer",
           "level": 2,
           "levelPinned": false,
           "role": "weapon",
@@ -18942,43 +19005,44 @@
           "effect": "Lucky",
           "candidates": [
             {
-              "item": "greatshield",
+              "item": "war_hammer",
               "drifts": [
-                0,
-                -2
-              ],
-              "weight": 2
-            },
-            {
-              "item": "glaive",
-              "drifts": [
-                -1
+                0
               ],
               "weight": 1
             },
             {
-              "item": "war_hammer",
+              "item": "greatshield",
+              "drifts": [
+                -1,
+                -3
+              ],
+              "weight": 2
+            },
+            {
+              "item": "greatsword",
+              "drifts": [
+                2,
+                3
+              ],
+              "weight": 2
+            },
+            {
+              "item": "greataxe",
               "drifts": [
                 1
               ],
               "weight": 1
             },
             {
-              "item": "greataxe",
+              "item": "glaive",
               "drifts": [
-                2
-              ],
-              "weight": 1
-            },
-            {
-              "item": "greatsword",
-              "drifts": [
-                3
+                -2
               ],
               "weight": 1
             }
           ],
-          "scenarioCount": 6
+          "scenarioCount": 7
         },
         {
           "slot": 3,
@@ -18998,27 +19062,28 @@
               "drifts": [
                 0,
                 -1,
-                1
+                -2
               ],
               "weight": 3
             },
             {
               "item": "heavy_boomerang",
               "drifts": [
-                2,
-                3
+                1,
+                2
               ],
               "weight": 2
             },
             {
               "item": "tomahawk",
               "drifts": [
-                -2
+                -3,
+                3
               ],
-              "weight": 1
+              "weight": 2
             }
           ],
-          "scenarioCount": 6
+          "scenarioCount": 7
         },
         {
           "slot": 4,
@@ -19036,7 +19101,7 @@
         },
         {
           "slot": 5,
-          "item": "wand_corrosion",
+          "item": "wand_magic_missile",
           "level": 2,
           "levelPinned": false,
           "role": "wand",
@@ -19047,49 +19112,49 @@
           },
           "candidates": [
             {
-              "item": "wand_corrosion",
+              "item": "wand_magic_missile",
               "drifts": [
                 0
               ],
               "weight": 1
             },
             {
-              "item": "wand_magic_missile",
+              "item": "wand_frost",
               "drifts": [
                 -1
               ],
               "weight": 1
             },
             {
-              "item": "wand_prismatic_light",
+              "item": "wand_corrosion",
               "drifts": [
                 1
               ],
               "weight": 1
             },
             {
-              "item": "wand_frost",
+              "item": "wand_transfusion",
               "drifts": [
                 -2
               ],
               "weight": 1
             },
             {
-              "item": "wand_regrowth",
+              "item": "wand_prismatic_light",
               "drifts": [
                 2
               ],
               "weight": 1
             },
             {
-              "item": "wand_transfusion",
+              "item": "wand_blast_wave",
               "drifts": [
                 -3
               ],
               "weight": 1
             },
             {
-              "item": "wand_disintegration",
+              "item": "wand_regrowth",
               "drifts": [
                 3
               ],

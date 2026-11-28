@@ -318,14 +318,15 @@ pub fn create_city_mobs<R: RoomCharacterRules>(
     finder.build_distance_map_limited(entrance_cell, &entrance_walkable, 8);
 
     let mut queue = CityMobQueue::default();
-    let mut pending = None;
-    let mut remaining = requested_count;
+    let requested = usize::try_from(requested_count).unwrap_or_default();
+    let mut spawning = Vec::with_capacity(requested);
+    while spawning.len() < requested {
+        spawning.push(queue.create_mob(level.depth, random));
+    }
     let mut room_index = 0_usize;
-    let mut placed = Vec::with_capacity(usize::try_from(requested_count).unwrap_or_default());
-    while remaining > 0 {
-        let mob = pending
-            .take()
-            .unwrap_or_else(|| queue.create_mob(level.depth, random));
+    let mut placed = Vec::with_capacity(requested);
+    while !spawning.is_empty() {
+        let mob = spawning[0];
         if room_index == standard_rooms.len() {
             room_index = 0;
         }
@@ -345,13 +346,13 @@ pub fn create_city_mobs<R: RoomCharacterRules>(
             &occupied,
             random,
         ) {
-            remaining -= 1;
+            spawning.remove(0);
             occupied[cell] = true;
             level.mark_mob(cell);
             placed.push(PlacedCityMob { mob, cell });
 
-            if remaining > 0 && random.int_bound(4) == 0 {
-                let second = queue.create_mob(level.depth, random);
+            if level.depth > 1 && !spawning.is_empty() && random.int_bound(4) == 0 {
+                let second = spawning[0];
                 if let Some(second_cell) = try_place_mob(
                     level,
                     flags,
@@ -365,19 +366,15 @@ pub fn create_city_mobs<R: RoomCharacterRules>(
                     &occupied,
                     random,
                 ) {
-                    remaining -= 1;
+                    spawning.remove(0);
                     occupied[second_cell] = true;
                     level.mark_mob(second_cell);
                     placed.push(PlacedCityMob {
                         mob: second,
                         cell: second_cell,
                     });
-                } else {
-                    pending = Some(second);
                 }
             }
-        } else {
-            pending = Some(mob);
         }
     }
 
@@ -697,31 +694,31 @@ mod tests {
         assert_eq!(
             sorted_spatial(&result),
             [
-                "Ghoul@115:None:None",
-                "Ghoul@184:None:None",
-                "Warlock@224:None:None",
-                "ShockElemental@261:Some(3):None",
-                "Ghoul@471:None:None",
+                "Ghoul@185:None:None",
+                "ShockElemental@224:Some(3):None",
+                "Ghoul@252:None:None",
+                "Ghoul@296:None:None",
+                "Warlock@471:None:None",
             ]
         );
-        assert_eq!(next, -4_066_461_022_830_478_158);
+        assert_eq!(next, -6_253_322_082_930_834_465);
 
         let (result, next, _, _) = spatial_fixture(18, 9_876, true, false);
         assert_eq!(result.requested_count, 8);
         assert_eq!(
             sorted_spatial(&result),
             [
-                "Ghoul@90:None:None",
-                "Monk@116:None:None",
-                "Warlock@146:None:None",
-                "ShockElemental@286:Some(4):None",
-                "Warlock@295:None:None",
-                "Ghoul@435:None:None",
-                "Monk@437:None:None",
-                "Golem@505:None:Some(Weapon)",
+                "Ghoul@112:None:None",
+                "ShockElemental@183:Some(5):None",
+                "Monk@191:None:None",
+                "Warlock@228:None:None",
+                "Golem@253:None:Some(Armor)",
+                "Monk@469:None:None",
+                "Ghoul@572:None:None",
+                "Warlock@605:None:None",
             ]
         );
-        assert_eq!(next, 2_590_809_587_052_442_488);
+        assert_eq!(next, -4_832_376_178_570_533_590);
     }
 
     #[test]
@@ -731,13 +728,13 @@ mod tests {
         assert_eq!(
             sorted_spatial(&result),
             [
-                "Succubus@81:None:None",
-                "Golem@123:None:Some(Weapon)",
-                "FrostElemental@252:Some(4):None",
+                "Golem@91:None:Some(Weapon)",
+                "FrostElemental@185:Some(3):None",
+                "Succubus@252:None:None",
                 "Golem@292:None:Some(Armor)",
-                "Golem@293:None:Some(Armor)",
-                "Monk@439:None:None",
-                "Warlock@572:None:None",
+                "Monk@537:None:None",
+                "Warlock@575:None:None",
+                "Golem@606:None:Some(Weapon)",
             ]
         );
         assert!(level.mob_cells[182]);

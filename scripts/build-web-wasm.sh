@@ -41,11 +41,11 @@ for asset in \
     LICENSE.txt \
     ATTRIBUTION.md \
     ASSET_MANIFEST.json \
-    catalog-v4.0.2.json
+    catalog-v4.0.3.json
 do
     cp "$runtime_source/$asset" "$runtime_destination/$asset"
 done
-cp "$runtime_source/catalog-v4.0.2.json" "$app_dir/src/generated/catalog.json"
+cp "$runtime_source/catalog-v4.0.3.json" "$app_dir/src/generated/catalog.json"
 cp "$runtime_source/item-mapping-art.json" "$app_dir/src/generated/item-mapping-art.json"
 cp "$repo_root/COPYING" "$app_dir/public/licenses/COPYING.txt"
 cp "$repo_root/NOTICE" "$app_dir/public/licenses/NOTICE.txt"

@@ -2021,7 +2021,7 @@ mod tests {
             WandmakerQuestType,
         };
 
-        // Re-pinned from the v4.0.2 oracle (tooling/oracle-4.0): the
+        // Re-pinned from the v4.0.3 oracle (tooling/oracle-4.0): the
         // vault adds fifteen treasure options to the Imp's five prizes.
         let generated = native_world(DungeonSeed::MIN, 24);
         assert_eq!(generated.items.len(), 99);
@@ -2113,7 +2113,7 @@ mod tests {
         assert_eq!(
             depth_twenty,
             vec![
-                ItemId::WarHammer,
+                ItemId::Greataxe,
                 ItemId::ThrowingHammer,
                 ItemId::PlateArmor,
                 ItemId::IncendiaryDart,
@@ -2140,7 +2140,7 @@ mod tests {
             .iter()
             .find(|item| {
                 item.depth == 19
-                    && item.item == ItemId::RingHaste
+                    && item.item == ItemId::RingSharpshooting
                     && item.upgrade == 2
                     && !item.cursed
                     && item.source == ItemSource::ImpReward

@@ -6,10 +6,10 @@
 
 `sprites/item_icons.png`
 
-from Shattered Pixel Dungeon v4.0.2, source commit
-`57a4e06a4caf162446d1c28caa7983f0493fecf0`, matching the official release JAR
-(`ShatteredPD-v4.0.2-Java.jar`, SHA-256
-`bcefd52a9c14f69c69d3ccc08a212cdd3830b2dc60d78d80895cd803fa1ec602`).
+from Shattered Pixel Dungeon v4.0.3, source commit
+`0fbf411d7e785c4cd99e2459d5361e2c534d65f6`, matching the official release JAR
+(`ShatteredPD-v4.0.3-Java.jar`, SHA-256
+`0976b88673e442e8ec054e00f21d77fff048db271d09a59bb247337695e883be`).
 The 256x512 atlas includes the updated runestone artwork. Sprite indices and
 `item_icons.png` are unchanged. Digests are recorded in `ASSET_MANIFEST.json`.
 

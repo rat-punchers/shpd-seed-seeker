@@ -55,7 +55,7 @@
     <Content Include="..\..\android\app\src\main\assets\third_party\shattered-pixel-dungeon\dungeon-icons.png" Link="Assets\dungeon-icons.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\crates\seedfinder-core\assets\level-map\ATTRIBUTION.md" Link="Assets\LEVEL-MAP-ATTRIBUTION.md" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\SeedSeeker.ico" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="..\..\android\app\src\main\assets\third_party\shattered-pixel-dungeon\catalog-v4.0.2.json" Link="Assets\catalog-v4.0.2.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\android\app\src\main\assets\third_party\shattered-pixel-dungeon\catalog-v4.0.3.json" Link="Assets\catalog-v4.0.3.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- Upstream GPL-3.0-or-later item artwork, shared with the Android app rather
          than duplicated here. Shipping the art means shipping its notices too. -->
     <Content Include="..\..\android\app\src\main\assets\third_party\shattered-pixel-dungeon\items.png" Link="Assets\items.png" CopyToOutputDirectory="PreserveNewest" />

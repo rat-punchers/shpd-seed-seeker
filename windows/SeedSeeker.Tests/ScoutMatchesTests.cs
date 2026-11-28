@@ -126,24 +126,22 @@ public sealed class ScoutMatchesTests
     public void ACombinedLevelGroupIsOneConditionAnySubsetMayMeet()
     {
         static ItemRequirement AnyRing(int atLeast) => new() { Kind = ItemKind.Ring, LevelSum = new(1, atLeast) };
-        // The group is one condition however many members it has. The Imp lets
-        // the +3 vault ring leave floor 17, four levels (upgrade plus one);
-        // with either +1 ring's two it meets a total of 6, and every
-        // contributing item is marked.
-        var marks = Matches(Query(AnyRing(6), AnyRing(6)));
+        // The group is one condition however many members it has. Imp and vault
+        // are exclusive, so the best pair is one +2 prize plus a +0 ring
+        // elsewhere — four levels, and every contributing item is marked.
+        var marks = Matches(Query(AnyRing(4), AnyRing(4)));
         Assert.Equal(1, marks.TotalRequirements);
         Assert.Equal(1, marks.MatchedRequirements);
         var items = Manifest();
-        Assert.Contains(marks.Matched, index => items[index].Item.Id == "ring_energy");
-        Assert.True(marks.Matched.Sum(index => items[index].Upgrade + 1) >= 6);
-        // Members are optional: a +3 ring meets a total of 4 by itself.
-        marks = Matches(Query(AnyRing(4), AnyRing(4)));
+        Assert.Contains(marks.Matched, index => items[index].Upgrade == 2);
+        Assert.True(marks.Matched.Sum(index => items[index].Upgrade + 1) >= 4);
+        // Members are optional: one +2 ring's three levels satisfy a total of 3 alone.
+        marks = Matches(Query(AnyRing(3), AnyRing(3)));
         Assert.Equal(1, marks.MatchedRequirements);
         Assert.NotEmpty(marks.Matched);
-        // Seven levels is attainable (a vault +4 prize and a +1 would carry
-        // seven) but this world's best pair carries six: nothing is marked,
-        // not even the +3 that serves the short group.
-        marks = Matches(Query(AnyRing(7), AnyRing(7)));
+        // Five levels would need both exclusive +2 prizes; this world's best
+        // pair carries four, so nothing is marked.
+        marks = Matches(Query(AnyRing(5), AnyRing(5)));
         Assert.Equal(1, marks.TotalRequirements);
         Assert.Equal(0, marks.MatchedRequirements);
         Assert.Empty(marks.Matched);
@@ -153,7 +151,7 @@ public sealed class ScoutMatchesTests
     public void EffectSetsAndAnyEnchantmentReachTheMatcher()
     {
         var items = Manifest();
-        // A Lucky katana and a Venomous force cube satisfy the effect set.
+        // A Lucky flail and a Venomous force cube satisfy the effect set.
         var set = new ItemRequirement { Kind = ItemKind.Weapon, Effect = EffectFilter.OneOf(["Lucky", "Venomous"]) };
         var marks = Matches(Query(set));
         Assert.Equal(1, marks.MatchedRequirements);
@@ -169,9 +167,9 @@ public sealed class ScoutMatchesTests
         // An effect the world lacks matches nothing.
         var grim = new ItemRequirement { Kind = ItemKind.Weapon, Effect = EffectFilter.OneOf(["Grim"]) };
         Assert.Equal(0, Matches(Query(grim)).MatchedRequirements);
-        // v4.0.0's curses reach the matcher too: floor 17 drops a Wondrous flail.
-        var wondrous = new ItemRequirement { Kind = ItemKind.MeleeWeapon, Effect = EffectFilter.OneOf(["Wondrous"]) };
-        marked = items[Assert.Single(Matches(Query(wondrous)).Matched)];
-        Assert.Equal("Wondrous", marked.Effect); Assert.True(marked.Cursed);
+        // Weapon curses reach the matcher too: floor 19 drops a Wayward greatsword.
+        var wayward = new ItemRequirement { Kind = ItemKind.MeleeWeapon, Effect = EffectFilter.OneOf(["Wayward"]) };
+        marked = items[Assert.Single(Matches(Query(wayward)).Matched)];
+        Assert.Equal("Wayward", marked.Effect); Assert.True(marked.Cursed);
     }
 }

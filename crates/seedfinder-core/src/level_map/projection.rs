@@ -264,10 +264,12 @@ impl Projection<'_> {
         }
         let tile = self.at(cell, 0, 0);
         if door(tile) {
+            // WallOcclusionTilemap: DOOR_* + 8*((depth-1)%5 + 1)
+            let region = u16::try_from((self.level.depth - 1) % 5 + 1).expect("region");
             return Some(if wall(self.at(cell, -1, 0)) && wall(self.at(cell, 1, 0)) {
-                7
+                7 + 8 * region
             } else {
-                6
+                6 + 8 * region
             });
         }
         if wall(tile) || tile == t::CHASM {
@@ -296,7 +298,17 @@ impl Projection<'_> {
     pub fn features(&self, cell: usize) -> Option<u16> {
         let region = u16::try_from((self.level.depth - 1) / 5).expect("supported region");
         let alt = u16::from(self.variance[cell] < 50);
-        Some(match self.at(cell, 0, 0) {
+        let tile = self.at(cell, 0, 0);
+        // TerrainFeaturesTilemap: horizontal doors get per-region feature sprites.
+        if door(tile) && wall(self.at(cell, -1, 0)) && wall(self.at(cell, 1, 0)) {
+            return match tile {
+                t::DOOR => Some(139 + 16 * region),
+                t::LOCKED_DOOR | t::HERO_LKD_DR => Some(140 + 16 * region),
+                t::CRYSTAL_DOOR => Some(141 + 16 * region),
+                _ => None,
+            };
+        }
+        Some(match tile {
             t::HIGH_GRASS => 128 + 16 * region + alt,
             t::FURROWED_GRASS => 130 + 16 * region + alt,
             t::GRASS => 132 + 16 * region + alt,
@@ -312,11 +324,17 @@ impl Projection<'_> {
         })
     }
     pub fn raised(&self, cell: usize) -> Option<u16> {
-        let base = u16::try_from((self.level.depth - 1) / 5).expect("supported region") * 4
-            + 2 * u16::from(self.variance[cell] < 50);
-        match self.at(cell, 0, 0) {
-            t::HIGH_GRASS => Some(base),
-            t::FURROWED_GRASS => Some(base + 1),
+        // RaisedTerrainTilemap: regionOffset = region*8; horizontal doors use +4.
+        let region = u16::try_from((self.level.depth - 1) / 5).expect("supported region");
+        let region_offset = region * 8;
+        let alt = 2 * u16::from(self.variance[cell] < 50);
+        let tile = self.at(cell, 0, 0);
+        match tile {
+            t::HIGH_GRASS => Some(region_offset + alt),
+            t::FURROWED_GRASS => Some(region_offset + 1 + alt),
+            _ if door(tile) && wall(self.at(cell, -1, 0)) && wall(self.at(cell, 1, 0)) => {
+                Some(region_offset + 4)
+            }
             _ => None,
         }
     }

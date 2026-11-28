@@ -192,14 +192,14 @@ pub fn create_sewer_mobs<R: RoomCharacterRules>(
     finder.build_distance_map_limited(entrance_cell, &entrance_walkable, 8);
 
     let mut queue = MobQueue::default();
-    let mut pending = None;
-    let mut remaining = requested_count;
+    let mut spawning = Vec::with_capacity(usize::try_from(requested_count).unwrap_or_default());
+    while spawning.len() < usize::try_from(requested_count).unwrap_or_default() {
+        spawning.push(queue.create_mob(level.depth, random));
+    }
     let mut room_index = 0_usize;
     let mut placed = Vec::with_capacity(usize::try_from(requested_count).unwrap_or_default());
-    while remaining > 0 {
-        let mob = pending
-            .take()
-            .unwrap_or_else(|| queue.create_mob(level.depth, random));
+    while !spawning.is_empty() {
+        let mob = spawning[0];
         if room_index == standard_rooms.len() {
             room_index = 0;
         }
@@ -218,13 +218,13 @@ pub fn create_sewer_mobs<R: RoomCharacterRules>(
             &occupied,
             random,
         ) {
-            remaining -= 1;
+            spawning.remove(0);
             occupied[cell] = true;
             level.mark_mob(cell);
             placed.push(PlacedSewerMob { mob, cell });
 
-            if level.depth > 1 && remaining > 0 && random.int_bound(4) == 0 {
-                let second = queue.create_mob(level.depth, random);
+            if level.depth > 1 && !spawning.is_empty() && random.int_bound(4) == 0 {
+                let second = spawning[0];
                 if let Some(second_cell) = try_place_mob(
                     level,
                     flags,
@@ -237,19 +237,15 @@ pub fn create_sewer_mobs<R: RoomCharacterRules>(
                     &occupied,
                     random,
                 ) {
-                    remaining -= 1;
+                    spawning.remove(0);
                     occupied[second_cell] = true;
                     level.mark_mob(second_cell);
                     placed.push(PlacedSewerMob {
                         mob: second,
                         cell: second_cell,
                     });
-                } else {
-                    pending = Some(second);
                 }
             }
-        } else {
-            pending = Some(mob);
         }
     }
 

@@ -1,10 +1,10 @@
 {
   "schema": "shpd-caves-parity-fixture/v3",
-  "game_version": "4.0.2",
-  "game_jar_sha256": "bcefd52a9c14f69c69d3ccc08a212cdd3830b2dc60d78d80895cd803fa1ec602",
+  "game_version": "4.0.3",
+  "game_jar_sha256": "0976b88673e442e8ec054e00f21d77fff048db271d09a59bb247337695e883be",
   "runtime": {
-    "java_version": "25.0.4.1",
-    "java_vendor": "Eclipse Adoptium",
+    "java_version": "27.0.1.1",
+    "java_vendor": "Homebrew",
     "java_vm": "OpenJDK 64-Bit Server VM"
   },
   "generator_checkpoint_columns": [
@@ -43,72 +43,72 @@
         [
           1,
           "SewerLevel",
-          945315459
+          715329118
         ],
         [
           2,
           "SewerLevel",
-          1549623977
+          -155485054
         ],
         [
           3,
           "SewerLevel",
-          2126426236
+          -86496156
         ],
         [
           4,
           "SewerLevel",
-          -93543995
+          1841370285
         ],
         [
           5,
           "SewerBossLevel",
-          -93543995
+          1841370285
         ],
         [
           6,
           "PrisonLevel",
-          646555977
+          2016324584
         ],
         [
           7,
           "PrisonLevel",
-          -1246457199
+          -1927957328
         ],
         [
           8,
           "PrisonLevel",
-          -713657683
+          -413890475
         ],
         [
           9,
           "PrisonLevel",
-          -1306121329
+          -199386358
         ],
         [
           10,
           "PrisonBossLevel",
-          -1306121329
+          -199386358
         ],
         [
           11,
           "CavesLevel",
-          325378961
+          1043497991
         ],
         [
           12,
           "CavesLevel",
-          726182873
+          -2022312365
         ],
         [
           13,
           "CavesLevel",
-          190417941
+          -211869860
         ],
         [
           14,
           "CavesLevel",
-          -521548173
+          -186552257
         ]
       ],
       "levels": [
@@ -123,31 +123,31 @@
           "map_hash": 1191484531,
           "entrance": 478,
           "exit": 1718,
-          "generator_state_hash": 325378961,
+          "generator_state_hash": 1043497991,
           "mobs": [
             [
               "Shopkeeper",
               264
             ],
             [
-              "Bat",
+              "ArmoredBrute",
               1095
             ],
             [
               "Shaman$RedShaman",
-              1264
-            ],
-            [
-              "ArmoredBrute",
-              1492
+              1316
             ],
             [
               "Bat",
-              1632
+              1546
             ],
             [
               "Bat",
-              1680
+              1673
+            ],
+            [
+              "Bat",
+              1809
             ]
           ]
         },
@@ -159,34 +159,34 @@
             37,
             56
           ],
-          "map_hash": 828420932,
+          "map_hash": 1119815479,
           "entrance": 414,
           "exit": 1435,
-          "generator_state_hash": 726182873,
+          "generator_state_hash": -2022312365,
           "mobs": [
             [
-              "Shaman$PurpleShaman",
-              680
-            ],
-            [
               "Spinner",
-              690
-            ],
-            [
-              "Brute",
-              873
-            ],
-            [
-              "Brute",
-              1091
+              502
             ],
             [
               "Bat",
-              1503
+              681
+            ],
+            [
+              "Brute",
+              874
+            ],
+            [
+              "Shaman$PurpleShaman",
+              982
+            ],
+            [
+              "Brute",
+              989
             ],
             [
               "Bat",
-              1697
+              1365
             ],
             [
               "Piranha",
@@ -210,42 +210,42 @@
             45,
             35
           ],
-          "map_hash": -1400016514,
+          "map_hash": -958673261,
           "entrance": 668,
           "exit": 861,
-          "generator_state_hash": 190417941,
+          "generator_state_hash": -211869860,
           "mobs": [
             [
-              "Shaman$RedShaman",
-              278
+              "Brute",
+              318
             ],
             [
-              "Shaman$RedShaman",
-              500
-            ],
-            [
-              "DM200",
-              746
-            ],
-            [
-              "Spinner",
-              767
+              "Shaman$BlueShaman",
+              512
             ],
             [
               "Brute",
-              870
+              769
+            ],
+            [
+              "Spinner",
+              961
+            ],
+            [
+              "DM200",
+              970
+            ],
+            [
+              "Bat",
+              1133
             ],
             [
               "Blacksmith",
               1162
             ],
             [
-              "Spinner",
-              1420
-            ],
-            [
-              "Bat",
-              1422
+              "Shaman$BlueShaman",
+              1466
             ]
           ]
         },
@@ -260,47 +260,47 @@
           "map_hash": -593991188,
           "entrance": 416,
           "exit": 996,
-          "generator_state_hash": -521548173,
+          "generator_state_hash": -186552257,
           "mobs": [
             [
-              "Bat",
-              537
+              "DM200",
+              237
+            ],
+            [
+              "Brute",
+              641
             ],
             [
               "Mimic",
               643
             ],
             [
-              "DM200",
-              792
-            ],
-            [
-              "Brute",
-              1019
-            ],
-            [
-              "Spinner",
-              1167
-            ],
-            [
-              "Spinner",
-              1197
-            ],
-            [
-              "Spinner",
-              1268
-            ],
-            [
-              "DM200",
-              1311
-            ],
-            [
-              "Shaman$BlueShaman",
-              1411
+              "Shaman$RedShaman",
+              867
             ],
             [
               "Shaman$RedShaman",
-              1432
+              870
+            ],
+            [
+              "DM200",
+              1144
+            ],
+            [
+              "Shaman$BlueShaman",
+              1168
+            ],
+            [
+              "Spinner",
+              1217
+            ],
+            [
+              "Bat",
+              1311
+            ],
+            [
+              "Spinner",
+              1463
             ]
           ]
         }
@@ -308,12 +308,27 @@
       "items": [
         [
           11,
+          "heap",
+          0,
+          1491,
+          "HEAP",
+          "WandOfFrost",
+          "wand",
+          0,
+          true,
+          null,
+          {
+            "kind": "independent"
+          }
+        ],
+        [
+          11,
           "locked_chest",
           0,
-          1545,
+          1264,
           "LOCKED_CHEST",
-          "MailArmor",
-          "armor",
+          "Mace",
+          "weapon",
           0,
           false,
           null,
@@ -342,7 +357,7 @@
           0,
           128,
           "FOR_SALE",
-          "Scimitar",
+          "Sai",
           "weapon",
           0,
           false,
@@ -385,24 +400,9 @@
           12,
           "chest",
           0,
-          1089,
-          "CHEST",
-          "Mace",
-          "weapon",
-          0,
-          false,
-          null,
-          {
-            "kind": "independent"
-          }
-        ],
-        [
-          12,
-          "chest",
-          0,
           1872,
           "CHEST",
-          "Sword",
+          "RoundShield",
           "weapon",
           1,
           false,
@@ -413,26 +413,11 @@
         ],
         [
           12,
-          "heap",
-          0,
-          755,
-          "HEAP",
-          "Sai",
-          "weapon",
-          0,
-          false,
-          null,
-          {
-            "kind": "independent"
-          }
-        ],
-        [
-          12,
           "locked_chest",
           0,
-          542,
+          783,
           "LOCKED_CHEST",
-          "Tomahawk",
+          "Javelin",
           "weapon",
           0,
           false,
@@ -555,15 +540,15 @@
           }
         ],
         [
-          14,
-          "chest",
+          13,
+          "tomb",
           0,
-          1020,
-          "CHEST",
+          1464,
+          "TOMB",
           "UnstableSpellbook",
           "artifact",
           0,
-          true,
+          false,
           null,
           {
             "kind": "independent"
@@ -596,57 +581,57 @@
         [
           1,
           "SewerLevel",
-          1560161625
+          -1364338366
         ],
         [
           2,
           "SewerLevel",
-          -821938475
+          1605114119
         ],
         [
           3,
           "SewerLevel",
-          -1025901295
+          774181395
         ],
         [
           4,
           "SewerLevel",
-          -1054347894
+          -1803946228
         ],
         [
           5,
           "SewerBossLevel",
-          -1054347894
+          -1803946228
         ],
         [
           6,
           "PrisonLevel",
-          1130108811
+          1788863949
         ],
         [
           7,
           "PrisonLevel",
-          -914929785
+          420141739
         ],
         [
           8,
           "PrisonLevel",
-          -1046634845
+          -98541738
         ],
         [
           9,
           "PrisonLevel",
-          -715835555
+          1986232902
         ],
         [
           10,
           "PrisonBossLevel",
-          -715835555
+          1986232902
         ],
         [
           11,
           "CavesLevel",
-          -276152520
+          -437640853
         ]
       ],
       "levels": [
@@ -658,18 +643,18 @@
             58,
             48
           ],
-          "map_hash": 872073444,
+          "map_hash": 1725727242,
           "entrance": 1231,
           "exit": 804,
-          "generator_state_hash": -276152520,
+          "generator_state_hash": -437640853,
           "mobs": [
+            [
+              "Shaman$BlueShaman",
+              687
+            ],
             [
               "Shopkeeper",
               933
-            ],
-            [
-              "Bat",
-              1098
             ],
             [
               "Piranha",
@@ -681,7 +666,7 @@
             ],
             [
               "Bat",
-              1256
+              1311
             ],
             [
               "Piranha",
@@ -692,20 +677,20 @@
               1431
             ],
             [
-              "Shaman$BlueShaman",
-              1484
+              "Bat",
+              1491
+            ],
+            [
+              "Brute",
+              1542
             ],
             [
               "Bat",
               1544
             ],
             [
-              "Brute",
-              1716
-            ],
-            [
-              "Brute",
-              1748
+              "Shaman$PurpleShaman",
+              1834
             ],
             [
               "Bat",
@@ -847,57 +832,57 @@
         [
           1,
           "SewerLevel",
-          -754941930
+          -1851338504
         ],
         [
           2,
           "SewerLevel",
-          -1429889502
+          1811756695
         ],
         [
           3,
           "SewerLevel",
-          67939167
+          1821845531
         ],
         [
           4,
           "SewerLevel",
-          594001175
+          467434526
         ],
         [
           5,
           "SewerBossLevel",
-          594001175
+          467434526
         ],
         [
           6,
           "PrisonLevel",
-          -233573476
+          1688701858
         ],
         [
           7,
           "PrisonLevel",
-          -228946306
+          189960972
         ],
         [
           8,
           "PrisonLevel",
-          1761938518
+          1687383479
         ],
         [
           9,
           "PrisonLevel",
-          1225386440
+          1914067599
         ],
         [
           10,
           "PrisonBossLevel",
-          1225386440
+          1914067599
         ],
         [
           11,
           "CavesLevel",
-          1434482620
+          -1738312200
         ]
       ],
       "levels": [
@@ -912,31 +897,31 @@
           "map_hash": 811810155,
           "entrance": 218,
           "exit": 1215,
-          "generator_state_hash": 1434482620,
+          "generator_state_hash": -1738312200,
           "mobs": [
             [
               "Shopkeeper",
               298
             ],
             [
+              "Brute",
+              590
+            ],
+            [
               "Bat",
-              451
+              621
             ],
             [
               "Shaman$PurpleShaman",
-              525
-            ],
-            [
-              "Brute",
-              557
-            ],
-            [
-              "Bat",
               869
             ],
             [
               "Bat",
-              1183
+              1246
+            ],
+            [
+              "Bat",
+              1250
             ],
             [
               "Bee",
@@ -952,7 +937,7 @@
           0,
           1335,
           "CHEST",
-          "SkeletonKey",
+          "AlchemistsToolkit",
           "artifact",
           0,
           false,
@@ -1035,21 +1020,6 @@
           {
             "kind": "independent"
           }
-        ],
-        [
-          11,
-          "skeleton",
-          0,
-          1213,
-          "SKELETON",
-          "AlchemistsToolkit",
-          "artifact",
-          0,
-          false,
-          null,
-          {
-            "kind": "independent"
-          }
         ]
       ]
     },
@@ -1063,57 +1033,57 @@
         [
           1,
           "SewerLevel",
-          1493019902
+          280188946
         ],
         [
           2,
           "SewerLevel",
-          1203640052
+          939493560
         ],
         [
           3,
           "SewerLevel",
-          1628710395
+          -1677197989
         ],
         [
           4,
           "SewerLevel",
-          -1149802971
+          1809386596
         ],
         [
           5,
           "SewerBossLevel",
-          -1149802971
+          1809386596
         ],
         [
           6,
           "PrisonLevel",
-          1893087005
+          -765324281
         ],
         [
           7,
           "PrisonLevel",
-          -434825023
+          -1328480726
         ],
         [
           8,
           "PrisonLevel",
-          1370324730
+          1612177237
         ],
         [
           9,
           "PrisonLevel",
-          -135688035
+          -933125124
         ],
         [
           10,
           "PrisonBossLevel",
-          -135688035
+          -933125124
         ],
         [
           11,
           "CavesLevel",
-          -1481294250
+          -959067681
         ]
       ],
       "levels": [
@@ -1125,26 +1095,26 @@
             45,
             44
           ],
-          "map_hash": 2137811135,
+          "map_hash": -2044517377,
           "entrance": 1379,
           "exit": 187,
-          "generator_state_hash": -1481294250,
+          "generator_state_hash": -959067681,
           "mobs": [
-            [
-              "Bat",
-              150
-            ],
             [
               "Shaman$BlueShaman",
               186
             ],
             [
               "Brute",
-              515
+              197
             ],
             [
               "Bat",
-              792
+              427
+            ],
+            [
+              "Bat",
+              560
             ],
             [
               "Statue",
@@ -1181,7 +1151,7 @@
           0,
           1724,
           "CRYSTAL_CHEST",
-          "RingOfArcana",
+          "RingOfEnergy",
           "ring",
           2,
           true,
@@ -1190,6 +1160,21 @@
             "kind": "choice",
             "group": "crystal_vault@11",
             "option": 1
+          }
+        ],
+        [
+          11,
+          "locked_chest",
+          0,
+          1325,
+          "LOCKED_CHEST",
+          "RingOfFuror",
+          "ring",
+          0,
+          false,
+          null,
+          {
+            "kind": "independent"
           }
         ],
         [
@@ -1228,7 +1213,7 @@
           0,
           1842,
           "FOR_SALE",
-          "Mace",
+          "Sai",
           "weapon",
           0,
           false,
@@ -1284,62 +1269,62 @@
         [
           2,
           "SewerLevel",
-          -1526036076
+          -1031182440
         ],
         [
           3,
           "SewerLevel",
-          1753846007
+          -1597504488
         ],
         [
           4,
           "SewerLevel",
-          -2079115719
+          759840713
         ],
         [
           5,
           "SewerBossLevel",
-          -2079115719
+          759840713
         ],
         [
           6,
           "PrisonLevel",
-          1139187959
+          -1740190283
         ],
         [
           7,
           "PrisonLevel",
-          1669837460
+          657570525
         ],
         [
           8,
           "PrisonLevel",
-          72274525
+          -1204387964
         ],
         [
           9,
           "PrisonLevel",
-          -855135322
+          832691213
         ],
         [
           10,
           "PrisonBossLevel",
-          -855135322
+          832691213
         ],
         [
           11,
           "CavesLevel",
-          596352938
+          976276105
         ],
         [
           12,
           "CavesLevel",
-          -1346646957
+          578943830
         ],
         [
           13,
           "CavesLevel",
-          -1826951685
+          -1626309731
         ]
       ],
       "levels": [
@@ -1351,42 +1336,42 @@
             37,
             45
           ],
-          "map_hash": 2116850173,
+          "map_hash": 532145763,
           "entrance": 937,
           "exit": 448,
-          "generator_state_hash": -1826951685,
+          "generator_state_hash": -1626309731,
           "mobs": [
             [
               "Blacksmith",
               168
             ],
             [
-              "Spinner",
-              352
-            ],
-            [
-              "Shaman$RedShaman",
-              449
-            ],
-            [
               "Shaman$PurpleShaman",
-              578
+              431
             ],
             [
               "Bat",
-              763
+              610
+            ],
+            [
+              "Shaman$RedShaman",
+              649
             ],
             [
               "Spinner",
-              788
+              752
+            ],
+            [
+              "Spinner",
+              822
             ],
             [
               "Brute",
-              821
+              1165
             ],
             [
               "Brute",
-              1275
+              1166
             ]
           ]
         }
@@ -1481,7 +1466,7 @@
           0,
           244,
           "HEAP",
-          "BattleAxe",
+          "Longsword",
           "weapon",
           0,
           false,
@@ -1494,28 +1479,13 @@
           13,
           "heap",
           0,
-          714,
+          858,
           "HEAP",
           "WandOfWarding",
           "wand",
           0,
           false,
           null,
-          {
-            "kind": "independent"
-          }
-        ],
-        [
-          13,
-          "locked_chest",
-          0,
-          456,
-          "LOCKED_CHEST",
-          "MailArmor",
-          "armor",
-          0,
-          true,
-          "Bulk",
           {
             "kind": "independent"
           }

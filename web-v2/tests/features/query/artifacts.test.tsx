@@ -73,8 +73,8 @@ describe('artifacts in search and Analyze', () => {
     const result = report({
       auto_apply_trinket: false,
       requirements: [
-        { item: 'ring_haste', source: 'imp_reward' },
-        { item: 'wand_prismatic_light', source: 'crystal_chest' },
+        { item: 'wand_corrosion', source: 'crystal_chest' },
+        { item: 'force_cube', source: 'vault_treasure' },
       ],
     })
     expect(result.query?.matchedRequirements).toBe(2)
@@ -198,7 +198,7 @@ describe('artifacts in search and Analyze', () => {
     expect(
       JSON.parse(
         filter_seeds(
-          '{"requirements":[{"item":"unstable_spellbook","max_depth":13}]}',
+          '{"requirements":[{"item":"unstable_spellbook","max_depth":12}]}',
           new Float64Array([0])
         )
       )

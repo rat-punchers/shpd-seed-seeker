@@ -1,10 +1,10 @@
 {
   "schema": "shpd-prison-parity-fixture/v3",
-  "game_version": "4.0.2",
-  "game_jar_sha256": "bcefd52a9c14f69c69d3ccc08a212cdd3830b2dc60d78d80895cd803fa1ec602",
+  "game_version": "4.0.3",
+  "game_jar_sha256": "0976b88673e442e8ec054e00f21d77fff048db271d09a59bb247337695e883be",
   "runtime": {
-    "java_version": "25.0.4.1",
-    "java_vendor": "Eclipse Adoptium",
+    "java_version": "27.0.1.1",
+    "java_vendor": "Homebrew",
     "java_vm": "OpenJDK 64-Bit Server VM"
   },
   "generator_checkpoint_columns": [
@@ -43,47 +43,47 @@
         [
           1,
           "SewerLevel",
-          945315459
+          715329118
         ],
         [
           2,
           "SewerLevel",
-          1549623977
+          -155485054
         ],
         [
           3,
           "SewerLevel",
-          2126426236
+          -86496156
         ],
         [
           4,
           "SewerLevel",
-          -93543995
+          1841370285
         ],
         [
           5,
           "SewerBossLevel",
-          -93543995
+          1841370285
         ],
         [
           6,
           "PrisonLevel",
-          646555977
+          2016324584
         ],
         [
           7,
           "PrisonLevel",
-          -1246457199
+          -1927957328
         ],
         [
           8,
           "PrisonLevel",
-          -713657683
+          -413890475
         ],
         [
           9,
           "PrisonLevel",
-          -1306121329
+          -199386358
         ]
       ],
       "levels": [
@@ -95,46 +95,54 @@
             46,
             53
           ],
-          "map_hash": 1223218598,
-          "entrance": 297,
-          "exit": 1450,
-          "generator_state_hash": 646555977,
+          "map_hash": -1868607891,
+          "entrance": 205,
+          "exit": 1495,
+          "generator_state_hash": 2016324584,
           "mobs": [
             [
               "Shopkeeper",
               259
             ],
             [
+              "Mimic",
+              680
+            ],
+            [
               "Thief",
-              489
+              843
             ],
             [
               "Skeleton",
-              931
+              852
+            ],
+            [
+              "Skeleton",
+              911
+            ],
+            [
+              "Swarm",
+              986
+            ],
+            [
+              "Swarm",
+              1337
             ],
             [
               "SentryRoom$Sentry",
               1420
             ],
             [
-              "Swarm",
-              1633
+              "Skeleton",
+              1706
+            ],
+            [
+              "Thief",
+              2134
             ],
             [
               "Skeleton",
-              1768
-            ],
-            [
-              "CrystalMimic",
-              1773
-            ],
-            [
-              "Swarm",
-              1860
-            ],
-            [
-              "Skeleton",
-              2318
+              2135
             ]
           ]
         },
@@ -149,43 +157,43 @@
           "map_hash": -588538309,
           "entrance": 1221,
           "exit": 995,
-          "generator_state_hash": -1246457199,
+          "generator_state_hash": -1927957328,
           "mobs": [
             [
               "Statue",
               224
             ],
             [
+              "DM100",
+              340
+            ],
+            [
               "Skeleton",
-              255
+              536
+            ],
+            [
+              "Skeleton",
+              543
             ],
             [
               "Thief",
-              468
-            ],
-            [
-              "Skeleton",
-              496
-            ],
-            [
-              "Skeleton",
-              550
-            ],
-            [
-              "Thief",
-              1168
+              629
             ],
             [
               "Guard",
-              1173
-            ],
-            [
-              "DM100",
-              1240
+              1002
             ],
             [
               "Skeleton",
-              1249
+              1199
+            ],
+            [
+              "Skeleton",
+              1293
+            ],
+            [
+              "Skeleton",
+              1458
             ]
           ]
         },
@@ -200,43 +208,43 @@
           "map_hash": -1261455225,
           "entrance": 1235,
           "exit": 489,
-          "generator_state_hash": -713657683,
+          "generator_state_hash": -413890475,
           "mobs": [
             [
-              "Guard",
-              212
-            ],
-            [
-              "Skeleton",
-              452
+              "DM100",
+              169
             ],
             [
               "DM100",
-              504
+              253
             ],
             [
               "Guard",
-              655
+              490
             ],
             [
-              "Necromancer",
-              702
+              "Guard",
+              534
             ],
             [
               "Piranha",
               768
             ],
             [
-              "Thief",
-              812
-            ],
-            [
-              "DM100",
-              822
+              "Necromancer",
+              866
             ],
             [
               "Skeleton",
-              886
+              928
+            ],
+            [
+              "Thief",
+              945
+            ],
+            [
+              "Skeleton",
+              1102
             ]
           ]
         },
@@ -248,50 +256,50 @@
             27,
             45
           ],
-          "map_hash": 238268942,
+          "map_hash": 92206260,
           "entrance": 462,
           "exit": 856,
-          "generator_state_hash": -1306121329,
+          "generator_state_hash": -199386358,
           "mobs": [
             [
-              "Necromancer",
+              "DM100",
               88
             ],
             [
-              "Guard",
-              318
-            ],
-            [
-              "DM100",
-              418
-            ],
-            [
-              "DM100",
-              426
+              "Necromancer",
+              422
             ],
             [
               "Wandmaker",
               441
             ],
             [
-              "Skeleton",
-              499
+              "DM100",
+              526
             ],
             [
-              "Necromancer",
-              509
+              "Skeleton",
+              634
             ],
             [
               "Guard",
-              825
+              722
             ],
             [
-              "DM100",
-              829
+              "Necromancer",
+              853
+            ],
+            [
+              "Skeleton",
+              868
+            ],
+            [
+              "Guard",
+              893
             ],
             [
               "Thief",
-              1130
+              1018
             ]
           ]
         }
@@ -303,8 +311,8 @@
           0,
           1192,
           "CHEST",
-          "Katana",
-          "weapon",
+          "MailArmor",
+          "armor",
           1,
           false,
           null,
@@ -316,12 +324,12 @@
           6,
           "crystal_chest",
           0,
-          1865,
+          1772,
           "CRYSTAL_CHEST",
-          "WandOfBlastWave",
+          "WandOfFrost",
           "wand",
           0,
-          false,
+          true,
           null,
           {
             "kind": "choice",
@@ -331,12 +339,29 @@
         ],
         [
           6,
-          "locked_chest",
+          "crystal_chest",
           0,
-          1044,
-          "LOCKED_CHEST",
-          "HandAxe",
-          "weapon",
+          1866,
+          "CRYSTAL_CHEST",
+          "RingOfTenacity",
+          "ring",
+          0,
+          false,
+          null,
+          {
+            "kind": "choice",
+            "group": "crystal_vault@6",
+            "option": 1
+          }
+        ],
+        [
+          6,
+          "mimic",
+          0,
+          680,
+          null,
+          "MailArmor",
+          "armor",
           0,
           false,
           null,
@@ -347,12 +372,12 @@
         [
           6,
           "mimic",
-          0,
-          1773,
-          null,
-          "RingOfTenacity",
-          "ring",
           1,
+          680,
+          null,
+          "MailArmor",
+          "armor",
+          0,
           false,
           null,
           {
@@ -363,9 +388,9 @@
           6,
           "shop",
           0,
-          170,
+          166,
           "FOR_SALE",
-          "Quarterstaff",
+          "Spear",
           "weapon",
           0,
           false,
@@ -378,9 +403,9 @@
           6,
           "shop",
           0,
-          302,
+          262,
           "FOR_SALE",
-          "ThrowingClub",
+          "HolyDart",
           "weapon",
           0,
           false,
@@ -393,7 +418,7 @@
           6,
           "shop",
           0,
-          398,
+          308,
           "FOR_SALE",
           "LeatherArmor",
           "armor",
@@ -408,9 +433,24 @@
           6,
           "shop",
           0,
-          399,
+          396,
           "FOR_SALE",
-          "HolyDart",
+          "ThrowingClub",
+          "weapon",
+          0,
+          false,
+          null,
+          {
+            "kind": "independent"
+          }
+        ],
+        [
+          7,
+          "chest",
+          0,
+          535,
+          "CHEST",
+          "Scimitar",
           "weapon",
           0,
           false,
@@ -466,11 +506,26 @@
         ],
         [
           7,
+          "locked_chest",
+          0,
+          1008,
+          "LOCKED_CHEST",
+          "Sword",
+          "weapon",
+          2,
+          true,
+          "Polarized",
+          {
+            "kind": "independent"
+          }
+        ],
+        [
+          7,
           "skeleton",
           3,
           1503,
           "SKELETON",
-          "Sickle",
+          "Quarterstaff",
           "weapon",
           0,
           true,
@@ -485,7 +540,7 @@
           0,
           224,
           null,
-          "AssassinsBlade",
+          "Katana",
           "weapon",
           0,
           false,
@@ -511,11 +566,26 @@
         ],
         [
           9,
+          "chest",
+          0,
+          775,
+          "CHEST",
+          "LeatherArmor",
+          "armor",
+          0,
+          true,
+          "Stench",
+          {
+            "kind": "independent"
+          }
+        ],
+        [
+          9,
           "wandmaker_quest",
           0,
           null,
           null,
-          "WandOfTransfusion",
+          "WandOfBlastWave",
           "wand",
           3,
           false,
@@ -532,7 +602,7 @@
           1,
           null,
           null,
-          "WandOfFrost",
+          "WandOfTransfusion",
           "wand",
           3,
           false,
@@ -555,32 +625,32 @@
         [
           1,
           "SewerLevel",
-          1560161625
+          -1364338366
         ],
         [
           2,
           "SewerLevel",
-          -821938475
+          1605114119
         ],
         [
           3,
           "SewerLevel",
-          -1025901295
+          774181395
         ],
         [
           4,
           "SewerLevel",
-          -1054347894
+          -1803946228
         ],
         [
           5,
           "SewerBossLevel",
-          -1054347894
+          -1803946228
         ],
         [
           6,
           "PrisonLevel",
-          1130108811
+          1788863949
         ]
       ],
       "levels": [
@@ -595,11 +665,11 @@
           "map_hash": -36354504,
           "entrance": 627,
           "exit": 994,
-          "generator_state_hash": 1130108811,
+          "generator_state_hash": 1788863949,
           "mobs": [
             [
               "Skeleton",
-              194
+              152
             ],
             [
               "Skeleton",
@@ -611,7 +681,7 @@
             ],
             [
               "Thief",
-              780
+              783
             ],
             [
               "Shopkeeper",
@@ -619,7 +689,7 @@
             ],
             [
               "Swarm",
-              963
+              1047
             ],
             [
               "SentryRoom$Sentry",
@@ -654,7 +724,7 @@
           0,
           181,
           "HEAP",
-          "RingOfSharpshooting",
+          "RingOfWealth",
           "ring",
           0,
           false,
@@ -684,7 +754,7 @@
           0,
           728,
           "FOR_SALE",
-          "Shuriken",
+          "ThrowingClub",
           "weapon",
           0,
           false,
@@ -699,7 +769,7 @@
           0,
           895,
           "FOR_SALE",
-          "Sickle",
+          "Quarterstaff",
           "weapon",
           0,
           false,
@@ -765,32 +835,32 @@
         [
           1,
           "SewerLevel",
-          -754941930
+          -1851338504
         ],
         [
           2,
           "SewerLevel",
-          -1429889502
+          1811756695
         ],
         [
           3,
           "SewerLevel",
-          67939167
+          1821845531
         ],
         [
           4,
           "SewerLevel",
-          594001175
+          467434526
         ],
         [
           5,
           "SewerBossLevel",
-          594001175
+          467434526
         ],
         [
           6,
           "PrisonLevel",
-          -233573476
+          1688701858
         ]
       ],
       "levels": [
@@ -805,35 +875,35 @@
           "map_hash": -226466149,
           "entrance": 1253,
           "exit": 335,
-          "generator_state_hash": -233573476,
+          "generator_state_hash": 1688701858,
           "mobs": [
             [
+              "Skeleton",
+              269
+            ],
+            [
               "Thief",
-              424
-            ],
-            [
-              "Skeleton",
-              443
-            ],
-            [
-              "Skeleton",
-              476
+              334
             ],
             [
               "Mimic",
-              570
+              507
             ],
             [
               "Skeleton",
-              670
+              508
             ],
             [
               "Skeleton",
-              709
+              771
             ],
             [
               "Swarm",
-              902
+              903
+            ],
+            [
+              "Skeleton",
+              915
             ],
             [
               "Shopkeeper",
@@ -872,30 +942,15 @@
         ],
         [
           6,
-          "heap",
-          0,
-          654,
-          "HEAP",
-          "ThrowingSpear",
-          "weapon",
-          0,
-          false,
-          null,
-          {
-            "kind": "independent"
-          }
-        ],
-        [
-          6,
           "mimic",
           1,
-          570,
+          507,
           null,
           "MailArmor",
           "armor",
           0,
           false,
-          null,
+          "Potential",
           {
             "kind": "independent"
           }
@@ -972,32 +1027,32 @@
         [
           1,
           "SewerLevel",
-          1493019902
+          280188946
         ],
         [
           2,
           "SewerLevel",
-          1203640052
+          939493560
         ],
         [
           3,
           "SewerLevel",
-          1628710395
+          -1677197989
         ],
         [
           4,
           "SewerLevel",
-          -1149802971
+          1809386596
         ],
         [
           5,
           "SewerBossLevel",
-          -1149802971
+          1809386596
         ],
         [
           6,
           "PrisonLevel",
-          1893087005
+          -765324281
         ]
       ],
       "levels": [
@@ -1012,22 +1067,26 @@
           "map_hash": 774748808,
           "entrance": 1146,
           "exit": 223,
-          "generator_state_hash": 1893087005,
+          "generator_state_hash": -765324281,
           "mobs": [
             [
-              "Skeleton",
-              487
-            ],
-            [
-              "Thief",
-              565
-            ],
-            [
-              "Skeleton",
-              918
+              "Mimic",
+              103
             ],
             [
               "Swarm",
+              487
+            ],
+            [
+              "Skeleton",
+              565
+            ],
+            [
+              "Thief",
+              864
+            ],
+            [
+              "Skeleton",
               923
             ],
             [
@@ -1038,6 +1097,21 @@
         }
       ],
       "items": [
+        [
+          6,
+          "mimic",
+          1,
+          103,
+          null,
+          "HandAxe",
+          "weapon",
+          0,
+          false,
+          null,
+          {
+            "kind": "independent"
+          }
+        ],
         [
           6,
           "shop",

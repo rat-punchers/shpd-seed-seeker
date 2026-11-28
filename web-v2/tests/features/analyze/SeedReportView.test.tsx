@@ -140,7 +140,7 @@ describe('a real report', () => {
     ) as HTMLButtonElement
     act(() => wand.click())
     const panel = document.querySelector('[data-slot="item-detail"]')
-    expect(panel?.textContent).toContain('Floor 1, Heap')
+    expect(panel?.textContent).toContain('Floor 6, Crystal Chest')
     act(() => wand.click())
     expect(document.querySelector('[data-slot="item-detail"]')).toBeNull()
   })

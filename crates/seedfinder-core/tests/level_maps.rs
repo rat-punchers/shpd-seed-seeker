@@ -20,7 +20,7 @@ fn completed_map_matches_saved_game_fixtures_in_every_region() {
             .terrain
             .iter()
             .fold(1_i32, |h, &v| h.wrapping_mul(31).wrapping_add(v)),
-        -445_847_158
+        948_236_574
     );
     for fixture in [
         include_str!("../../../tooling/oracle-4.0/tests/prison-floors.expected.json"),

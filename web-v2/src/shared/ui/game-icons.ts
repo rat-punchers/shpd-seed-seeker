@@ -2,7 +2,7 @@ import iconsUrl from '@seed-seeker/design/assets/interfaces/icons.png'
 import type { Sprite } from '@seed-seeker/design/lib/sprites'
 import type { FloorFeeling } from '../../engine/types'
 
-/** `interfaces/icons.png`, 256×128 (v4.0.2). */
+/** `interfaces/icons.png`, 256×128 (v4.0.3). */
 const ICONS = { url: iconsUrl, sheetWidth: 256, sheetHeight: 128 }
 
 /** `Icons.CATALOG`: the item catalog book (`Icons.java`). */

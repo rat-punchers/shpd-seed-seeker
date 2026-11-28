@@ -32,7 +32,7 @@ test('the report frames the seed like the game and opening an item keeps the scr
 
   const item = page
     .locator('[data-floor-depth="7"]')
-    .getByRole('button', { name: /^Blazing assassin's blade/ })
+    .getByRole('button', { name: /^Blazing katana/ })
   await item.scrollIntoViewIfNeeded()
   const before = await page.evaluate(() => ({
     y: window.scrollY,

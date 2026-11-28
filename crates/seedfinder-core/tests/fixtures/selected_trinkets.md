@@ -1,14 +1,14 @@
 # Selected trinket regression fixtures
 
-`selected_trinkets_v4.0.2.json` contains 21 official-JAR equipment cases across
+`selected_trinkets_v4.0.3.json` contains 21 official-JAR equipment cases across
 seven trinkets, each equipped at +3 after the first brewing opportunity.
-Every case was regenerated for 4.0.2 with Eclipse Adoptium JDK 25.0.4.1.
+Every case was regenerated for 4.0.3 with Eclipse Adoptium JDK 25.0.4.1.
 Loot includes the main floors through 24 and the Imp's vault, including Rat
 Skull statue equipment and Mossy Clump feeling rolls.
 
 The official JAR is pinned by `tooling/oracle-4.0/build.sh` (SHA-256
-`bcefd52a9c14f69c69d3ccc08a212cdd3830b2dc60d78d80895cd803fa1ec602`),
-matching source commit `57a4e06a4caf162446d1c28caa7983f0493fecf0`.
+`0976b88673e442e8ec054e00f21d77fff048db271d09a59bb247337695e883be`),
+matching source commit `0fbf411d7e785c4cd99e2459d5361e2c534d65f6`.
 After building the oracle, regenerate all cases with:
 
 ```sh

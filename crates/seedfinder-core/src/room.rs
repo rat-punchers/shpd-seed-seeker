@@ -1302,6 +1302,7 @@ pub fn connect_rooms(
     if !neighbours
         || rooms[first].connection_to(second).is_some()
         || !can_connect_rooms(rooms, first, second, rng)
+        || !can_connect_rooms(rooms, second, first, rng)
     {
         return false;
     }

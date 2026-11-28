@@ -7,7 +7,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 ORACLE = ROOT / 'tooling/oracle-4.0'
-JAVA = ['java', '-cp', f'{ORACLE}/.work/classes:{ORACLE}/.work/ShatteredPD-v4.0.2-Java.jar']
+JAVA = ['java', '-cp', f'{ORACLE}/.work/classes:{ORACLE}/.work/ShatteredPD-v4.0.3-Java.jar']
 MAIN = 'com.shatteredpixel.shatteredpixeldungeon.'
 
 def format_fixture(fixture):
@@ -46,6 +46,14 @@ def generate(job):
     if trinket:
         command.insert(1, '-Dseedfinder.trinket=MimicTooth')
     if mine:
+        # Mining terrain still matches the official v4.0.0 JAR (see mining-maps.md).
+        mining_jar = ORACLE / '.work/ShatteredPD-v4.0.0-Java.jar'
+        if not mining_jar.exists():
+            raise SystemExit(
+                'mining samples need tooling/oracle-4.0/.work/ShatteredPD-v4.0.0-Java.jar '
+                '(engine pins stay on the v4.0.0 mining fixture)'
+            )
+        command = ['java', '-cp', f'{ORACLE}/.work/classes:{mining_jar}']
         depth, variant = mine
         command += [MAIN+'MiningMapOracle', seed, str(depth), str(variant), str(challenge), 'contents']
     else:
@@ -62,7 +70,7 @@ def main():
     jobs += [(seed,challenge,None,(depth,variant)) for seed,depth,variant in [('AAA-AAA-AAA',13,1),('ZZZ-ZZZ-ZZZ',12,2)] for challenge in (0,32)]
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         samples = [s for batch in pool.map(generate,jobs) for s in batch]
-    fixture = dict(source='official ShatteredPD-v4.0.2-Java.jar; ParityOracle --map-contents --acquire-hourglass', samples=samples)
+    fixture = dict(source='official ShatteredPD-v4.0.3-Java.jar; ParityOracle --map-contents --acquire-hourglass; mining branch samples from official ShatteredPD-v4.0.0-Java.jar (MiningMapOracle)', samples=samples)
     (ROOT/'crates/seedfinder-core/tests/fixtures/map-contents.json').write_text(format_fixture(fixture))
     print(f'Wrote {len(samples)} samples')
 

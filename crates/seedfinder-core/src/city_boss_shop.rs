@@ -71,14 +71,14 @@ mod tests {
                 &[
                     (2, ItemId::PlateArmor),
                     (3, ItemId::ThrowingHammer),
-                    (7, ItemId::WarHammer),
+                    (7, ItemId::Greataxe),
                     (16, ItemId::IncendiaryDart),
                 ],
             ),
             (
                 "AAA-AAA-AAB",
                 &[
-                    (4, ItemId::TalismanOfForesight),
+                    (4, ItemId::ChaliceOfBlood),
                     (13, ItemId::ForceCube),
                     (14, ItemId::HolyDart),
                     (18, ItemId::WarScythe),
@@ -88,7 +88,7 @@ mod tests {
             (
                 "ABC-DEF-GHI",
                 &[
-                    (3, ItemId::ForceCube),
+                    (3, ItemId::Trident),
                     (10, ItemId::PlateArmor),
                     (15, ItemId::Greatshield),
                     (17, ItemId::ParalyticDart),

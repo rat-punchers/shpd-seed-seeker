@@ -594,9 +594,11 @@ mod tests {
     #[test]
     fn selected_search_filters_using_postbrew_loot() {
         // These seeds gain a +1 Hand Axe in a golden mimic by floor 6 with
-        // Mimic Tooth. Searching the unselected profile loses seed zero.
+        // Mimic Tooth. Searching the unselected profile loses the first pin.
         let chosen = r#"{"requirements":[{"item":"mimic_tooth","select_trinket":true},{"item":"hand_axe","upgrade":{"exact":1},"source":"golden_mimic","max_depth":6}],"max_depth":24}"#;
-        let candidates = (0..12).map(f64::from).collect::<Vec<_>>();
+        let first = 686.0;
+        let second = 2951.0;
+        let candidates = [first, second, 0.0, 5.0];
         let kept: Value =
             serde_json::from_str(&filter_seeds_impl(chosen, &candidates).unwrap()).unwrap();
         assert_eq!(
@@ -605,15 +607,34 @@ mod tests {
                 .iter()
                 .map(|s| s["value"].as_u64().unwrap())
                 .collect::<Vec<_>>(),
-            vec![0, 5]
+            vec![686, 2951]
         );
         let unselected = chosen.replace(",\"select_trinket\":true", "");
         let other: Value =
-            serde_json::from_str(&filter_seeds_impl(&unselected, &[0.0]).unwrap()).unwrap();
+            serde_json::from_str(&filter_seeds_impl(&unselected, &[first]).unwrap()).unwrap();
         assert!(other.as_array().unwrap().is_empty());
-        let mut session = SearchSession::new_impl(chosen, 0.0, 12.0).unwrap();
-        let batch: Value = serde_json::from_str(&session.advance(12)).unwrap();
-        assert_eq!(batch["matches"], kept);
+        let mut session = SearchSession::new_impl(chosen, first, first + 1.0).unwrap();
+        let batch: Value = serde_json::from_str(&session.advance(1)).unwrap();
+        assert_eq!(
+            batch["matches"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s["value"].as_u64().unwrap())
+                .collect::<Vec<_>>(),
+            vec![686]
+        );
+        let mut session = SearchSession::new_impl(chosen, second, second + 1.0).unwrap();
+        let batch: Value = serde_json::from_str(&session.advance(1)).unwrap();
+        assert_eq!(
+            batch["matches"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s["value"].as_u64().unwrap())
+                .collect::<Vec<_>>(),
+            vec![2951]
+        );
     }
 
     #[test]
@@ -699,7 +720,7 @@ mod tests {
         use shpd_seedfinder_core::catalog::WeaponCategory;
 
         let catalog: AndroidCatalog = serde_json::from_str(include_str!(
-            "../../../android/app/src/main/assets/third_party/shattered-pixel-dungeon/catalog-v4.0.2.json"
+            "../../../android/app/src/main/assets/third_party/shattered-pixel-dungeon/catalog-v4.0.3.json"
         ))
         .unwrap();
         // Every frontend draws an item from the core catalog's sprite cell.
@@ -737,7 +758,7 @@ mod tests {
     #[test]
     fn artifact_shared_catalog_agrees_with_engine_wire_metadata() {
         let entries: Value =
-            serde_json::from_str(include_str!("../../../android/app/src/main/assets/third_party/shattered-pixel-dungeon/catalog-v4.0.2.json"))
+            serde_json::from_str(include_str!("../../../android/app/src/main/assets/third_party/shattered-pixel-dungeon/catalog-v4.0.3.json"))
                 .unwrap();
         let entries: Vec<_> = entries["entries"]
             .as_array()

@@ -102,7 +102,7 @@ it('reads only on demand and imports the query, seeds and trinkets', async () =>
   // The fixture was written for an older game, so the import says so.
   expect(
     host.querySelector('[data-testid="results-notice"]')?.textContent
-  ).toContain('Shattered Pixel Dungeon v3.3.8; this app targets v4.0.2')
+  ).toContain('Shattered Pixel Dungeon v3.3.8; this app targets v4.0.3')
   expect(host.querySelector('[role="alert"]')).toBeNull()
   expect(host.textContent).toContain('2 seeds loaded from a file.')
 })

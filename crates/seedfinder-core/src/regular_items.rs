@@ -183,7 +183,7 @@ pub struct IsolatedItemStream {
     pub seed: i64,
 }
 
-/// Source order of the eight unconditional `pushGenerator(Random.Long())`
+/// Source order of the nine unconditional `pushGenerator(Random.Long())`
 /// blocks at the end of `RegularLevel.createItems()`.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum IsolatedItemStreamKind {
@@ -195,6 +195,7 @@ pub enum IsolatedItemStreamKind {
     LorePages,
     EbonyMimic,
     CrackedSpyglass,
+    ExoticCrystals,
 }
 
 /// Complete content result of one canonical `RegularLevel.createItems()` call.
@@ -205,7 +206,7 @@ pub struct RegularItemsResult {
     pub final_queue: Vec<RegularItem>,
     pub placements: Vec<RegularItemPlacementRecord>,
     pub world_items: Vec<WorldItem>,
-    pub isolated_streams: [IsolatedItemStream; 8],
+    pub isolated_streams: [IsolatedItemStream; 9],
 }
 
 /// Version-pinned generator invariant failure.
@@ -743,8 +744,8 @@ fn consume_isolated_streams<P: RegularItemPlacement>(
     placement: &mut P,
     records: &mut Vec<RegularItemPlacementRecord>,
     world_items: &mut Vec<WorldItem>,
-) -> [IsolatedItemStream; 8] {
-    const KINDS: [IsolatedItemStreamKind; 8] = [
+) -> [IsolatedItemStream; 9] {
+    const KINDS: [IsolatedItemStreamKind; 9] = [
         IsolatedItemStreamKind::DarknessTorches,
         IsolatedItemStreamKind::Bones,
         IsolatedItemStreamKind::DriedRosePetals,
@@ -753,6 +754,7 @@ fn consume_isolated_streams<P: RegularItemPlacement>(
         IsolatedItemStreamKind::LorePages,
         IsolatedItemStreamKind::EbonyMimic,
         IsolatedItemStreamKind::CrackedSpyglass,
+        IsolatedItemStreamKind::ExoticCrystals,
     ];
     std::array::from_fn(|index| {
         let kind = KINDS[index];
@@ -881,6 +883,30 @@ fn consume_isolated_streams<P: RegularItemPlacement>(
                         cell,
                         destination: RegularItemDestination::Heap(RegularHeapKind::Heap),
                         phantom: true,
+                        items: vec![item],
+                    });
+                    append_world_item(item, depth, ItemSource::Heap, world_items);
+                }
+            }
+            IsolatedItemStreamKind::ExoticCrystals => {
+                // RegularLevel: Generator.random(Random.oneOf(POTION, SCROLL)), not defaults.
+                if random.float() < random.trinket.extra_consumable_chance() {
+                    let category = if random.int_bound(2) == 0 {
+                        GeneratorCategory::Potion
+                    } else {
+                        GeneratorCategory::Scroll
+                    };
+                    let cell = placement.random_drop_cell(random, DropCellKind::StandardRoom);
+                    placement.clear_grass_if_needed(cell);
+                    let item = RegularItem::Generated(
+                        random_category(random, generator, category, i32::from(depth))
+                            .expect("valid consumable deck"),
+                    );
+                    placement.drop_item(cell, item);
+                    records.push(RegularItemPlacementRecord {
+                        cell,
+                        destination: RegularItemDestination::Heap(RegularHeapKind::Heap),
+                        phantom: false,
                         items: vec![item],
                     });
                     append_world_item(item, depth, ItemSource::Heap, world_items);
@@ -1031,7 +1057,7 @@ mod tests {
     fn official_java_basic_and_large_rng_vectors_match() {
         let (floor_one, _, next_one) = run_fixture(1, 1, Feeling::None, vec![]);
         assert_eq!(floor_one.generated_item_count, 4);
-        assert_eq!(next_one, -482_538_180_091_794_246);
+        assert_eq!(next_one, 40_964_018_579_104_698);
         assert_eq!(
             floor_one
                 .placements
@@ -1052,7 +1078,7 @@ mod tests {
 
         let (large, _, next_large) = run_fixture(11, 11, Feeling::Large, vec![]);
         assert_eq!(large.generated_item_count, 5);
-        assert_eq!(next_large, 3_326_389_007_034_255_444);
+        assert_eq!(next_large, -6_814_838_688_214_820_491);
         assert_eq!(large.world_items.len(), 1);
         assert_eq!(large.world_items[0].item, ItemId::Tomahawk);
         assert_eq!(large.world_items[0].upgrade, 1);
@@ -1061,7 +1087,7 @@ mod tests {
     #[test]
     fn official_java_regular_mimic_prize_vector_matches() {
         let (result, placement, next) = run_fixture(6, 10, Feeling::None, vec![]);
-        assert_eq!(next, -61_647_254_574_629_115);
+        assert_eq!(next, -3_524_659_614_097_113_033);
         let mimic = result
             .placements
             .iter()
@@ -1091,7 +1117,7 @@ mod tests {
     #[test]
     fn official_java_golden_mimic_and_dynamic_key_vector_matches() {
         let (result, _, next) = run_fixture(6, 12, Feeling::None, vec![]);
-        assert_eq!(next, -6_659_984_145_522_943_146);
+        assert_eq!(next, -439_095_793_002_900_362);
         assert_eq!(result.generated_item_count, 5);
         let golden = result
             .placements
@@ -1149,7 +1175,7 @@ mod tests {
             RegularItem::Queued(QueuedItemKind::TrinketCatalyst),
         ];
         let (result, placement, next) = run_fixture(6, 6, Feeling::None, queue);
-        assert_eq!(next, 2_252_222_228_507_478_406);
+        assert_eq!(next, 582_658_288_601_365_018);
         assert_eq!(result.placements.len(), 9);
         let locked = result
             .placements
@@ -1199,12 +1225,12 @@ mod tests {
     }
 
     #[test]
-    fn all_eight_isolated_outer_longs_are_retained_in_source_order() {
+    fn all_nine_isolated_outer_longs_are_retained_in_source_order() {
         let (result, _, _) = run_fixture(16, 16, Feeling::None, vec![]);
-        assert_eq!(result.isolated_streams.len(), 8);
+        assert_eq!(result.isolated_streams.len(), 9);
         assert_eq!(
             result.isolated_streams.map(|stream| stream.kind as u8),
-            [0, 1, 2, 3, 4, 5, 6, 7]
+            [0, 1, 2, 3, 4, 5, 6, 7, 8]
         );
     }
 

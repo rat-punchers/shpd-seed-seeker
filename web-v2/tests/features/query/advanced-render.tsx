@@ -11,6 +11,7 @@ import {
   defaultQueryState,
   toQueryJson,
 } from '../../../src/features/query/query'
+import { resetResultsTabs } from '../../../src/features/search/tabs'
 
 /** The engine's analysis of a query state. */
 export const analysisOf = (query: QueryState): AnalysisResult =>
@@ -24,6 +25,8 @@ export function renderAdvanced(
   query: QueryState,
   analysis?: AnalysisResult
 ): HTMLElement {
+  // Find reads every tab's search state; clear leftovers before drawing.
+  resetResultsTabs()
   setQuery(query)
   setFindView('advanced')
   $analysis.set(analysis)
@@ -48,6 +51,7 @@ export function resetAdvancedRender(): void {
     setQuery(defaultQueryState())
     setFindView('simple')
     $analysis.set(undefined)
+    resetResultsTabs()
     localStorage.clear()
   })
 }

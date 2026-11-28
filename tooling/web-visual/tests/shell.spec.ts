@@ -143,7 +143,7 @@ test('footer links serve the license and asset attribution', async ({
   const errors = collectBrowserErrors(page)
   await openApp(page)
   const footer = page.getByRole('contentinfo')
-  await expect(footer).toContainText('Shattered Pixel Dungeon v4.0.2')
+  await expect(footer).toContainText('Shattered Pixel Dungeon v4.0.3')
   await expect(footer).toContainText('GPL-3.0-or-later')
   for (const name of ['License', 'Asset attribution']) {
     const href = await footer.getByRole('link', { name }).getAttribute('href')
