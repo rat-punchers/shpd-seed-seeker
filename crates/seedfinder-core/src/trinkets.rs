@@ -108,6 +108,12 @@ impl TrinketEffects {
             0.0
         }
     }
+    /// `ExoticCrystals.extraConsumableChance()` for level 3 or absent.
+    #[allow(clippy::cast_precision_loss)] // Java divides the int level in float precision.
+    pub fn extra_consumable_chance(&self) -> f32 {
+        let level = self.level(ItemId::ExoticCrystals);
+        if level < 0 { 0.0 } else { level as f32 / 3.0 }
+    }
     pub fn reveal_chance(&self) -> f32 {
         if self.is(ItemId::TrapMechanism) {
             0.4

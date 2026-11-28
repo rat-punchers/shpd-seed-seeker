@@ -355,21 +355,21 @@ particle schedules, secret masks and trinket refresh alongside choice matching.
 
 ## Source and validation
 
-Generation uses the repository's pinned v4.0.2 engine and saved Java parity
+Generation uses the repository's pinned v4.0.3 engine and saved Java parity
 fixtures. Terrain hashes, dimensions and transitions are tested against those
 fixtures across all five regions. Tests also cover query/override selection,
 pre-brewing behaviour, repeated requests, secret revelation, source/destination
 bounds, animation wrapping and native/wasm document equivalence.
 
-Sprite assets and their selection tables are pinned to the v4.0.2 source commit
-`57a4e06a4caf162446d1c28caa7983f0493fecf0`. The official release JAR and its
+Sprite assets and their selection tables are pinned to the v4.0.3 source commit
+`0fbf411d7e785c4cd99e2459d5361e2c534d65f6`. The official release JAR and its
 SHA-256 are pinned in `tooling/oracle-4.0/build.sh`.
 See [asset attribution](../crates/seedfinder-core/assets/level-map/ATTRIBUTION.md)
 for the original files and rules. Mining terrain additionally matches 36 fixtures generated from the unmodified
 v4.0.0 release JAR (both quest types, depths 12–14, three seeds, challenge masks
 0/104). Its separate JAR digest and reproduction instructions are recorded in
 [mining-map fixtures](../tooling/oracle-4.0/tests/mining-maps.md).
-Vault terrain uses the v4.0.2-validated generator and saved vault fixtures.
+Vault terrain uses the v4.0.3-validated generator and saved vault fixtures.
 Sentry setup and ray/scan coverage match 342 official sentries across nine seeds
 in `tests/fixtures/vault-sentries.json`; regenerate with
 `python3 tooling/oracle-4.0/generate-vault-sentries.py`. The new token and final-room
@@ -377,7 +377,7 @@ door floor/overhang artwork is checked against the official custom tile selector
 by `tests/fixtures/vault-doors.json`; regenerate with
 `python3 tooling/oracle-4.0/generate-vault-doors.py`.
 
-The raised selectors are checked against the unmodified official v4.0.2 JAR:
+The raised selectors are checked against the unmodified official v4.0.3 JAR:
 65 full-layer hashes across 13 maps cover every region, Crystal and Gnoll mines,
 and an Imp vault, including the example seed JHG-HJJ-BKK. The oracle receives
 the engine's terrain and independently resolves atlas indices; it validates
@@ -444,7 +444,7 @@ same shape: the plant's examine text and a single frame of its map tile on
 `terrain_features.png`.
 
 Names and static descriptions come from the original English Java messages at
-v4.0.2 commit `57a4e06a4caf162446d1c28caa7983f0493fecf0`, under GPL-3.0-or-later
+v4.0.3 commit `0fbf411d7e785c4cd99e2459d5361e2c534d65f6`, under GPL-3.0-or-later
 (see `NOTICE`). Regenerate with `python3 scripts/generate-item-text.py`.
 The generated file records each source SHA-256. Game emphasis markers are
 removed; hero/depth-dependent formatted sentences are omitted. No damage

@@ -6,10 +6,10 @@ These are unmodified Shattered Pixel Dungeon PNG assets:
 - Shattered Pixel Dungeon © 2014–2026 Evan Debenham.
 - License: GPL-3.0-or-later; see the repository's [COPYING](../../../../COPYING).
 
-Source revision: **57a4e06a4caf162446d1c28caa7983f0493fecf0**.
+Source revision: **0fbf411d7e785c4cd99e2459d5361e2c534d65f6**.
 
 Original files are in
-[`core/src/main/assets/environment`](https://github.com/00-Evan/shattered-pixel-dungeon/tree/57a4e06a4caf162446d1c28caa7983f0493fecf0/core/src/main/assets/environment):
+[`core/src/main/assets/environment`](https://github.com/00-Evan/shattered-pixel-dungeon/tree/0fbf411d7e785c4cd99e2459d5361e2c534d65f6/core/src/main/assets/environment):
 `tiles_sewers.png`, `tiles_prison.png`, `tiles_caves.png`, `tiles_city.png`,
 `tiles_halls.png`, `tiles_caves_crystal.png`, `tiles_caves_gnoll.png`,
 `water0.png` through `water4.png`, `terrain_features.png`,
@@ -28,7 +28,7 @@ Every file's SHA-256 and dimensions are recorded in
 [`level_map/assets.rs`](../../src/level_map/assets.rs) and returned in map JSON.
 
 Rendering rules are adapted from the same revision's
-[`DungeonTileSheet`](https://github.com/00-Evan/shattered-pixel-dungeon/blob/57a4e06a4caf162446d1c28caa7983f0493fecf0/core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/tiles/DungeonTileSheet.java),
+[`DungeonTileSheet`](https://github.com/00-Evan/shattered-pixel-dungeon/blob/0fbf411d7e785c4cd99e2459d5361e2c534d65f6/core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/tiles/DungeonTileSheet.java),
 `DungeonTerrainTilemap`, `DungeonWallsTilemap`, `WallOcclusionTilemap`,
 `RaisedTerrainTilemap`, `TerrainFeaturesTilemap`, `Level.cleanWalls`, the geometric
 half-wall masks in `FogOfWar`, the trap/plant sprite indices,
@@ -41,7 +41,7 @@ half-wall masks in `FogOfWar`, the trap/plant sprite indices,
 `StatuesRoom`, `HallwayRoom`, and `LibraryRingRoom` entrance/exit carpet layouts,
 and `GameScene` water scrolling and `SewerLevel.Sink` pixel particles. The overview
 uses raised sprites, offers concealed/revealed secret layers, and makes ambient animation
-repeatable. The source revision matches the generation engine's v4.0.2 pin;
+repeatable. The source revision matches the generation engine's v4.0.3 pin;
 the release JAR's digest is recorded separately in `tooling/oracle-4.0/build.sh`.
 
 To update, obtain the original PNGs and rendering tables from one explicit

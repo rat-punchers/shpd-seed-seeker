@@ -4,13 +4,11 @@
     "branch": 0,
     "width": 37,
     "height": 43,
-    "map_hash": -445847158
+    "map_hash": 948236574
   },
-  "item_record_count": 3,
+  "item_record_count": 1,
   "items": {
     "classes": [
-      "com.shatteredpixel.shatteredpixeldungeon.items.wands.WandOfFrost",
-      "com.shatteredpixel.shatteredpixeldungeon.items.weapon.missiles.Shuriken",
       "com.shatteredpixel.shatteredpixeldungeon.items.weapon.missiles.ThrowingSpear"
     ],
     "searchable": [
@@ -18,20 +16,6 @@
         "chest",
         "com.shatteredpixel.shatteredpixeldungeon.items.weapon.missiles.ThrowingSpear",
         2,
-        null,
-        null
-      ],
-      [
-        "heap",
-        "com.shatteredpixel.shatteredpixeldungeon.items.wands.WandOfFrost",
-        0,
-        null,
-        null
-      ],
-      [
-        "heap",
-        "com.shatteredpixel.shatteredpixeldungeon.items.weapon.missiles.Shuriken",
-        0,
         null,
         null
       ]

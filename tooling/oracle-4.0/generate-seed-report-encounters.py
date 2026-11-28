@@ -80,7 +80,7 @@ def format_fixture(fixture):
 def main():
     # run.sh rebuilds the oracle on every call, so the runs stay sequential.
     samples = [generate(case) for case in CASES]
-    fixture = dict(source='official ShatteredPD-v4.0.2-Java.jar; ParityOracle --floors 1-24 '
+    fixture = dict(source='official ShatteredPD-v4.0.3-Java.jar; ParityOracle --floors 1-24 '
                           '--map-contents; level mobs other than npcs, with carried items',
                    samples=samples)
     FIXTURE.write_text(format_fixture(fixture))

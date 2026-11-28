@@ -170,7 +170,7 @@ pub struct WorldItem {
     pub secret: bool,
 }
 
-/// The level cap of an artifact whose cap is not 10, read from the v4.0.2
+/// The level cap of an artifact whose cap is not 10, read from the v4.0.3
 /// classes.
 const fn short_level_cap(item: ItemId) -> Option<u8> {
     match item {

@@ -64,28 +64,28 @@
   ],
   "recipes": [
     {
-      "seed": "AAA-ACG-UXC",
-      "trinket": "cracked_spyglass"
-    },
-    {
-      "seed": "AAA-CKS-RJP",
+      "seed": "AAA-AAA-XDS",
       "trinket": "mimic_tooth"
     },
     {
-      "seed": "AAA-DQF-LLU",
+      "seed": "AAA-AAC-BBI",
       "trinket": "mimic_tooth"
     },
     {
-      "seed": "AAA-EXR-MBJ",
+      "seed": "AAA-AAD-JNM",
       "trinket": "mimic_tooth"
     },
     {
-      "seed": "AAA-FMQ-XXJ",
+      "seed": "AAA-AAH-HUB",
       "trinket": "mimic_tooth"
     },
     {
-      "seed": "AAA-IFG-WTG",
+      "seed": "AAA-AAH-RRO",
       "trinket": "mimic_tooth"
+    },
+    {
+      "seed": "AAA-AAL-FPL",
+      "trinket": "parchment_scrap"
     }
   ],
   "historical_base_query": {
@@ -121,5 +121,5 @@
       }
     ]
   },
-  "provenance": "4.0.2 loot conditions retain the six saved-choice positive cases and Resin/baseline negative cases; historical_base_query records the original 4.0.0 report."
+  "provenance": "4.0.3 loot conditions retain six saved-choice positive cases and Resin/baseline negative cases; historical_base_query records the original 4.0.0 report."
 }

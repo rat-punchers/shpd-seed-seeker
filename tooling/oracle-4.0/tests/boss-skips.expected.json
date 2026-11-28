@@ -1,10 +1,10 @@
 {
   "schema": "shpd-boss-transition-fixture/v3",
-  "game_version": "4.0.2",
-  "game_jar_sha256": "bcefd52a9c14f69c69d3ccc08a212cdd3830b2dc60d78d80895cd803fa1ec602",
+  "game_version": "4.0.3",
+  "game_jar_sha256": "0976b88673e442e8ec054e00f21d77fff048db271d09a59bb247337695e883be",
   "runtime": {
-    "java_version": "25.0.4.1",
-    "java_vendor": "Eclipse Adoptium",
+    "java_version": "27.0.1.1",
+    "java_vendor": "Homebrew",
     "java_vm": "OpenJDK 64-Bit Server VM"
   },
   "challenges": 0,
@@ -23,8 +23,8 @@
         "depth": 5,
         "class": "SewerBossLevel",
         "generator_hash": [
-          -93543995,
-          -93543995
+          1841370285,
+          1841370285
         ],
         "unchanged": {
           "generator": true,
@@ -39,8 +39,8 @@
         "depth": 10,
         "class": "PrisonBossLevel",
         "generator_hash": [
-          -1306121329,
-          -1306121329
+          -199386358,
+          -199386358
         ],
         "unchanged": {
           "generator": true,
@@ -55,8 +55,8 @@
         "depth": 15,
         "class": "CavesBossLevel",
         "generator_hash": [
-          -521548173,
-          -521548173
+          -186552257,
+          -186552257
         ],
         "unchanged": {
           "generator": true,
@@ -71,8 +71,8 @@
         "depth": 20,
         "class": "CityBossLevel",
         "generator_hash": [
-          -2127965508,
-          1167218040
+          -1082184858,
+          420896034
         ],
         "unchanged": {
           "generator": false,
@@ -102,7 +102,7 @@
           ],
           [
             7,
-            "WarHammer",
+            "Greataxe",
             "weapon",
             0,
             false,
@@ -124,8 +124,8 @@
         "depth": 25,
         "class": "HallsBossLevel",
         "generator_hash": [
-          -1579599046,
-          -1579599046
+          -722220224,
+          -722220224
         ],
         "unchanged": {
           "generator": true,
@@ -142,8 +142,8 @@
         "depth": 5,
         "class": "SewerBossLevel",
         "generator_hash": [
-          -1054347894,
-          -1054347894
+          -1803946228,
+          -1803946228
         ],
         "unchanged": {
           "generator": true,
@@ -158,8 +158,8 @@
         "depth": 10,
         "class": "PrisonBossLevel",
         "generator_hash": [
-          -715835555,
-          -715835555
+          1986232902,
+          1986232902
         ],
         "unchanged": {
           "generator": true,
@@ -174,8 +174,8 @@
         "depth": 15,
         "class": "CavesBossLevel",
         "generator_hash": [
-          96861093,
-          96861093
+          -118880564,
+          -118880564
         ],
         "unchanged": {
           "generator": true,
@@ -190,8 +190,8 @@
         "depth": 20,
         "class": "CityBossLevel",
         "generator_hash": [
-          189573615,
-          -371854571
+          -239986508,
+          143369562
         ],
         "unchanged": {
           "generator": false,
@@ -203,7 +203,7 @@
         "items": [
           [
             4,
-            "TalismanOfForesight",
+            "ChaliceOfBlood",
             "artifact",
             0,
             false,
@@ -252,8 +252,8 @@
         "depth": 25,
         "class": "HallsBossLevel",
         "generator_hash": [
-          -466810446,
-          -466810446
+          608430948,
+          608430948
         ],
         "unchanged": {
           "generator": true,
@@ -270,8 +270,8 @@
         "depth": 5,
         "class": "SewerBossLevel",
         "generator_hash": [
-          594001175,
-          594001175
+          467434526,
+          467434526
         ],
         "unchanged": {
           "generator": true,
@@ -286,8 +286,8 @@
         "depth": 10,
         "class": "PrisonBossLevel",
         "generator_hash": [
-          1225386440,
-          1225386440
+          1914067599,
+          1914067599
         ],
         "unchanged": {
           "generator": true,
@@ -302,8 +302,8 @@
         "depth": 15,
         "class": "CavesBossLevel",
         "generator_hash": [
-          577658192,
-          577658192
+          -529789869,
+          -529789869
         ],
         "unchanged": {
           "generator": true,
@@ -318,8 +318,8 @@
         "depth": 20,
         "class": "CityBossLevel",
         "generator_hash": [
-          -2121709972,
-          1345538732
+          -34908466,
+          466217998
         ],
         "unchanged": {
           "generator": false,
@@ -331,7 +331,7 @@
         "items": [
           [
             3,
-            "ForceCube",
+            "Trident",
             "weapon",
             0,
             false,
@@ -371,8 +371,8 @@
         "depth": 25,
         "class": "HallsBossLevel",
         "generator_hash": [
-          1892691995,
-          1892691995
+          -578449287,
+          -578449287
         ],
         "unchanged": {
           "generator": true,

@@ -34,9 +34,9 @@ fn item_cells(map: &Value, kind: &str, deterministic: bool) -> Vec<u64> {
 fn fresh_journal_matches_seeded_java_oracle_pages() {
     // tooling/oracle-4.0/run.sh <seed> <depth> --fresh-journal
     for (seed, depth, guides, alchemy) in [
-        ("AAA-AAA-AAA", 4, &[][..], &[250][..]),
-        ("AAA-AAA-AAA", 9, &[1075][..], &[767, 768][..]),
-        ("FVX-YTN-SLC", 3, &[544][..], &[402][..]),
+        ("AAA-AAA-AAA", 4, &[730][..], &[250][..]),
+        ("AAA-AAA-AAA", 9, &[223][..], &[767, 768][..]),
+        ("FVX-YTN-SLC", 3, &[498][..], &[402][..]),
     ] {
         let fresh = map(seed, depth, FRESH);
         assert_eq!(item_cells(&fresh, "GuidePage", true), guides);

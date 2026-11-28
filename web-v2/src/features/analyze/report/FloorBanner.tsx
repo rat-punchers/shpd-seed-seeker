@@ -6,7 +6,7 @@ import { FloorStairs } from '../../../shared/ui/FloorStairs'
 import { BOSS_FILMS, REGION_STRIPS } from './art'
 import { FilmSprite } from './FilmSprite'
 
-/** Bosses are fixed by depth in v4.0.2 (`Dungeon.bossLevel`). */
+/** Bosses are fixed by depth in v4.0.3 (`Dungeon.bossLevel`). */
 const BOSSES: Record<number, string> = {
   5: 'Goo',
   10: 'Tengu',

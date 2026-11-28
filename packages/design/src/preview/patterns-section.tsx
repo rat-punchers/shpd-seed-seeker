@@ -80,7 +80,7 @@ function SeedSidebar() {
       </Field>
       <Alert variant="info">
         <InfoIcon />
-        <AlertTitle>Supports SPD v4.0.2</AlertTitle>
+        <AlertTitle>Supports SPD v4.0.3</AlertTitle>
         <AlertDescription>
           Other versions generate other floors.
         </AlertDescription>

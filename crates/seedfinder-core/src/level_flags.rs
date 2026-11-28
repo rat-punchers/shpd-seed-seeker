@@ -162,11 +162,12 @@ impl LevelFlags {
     }
 }
 
-/// `Level.buildFlagMaps`'s open-space rule: a non-solid cell is open space
-/// when some `PathFinder.CIRCLE8` (cardinal, next diagonal, next cardinal)
-/// triple — visited in N/E/S/W order — is entirely non-solid. The early-exit
-/// walk over the four triples reduces to an OR of the four all-clear
-/// patterns, which the fast path evaluates with one bitmask row per map line.
+/// `Level.buildFlagMaps`'s open-space rule: a cell is open space when it is
+/// open/passable (`!solid || passable`) and some `PathFinder.CIRCLE8`
+/// (diagonal, next cardinal, next diagonal) triple — visited in N/E/S/W
+/// order — is entirely open/passable. The early-exit walk over the four
+/// triples reduces to an OR of the four all-clear patterns, which the fast
+/// path evaluates with one bitmask row per map line.
 fn build_open_space(flags: &mut LevelFlags, width_i32: i32, length: usize, width: usize) {
     let height = length / width;
     if width <= 64 {
@@ -176,8 +177,15 @@ fn build_open_space(flags: &mut LevelFlags, width_i32: i32, length: usize, width
             (1_u64 << width) - 1
         };
         let mut clear_rows = vec![0_u64; height];
-        for (row, clear) in flags.solid.chunks_exact(width).zip(&mut clear_rows) {
-            *clear = !crate::bit_rows::pack(row) & row_mask;
+        for ((solid, passable), clear) in flags
+            .solid
+            .chunks_exact(width)
+            .zip(flags.passable.chunks_exact(width))
+            .zip(&mut clear_rows)
+        {
+            let solid_bits = crate::bit_rows::pack(solid);
+            let passable_bits = crate::bit_rows::pack(passable);
+            *clear = (!solid_bits | passable_bits) & row_mask;
         }
         for y in 1..height.saturating_sub(1) {
             let above = clear_rows[y - 1];
@@ -201,24 +209,28 @@ fn build_open_space(flags: &mut LevelFlags, width_i32: i32, length: usize, width
         (-1, -width_i32 - 1, -width_i32),
     ];
     for cell in 0..length {
-        if flags.solid[cell] {
+        flags.open_space[cell] = false;
+        if flags.solid[cell] && !flags.passable[cell] {
             continue;
         }
         let cell_i32 = i32::try_from(cell).expect("generated map length fits Java int");
         for (cardinal, diagonal_next, cardinal_next) in circle8_triples {
             let diagonal = offset_index(cell_i32, cardinal);
-            if flags.solid[diagonal] {
-                flags.open_space[cell] = false;
-            } else {
-                let first = offset_index(cell_i32, diagonal_next);
-                let second = offset_index(cell_i32, cardinal_next);
-                if !flags.solid[first] && !flags.solid[second] {
-                    flags.open_space[cell] = true;
-                    break;
-                }
+            let first = offset_index(cell_i32, diagonal_next);
+            let second = offset_index(cell_i32, cardinal_next);
+            if open_or_passable(flags, diagonal)
+                && open_or_passable(flags, first)
+                && open_or_passable(flags, second)
+            {
+                flags.open_space[cell] = true;
+                break;
             }
         }
     }
+}
+
+fn open_or_passable(flags: &LevelFlags, cell: usize) -> bool {
+    !flags.solid[cell] || flags.passable[cell]
 }
 
 // `avoid` is deliberately absent: `build_for_generation` leaves it empty, and

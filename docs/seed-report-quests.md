@@ -69,7 +69,7 @@ by nearest offset.
 
 `crates/seedfinder-core/tests/fixtures/seed-report-quests.json` holds, for
 four named seeds, the daily run `2026-01-01` and 15 fixed random seeds, every
-quest reward option from the official v4.0.2 JAR (`--floors 1-19 --vault`).
+quest reward option from the official v4.0.3 JAR (`--floors 1-19 --vault`).
 For drifts 1, 2 and 3 it also holds the rewards after the oracle's
 `seedfinder.deckDrift` property drew that many extra cards from the reward
 decks just before the quest floor ([oracle README](../tooling/oracle-4.0/README.md)).

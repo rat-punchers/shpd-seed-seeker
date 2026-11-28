@@ -31,7 +31,7 @@ export function FeedbackSpecimen() {
         <div className="grid gap-4 border-y py-6 lg:grid-cols-3">
           <Alert variant="info">
             <InfoIcon />
-            <AlertTitle>Supports SPD v4.0.2</AlertTitle>
+            <AlertTitle>Supports SPD v4.0.3</AlertTitle>
             <AlertDescription>
               Seeds from other versions generate different floors.
             </AlertDescription>
@@ -61,7 +61,7 @@ export function FeedbackSpecimen() {
           <div className="flex flex-wrap gap-2">
             <Badge>Notable</Badge>
             <Badge variant="secondary">Daily run</Badge>
-            <Badge variant="outline">v4.0.2</Badge>
+            <Badge variant="outline">v4.0.3</Badge>
             <Badge variant="warning">Partial</Badge>
             <Badge variant="destructive">Cursed</Badge>
           </div>

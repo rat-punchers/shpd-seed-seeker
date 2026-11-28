@@ -80,7 +80,7 @@ is the identified level for equipment other than trinkets.
 
 `crates/seedfinder-core/tests/fixtures/seed-report-items.json` holds, per
 floor, the heap and carried items other than equipment that the official
-v4.0.2 JAR generates for seven runs: four seeds, the daily run
+v4.0.3 JAR generates for seven runs: four seeds, the daily run
 `2026-01-01`, `AAA-AAA-AAA` with challenge mask 111, and `AAA-AAA-AAA` with
 Mimic Tooth. `report::parity` checks the report's floor items against it, and
 against the `level_map` heaps of every map floor up to the first hourglass.

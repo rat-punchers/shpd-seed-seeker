@@ -34,7 +34,7 @@ function heading(level: number): string | undefined {
 it('shows the app name and the supported game version', () => {
   expect(container.querySelector('h1')?.textContent).toBe('Seed Seeker')
   expect(container.querySelector('h1 + p')?.textContent).toBe(
-    'Shattered Pixel Dungeon v4.0.2'
+    'Shattered Pixel Dungeon v4.0.3'
   )
 })
 
@@ -51,7 +51,7 @@ it('shows the workspace for the stored mode', async () => {
 
 it('links the license and attribution and names the engine version', () => {
   const footer = container.querySelector('footer')
-  expect(footer?.textContent).toContain('Shattered Pixel Dungeon v4.0.2')
+  expect(footer?.textContent).toContain('Shattered Pixel Dungeon v4.0.3')
   expect(footer?.textContent).toContain('GPL-3.0-or-later')
   const links = Object.fromEntries(
     [...(footer?.querySelectorAll('a') ?? [])].map((a) => [

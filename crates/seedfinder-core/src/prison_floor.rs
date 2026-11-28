@@ -881,6 +881,9 @@ impl RoomCharacterRules for PrisonSpatialRules {
         point: Point,
     ) -> bool {
         let selected = &rooms[room];
+        if matches!(selected.kind, RoomKind::Special(SpecialRoomKind::Shop)) {
+            return false;
+        }
         if matches!(selected.kind, RoomKind::Quest(_)) {
             return quest_can_place_character(level, rooms, room, point, &self.quest_state);
         }
@@ -1006,14 +1009,14 @@ mod tests {
         assert!(!world.items.is_empty());
     }
 
-    /// Seed `AAA-AAA-AFG`'s depth-4 golden mimic upgrades a `+0` Ring of
+    /// Seed `AAA-AAA-AED`'s depth-8 golden mimic upgrades a `+0` Ring of
     /// Evasion, and `Ring.upgrade()` always consumes its curse-clearing
     /// `Int(3)` even though the prize pass cleared the curse first. Skipping
     /// that draw shifts every later draw of the run, including the Prison
-    /// floors below. Expected values come from the 4.0.0-BETA-3 floor probe.
+    /// floors below. Expected values come from the official v4.0.3 engine.
     #[test]
     fn golden_mimic_ring_upgrade_consumes_the_curse_reroll_draw() {
-        let seed = DungeonSeed::from_code("AAA-AAA-AFG").unwrap();
+        let seed = DungeonSeed::from_code("AAA-AAA-AED").unwrap();
         let world = generate_prison_world(seed, 9).unwrap();
 
         let golden: Vec<_> = world
@@ -1022,9 +1025,9 @@ mod tests {
             .filter(|item| item.source == ItemSource::GoldenMimic)
             .collect();
         assert_eq!(golden.len(), 2);
-        assert_eq!(golden[0].item, ItemId::WandBlastWave);
-        assert_eq!(golden[0].upgrade, 2);
-        assert_eq!(golden[0].depth, 4);
+        assert_eq!(golden[0].item, ItemId::TimekeepersHourglass);
+        assert_eq!(golden[0].upgrade, 0);
+        assert_eq!(golden[0].depth, 8);
         assert_eq!(golden[1].item, ItemId::RingEvasion);
         assert_eq!(golden[1].upgrade, 1);
         assert!(!golden[1].cursed);

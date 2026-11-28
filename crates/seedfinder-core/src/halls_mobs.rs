@@ -230,14 +230,15 @@ pub fn create_halls_mobs<R: RoomCharacterRules>(
     finder.build_distance_map_limited(entrance_cell, &entrance_walkable, 8);
 
     let mut queue = HallsMobQueue::default();
-    let mut pending = None;
-    let mut remaining = requested_count;
+    let requested = usize::try_from(requested_count).unwrap_or_default();
+    let mut spawning = Vec::with_capacity(requested);
+    while spawning.len() < requested {
+        spawning.push(queue.create_mob(level.depth, random));
+    }
     let mut room_index = 0_usize;
-    let mut placed = Vec::with_capacity(usize::try_from(requested_count).unwrap_or_default());
-    while remaining > 0 {
-        let mob = pending
-            .take()
-            .unwrap_or_else(|| queue.create_mob(level.depth, random));
+    let mut placed = Vec::with_capacity(requested);
+    while !spawning.is_empty() {
+        let mob = spawning[0];
         if room_index == standard_rooms.len() {
             room_index = 0;
         }
@@ -257,13 +258,13 @@ pub fn create_halls_mobs<R: RoomCharacterRules>(
             &occupied,
             random,
         ) {
-            remaining -= 1;
+            spawning.remove(0);
             occupied[cell] = true;
             level.mark_mob(cell);
             placed.push(PlacedHallsMob { mob, cell });
 
-            if remaining > 0 && random.int_bound(4) == 0 {
-                let second = queue.create_mob(level.depth, random);
+            if level.depth > 1 && !spawning.is_empty() && random.int_bound(4) == 0 {
+                let second = spawning[0];
                 if let Some(second_cell) = try_place_mob(
                     level,
                     flags,
@@ -277,19 +278,15 @@ pub fn create_halls_mobs<R: RoomCharacterRules>(
                     &occupied,
                     random,
                 ) {
-                    remaining -= 1;
+                    spawning.remove(0);
                     occupied[second_cell] = true;
                     level.mark_mob(second_cell);
                     placed.push(PlacedHallsMob {
                         mob: second,
                         cell: second_cell,
                     });
-                } else {
-                    pending = Some(second);
                 }
             }
-        } else {
-            pending = Some(mob);
         }
     }
 
@@ -571,28 +568,28 @@ mod tests {
         assert_eq!(
             sorted_spatial(&result),
             [
-                "Eye@115",
-                "Succubus@122",
-                "Succubus@296",
-                "Succubus@572",
-                "Eye@575",
+                "Succubus@90",
+                "Eye@113",
+                "Succubus@194",
+                "Succubus@249",
+                "Succubus@472",
             ]
         );
-        assert_eq!(next, -1_640_229_100_867_826_990);
+        assert_eq!(next, -1_109_942_638_033_487_682);
 
         let (result, next, _, _) = spatial_fixture(23, 9_876, true, false);
         assert_eq!(result.requested_count, 8);
         assert_eq!(
             sorted_spatial(&result),
             [
-                "Eye@88",
-                "Scorpio@125",
+                "Succubus@122",
                 "Eye@155",
-                "Eye@185",
-                "Eye@215",
-                "Scorpio@251",
-                "Succubus@471",
-                "Succubus@473",
+                "Eye@192",
+                "Eye@251",
+                "Succubus@285",
+                "Eye@286",
+                "Scorpio@471",
+                "Scorpio@607",
             ]
         );
         assert_eq!(next, -7_223_020_374_371_760_863);
@@ -605,19 +602,19 @@ mod tests {
         assert_eq!(
             sorted_spatial(&result),
             [
-                "Succubus@126",
-                "Scorpio@147",
-                "Eye@150",
-                "Eye@160",
-                "Scorpio@435",
-                "Scorpio@438",
-                "Succubus@608",
+                "Eye@149",
+                "Scorpio@184",
+                "Eye@185",
+                "Scorpio@228",
+                "Eye@296",
+                "Scorpio@469",
+                "Succubus@607",
             ]
         );
         assert!(level.mob_cells[182]);
         assert!(result.mobs.iter().all(|mob| mob.cell != 182));
         assert_eq!(level.map.cells[182], terrain::GRASS);
         assert!(!flags.los_blocking[182]);
-        assert_eq!(next, 6_231_585_805_767_925_542);
+        assert_eq!(next, -1_682_492_321_092_770_821);
     }
 }

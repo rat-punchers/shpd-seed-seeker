@@ -2,9 +2,9 @@
 
 Shattered Pixel Dungeon generation changes between versions. Every engine result
 must therefore carry the target version, commit, and run profile. This project
-targets the final [v4.0.2 source release](https://github.com/00-Evan/shattered-pixel-dungeon/tree/v4.0.2),
-build 922. `SHPD_COMMIT` holds its source commit,
-`57a4e06a4caf162446d1c28caa7983f0493fecf0`. The 4.0.2 parity oracle
+targets the final [v4.0.3 source release](https://github.com/00-Evan/shattered-pixel-dungeon/tree/v4.0.3),
+build 932. `SHPD_COMMIT` holds its source commit,
+`0fbf411d7e785c4cd99e2459d5361e2c534d65f6`. The 4.0.3 parity oracle
 (`tooling/oracle-4.0`) runs the matching unmodified official release JAR,
 with its SHA-256 pinned separately. The v3.3.8 fixtures
 that still exist were pinned at commit

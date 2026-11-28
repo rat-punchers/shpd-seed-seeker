@@ -120,20 +120,18 @@ fn shop_bag_previews_follow_the_requested_purchase_sequence() {
 #[test]
 fn enchanted_heaps_glow_without_tinting_containers_or_shadows() {
     use shpd_seedfinder_core::{catalog::ItemId, level_map::MapGlow};
+    // FOI depth 22 lost its closed-chest Venomous gauntlet under 4.0.3.
+    // Depth 16 still has an exposed glowing missile and a closed glowing chest.
     let map = generate_level_map_in_branch(
         DungeonSeed::from_code("FOI-QDX-EMJ").unwrap(),
-        22,
+        16,
         0,
         Challenges::NONE,
         Some(ItemId::ParchmentScrap),
     )
     .unwrap();
-    // Official v4.0: Unstable javelin, Blocking hammer, Venomous gauntlet in a chest.
-    for (cell, color) in [
-        (1518, [153, 153, 153]),
-        (1660, [0, 0, 255]),
-        (1205, [68, 0, 170]),
-    ] {
+    // Official 4.0.3: Blocking force cube on the floor; blooming javelin in a chest.
+    for (cell, color) in [(1607, [0, 0, 255]), (1333, [0, 136, 0])] {
         let heap = map.contents.heaps.iter().find(|h| h.cell == cell).unwrap();
         assert_eq!(
             heap.items[0].glow,
@@ -143,6 +141,15 @@ fn enchanted_heaps_glow_without_tinting_containers_or_shadows() {
             })
         );
     }
+    assert_eq!(
+        map.contents
+            .heaps
+            .iter()
+            .find(|h| h.cell == 1333)
+            .unwrap()
+            .kind,
+        "Chest"
+    );
     let glows: Vec<_> = map
         .scene
         .layers
@@ -164,11 +171,10 @@ fn enchanted_heaps_glow_without_tinting_containers_or_shadows() {
             _ => None,
         })
         .collect();
-    assert!(glows.contains(&[153, 153, 153]));
     assert!(glows.contains(&[0, 0, 255]));
     assert!(
-        !glows.contains(&[68, 0, 170]),
-        "closed chest hides the gauntlet glow"
+        !glows.contains(&[0, 136, 0]),
+        "closed chest hides the javelin glow"
     );
 }
 

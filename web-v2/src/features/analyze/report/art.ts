@@ -64,7 +64,7 @@ function film(
   }
 }
 
-/** Keyed by boss depth, as `Dungeon.bossLevel` fixes them in v4.0.2. */
+/** Keyed by boss depth, as `Dungeon.bossLevel` fixes them in v4.0.3. */
 export const BOSS_FILMS: Record<number, SpriteFilm> = {
   5: film(gooUrl, [256, 16], [20, 14], [2, 1, 0, 0, 1], 10),
   10: film(tenguUrl, [256, 16], [14, 16], [0, 0, 0, 1], 2),

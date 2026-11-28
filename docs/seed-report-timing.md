@@ -23,10 +23,10 @@ When a selected trinket takes effect, as the engine applies it:
   whose generation change the engine applies (Parchment Scrap, Mimic Tooth,
   Rat Skull, Cracked Spyglass, Exotic Crystals, Trap Mechanism, Mossy Clump),
   `none` for trinkets that only change play. `unmodeled` marks a generation
-  change the engine does not apply; no v4.0.2 trinket has one.
+  change the engine does not apply; no v4.0.3 trinket has one.
 
 `timing` is absent when the Catalyst or a pot never generates through depth
-24. In v4.0.2 both are guaranteed by depth 4.
+24. In v4.0.3 both are guaranteed by depth 4.
 
 ## `floors[].appearances`
 
@@ -44,7 +44,7 @@ The class that laid out the floor's room graph: `loop` (`LoopBuilder`) or
 
 `crates/seedfinder-core/tests/fixtures/seed-report-timing.json` holds, per
 floor, the builder class, whether the Trinket Catalyst has dropped, and the
-room of each alchemy pot, from the official v4.0.2 JAR's `--run-checkpoints`
+room of each alchemy pot, from the official v4.0.3 JAR's `--run-checkpoints`
 records for 47 runs: four named seeds, the daily run `2026-01-01`,
 `AAA-AAA-AAA` with challenge mask 111 and with Mimic Tooth, and 40 fixed
 random seeds. `report::timing_parity` checks `builder`, `appearances` and

@@ -67,7 +67,7 @@ def format_fixture(fixture):
 def main():
     # run.sh rebuilds the oracle on every call, so the runs stay sequential.
     samples = [generate(case) for case in NAMED + list(random_seeds())]
-    fixture = dict(source='official ShatteredPD-v4.0.2-Java.jar; ParityOracle --floors 24 '
+    fixture = dict(source='official ShatteredPD-v4.0.3-Java.jar; ParityOracle --floors 24 '
                           '--run-checkpoints; per floor [depth, builder, trinket catalyst '
                           'dropped, alchemy pot rooms]',
                    samples=samples)

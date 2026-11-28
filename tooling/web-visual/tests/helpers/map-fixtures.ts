@@ -7,7 +7,7 @@ export interface MainLevel {
   depth: number
 }
 
-/** The quest branch levels `level_map` draws in v4.0.2. */
+/** The quest branch levels `level_map` draws in v4.0.3. */
 export type BranchObjective = 'Crystal' | 'Gnoll' | 'Vault'
 
 export interface BranchLevel {

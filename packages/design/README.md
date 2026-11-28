@@ -36,7 +36,7 @@ The theme switch in the top bar flips between Limestone (light) and Torchlit
 ## Assets
 
 `public/sprites/`, `public/interfaces/` (`icons.png`, `chrome.png` from
-v4.0.2) and `src/theme/fonts/pixel_font.ttf` are copies of Shattered Pixel
+v4.0.3) and `src/theme/fonts/pixel_font.ttf` are copies of Shattered Pixel
 Dungeon assets (GPL-3.0 game, Apache-2.0 font). `public/textures/` holds
 crops of the game's region tilesets: the floor strips, and
 `alchemy_pots.png`, the raised alchemy pot (tile 232 over tile 120, rows

@@ -320,14 +320,15 @@ pub fn create_prison_mobs<R: RoomCharacterRules>(
     finder.build_distance_map_limited(entrance_cell, &entrance_walkable, 8);
 
     let mut queue = PrisonMobQueue::default();
-    let mut pending = None;
-    let mut remaining = requested_count;
+    let requested = usize::try_from(requested_count).unwrap_or_default();
+    let mut spawning = Vec::with_capacity(requested);
+    while spawning.len() < requested {
+        spawning.push(queue.create_mob(level.depth, random));
+    }
     let mut room_index = 0_usize;
-    let mut placed = Vec::with_capacity(usize::try_from(requested_count).unwrap_or_default());
-    while remaining > 0 {
-        let mob = pending
-            .take()
-            .unwrap_or_else(|| queue.create_mob(level.depth, random));
+    let mut placed = Vec::with_capacity(requested);
+    while !spawning.is_empty() {
+        let mob = spawning[0];
         if room_index == standard_rooms.len() {
             room_index = 0;
         }
@@ -347,13 +348,13 @@ pub fn create_prison_mobs<R: RoomCharacterRules>(
             &occupied,
             random,
         ) {
-            remaining -= 1;
+            spawning.remove(0);
             occupied[cell] = true;
             level.mark_mob(cell);
             placed.push(PlacedPrisonMob { mob, cell });
 
-            if remaining > 0 && random.int_bound(4) == 0 {
-                let second = queue.create_mob(level.depth, random);
+            if level.depth > 1 && !spawning.is_empty() && random.int_bound(4) == 0 {
+                let second = spawning[0];
                 if let Some(second_cell) = try_place_mob(
                     level,
                     flags,
@@ -367,19 +368,15 @@ pub fn create_prison_mobs<R: RoomCharacterRules>(
                     &occupied,
                     random,
                 ) {
-                    remaining -= 1;
+                    spawning.remove(0);
                     occupied[second_cell] = true;
                     level.mark_mob(second_cell);
                     placed.push(PlacedPrisonMob {
                         mob: second,
                         cell: second_cell,
                     });
-                } else {
-                    pending = Some(second);
                 }
             }
-        } else {
-            pending = Some(mob);
         }
     }
 
@@ -775,29 +772,29 @@ mod tests {
         assert_eq!(
             sorted_spatial(&result),
             [
-                "Skeleton@215:None",
-                "Skeleton@250:None",
-                "Skeleton@261:None",
-                "Swarm@296:None",
-                "Thief@472:Some(Ring)",
+                "Swarm@90:None",
+                "Thief@113:Some(Ring)",
+                "Skeleton@194:None",
+                "Skeleton@249:None",
+                "Skeleton@472:None",
             ]
         );
         assert_eq!(wand_dropped, 0);
-        assert_eq!(next, 6_762_457_678_382_412_045);
+        assert_eq!(next, -1_109_942_638_033_487_682);
 
         let (result, next, wand_dropped) = spatial_fixture(8, 9_876, true, false, false);
         assert_eq!(result.requested_count, 8);
         assert_eq!(
             sorted_spatial(&result),
             [
-                "Necromancer@148:None",
-                "Dm100@185:None",
-                "Thief@260:Some(Artifact)",
+                "Thief@155:Some(Artifact)",
+                "Dm100@189:None",
+                "Dm100@251:None",
                 "Skeleton@284:None",
-                "Dm100@295:None",
-                "Guard@437:None",
-                "Guard@439:None",
-                "Skeleton@469:None",
+                "Necromancer@285:None",
+                "Guard@286:None",
+                "Skeleton@471:None",
+                "Guard@607:None",
             ]
         );
         assert_eq!(wand_dropped, 0);
@@ -812,13 +809,13 @@ mod tests {
         assert_eq!(
             sorted_spatial(&result),
             [
+                "Necromancer@81:None",
                 "Dm100@92:None",
-                "Thief@158:Some(Artifact)",
-                "Guard@185:None",
-                "Necromancer@252:None",
-                "Necromancer@287:None",
-                "Skeleton@435:None",
-                "Dm100@609:None",
+                "Guard@116:None",
+                "Necromancer@184:None",
+                "Thief@296:Some(Ring)",
+                "Dm100@572:None",
+                "Skeleton@609:None",
             ]
         );
         assert_eq!(result.quest_rewards.len(), 2);
@@ -852,15 +849,15 @@ mod tests {
         assert_eq!(
             sorted_spatial(&result),
             [
-                "Dm100@115:None",
-                "Necromancer@117:None",
-                "Skeleton@122:None",
-                "Guard@149:None",
-                "Necromancer@217:None",
-                "Thief@437:Some(Ring)",
-                "Thief@471:Some(Artifact)",
-                "Dm100@473:None",
-                "Guard@575:None",
+                "Guard@82:None",
+                "Dm100@88:None",
+                "Skeleton@114:None",
+                "Necromancer@150:None",
+                "Dm100@193:None",
+                "Guard@225:None",
+                "Dm100@251:None",
+                "Necromancer@435:None",
+                "Thief@575:Some(Artifact)",
             ]
         );
         assert_eq!(result.quest_rewards[0].item, ItemId::WandFrost);
@@ -868,6 +865,6 @@ mod tests {
         assert_eq!(result.quest_rewards[1].item, ItemId::WandBlastWave);
         assert_eq!(result.quest_rewards[1].upgrade, 1);
         assert_eq!(wand_dropped, 2);
-        assert_eq!(next, -6_938_640_669_918_653_400);
+        assert_eq!(next, -6_893_842_221_463_739_271);
     }
 }

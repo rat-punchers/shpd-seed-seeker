@@ -36,7 +36,7 @@ test('the Imp quest groups Vault prizes and shows the statuette examine text', a
 
   const notable = floor.getByRole('region', { name: 'Notable', exact: true })
   await expect(
-    notable.getByRole('button', { name: /Scale armor.*\+2/i })
+    notable.getByRole('button', { name: /Katana.*\+2/i })
   ).toBeVisible()
   const other = floor.getByRole('region', { name: 'Other items' })
   await expect(

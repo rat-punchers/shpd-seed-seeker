@@ -104,7 +104,7 @@ def main():
             # Some floors drop items whose sprite needs textures the headless
             # oracle does not load (RingRoom); those seeds are skipped.
             print(f'Skipped {case[0]}: the oracle failed', file=sys.stderr)
-    fixture = dict(source='official ShatteredPD-v4.0.2-Java.jar; ParityOracle --floors 1-19; '
+    fixture = dict(source='official ShatteredPD-v4.0.3-Java.jar; ParityOracle --floors 1-19; '
                           'rewards: [quest, depth, option, item, level, effect] (--vault); '
                           'drifted: k extra deck draws before the quest floor '
                           '(seedfinder.deckDrift), [quest, option, item, level]',

@@ -1,10 +1,10 @@
 {
   "schema": "shpd-halls-parity-fixture/v3",
-  "game_version": "4.0.2",
-  "game_jar_sha256": "bcefd52a9c14f69c69d3ccc08a212cdd3830b2dc60d78d80895cd803fa1ec602",
+  "game_version": "4.0.3",
+  "game_jar_sha256": "0976b88673e442e8ec054e00f21d77fff048db271d09a59bb247337695e883be",
   "runtime": {
-    "java_version": "25.0.4.1",
-    "java_vendor": "Eclipse Adoptium",
+    "java_version": "27.0.1.1",
+    "java_vendor": "Homebrew",
     "java_vm": "OpenJDK 64-Bit Server VM"
   },
   "generator_checkpoint_columns": [
@@ -43,52 +43,52 @@
         [
           15,
           "CavesBossLevel",
-          -521548173
+          -186552257
         ],
         [
           16,
           "CityLevel",
-          -22220433
+          -214072765
         ],
         [
           17,
           "CityLevel",
-          446007927
+          498676367
         ],
         [
           18,
           "CityLevel",
-          -458654972
+          24492610
         ],
         [
           19,
           "CityLevel",
-          -2127965508
+          -1082184858
         ],
         [
           20,
           "CityBossLevel",
-          1167218040
+          420896034
         ],
         [
           21,
           "HallsLevel",
-          1665477296
+          1869996250
         ],
         [
           22,
           "HallsLevel",
-          125802841
+          -1634130007
         ],
         [
           23,
           "HallsLevel",
-          882298390
+          -949658288
         ],
         [
           24,
           "HallsLevel",
-          -1579599046
+          -722220224
         ]
       ],
       "levels": [
@@ -100,18 +100,14 @@
             48,
             53
           ],
-          "map_hash": -1411235142,
+          "map_hash": -1547513,
           "entrance": 339,
           "exit": 1134,
-          "generator_state_hash": 1665477296,
+          "generator_state_hash": 1869996250,
           "mobs": [
             [
               "Succubus",
-              450
-            ],
-            [
-              "Eye",
-              897
+              306
             ],
             [
               "DemonSpawner",
@@ -119,11 +115,15 @@
             ],
             [
               "Succubus",
-              1852
+              1801
+            ],
+            [
+              "Succubus",
+              1813
             ],
             [
               "Eye",
-              2198
+              2155
             ]
           ]
         },
@@ -135,10 +135,10 @@
             48,
             44
           ],
-          "map_hash": -1843293953,
+          "map_hash": -620930510,
           "entrance": 253,
           "exit": 1475,
-          "generator_state_hash": 125802841,
+          "generator_state_hash": -1634130007,
           "mobs": [
             [
               "Piranha",
@@ -153,32 +153,36 @@
               436
             ],
             [
-              "Eye",
-              454
-            ],
-            [
               "Statue",
               591
             ],
             [
               "Succubus",
-              737
+              738
             ],
             [
               "Succubus",
-              847
+              838
+            ],
+            [
+              "Eye",
+              927
+            ],
+            [
+              "Eye",
+              983
+            ],
+            [
+              "Eye",
+              1036
             ],
             [
               "Succubus",
-              893
+              1387
             ],
             [
               "Eye",
-              979
-            ],
-            [
-              "Eye",
-              1527
+              1658
             ],
             [
               "Bee",
@@ -187,10 +191,6 @@
             [
               "DemonSpawner",
               1842
-            ],
-            [
-              "Eye",
-              1851
             ]
           ]
         },
@@ -202,14 +202,14 @@
             47,
             60
           ],
-          "map_hash": 1675257360,
+          "map_hash": 420767075,
           "entrance": 1061,
           "exit": 441,
-          "generator_state_hash": 882298390,
+          "generator_state_hash": -949658288,
           "mobs": [
             [
               "Succubus",
-              160
+              484
             ],
             [
               "DemonSpawner",
@@ -217,31 +217,31 @@
             ],
             [
               "Eye",
-              633
+              684
             ],
             [
               "Eye",
-              1477
-            ],
-            [
-              "Scorpio",
-              1619
-            ],
-            [
-              "Scorpio",
-              1671
+              865
             ],
             [
               "Eye",
-              1819
+              1390
+            ],
+            [
+              "Eye",
+              1571
             ],
             [
               "Succubus",
-              1872
+              1777
             ],
             [
-              "Eye",
-              2196
+              "Scorpio",
+              2103
+            ],
+            [
+              "Scorpio",
+              2149
             ]
           ]
         },
@@ -253,42 +253,42 @@
             38,
             47
           ],
-          "map_hash": 229325171,
+          "map_hash": 1678343929,
           "entrance": 549,
           "exit": 676,
-          "generator_state_hash": -1579599046,
+          "generator_state_hash": -722220224,
           "mobs": [
             [
-              "Eye",
-              693
-            ],
-            [
               "Scorpio",
-              830
-            ],
-            [
-              "Succubus",
-              840
-            ],
-            [
-              "Scorpio",
-              918
-            ],
-            [
-              "Scorpio",
-              935
-            ],
-            [
-              "Succubus",
-              1039
-            ],
-            [
-              "Scorpio",
-              1228
+              522
             ],
             [
               "Eye",
-              1346
+              562
+            ],
+            [
+              "Scorpio",
+              677
+            ],
+            [
+              "Scorpio",
+              766
+            ],
+            [
+              "Succubus",
+              859
+            ],
+            [
+              "Scorpio",
+              882
+            ],
+            [
+              "Eye",
+              1231
+            ],
+            [
+              "Eye",
+              1342
             ],
             [
               "DemonSpawner",
@@ -304,7 +304,7 @@
           0,
           653,
           "CRYSTAL_CHEST",
-          "WandOfPrismaticLight",
+          "WandOfCorrosion",
           "wand",
           1,
           true,
@@ -336,9 +336,24 @@
           21,
           "heap",
           0,
+          160,
+          "HEAP",
+          "WandOfPrismaticLight",
+          "wand",
+          1,
+          false,
+          null,
+          {
+            "kind": "independent"
+          }
+        ],
+        [
+          21,
+          "heap",
+          0,
           1114,
           "HEAP",
-          "ForceCube",
+          "ThrowingHammer",
           "weapon",
           0,
           false,
@@ -353,7 +368,7 @@
           0,
           339,
           "CHEST",
-          "Greataxe",
+          "Greatsword",
           "weapon",
           1,
           false,
@@ -379,21 +394,6 @@
         ],
         [
           22,
-          "heap",
-          0,
-          307,
-          "HEAP",
-          "ForceCube",
-          "weapon",
-          0,
-          false,
-          null,
-          {
-            "kind": "independent"
-          }
-        ],
-        [
-          22,
           "statue",
           0,
           591,
@@ -409,15 +409,15 @@
         ],
         [
           23,
-          "skeleton",
+          "heap",
           0,
-          2332,
-          "SKELETON",
-          "PlateArmor",
-          "armor",
+          348,
+          "HEAP",
+          "RingOfHaste",
+          "ring",
           0,
           false,
-          "Stone",
+          null,
           {
             "kind": "independent"
           }
@@ -479,37 +479,37 @@
         [
           15,
           "CavesBossLevel",
-          96861093
+          -118880564
         ],
         [
           16,
           "CityLevel",
-          284566459
+          -2125672848
         ],
         [
           17,
           "CityLevel",
-          1830026221
+          1399263762
         ],
         [
           18,
           "CityLevel",
-          1031647958
+          1588726333
         ],
         [
           19,
           "CityLevel",
-          189573615
+          -239986508
         ],
         [
           20,
           "CityBossLevel",
-          -371854571
+          143369562
         ],
         [
           21,
           "HallsLevel",
-          555351484
+          1857672745
         ]
       ],
       "levels": [
@@ -521,13 +521,17 @@
             44,
             48
           ],
-          "map_hash": -92532309,
+          "map_hash": 357575934,
           "entrance": 1298,
           "exit": 329,
-          "generator_state_hash": 555351484,
+          "generator_state_hash": 1857672745,
           "mobs": [
             [
               "Succubus",
+              246
+            ],
+            [
+              "Eye",
               292
             ],
             [
@@ -536,19 +540,15 @@
             ],
             [
               "Succubus",
-              584
+              591
             ],
             [
               "Succubus",
-              677
-            ],
-            [
-              "Eye",
-              735
+              722
             ],
             [
               "Succubus",
-              1001
+              820
             ],
             [
               "Eye",
@@ -564,7 +564,7 @@
           0,
           1265,
           "CHEST",
-          "TimekeepersHourglass",
+          "TalismanOfForesight",
           "artifact",
           0,
           true,
@@ -585,37 +585,37 @@
         [
           15,
           "CavesBossLevel",
-          577658192
+          -529789869
         ],
         [
           16,
           "CityLevel",
-          288442961
+          -1250651564
         ],
         [
           17,
           "CityLevel",
-          1628457813
+          1353093358
         ],
         [
           18,
           "CityLevel",
-          -1201764173
+          -1185823497
         ],
         [
           19,
           "CityLevel",
-          -2121709972
+          -34908466
         ],
         [
           20,
           "CityBossLevel",
-          1345538732
+          466217998
         ],
         [
           21,
           "HallsLevel",
-          1521062737
+          -94225737
         ]
       ],
       "levels": [
@@ -630,31 +630,31 @@
           "map_hash": 677181131,
           "entrance": 2048,
           "exit": 889,
-          "generator_state_hash": 1521062737,
+          "generator_state_hash": -94225737,
           "mobs": [
-            [
-              "Eye",
-              165
-            ],
             [
               "DemonSpawner",
               268
             ],
             [
               "Succubus",
-              300
+              924
             ],
             [
               "Succubus",
-              922
+              1183
             ],
             [
               "Eye",
-              1229
+              1276
             ],
             [
               "Succubus",
-              1780
+              1687
+            ],
+            [
+              "Eye",
+              1738
             ]
           ]
         }
@@ -677,13 +677,13 @@
         ],
         [
           21,
-          "locked_chest",
+          "heap",
           0,
-          391,
-          "LOCKED_CHEST",
-          "ThrowingHammer",
-          "weapon",
-          2,
+          1854,
+          "HEAP",
+          "WandOfBlastWave",
+          "wand",
+          1,
           false,
           null,
           {
@@ -702,37 +702,37 @@
         [
           15,
           "CavesBossLevel",
-          -783043934
+          -1872467780
         ],
         [
           16,
           "CityLevel",
-          1020089476
+          -1386205861
         ],
         [
           17,
           "CityLevel",
-          2033153013
+          1233473108
         ],
         [
           18,
           "CityLevel",
-          -1115972630
+          2066247719
         ],
         [
           19,
           "CityLevel",
-          -1517248813
+          1844001488
         ],
         [
           20,
           "CityBossLevel",
-          1994199157
+          1725056242
         ],
         [
           21,
           "HallsLevel",
-          -1609758696
+          -1239115523
         ]
       ],
       "levels": [
@@ -744,38 +744,34 @@
             43,
             44
           ],
-          "map_hash": 1728918036,
-          "entrance": 486,
+          "map_hash": -2083776754,
+          "entrance": 354,
           "exit": 1530,
-          "generator_state_hash": -1609758696,
+          "generator_state_hash": -1239115523,
           "mobs": [
             [
+              "Succubus",
+              921
+            ],
+            [
+              "Succubus",
+              977
+            ],
+            [
               "Eye",
-              331
+              1211
             ],
             [
               "Succubus",
-              844
-            ],
-            [
-              "Succubus",
-              999
-            ],
-            [
-              "Succubus",
-              1144
+              1213
             ],
             [
               "DemonSpawner",
-              1263
-            ],
-            [
-              "Eye",
-              1443
+              1220
             ],
             [
               "Succubus",
-              1447
+              1528
             ],
             [
               "SentryRoom$Sentry",
@@ -787,14 +783,29 @@
       "items": [
         [
           21,
+          "chest",
+          0,
+          1380,
+          "CHEST",
+          "Greatsword",
+          "weapon",
+          1,
+          false,
+          null,
+          {
+            "kind": "independent"
+          }
+        ],
+        [
+          21,
           "crystal_chest",
           0,
-          1431,
+          1432,
           "CRYSTAL_CHEST",
-          "UnstableSpellbook",
-          "artifact",
+          "RingOfSharpshooting",
+          "ring",
           0,
-          false,
+          true,
           null,
           {
             "kind": "choice",
@@ -806,12 +817,12 @@
           21,
           "crystal_chest",
           0,
-          1519,
+          1518,
           "CRYSTAL_CHEST",
           "WandOfWarding",
           "wand",
-          0,
-          true,
+          1,
+          false,
           null,
           {
             "kind": "choice",
@@ -823,13 +834,28 @@
           21,
           "heap",
           0,
-          1658,
+          449,
           "HEAP",
-          "WandOfCorrosion",
-          "wand",
+          "ChaliceOfBlood",
+          "artifact",
           0,
           false,
           null,
+          {
+            "kind": "independent"
+          }
+        ],
+        [
+          21,
+          "heap",
+          0,
+          1533,
+          "HEAP",
+          "ForceCube",
+          "weapon",
+          0,
+          true,
+          "Explosive",
           {
             "kind": "independent"
           }
@@ -846,42 +872,42 @@
         [
           15,
           "CavesBossLevel",
-          1553903377
+          -1257045642
         ],
         [
           16,
           "CityLevel",
-          -1607532295
+          698738895
         ],
         [
           17,
           "CityLevel",
-          1904777015
+          -1397639931
         ],
         [
           18,
           "CityLevel",
-          -7770926
+          610312420
         ],
         [
           19,
           "CityLevel",
-          -411098086
+          1998868935
         ],
         [
           20,
           "CityBossLevel",
-          -752994218
+          971774851
         ],
         [
           21,
           "HallsLevel",
-          -423230814
+          -2029618409
         ],
         [
           22,
           "HallsLevel",
-          525733716
+          416129782
         ]
       ],
       "levels": [
@@ -893,22 +919,26 @@
             39,
             48
           ],
-          "map_hash": 1297741869,
+          "map_hash": 1970455629,
           "entrance": 597,
           "exit": 259,
-          "generator_state_hash": 525733716,
+          "generator_state_hash": 416129782,
           "mobs": [
+            [
+              "Succubus",
+              400
+            ],
             [
               "DemonSpawner",
               411
             ],
             [
               "Succubus",
-              444
+              455
             ],
             [
               "Succubus",
-              679
+              643
             ],
             [
               "Eye",
@@ -916,15 +946,11 @@
             ],
             [
               "Eye",
-              1118
+              1114
             ],
             [
               "Piranha",
               1269
-            ],
-            [
-              "Succubus",
-              1276
             ],
             [
               "Piranha",
@@ -932,7 +958,7 @@
             ],
             [
               "Eye",
-              1468
+              1503
             ],
             [
               "SentryRoom$Sentry",
@@ -942,36 +968,6 @@
         }
       ],
       "items": [
-        [
-          22,
-          "heap",
-          0,
-          729,
-          "HEAP",
-          "WarHammer",
-          "weapon",
-          1,
-          true,
-          "Sacrificial",
-          {
-            "kind": "independent"
-          }
-        ],
-        [
-          22,
-          "skeleton",
-          0,
-          322,
-          "SKELETON",
-          "WandOfWarding",
-          "wand",
-          0,
-          false,
-          null,
-          {
-            "kind": "independent"
-          }
-        ],
         [
           22,
           "skeleton",

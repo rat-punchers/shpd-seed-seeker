@@ -12,7 +12,7 @@ pub struct MapAsset {
     pub png: &'static [u8],
 }
 
-pub const SOURCE_REVISION: &str = "57a4e06a4caf162446d1c28caa7983f0493fecf0";
+pub const SOURCE_REVISION: &str = "0fbf411d7e785c4cd99e2459d5361e2c534d65f6";
 
 pub const ASSETS: &[MapAsset] = &[
     MapAsset {
@@ -89,7 +89,7 @@ pub const ASSETS: &[MapAsset] = &[
         id: "terrain_features.png",
         width: 256,
         height: 256,
-        sha256: "1786acbca33b65fbb6f8e671b811201263f56cbb26d9a7741e0a698421460bec",
+        sha256: "50eee4805b968307a6657c12df861884b721fa5152a95354f219a78c5763e3e5",
         png: include_bytes!("../../assets/level-map/terrain_features.png"),
     },
     MapAsset {
@@ -124,14 +124,14 @@ pub const ASSETS: &[MapAsset] = &[
         id: "occlusion_shadows.png",
         width: 128,
         height: 128,
-        sha256: "f51350203bf898a544c03fd87f36607c225619ee5e785ecdd7940ac7fe9213f2",
+        sha256: "1f1f87d5d0679c91749caf217be344354887ec1e11a3d8aea49bb8375fbf25ad",
         png: include_bytes!("../../assets/level-map/occlusion_shadows.png"),
     },
     MapAsset {
         id: "raised_terrain.png",
-        width: 64,
+        width: 128,
         height: 128,
-        sha256: "405c2c34b3f8815a78ad78a68ed89cc8fd5b8cbdcec88f31532ec266a394b76b",
+        sha256: "68a01107152155e883c98f9558d6b9b3e78d0682eaac4b1b4d4083652893e2cf",
         png: include_bytes!("../../assets/level-map/raised_terrain.png"),
     },
     MapAsset {
