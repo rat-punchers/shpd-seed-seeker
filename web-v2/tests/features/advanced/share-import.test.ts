@@ -9,8 +9,8 @@ import {
   defaultQueryState,
   toQueryDocument,
 } from '../../../src/features/query/query'
-import { initialCoordinatorState } from '../../../src/features/search/coordinator-state'
 import { searchStore } from '../../../src/features/search/store'
+import { resetResultsTabs } from '../../../src/features/search/tabs'
 import { loadEngine } from '../../engine/engine'
 
 beforeAll(async () => {
@@ -20,7 +20,7 @@ beforeAll(async () => {
 afterEach(() => {
   setQuery(defaultQueryState())
   $shareNotice.set(undefined)
-  searchStore.setState(() => initialCoordinatorState())
+  resetResultsTabs()
   localStorage.clear()
 })
 

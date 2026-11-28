@@ -20,10 +20,10 @@ class ScoutChoicesTest {
         val natural = setOf("unstable_spellbook", "sandals_of_nature", "alchemists_toolkit", "skeleton_key")
         assertEquals(natural, availableScoutArtifacts(world.items, emptySet()))
         val query = dev.seedseeker.app.model.SearchRequest(listOf(
-            dev.seedseeker.app.model.ItemRequirement(key = 1, item = ItemCatalog.findById("ring_haste"), upgrade = 0,
-                upgradeMatch = dev.seedseeker.app.model.UpgradeMatch.ANY, source = ScoutItemSource.IMP_REWARD),
-            dev.seedseeker.app.model.ItemRequirement(key = 2, item = ItemCatalog.findById("wand_prismatic_light"), upgrade = 0,
+            dev.seedseeker.app.model.ItemRequirement(key = 1, item = ItemCatalog.findById("wand_corrosion"), upgrade = 0,
                 upgradeMatch = dev.seedseeker.app.model.UpgradeMatch.ANY, source = ScoutItemSource.CRYSTAL_CHEST),
+            dev.seedseeker.app.model.ItemRequirement(key = 2, item = ItemCatalog.findById("force_cube"), upgrade = 0,
+                upgradeMatch = dev.seedseeker.app.model.UpgradeMatch.ANY, source = ScoutItemSource.VAULT_TREASURE),
         ), autoApplyTrinket = false)
         val marks = engine.scoutMatches(world.seed, 0, query)
         assertEquals(2, marks.matchedSlots)

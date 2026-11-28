@@ -11,7 +11,7 @@ final class LevelMapTests: XCTestCase, @unchecked Sendable {
     func testItemInspectionDecodesGeneratedUpgradesEnchantmentsAndCurses() async throws {
         let bundle = try await LevelMapClient.shared.load(request(7))
         let items = try XCTUnwrap(bundle.document.itemTooltips).flatMap(\.items)
-        let enchanted = try XCTUnwrap(items.first { $0.name == "Blazing Assassin's Blade" })
+        let enchanted = try XCTUnwrap(items.first { $0.name == "Blazing Katana" })
         XCTAssertEqual(enchanted.upgrade, 0); XCTAssertEqual(enchanted.enchantment, "Blazing")
         XCTAssertEqual(enchanted.cursed, false); XCTAssertNil(enchanted.curse)
         XCTAssertEqual(enchanted.glow?.color, [255, 68, 0]); XCTAssertEqual(enchanted.glow?.periodMs, 1000)
@@ -26,10 +26,10 @@ final class LevelMapTests: XCTestCase, @unchecked Sendable {
         let natural: Set<String> = ["unstable_spellbook", "sandals_of_nature", "alchemists_toolkit", "skeleton_key"]
         XCTAssertEqual(ScoutChoiceStatus.availableArtifactIDs(items: world.items, matched: []), natural)
         let requirements = [
-            try ItemRequirement(key: 1, item: XCTUnwrap(ItemCatalog.findById("ring_haste")), upgrade: 0, kind: .ring,
-                upgradeMatch: .any, source: .impReward),
-            try ItemRequirement(key: 2, item: XCTUnwrap(ItemCatalog.findById("wand_prismatic_light")), upgrade: 0, kind: .wand,
+            try ItemRequirement(key: 1, item: XCTUnwrap(ItemCatalog.findById("wand_corrosion")), upgrade: 0, kind: .wand,
                 upgradeMatch: .any, source: .crystalChest),
+            try ItemRequirement(key: 2, item: XCTUnwrap(ItemCatalog.findById("force_cube")), upgrade: 0, kind: .weapon,
+                upgradeMatch: .any, source: .vaultTreasure),
         ]
         let query = try SearchRequest(requirements: requirements, autoApplyTrinket: false)
         let marks = try ScoutMatches.mark(seed: world.seed, challenges: 0, query: query)

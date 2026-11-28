@@ -1286,7 +1286,7 @@ mod tests {
             query::scout_matches, search::WorldGenerator, seed::DungeonSeed,
         };
         let world = CanonicalMainWorldGenerator.generate(DungeonSeed::MIN, 24);
-        let query = json_query::decode(r#"{"auto_apply_trinket":false,"requirements":[{"item":"ring_haste","source":"imp_reward"},{"item":"wand_prismatic_light","source":"crystal_chest"}]}"#).unwrap();
+        let query = json_query::decode(r#"{"auto_apply_trinket":false,"requirements":[{"item":"wand_corrosion","source":"crystal_chest"},{"item":"force_cube","source":"vault_treasure"}]}"#).unwrap();
         let marks = scout_matches(&world, &query);
         assert_eq!(marks.matched_requirements, 2);
         let choices = world

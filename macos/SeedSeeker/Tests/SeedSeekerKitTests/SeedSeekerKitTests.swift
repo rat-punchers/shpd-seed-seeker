@@ -303,30 +303,30 @@ final class SeedSeekerKitTests: XCTestCase {
     /// all reach the engine's selection through the same query packet.
     func testEngineMarksRespectTheQueryPredicates() async throws {
         let world = try await pinnedWorld()
-        let sharpshooting = try XCTUnwrap(ItemCatalog.findById("ring_sharpshooting"))
-        let named = try ItemRequirement(key: 1, item: sharpshooting, upgrade: 1, kind: .ring,
+        let arcana = try XCTUnwrap(ItemCatalog.findById("ring_arcana"))
+        let named = try ItemRequirement(key: 1, item: arcana, upgrade: 2, kind: .ring,
                                         upgradeMatch: .exactly)
         let found = try marks([named])
         let index = try XCTUnwrap(found.matched.first)
         XCTAssertEqual(found.matched.count, 1)
-        XCTAssertEqual(world.items[index].item.id, "ring_sharpshooting")
-        XCTAssertEqual(world.items[index].depth, 11)
+        XCTAssertEqual(world.items[index].item.id, "ring_arcana")
+        XCTAssertEqual(world.items[index].depth, 17)
 
-        // The world's only one sits on floor 11, out of reach of a shallower run.
+        // The world's only one sits on floor 17, out of reach of a shallower run.
         XCTAssertTrue(try marks([named], maximumDepth: 8).matched.isEmpty)
         XCTAssertEqual(try marks([named], maximumDepth: 8).matchedRequirements, 0)
         // Two requirements cannot both claim that single ring.
-        let second = try ItemRequirement(key: 2, item: sharpshooting, upgrade: 1, kind: .ring,
+        let second = try ItemRequirement(key: 2, item: arcana, upgrade: 2, kind: .ring,
                                          upgradeMatch: .exactly)
         XCTAssertEqual(try marks([named, second]).matchedRequirements, 1)
 
-        // The heap's Wand of Fireblast is cursed.
-        let fireblast = try XCTUnwrap(ItemCatalog.findById("wand_fireblast"))
-        XCTAssertEqual(try marks([ItemRequirement(key: 1, item: fireblast, upgrade: 0,
-                                                  kind: .wand, upgradeMatch: .any, source: .heap)])
+        // Floor-17 mail carries Bulk and is cursed.
+        let mail = try XCTUnwrap(ItemCatalog.findById("mail_armor"))
+        XCTAssertEqual(try marks([ItemRequirement(key: 1, item: mail, upgrade: 0,
+                                                  kind: .armor, upgradeMatch: .any, effect: .oneOf(["Bulk"]))])
                            .matchedRequirements, 1)
-        XCTAssertTrue(try marks([ItemRequirement(key: 1, item: fireblast, upgrade: 0, kind: .wand,
-                                                 upgradeMatch: .any, source: .heap, requireUncursed: true)])
+        XCTAssertTrue(try marks([ItemRequirement(key: 1, item: mail, upgrade: 0, kind: .armor,
+                                                 upgradeMatch: .any, effect: .oneOf(["Bulk"]), requireUncursed: true)])
                           .matched.isEmpty)
 
         // Excluding the Smith's crossbow reward removes a source-filtered match.

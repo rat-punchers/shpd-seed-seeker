@@ -245,21 +245,22 @@ final class QueryDocumentTests: XCTestCase {
 
     func testScoutCountsAnAlternativeGroupAsOneSlot() async throws {
         let world = try await ProductionSeedFinderEngine().scoutSeed(Self.pinnedSeed, challenges: 0)
-        let sharpshooting = try XCTUnwrap(ItemCatalog.findById("ring_sharpshooting"))
-        let fireblast = try XCTUnwrap(ItemCatalog.findById("wand_fireblast"))
-        // The heap's Wand of Fireblast is cursed; the ring is there.
-        let wand = try ItemRequirement(key: 1, item: fireblast, upgrade: 0, kind: .wand,
-                                       upgradeMatch: .any, source: .heap, requireUncursed: true, alternativeGroup: 1)
-        let ring = try ItemRequirement(key: 2, item: sharpshooting, upgrade: 1, kind: .ring, alternativeGroup: 1)
-        let either = try marks([wand, ring])
+        let plate = try XCTUnwrap(ItemCatalog.findById("plate_armor"))
+        let mail = try XCTUnwrap(ItemCatalog.findById("mail_armor"))
+        // Plate carries Viscosity; mail has no Thorns under this seed.
+        let viscosity = try ItemRequirement(key: 1, item: plate, upgrade: 0, kind: .armor,
+                                            upgradeMatch: .any, effect: .oneOf(["Viscosity"]), alternativeGroup: 1)
+        let thorns = try ItemRequirement(key: 2, item: mail, upgrade: 0, kind: .armor,
+                                         upgradeMatch: .any, effect: .oneOf(["Thorns"]), alternativeGroup: 1)
+        let either = try marks([viscosity, thorns])
         XCTAssertEqual(either.totalRequirements, 1, "two alternatives are one slot")
         XCTAssertEqual(either.matchedRequirements, 1)
         XCTAssertEqual(either.matched.count, 1)
-        XCTAssertEqual(world.items[try XCTUnwrap(either.matched.first)].item.id, "ring_sharpshooting")
+        XCTAssertEqual(world.items[try XCTUnwrap(either.matched.first)].item.id, "plate_armor")
 
         let might = try ItemRequirement(key: 2, item: ItemCatalog.findById("ring_might"), upgrade: 4,
                                         kind: .ring, requireUncursed: true, alternativeGroup: 1)
-        let neither = try marks([wand, might])
+        let neither = try marks([thorns, might])
         XCTAssertEqual(neither.totalRequirements, 1)
         XCTAssertEqual(neither.matchedRequirements, 0)
         XCTAssertTrue(neither.matched.isEmpty)
@@ -273,15 +274,15 @@ final class QueryDocumentTests: XCTestCase {
                                     requireUncursed: true, levelSum: LevelSum(group: 1, atLeast: total))
             }
         }
-        // A +3 vault ring and a +1 regular ring reach six levels between them.
+        // Two +2 rings (Imp Arcana and vault Tenacity) reach six levels between them.
         // The group is one condition, and every contributing item is marked.
         let reached = try marks(try pair(total: 6))
         XCTAssertEqual(reached.totalRequirements, 1, "a combined-level group is one condition")
         XCTAssertEqual(reached.matchedRequirements, 1)
-        XCTAssertEqual(Set(reached.matched.map { world.items[$0].upgrade }), [1, 3])
+        XCTAssertEqual(Set(reached.matched.map { world.items[$0].upgrade }), [2, 2])
 
-        // Members are optional: the +3 ring's four levels satisfy a total of 4 alone.
-        let single = try marks(try pair(total: 4))
+        // Members are optional: one +2 ring's three levels satisfy a total of 3 alone.
+        let single = try marks(try pair(total: 3))
         XCTAssertEqual(single.matchedRequirements, 1)
         XCTAssertFalse(single.matched.isEmpty)
 
@@ -293,25 +294,26 @@ final class QueryDocumentTests: XCTestCase {
 
     func testScoutMatchesEffectSetsAndAnyEnchantment() async throws {
         let world = try await ProductionSeedFinderEngine().scoutSeed(Self.pinnedSeed, challenges: 0)
+        let plate = try XCTUnwrap(ItemCatalog.findById("plate_armor"))
         let mail = try XCTUnwrap(ItemCatalog.findById("mail_armor"))
-        // Mail armor includes Thorns and Viscosity glyphs and a cursed Bulk piece.
-        let thorns = try marks([ItemRequirement(key: 1, item: mail, upgrade: 0,
-                                                     effect: .oneOf(["Swiftness", "Thorns"]),
-                                                     kind: .armor, upgradeMatch: .any)])
-        XCTAssertEqual(thorns.matchedRequirements, 1)
-        XCTAssertEqual(world.items[try XCTUnwrap(thorns.matched.first)].effect, "Thorns")
+        // Plate carries Viscosity and Repulsion; mail carries a cursed Bulk piece.
+        let viscosity = try marks([ItemRequirement(key: 1, item: plate, upgrade: 0,
+                                                   effect: .oneOf(["Swiftness", "Viscosity"]),
+                                                   kind: .armor, upgradeMatch: .any)])
+        XCTAssertEqual(viscosity.matchedRequirements, 1)
+        XCTAssertEqual(world.items[try XCTUnwrap(viscosity.matched.first)].effect, "Viscosity")
         let bulk = try marks([ItemRequirement(key: 1, item: mail, upgrade: 0,
-                                                      effect: .oneOf(["Bulk"]), kind: .armor, upgradeMatch: .any)])
+                                              effect: .oneOf(["Bulk"]), kind: .armor, upgradeMatch: .any)])
         XCTAssertEqual(bulk.matchedRequirements, 1)
         XCTAssertEqual(world.items[try XCTUnwrap(bulk.matched.first)].effect, "Bulk")
         XCTAssertEqual(try marks([ItemRequirement(key: 1, item: mail, upgrade: 0, effect: .oneOf(["Bulk"]),
                                                   kind: .armor, upgradeMatch: .any, requireUncursed: false)])
                            .matchedRequirements, 1)
-        let enchanted = try marks([ItemRequirement(key: 1, item: mail, upgrade: 0, effect: .anyEnchantment,
+        let enchanted = try marks([ItemRequirement(key: 1, item: plate, upgrade: 0, effect: .anyEnchantment,
                                                    kind: .armor, upgradeMatch: .any)])
         XCTAssertEqual(enchanted.matchedRequirements, 1)
         let glyph = world.items[try XCTUnwrap(enchanted.matched.first)]
-        XCTAssertTrue(["Thorns", "Viscosity", "Repulsion"].contains(glyph.effect ?? ""))
+        XCTAssertTrue(["Viscosity", "Repulsion"].contains(glyph.effect ?? ""))
         XCTAssertFalse(glyph.cursed, "a curse is not a glyph")
         // The enchantments v4.0.0 added are searchable like any other: the
         // world's Force Cube from the Imp carries Venomous.

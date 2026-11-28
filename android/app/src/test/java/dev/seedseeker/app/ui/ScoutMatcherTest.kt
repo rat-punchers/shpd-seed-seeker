@@ -78,18 +78,19 @@ class ScoutMatcherTest {
 
     @Test
     fun uncursedRequirementRejectsCursedCopies() {
-        // This world holds two Fireblast wands: a cursed one in a floor-2 chest
-        // and a clean one among the Imp vault's floor-17 treasure.
-        val fireblasts = world.items.withIndex()
-            .filter { it.value.item.id == "wand_fireblast" }
-        assertEquals(listOf(true, false), fireblasts.map { it.value.cursed })
+        // This world holds mail armor both cursed (floors 3 and 17) and clean
+        // (floors 8, 11, and 19). An uncursed requirement keeps only a clean copy.
+        val mails = world.items.withIndex()
+            .filter { it.value.item.id == "mail_armor" }
+        assertTrue(mails.any { it.value.cursed })
+        assertTrue(mails.any { !it.value.cursed })
 
-        val marks = matchesFor(uncursedFireblast(maximumDepth = null))
+        val marks = matchesFor(uncursedMail(maximumDepth = null))
         assertEquals(1, marks.size)
-        assertEquals(fireblasts.last().index, marks.single())
+        assertTrue(!world.items[marks.single()].cursed)
 
-        // Limited to the floors that hold only the cursed copy, nothing matches.
-        assertEquals(emptySet<Int>(), matchesFor(uncursedFireblast(maximumDepth = 2)))
+        // Limited to the floors that hold only cursed copies, nothing matches.
+        assertEquals(emptySet<Int>(), matchesFor(uncursedMail(maximumDepth = 3)))
     }
 
     @Test
@@ -147,21 +148,22 @@ class ScoutMatcherTest {
 
     @Test
     fun effectSetsAndAnyEnchantmentMatchTheScoutedEffects() {
-        // The Thorns mail armor satisfies a set naming Thorns among others.
-        val thornsArmors = world.items.withIndex()
-            .filter { it.value.item.id == "mail_armor" && it.value.effect == "Thorns" }
+        // Plate armor carries Viscosity and Repulsion; either satisfies a set
+        // that names Viscosity among others.
+        val plateGlyphs = world.items.withIndex()
+            .filter { it.value.item.id == "plate_armor" && it.value.effect in listOf("Viscosity", "Repulsion") }
             .map { it.index }
         val set = matchesFor(
             ItemRequirement(
                 key = 1,
-                item = ItemCatalog.findById("mail_armor"),
+                item = ItemCatalog.findById("plate_armor"),
                 upgrade = 0,
                 upgradeMatch = UpgradeMatch.ANY,
-                effect = EffectFilter.OneOf(listOf("Potential", "Thorns", "Brimstone")),
+                effect = EffectFilter.OneOf(listOf("Potential", "Viscosity", "Brimstone")),
             ),
         )
         assertEquals(1, set.size)
-        assertTrue("$set", set.single() in thornsArmors)
+        assertTrue("$set", set.single() in plateGlyphs)
 
         // "Any enchantment" matches every glyphed armor but no plain one.
         val glyphed = world.items.withIndex()
@@ -196,8 +198,9 @@ class ScoutMatcherTest {
             upgradeMatch = UpgradeMatch.ANY,
             levelSum = LevelSum(group = 1, atLeast = atLeast),
         )
-        // Two rings reach 8 levels at most: the vault's +4 and a +2 roll.
-        val capacity = 8
+        // Two rings reach 6 levels at most: two +2 rolls (Imp Arcana and vault Tenacity).
+        // Probe one past that so the loop can prove the next total is empty.
+        val capacity = 7
         var reachable = 0
         for (total in 1..capacity) {
             val marks = marksFor(anyRing(1, total), anyRing(2, total))
@@ -243,11 +246,12 @@ class ScoutMatcherTest {
         upgradeMatch = UpgradeMatch.ANY,
     )
 
-    private fun uncursedFireblast(maximumDepth: Int?) = ItemRequirement(
+    private fun uncursedMail(maximumDepth: Int?) = ItemRequirement(
         key = 1,
-        item = ItemCatalog.findById("wand_fireblast"),
+        item = ItemCatalog.findById("mail_armor"),
         upgrade = 0,
         upgradeMatch = UpgradeMatch.ANY,
+        kind = ItemKind.ARMOR,
         maximumDepth = maximumDepth,
         requireUncursed = true,
     )
