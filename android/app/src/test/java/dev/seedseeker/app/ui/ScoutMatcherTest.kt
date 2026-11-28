@@ -198,9 +198,9 @@ class ScoutMatcherTest {
             upgradeMatch = UpgradeMatch.ANY,
             levelSum = LevelSum(group = 1, atLeast = atLeast),
         )
-        // Two rings reach 6 levels at most: two +2 rolls (Imp Arcana and vault Tenacity).
-        // Probe one past that so the loop can prove the next total is empty.
-        val capacity = 7
+        // Imp and vault are exclusive, so the best pair is one +2 prize plus a
+        // +0 ring elsewhere — four levels. Probe one past that.
+        val capacity = 5
         var reachable = 0
         for (total in 1..capacity) {
             val marks = marksFor(anyRing(1, total), anyRing(2, total))

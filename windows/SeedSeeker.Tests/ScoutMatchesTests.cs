@@ -126,22 +126,22 @@ public sealed class ScoutMatchesTests
     public void ACombinedLevelGroupIsOneConditionAnySubsetMayMeet()
     {
         static ItemRequirement AnyRing(int atLeast) => new() { Kind = ItemKind.Ring, LevelSum = new(1, atLeast) };
-        // The group is one condition however many members it has. Two +2 rings
-        // (Imp Arcana and vault Tenacity) carry six levels between them, and
-        // every contributing item is marked.
-        var marks = Matches(Query(AnyRing(6), AnyRing(6)));
+        // The group is one condition however many members it has. Imp and vault
+        // are exclusive, so the best pair is one +2 prize plus a +0 ring
+        // elsewhere — four levels, and every contributing item is marked.
+        var marks = Matches(Query(AnyRing(4), AnyRing(4)));
         Assert.Equal(1, marks.TotalRequirements);
         Assert.Equal(1, marks.MatchedRequirements);
         var items = Manifest();
-        Assert.True(marks.Matched.All(index => items[index].Upgrade == 2));
-        Assert.True(marks.Matched.Sum(index => items[index].Upgrade + 1) >= 6);
+        Assert.Contains(marks.Matched, index => items[index].Upgrade == 2);
+        Assert.True(marks.Matched.Sum(index => items[index].Upgrade + 1) >= 4);
         // Members are optional: one +2 ring's three levels satisfy a total of 3 alone.
         marks = Matches(Query(AnyRing(3), AnyRing(3)));
         Assert.Equal(1, marks.MatchedRequirements);
         Assert.NotEmpty(marks.Matched);
-        // Seven levels would need a higher pair; this world's best carries six,
-        // so nothing is marked.
-        marks = Matches(Query(AnyRing(7), AnyRing(7)));
+        // Five levels would need both exclusive +2 prizes; this world's best
+        // pair carries four, so nothing is marked.
+        marks = Matches(Query(AnyRing(5), AnyRing(5)));
         Assert.Equal(1, marks.TotalRequirements);
         Assert.Equal(0, marks.MatchedRequirements);
         Assert.Empty(marks.Matched);

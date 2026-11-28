@@ -248,10 +248,12 @@ final class QueryDocumentTests: XCTestCase {
         let plate = try XCTUnwrap(ItemCatalog.findById("plate_armor"))
         let mail = try XCTUnwrap(ItemCatalog.findById("mail_armor"))
         // Plate carries Viscosity; mail has no Thorns under this seed.
-        let viscosity = try ItemRequirement(key: 1, item: plate, upgrade: 0, kind: .armor,
-                                            upgradeMatch: .any, effect: .oneOf(["Viscosity"]), alternativeGroup: 1)
-        let thorns = try ItemRequirement(key: 2, item: mail, upgrade: 0, kind: .armor,
-                                         upgradeMatch: .any, effect: .oneOf(["Thorns"]), alternativeGroup: 1)
+        let viscosity = try ItemRequirement(key: 1, item: plate, upgrade: 0,
+                                            effect: .oneOf(["Viscosity"]), kind: .armor,
+                                            upgradeMatch: .any, alternativeGroup: 1)
+        let thorns = try ItemRequirement(key: 2, item: mail, upgrade: 0,
+                                         effect: .oneOf(["Thorns"]), kind: .armor,
+                                         upgradeMatch: .any, alternativeGroup: 1)
         let either = try marks([viscosity, thorns])
         XCTAssertEqual(either.totalRequirements, 1, "two alternatives are one slot")
         XCTAssertEqual(either.matchedRequirements, 1)
@@ -274,19 +276,19 @@ final class QueryDocumentTests: XCTestCase {
                                     requireUncursed: true, levelSum: LevelSum(group: 1, atLeast: total))
             }
         }
-        // Two +2 rings (Imp Arcana and vault Tenacity) reach six levels between them.
-        // The group is one condition, and every contributing item is marked.
-        let reached = try marks(try pair(total: 6))
+        // Imp and vault are exclusive, so the best pair is one +2 prize plus a
+        // +0 ring elsewhere — four levels. The group is one condition.
+        let reached = try marks(try pair(total: 4))
         XCTAssertEqual(reached.totalRequirements, 1, "a combined-level group is one condition")
         XCTAssertEqual(reached.matchedRequirements, 1)
-        XCTAssertEqual(Set(reached.matched.map { world.items[$0].upgrade }), [2, 2])
+        XCTAssertTrue(Set(reached.matched.map { world.items[$0].upgrade }).isSuperset(of: [2]))
 
         // Members are optional: one +2 ring's three levels satisfy a total of 3 alone.
         let single = try marks(try pair(total: 3))
         XCTAssertEqual(single.matchedRequirements, 1)
         XCTAssertFalse(single.matched.isEmpty)
 
-        let short = try marks(try pair(total: 7))
+        let short = try marks(try pair(total: 5))
         XCTAssertEqual(short.totalRequirements, 1)
         XCTAssertEqual(short.matchedRequirements, 0)
         XCTAssertTrue(short.matched.isEmpty, "a short level group marks nothing")
