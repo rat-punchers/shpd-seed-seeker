@@ -325,9 +325,9 @@ final class SeedSeekerKitTests: XCTestCase {
         XCTAssertEqual(try marks([ItemRequirement(key: 1, item: mail, upgrade: 0,
                                                   effect: .oneOf(["Bulk"]), kind: .armor, upgradeMatch: .any)])
                            .matchedRequirements, 1)
+        // Bulk is a curse, so an uncursed mail requirement cannot claim it.
         XCTAssertTrue(try marks([ItemRequirement(key: 1, item: mail, upgrade: 0,
-                                                 effect: .oneOf(["Bulk"]), kind: .armor,
-                                                 upgradeMatch: .any, requireUncursed: true)])
+                                                 kind: .armor, upgradeMatch: .any, requireUncursed: true)])
                           .matched.isEmpty)
 
         // Excluding the Smith's crossbow reward removes a source-filtered match.
