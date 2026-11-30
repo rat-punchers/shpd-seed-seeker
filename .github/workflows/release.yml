@@ -13,6 +13,88 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-web
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build browser engine for web-v2
+        run: bun run build:wasm
+
+      # Browser tests run in the CI workflow on every pull request and
+      # push to main; the release repeats the fast checks only.
+      - name: Check, type check, build and test
+        run: |
+          bun run check
+          bun run check:types
+          bun run build
+          bun run test
+
+      - name: Upload web artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: seed-seeker-web-dist
+          path: web-v2/dist
+          include-hidden-files: true
+          if-no-files-found: error
+
+  web-deploy:
+    name: Deploy web
+    needs: web
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One deploy at a time, in tag order; never cancel one midway.
+    concurrency:
+      group: web-v2-deploy
+      cancel-in-progress: false
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Download web artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: seed-seeker-web-dist
+          path: web-v2/dist
+
+      - name: Deploy to Cloudflare Workers
+        working-directory: web-v2
+        run: bun run deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
   cli:
     name: CLI (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
@@ -520,6 +602,8 @@ jobs:
       - name: Download artifacts
         uses: actions/download-artifact@v4
         with:
+          # Exclude the web build; it deploys to Cloudflare and is not a release asset.
+          pattern: '!seed-seeker-web-dist'
           path: dist
           merge-multiple: true
 

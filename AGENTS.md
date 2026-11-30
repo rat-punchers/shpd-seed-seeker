@@ -33,10 +33,12 @@ lints only those workspaces and the root config files.
   with `tooling/web-visual/snapshots/`, within 2 of 255 per channel so one
   snapshot set passes on macOS and Linux; everything else is asserted.
   `bun run test:visual:update` rewrites snapshots on purpose only.
-- Deploy: the `web-v2` workflow deploys the Worker `shpd-seed-seeker-v2`
-  (`web-v2/wrangler.toml`) to `seedseeker.nerdcoder.xyz` on every push to
-  `main` after its checks pass. `bun run deploy:setup` stores the Cloudflare
-  credentials as GitHub repository Actions secrets and in the gitignored
+- Deploy: the `Release` workflow (`.github/workflows/release.yml`) deploys
+  the Worker `shpd-seed-seeker-v2` (`web-v2/wrangler.toml`) to
+  `seedseeker.nerdcoder.xyz` when a `v*` tag is pushed, alongside the native
+  release assets. Pushes to `main` only run the `CI` checks.
+  `bun run deploy:setup` stores the Cloudflare credentials as GitHub
+  repository Actions secrets and in the gitignored
   `web-v2/.env` for a manual `bun run deploy`. Do not run it, or deploy,
   without being asked.
 - Definition of Done, in order: `bun run check` → `bun run check:types` →
