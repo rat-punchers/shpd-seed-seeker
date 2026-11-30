@@ -36,8 +36,9 @@ lints only those workspaces and the root config files.
 - Deploy: the `Release` workflow (`.github/workflows/release.yml`) deploys
   the Worker `shpd-seed-seeker-v2` (`web-v2/wrangler.toml`) to
   `seedseeker.nerdcoder.xyz` when a `v*` tag is pushed, alongside the native
-  release assets. Pushes to `main` only run the `CI` checks. `bun run deploy:setup` stores the Cloudflare
-  credentials as GitHub repository Actions secrets and in the gitignored
+  release assets. Pushes to `main` only run the `CI` checks.
+  `bun run deploy:setup` stores the Cloudflare credentials as GitHub
+  repository Actions secrets and in the gitignored
   `web-v2/.env` for a manual `bun run deploy`. Do not run it, or deploy,
   without being asked.
 - Definition of Done, in order: `bun run check` → `bun run check:types` →
