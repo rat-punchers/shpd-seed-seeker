@@ -157,8 +157,27 @@ val buildHostJni by tasks.registering(Exec::class) {
     outputs.dir(hostJniOutput)
 }
 
+val robolectricSdkDir = layout.buildDirectory.dir("robolectric-sdks")
+val prepareRobolectricSdks by tasks.registering(Sync::class) {
+    into(robolectricSdkDir)
+    // Robolectric 4.16.1 needs the test SDKs (23, 33, 35) and the compile SDK (36).
+    val sdkVersions = listOf(
+        "6.0.1_r3-robolectric-r1-i7",
+        "13-robolectric-9030017-i7",
+        "15-robolectric-13954326-i7",
+        "16-robolectric-13921718-i7",
+    )
+    // A single configuration would select only the newest SDK.
+    for (version in sdkVersions) {
+        val jar = dependencies.create("org.robolectric:android-all-instrumented:$version@jar")
+        from(configurations.detachedConfiguration(jar))
+    }
+}
+
 tasks.withType<Test>().configureEach {
     dependsOn(buildHostJni)
+    inputs.files(prepareRobolectricSdks).withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("robolectric.dependency.dir", robolectricSdkDir.get().asFile.absolutePath)
     systemProperty("java.library.path", hostJniOutput.get().asFile.absolutePath)
 }
 
