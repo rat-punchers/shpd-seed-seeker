@@ -191,7 +191,8 @@ Checks, in order: `bun run check` (Biome), `bun run check:types`,
 tests.
 
 The `web-v2` workflow runs those checks on pull requests and pushes to `main`.
-On a push to `main` it then deploys `web-v2/dist` as the Cloudflare Worker
+Pushing a `v*` tag runs the `Release` workflow, which builds web-v2 and deploys
+`web-v2/dist` as the Cloudflare Worker
 `shpd-seed-seeker-v2` (`web-v2/wrangler.toml`) to
 [seedseeker.nerdcoder.xyz](https://seedseeker.nerdcoder.xyz). The deploy reads
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from the repository's

@@ -1,7 +1,7 @@
 # web-v2 deploy credentials
 
-`setup-credentials.ts` sets up the two secrets the `deploy` job of
-`.github/workflows/web-v2.yml` reads from the repository Actions secrets of
+`setup-credentials.ts` sets up the two secrets the `web-deploy` job of
+`.github/workflows/release.yml` reads from the repository Actions secrets of
 `rat-punchers/shpd-seed-seeker` (no GitHub environment):
 
 | Secret                  | Value                                                                                                     | Verified with                                                                                                   |
