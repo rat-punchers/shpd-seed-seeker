@@ -190,7 +190,7 @@ Checks, in order: `bun run check` (Biome), `bun run check:types`,
 [tooling/web-visual/README.md](tooling/web-visual/README.md) for the browser
 tests.
 
-The `web-v2` workflow runs those checks on pull requests and pushes to `main`.
+The `CI` workflow runs those checks on pull requests and pushes to `main`.
 Pushing a `v*` tag runs the `Release` workflow, which builds web-v2 and deploys
 `web-v2/dist` as the Cloudflare Worker
 `shpd-seed-seeker-v2` (`web-v2/wrangler.toml`) to

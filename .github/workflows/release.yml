@@ -45,7 +45,7 @@ jobs:
       - name: Build browser engine for web-v2
         run: bun run build:wasm
 
-      # Browser tests run in the web-v2 workflow on every pull request and
+      # Browser tests run in the CI workflow on every pull request and
       # push to main; the release repeats the fast checks only.
       - name: Check, type check, build and test
         run: |
