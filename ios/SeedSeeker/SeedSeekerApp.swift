@@ -28,7 +28,7 @@ struct SeedSeekerApp: App {
     }
 }
 
-enum AppTab: Hashable { case finder, scout }
+enum AppTab: Hashable { case finder, scout, analyze }
 enum AppSheet: String, Identifiable {
     case settings, searchSettings, about, presets, clipboardImport
     var id: String { rawValue }
@@ -50,6 +50,7 @@ final class AppModel {
     let controller: SearchController
     let backgroundSearch: BackgroundSearch
     let scout = ScoutModel()
+    let analyze = AnalyzeModel()
     var tab: AppTab = .finder
     var showResults = false
     var sheet: AppSheet?
@@ -130,8 +131,30 @@ final class AppModel {
         }
     }
 
+    /// `allowPasteboard` is only for Share Extension handoff via
+    /// `seedseeker://analyze-screenshot`; cold start must not steal unrelated clips.
+    func consumePendingScreenshot(allowPasteboard: Bool = false) {
+        let image = ScreenshotInbox.takeImage()
+            ?? (allowPasteboard ? UIPasteboard.general.image : nil)
+        guard let image else { return }
+        tab = .analyze
+        analyze.beginScreenshot(image)
+    }
+
     func open(_ url: URL) {
-        if url.isFileURL { importFile(url); return }
+        if url.isFileURL {
+            if isImageURL(url) {
+                openImageFile(url)
+                return
+            }
+            importFile(url)
+            return
+        }
+        if url.scheme?.lowercased() == DeepLink.scheme,
+           url.host?.lowercased() == "analyze-screenshot" {
+            consumePendingScreenshot(allowPasteboard: true)
+            return
+        }
         guard url.scheme?.lowercased() == DeepLink.scheme || url.fragment?.hasPrefix("q=") == true
                 || URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(where: { $0.name == "q" }) == true
         else { return }
@@ -225,6 +248,22 @@ final class AppModel {
     func showError(_ message: String, title: String = "Results transfer") {
         alertTitle = title; alertMessage = message
     }
+
+    private func isImageURL(_ url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        return ["png", "jpg", "jpeg", "heic", "webp"].contains(ext)
+    }
+
+    private func openImageFile(_ url: URL) {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url), let image = UIImage(data: data) else {
+            showError("Could not open that image.", title: "Screenshot")
+            return
+        }
+        tab = .analyze
+        analyze.beginScreenshot(image)
+    }
 }
 
 struct SeedSeekerRootView: View {
@@ -258,12 +297,29 @@ struct SeedSeekerRootView: View {
                         }
                 }
             }
+            Tab("Analyze", systemImage: "square.stack.3d.up", value: AppTab.analyze) {
+                NavigationStack {
+                    AnalyzeWorkspace(model: model.analyze)
+                        .navigationTitle("Analyze")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("Settings", systemImage: "gearshape") { model.sheet = .settings }
+                            }
+                            .matchedTransitionSource(id: "settings-analyze", in: sheetZoom)
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("About and licenses", systemImage: "info.circle") { model.sheet = .about }
+                            }
+                            .matchedTransitionSource(id: "about-analyze", in: sheetZoom)
+                        }
+                }
+            }
         }
         // A search keeps running while its seeds are scouted. Its status rides
         // above the tab bar there and folds inline when the bar minimizes.
-        .tabViewBottomAccessory(isEnabled: model.controller.isRunning && model.tab == .scout) {
-            SearchStatusAccessory(model: model)
-        }
+        // tabViewBottomAccessory(isEnabled:) needs iOS 26.1; 26.0 keeps the bar.
+        .modifier(ScoutSearchAccessory(enabled: model.controller.isRunning && model.tab == .scout,
+                                       model: model))
         // The Finder's action floats above the bar, so only the Scout's long
         // floor list lets the bar shrink away.
         .tabBarMinimizeBehavior(model.tab == .scout ? .onScrollDown : .never)
@@ -305,7 +361,13 @@ struct SeedSeekerRootView: View {
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
             if let url = activity.webpageURL { model.open(url) }
         }
-        .task { model.backgroundSearch.didBecomeActive() }
+        .onReceive(NotificationCenter.default.publisher(for: .seedSeekerPendingScreenshot)) { _ in
+            model.consumePendingScreenshot()
+        }
+        .task {
+            model.backgroundSearch.didBecomeActive()
+            model.consumePendingScreenshot()
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.backgroundSearch.didEnterBackground() }
             if phase == .active { model.backgroundSearch.didBecomeActive() }
@@ -317,10 +379,32 @@ struct SeedSeekerRootView: View {
     private func zoomSource(_ sheet: AppSheet) -> String {
         switch sheet {
         case .settings: "settings-\(model.tab)"
-        case .about: model.tab == .scout ? "about-scout" : "more-finder"
+        case .about:
+            switch model.tab {
+            case .scout: "about-scout"
+            case .analyze: "about-analyze"
+            case .finder: "more-finder"
+            }
         case .clipboardImport: "more-finder"
         case .searchSettings: "search-settings"
         case .presets: "presets"
+        }
+    }
+}
+
+/// Attaches the Scout search accessory when the OS supports the enabled flag.
+private struct ScoutSearchAccessory: ViewModifier {
+    let enabled: Bool
+    let model: AppModel
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: enabled) {
+                SearchStatusAccessory(model: model)
+            }
+        } else {
+            content
         }
     }
 }

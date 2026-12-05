@@ -1,12 +1,32 @@
 # Seed Seeker for iOS
 
-Native SwiftUI app targeting iOS 27 on iPhone and iPad. The app uses the same
-Rust search, scout, share-link, result-file, and level-map engine as Android.
-The Xcode project compiles the existing Apple `SeedSeekerKit` sources directly;
-there is no second implementation of the wire formats or query models.
+Native SwiftUI app targeting iOS 26 on iPhone and iPad. The app uses the same
+Rust search, scout, Analyze (`seed_report`), share-link, result-file, seed OCR,
+and level-map engine as Android and web-v2. The Xcode project compiles the
+existing Apple `SeedSeekerKit` sources directly; there is no second
+implementation of the wire formats or query models.
 
 See the [iPhone screenshot gallery](../docs/ios/screenshots/README.md) for the
 Finder, requirement editors, search results, and Scout workflows.
+
+## Analyze and screenshots
+
+The **Analyze** tab opens a seed (or daily date) through `seedfinder_seed_report`
+and shows identities, Catalyst offers, quests, and the floor descent with item
+lists and map buttons (reusing `level_map`).
+
+Seed codes can also be read from a hero-stats screenshot:
+
+- In Analyze: **Open screenshot**, **Choose file**, or **Paste**
+- Shortcuts / App Intent: **Analyze Screenshot**
+- Share Sheet: **Analyze in Seed Seeker** (Share Extension
+  `dev.seedseeker.ios.share`)
+- Files / Open In: PNG and JPEG document types
+
+The Share Extension prefers the App Group `group.dev.seedseeker.ios` and falls
+back to the pasteboard for unsigned sideload builds. The host opens
+`seedseeker://analyze-screenshot` and runs the same confirmation sheet as an
+in-app open.
 
 Artifact requirements support natural finds or up to ten transmutations, using
 the remaining deck at the requirement's floor limit. Scout shows the compact
@@ -20,13 +40,13 @@ pointer hover and VoiceOver actions.
 
 Download `seed-seeker-<tag>-ios-arm64.ipa` from
 [GitHub Releases](https://github.com/akhial/shpd-seed-seeker/releases).
-It requires **iOS 27 or iPadOS 27 or later**. The IPA contains an unsigned device
+It requires **iOS 26 or iPadOS 26 or later**. The IPA contains an unsigned device
 app: SideStore or AltStore Classic signs it with your own Apple Account before
 installing it. Opening the download directly in Files does not install the app.
 
-The app has been verified in the iOS 27 simulator. Installation through these
-tools on a physical device has not yet been verified; check their current
-compatibility and setup instructions for your OS version.
+Build against the iOS 27 SDK with `IPHONEOS_DEPLOYMENT_TARGET` 26.0. Installation
+through these tools on a physical device has not yet been verified; check their
+current compatibility and setup instructions for your OS version.
 
 ### Set up a sideloading tool
 
@@ -95,9 +115,9 @@ This builds the real Rust engine with release optimizations, LTO, and the same
 allocator as the other native frontends. It then builds the SwiftUI app for an
 arm64 iOS simulator and writes `dist/ios/simulator/Seed Seeker.app`.
 
-Open `ios/SeedSeeker.xcodeproj`, select the **SeedSeeker** scheme and an iOS 27
-simulator such as **iPhone 18 Pro**, then Run. Building directly from Xcode also
-builds the Rust archive and bundles the shared artwork automatically.
+Open `ios/SeedSeeker.xcodeproj`, select the **SeedSeeker** scheme and an iOS 26
+or later simulator such as **iPhone 18 Pro**, then Run. Building directly from
+Xcode also builds the Rust archive and bundles the shared artwork automatically.
 
 ## Device build
 
@@ -143,10 +163,12 @@ with their own accounts when installing it. The IPA is included in the release's
 
 ### Device behavior
 
-The bundle identifier is `dev.seedseeker.ios`. A device must run iOS 27 or later.
-The app registers `seedseeker://` query links and JSON result documents. Background
-search uses iOS continued-processing tasks; availability and execution remain
-subject to the system's scheduling decisions.
+The bundle identifier is `dev.seedseeker.ios`. A device must run iOS 26 or later.
+The app registers `seedseeker://` query links, JSON result documents, and image
+document types for screenshot Open In. The Share Extension bundle is
+`dev.seedseeker.ios.share`. Background search uses iOS continued-processing
+tasks; availability and execution remain subject to the system's scheduling
+decisions.
 
 Background processing support can also depend on the sideloading tool's handling
 of the app's background-task registration. When continued processing is
@@ -184,8 +206,10 @@ Debug. Shared randomized test samples retain the repository's CI test budget.
 
 ## Project layout
 
-- `SeedSeeker/`: iOS SwiftUI interface and platform integrations. Xcode uses a
-  synchronized source group, so new Swift files are included automatically.
+- `SeedSeeker/`: iOS SwiftUI interface and platform integrations (including the
+  Analyze tab, App Intent, and screenshot inbox). Xcode uses a synchronized
+  source group, so new Swift files are included automatically.
+- `SeedSeekerShare/`: Share Extension that hands screenshots to Analyze.
 - `SeedSeekerTests/`: iOS viewport and map inspection regressions, run alongside
   the shared `SeedSeekerKitTests` sources.
 - `../macos/SeedSeeker/Sources/SeedSeekerKit/`: shared models, persistence, codecs,

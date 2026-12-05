@@ -494,6 +494,21 @@ final class SeedSeekerKitTests: XCTestCase {
         XCTAssertNil(SeedCode.parse("ıİabcdefghi"))
     }
 
+    func testSeedReportBridgeReturnsAnalyzeDocument() async throws {
+        let report = try await SeedReportClient.shared.load(SeedReportRequest(seed: "AAA-AAA-AAA"))
+        XCTAssertEqual(report.format, "seed-seeker-seed-report")
+        XCTAssertEqual(report.seed.code, "AAA-AAA-AAA")
+        XCTAssertTrue(report.hasSection("identities"))
+        XCTAssertFalse(report.floors.isEmpty)
+        XCTAssertTrue(report.floors.contains { floor in
+            floor.items.contains {
+                if case .choice = $0.accessibility { return true }
+                if case .scenarios = $0.accessibility { return true }
+                return false
+            }
+        })
+    }
+
     func testSearchEstimateFormatting() {
         XCTAssertEqual(NumberFormat.probabilityPercent(13.0 / 10_000_000.0), "1.3x10^-4%")
         XCTAssertEqual(NumberFormat.seedRate(4_600), "4.6k")
