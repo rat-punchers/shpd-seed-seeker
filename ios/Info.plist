@@ -43,6 +43,20 @@
             <key>LSItemContentTypes</key>
             <array><string>public.json</string></array>
         </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Game Screenshot</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.image</string>
+                <string>public.png</string>
+                <string>public.jpeg</string>
+            </array>
+        </dict>
     </array>
     <key>BGTaskSchedulerPermittedIdentifiers</key>
     <array><string>$(PRODUCT_BUNDLE_IDENTIFIER).search.*</string></array>

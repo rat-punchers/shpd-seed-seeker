@@ -24,7 +24,7 @@
 					"$(SRCROOT)/../macos/SeedSeeker/Sources/CSeedFinder/include",
 					"$(SRCROOT)/../target/ios/generated/$(RUST_TARGET)",
 				);
-				"IPHONEOS_DEPLOYMENT_TARGET" = "27.0";
+				"IPHONEOS_DEPLOYMENT_TARGET" = "26.0";
 				"MARKETING_VERSION" = "0.23.0";
 				"SDKROOT" = "iphoneos";
 				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
@@ -61,7 +61,7 @@
 					"$(SRCROOT)/../macos/SeedSeeker/Sources/CSeedFinder/include",
 					"$(SRCROOT)/../target/ios/generated/$(RUST_TARGET)",
 				);
-				"IPHONEOS_DEPLOYMENT_TARGET" = "27.0";
+				"IPHONEOS_DEPLOYMENT_TARGET" = "26.0";
 				"MARKETING_VERSION" = "0.23.0";
 				"SDKROOT" = "iphoneos";
 				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
@@ -102,6 +102,7 @@
 					"$(SRCROOT)/../target/$(RUST_TARGET)/release/libshpd_seedfinder_ffi.a",
 					"-lc++",
 				);
+				"CODE_SIGN_ENTITLEMENTS" = "SeedSeeker/SeedSeeker.entitlements";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "dev.seedseeker.ios";
 				"PRODUCT_NAME" = "$(TARGET_NAME)";
 			};
@@ -122,6 +123,7 @@
 					"$(SRCROOT)/../target/$(RUST_TARGET)/release/libshpd_seedfinder_ffi.a",
 					"-lc++",
 				);
+				"CODE_SIGN_ENTITLEMENTS" = "SeedSeeker/SeedSeeker.entitlements";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "dev.seedseeker.ios";
 				"PRODUCT_NAME" = "$(TARGET_NAME)";
 			};
@@ -297,6 +299,7 @@
 				"C2B6AF95E5FB6AF04547C8EA",
 				"C5B9EC4A7E00006BEF5CE88B",
 				"77EB3AD38D803EC3C3DF9309",
+				"B2C3D4E5F60718293A4B5C6D",
 			);
 			"name" = "Products";
 			"sourceTree" = "<group>";
@@ -313,6 +316,7 @@
 				"20E338624CEE29D0EFFEAD85",
 				"4B631F69842530D659306C8F",
 				"FE0A091FDBFB3E9C31B7A1BD",
+				"A1B2C3D4E5F60718293A4B5C",
 			);
 			"sourceTree" = "<group>";
 		};
@@ -496,11 +500,13 @@
 				"98E758B2981ED53BF07475FE",
 				"2AC7AB26953A78AD46B49603",
 				"25DE57F010223E9F464C0EC7",
+				"3A4B5C6D7E8F901A2B3C4D5E",
 			);
 			"buildRules" = (
 			);
 			"dependencies" = (
 				"BE94083FF5A26F2ABA3AE129",
+				"5C6D7E8F901A2B3C4D5E6F70",
 			);
 			"fileSystemSynchronizedGroups" = (
 				"6805EC6AFDAFDBE18E2FF355",
@@ -533,6 +539,147 @@
 			"productReference" = "77EB3AD38D803EC3C3DF9309";
 			"productType" = "com.apple.product-type.bundle.unit-test";
 		};
+
+		"A1B2C3D4E5F60718293A4B5C" = {
+			"isa" = "PBXFileSystemSynchronizedRootGroup";
+			"exceptions" = (
+				"E1F2A3B4C5D6E7F8091A2B3C",
+			);
+			"path" = "SeedSeekerShare";
+			"sourceTree" = "<group>";
+		};
+		"E1F2A3B4C5D6E7F8091A2B3C" = {
+			"isa" = "PBXFileSystemSynchronizedBuildFileExceptionSet";
+			"membershipExceptions" = (
+				"Info.plist",
+				"SeedSeekerShare.entitlements",
+			);
+			"target" = "C3D4E5F60718293A4B5C6D7E";
+		};
+		"B2C3D4E5F60718293A4B5C6D" = {
+			"isa" = "PBXFileReference";
+			"explicitFileType" = "wrapper.app-extension";
+			"includeInIndex" = 0;
+			"path" = "SeedSeekerShare.appex";
+			"sourceTree" = "BUILT_PRODUCTS_DIR";
+		};
+		"18293A4B5C6D7E8F901A2B3C" = {
+			"isa" = "XCBuildConfiguration";
+			"name" = "Debug";
+			"buildSettings" = {
+				"CODE_SIGN_ENTITLEMENTS" = "SeedSeekerShare/SeedSeekerShare.entitlements";
+				"GENERATE_INFOPLIST_FILE" = "NO";
+				"INFOPLIST_FILE" = "SeedSeekerShare/Info.plist";
+				"LD_RUNPATH_SEARCH_PATHS" = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				"PRODUCT_BUNDLE_IDENTIFIER" = "dev.seedseeker.ios.share";
+				"PRODUCT_NAME" = "SeedSeekerShare";
+				"SKIP_INSTALL" = "YES";
+			};
+		};
+		"293A4B5C6D7E8F901A2B3C4D" = {
+			"isa" = "XCBuildConfiguration";
+			"name" = "Release";
+			"buildSettings" = {
+				"CODE_SIGN_ENTITLEMENTS" = "SeedSeekerShare/SeedSeekerShare.entitlements";
+				"GENERATE_INFOPLIST_FILE" = "NO";
+				"INFOPLIST_FILE" = "SeedSeekerShare/Info.plist";
+				"LD_RUNPATH_SEARCH_PATHS" = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				"PRODUCT_BUNDLE_IDENTIFIER" = "dev.seedseeker.ios.share";
+				"PRODUCT_NAME" = "SeedSeekerShare";
+				"SKIP_INSTALL" = "YES";
+			};
+		};
+		"0718293A4B5C6D7E8F901A2B" = {
+			"isa" = "XCConfigurationList";
+			"buildConfigurations" = (
+				"18293A4B5C6D7E8F901A2B3C",
+				"293A4B5C6D7E8F901A2B3C4D",
+			);
+			"defaultConfigurationIsVisible" = 0;
+			"defaultConfigurationName" = "Release";
+		};
+		"D4E5F60718293A4B5C6D7E8F" = {
+			"isa" = "PBXSourcesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = (
+			);
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"F60718293A4B5C6D7E8F901A" = {
+			"isa" = "PBXFrameworksBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = (
+			);
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"E5F60718293A4B5C6D7E8F90" = {
+			"isa" = "PBXResourcesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = (
+			);
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"C3D4E5F60718293A4B5C6D7E" = {
+			"isa" = "PBXNativeTarget";
+			"buildConfigurationList" = "0718293A4B5C6D7E8F901A2B";
+			"buildPhases" = (
+				"D4E5F60718293A4B5C6D7E8F",
+				"F60718293A4B5C6D7E8F901A",
+				"E5F60718293A4B5C6D7E8F90",
+			);
+			"buildRules" = (
+			);
+			"dependencies" = (
+			);
+			"fileSystemSynchronizedGroups" = (
+				"A1B2C3D4E5F60718293A4B5C",
+			);
+			"name" = "SeedSeekerShare";
+			"productName" = "SeedSeekerShare";
+			"productReference" = "B2C3D4E5F60718293A4B5C6D";
+			"productType" = "com.apple.product-type.app-extension";
+		};
+		"6D7E8F901A2B3C4D5E6F7081" = {
+			"isa" = "PBXContainerItemProxy";
+			"containerPortal" = "F6F4DA8D93E88A08220E03B7";
+			"proxyType" = 1;
+			"remoteGlobalIDString" = "C3D4E5F60718293A4B5C6D7E";
+			"remoteInfo" = "SeedSeekerShare";
+		};
+		"5C6D7E8F901A2B3C4D5E6F70" = {
+			"isa" = "PBXTargetDependency";
+			"target" = "C3D4E5F60718293A4B5C6D7E";
+			"targetProxy" = "6D7E8F901A2B3C4D5E6F7081";
+		};
+		"3A4B5C6D7E8F901A2B3C4D5E" = {
+			"isa" = "PBXCopyFilesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"dstPath" = "";
+			"dstSubfolderSpec" = 13;
+			"files" = (
+				"4B5C6D7E8F901A2B3C4D5E6F",
+			);
+			"name" = "Embed Foundation Extensions";
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"4B5C6D7E8F901A2B3C4D5E6F" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "B2C3D4E5F60718293A4B5C6D";
+			"settings" = {
+				"ATTRIBUTES" = (
+					"RemoveHeadersOnCopy",
+				);
+			};
+		};
+
 		"F6F4DA8D93E88A08220E03B7" = {
 			"isa" = "PBXProject";
 			"attributes" = {
@@ -548,6 +695,9 @@
 					"51BC28D3C0B2EA47DF58BD29" = {
 						"CreatedOnToolsVersion" = "27.0";
 						"TestTargetID" = "3CC384C61E990B1F633D9B13";
+					};
+					"C3D4E5F60718293A4B5C6D7E" = {
+						"CreatedOnToolsVersion" = "27.0";
 					};
 				};
 			};
@@ -568,6 +718,7 @@
 				"3CC384C61E990B1F633D9B13",
 				"C98AE92B62A661E2C8F56154",
 				"51BC28D3C0B2EA47DF58BD29",
+				"C3D4E5F60718293A4B5C6D7E",
 			);
 		};
 	};

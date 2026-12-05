@@ -1,10 +1,10 @@
 # Seed report format (schema version 1)
 
-`seed_report` describes one seed for the web-v2 Analyze screen. It is exported
-by `crates/seedfinder-wasm` only; the builder is
-`crates/seedfinder-core/src/report/`. `level_map`, FFI, JNI and the native
-apps do not use it. Floor maps stay on `level_map`
-([level-map-format.md](level-map-format.md)).
+`seed_report` describes one seed for the Analyze screen. The builder is
+`crates/seedfinder-core/src/report/`. It is exported by `crates/seedfinder-wasm`
+(`seed_report`) and by the C ABI `seedfinder_seed_report` in
+`crates/seedfinder-ffi`. JNI does not expose it yet. Floor maps stay on
+`level_map` ([level-map-format.md](level-map-format.md)).
 
 ## Request
 

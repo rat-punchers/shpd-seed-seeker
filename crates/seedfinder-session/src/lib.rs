@@ -272,6 +272,33 @@ pub fn production_level_map_document(request: &[u8]) -> Result<String, LevelMapC
         })
 }
 
+/// Failures of the Analyze `seed_report` JSON endpoint.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SeedReportCallError {
+    Request(String),
+    Generation(String),
+    Panicked,
+}
+
+/// Builds the shared seed report and contains generator panics at native
+/// boundaries. Same JSON as the WASM `seed_report` export.
+///
+/// # Errors
+/// Reports malformed requests separately from generation failures and panics.
+pub fn production_seed_report_document(request: &[u8]) -> Result<String, SeedReportCallError> {
+    let text = std::str::from_utf8(request)
+        .map_err(|error| SeedReportCallError::Request(error.to_string()))?;
+    let request =
+        shpd_seedfinder_core::report::decode_request(text).map_err(SeedReportCallError::Request)?;
+    catch_unwind(AssertUnwindSafe(|| request.generate()))
+        .map_err(|_| SeedReportCallError::Panicked)?
+        .map_err(SeedReportCallError::Generation)
+        .and_then(|report| {
+            serde_json::to_string(&report)
+                .map_err(|error| SeedReportCallError::Generation(error.to_string()))
+        })
+}
+
 /// Logical processors available to search workers, never less than one.
 /// Frontends read their worker-selector ceiling from here so the engine and
 /// its UI agree on what "all cores" means.

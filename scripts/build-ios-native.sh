@@ -11,7 +11,7 @@ esac
 
 # Xcode's build-service environment does not inherit interactive shell paths.
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
-export IPHONEOS_DEPLOYMENT_TARGET=27.0
+export IPHONEOS_DEPLOYMENT_TARGET=26.0
 if ! rustup target list --installed | grep -qx "$RUST_TARGET"; then
     echo "Install the iOS Rust target first: rustup target add $RUST_TARGET" >&2
     exit 1
