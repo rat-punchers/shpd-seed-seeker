@@ -171,13 +171,47 @@ public struct SeedReportDocument: Decodable, Sendable {
         public let secret: Bool
         public let depth: Int
         public let source: String
-        public let accessibility: String
+        public let accessibility: Accessibility
         public let matched: Bool
         public let resinDonor: Bool
         public let excluded: Bool
         public let prediction: String?
         /// Stable list identity; item `id` alone repeats across floors/sources.
         public var listID: String { "\(depth)-\(id)-\(source)-\(upgrade)-\(spriteIndex)" }
+    }
+
+    /// Matches the report's tagged `accessibility` object (`docs/seed-report-format.md`).
+    public enum Accessibility: Decodable, Sendable, Equatable {
+        case independent
+        case choice(group: Int, option: Int)
+        case scenarios(group: Int, mask: String)
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            switch try container.decode(String.self, forKey: .type) {
+            case "independent":
+                self = .independent
+            case "choice":
+                self = .choice(
+                    group: try container.decode(Int.self, forKey: .group),
+                    option: try container.decode(Int.self, forKey: .option)
+                )
+            case "scenarios":
+                self = .scenarios(
+                    group: try container.decode(Int.self, forKey: .group),
+                    mask: try container.decode(String.self, forKey: .mask)
+                )
+            case let other:
+                throw DecodingError.dataCorruptedError(
+                    forKey: .type, in: container,
+                    debugDescription: "Unknown accessibility type \(other)"
+                )
+            }
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case type, group, option, mask
+        }
     }
 
     public struct Effect: Decodable, Sendable {

@@ -82,10 +82,9 @@ final class AnalyzeSession: Identifiable {
                 }
             } catch {
                 guard generation == current else { return }
-                self.error = (error as? LocalizedError)?.errorDescription
-                    ?? "The seed report could not be generated."
+                self.error = Self.describe(error)
             }
-            loading = false
+            if generation == current { loading = false }
         }
     }
 
@@ -102,6 +101,16 @@ final class AnalyzeSession: Identifiable {
     func setLorePages(_ enabled: Bool) {
         lorePages = enabled
         load()
+    }
+
+    private static func describe(_ error: Error) -> String {
+        if let localized = error as? LocalizedError, let text = localized.errorDescription {
+            return text
+        }
+        if error is DecodingError {
+            return "The seed report response could not be read."
+        }
+        return "The seed report could not be generated."
     }
 }
 

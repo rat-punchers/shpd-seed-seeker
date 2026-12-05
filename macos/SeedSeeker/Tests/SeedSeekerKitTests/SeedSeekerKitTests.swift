@@ -500,6 +500,13 @@ final class SeedSeekerKitTests: XCTestCase {
         XCTAssertEqual(report.seed.code, "AAA-AAA-AAA")
         XCTAssertTrue(report.hasSection("identities"))
         XCTAssertFalse(report.floors.isEmpty)
+        XCTAssertTrue(report.floors.contains { floor in
+            floor.items.contains {
+                if case .choice = $0.accessibility { return true }
+                if case .scenarios = $0.accessibility { return true }
+                return false
+            }
+        })
     }
 
     func testSearchEstimateFormatting() {
