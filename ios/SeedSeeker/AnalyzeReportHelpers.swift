@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SeedSeekerKit
+import SwiftUI
 
 enum AnalyzeReportHelpers {
     private static let alwaysCategories: Set<String> = ["wand", "ring", "artifact", "trinket"]
@@ -19,7 +20,10 @@ enum AnalyzeReportHelpers {
     static func isNotable(_ item: SeedReportDocument.Item) -> Bool {
         if item.matched { return true }
         if alwaysCategories.contains(item.category) { return true }
-        if equipmentCategories.contains(item.category) && item.upgrade >= 1 { return true }
+        if equipmentCategories.contains(item.category) {
+            let maxUpgrade = max(item.upgrade, item.ranges?.level?.max ?? 0)
+            if maxUpgrade >= 1 { return true }
+        }
         return alwaysItems.contains(item.id)
     }
 
@@ -29,14 +33,21 @@ enum AnalyzeReportHelpers {
         var shop: [SeedReportDocument.Item] = []
     }
 
+    struct QuestItemGroups {
+        var rewards: [SeedReportDocument.Item] = []
+        var vaultTreasure: [SeedReportDocument.Item] = []
+    }
+
     static func floorGroups(
         _ floor: SeedReportDocument.Floor,
         quests: [SeedReportDocument.Quest]
     ) -> FloorGroups {
         let floorQuests = quests.filter { $0.depth == floor.depth }
+        let hasImp = floorQuests.contains { $0.quest == "imp" }
         var groups = FloorGroups()
         for item in floor.items where isListed(item) {
             if floorQuests.contains(where: { $0.rewards.source == item.source }) { continue }
+            if hasImp && item.source == "vault_treasure" { continue }
             if item.source == "shop" { groups.shop.append(item) }
             else if isNotable(item) { groups.notable.append(item) }
             else { groups.other.append(item) }
@@ -44,26 +55,136 @@ enum AnalyzeReportHelpers {
         return groups
     }
 
+    static func questItems(
+        for quest: SeedReportDocument.Quest,
+        on floor: SeedReportDocument.Floor
+    ) -> QuestItemGroups {
+        var groups = QuestItemGroups()
+        for item in floor.items where isListed(item) {
+            if item.source == quest.rewards.source {
+                groups.rewards.append(item)
+            } else if quest.quest == "imp" && item.source == "vault_treasure" {
+                groups.vaultTreasure.append(item)
+            }
+        }
+        return groups
+    }
+
+    static func matchingBranch(
+        for quest: SeedReportDocument.Quest,
+        on floor: SeedReportDocument.Floor
+    ) -> SeedReportDocument.Branch? {
+        floor.branches.first { $0.access.quest == quest.quest }
+    }
+
+    static func humanize(_ value: String) -> String {
+        value.split(separator: "_")
+            .map { $0.prefix(1).uppercased() + $0.dropFirst() }
+            .joined(separator: " ")
+    }
+
+    static func itemDisplayName(_ id: String) -> String {
+        ItemCatalog.findById(id)?.name ?? humanize(id)
+    }
+
     static func questTitle(_ quest: String) -> String {
         switch quest {
         case "ghost": "Sad Ghost"
         case "wandmaker": "Old Wandmaker"
-        case "blacksmith": "Blacksmith"
+        case "blacksmith": "Troll Blacksmith"
         case "imp": "Ambitious Imp"
-        default: quest.replacingOccurrences(of: "_", with: " ").capitalized
+        default: humanize(quest)
         }
     }
 
     static func branchLabel(_ kind: String) -> String {
         switch kind {
         case "imp_vault": "Imp Vault"
-        case "blacksmith_crystal", "blacksmith_gnoll": "Blacksmith Mine"
-        default: kind.replacingOccurrences(of: "_", with: " ").capitalized
+        case "blacksmith_crystal": "Crystal Mine"
+        case "blacksmith_gnoll": "Gnoll Mine"
+        default: humanize(kind)
         }
     }
 
     static func feelingLabel(_ feeling: String?) -> String? {
         FloorFeeling.fromReport(feeling)?.label
+    }
+
+    static func sourceLabel(_ source: String) -> String {
+        switch source {
+        case "ground", "heap": "Floor"
+        case "chest": "Chest"
+        case "crystal_chest": "Crystal chest"
+        case "crystal_choice": "Crystal choice"
+        case "golden_chest": "Golden chest"
+        case "locked_chest": "Locked chest"
+        case "locked_room": "Locked room"
+        case "tomb": "Tomb"
+        case "remains": "Remains"
+        case "skeleton": "Skeletal remains"
+        case "mimic": "Mimic"
+        case "crystal_mimic": "Crystal mimic"
+        case "ebony_mimic": "Ebony mimic"
+        case "statue": "Animated statue"
+        case "sacrificial_fire": "Sacrificial fire"
+        case "shop": "Shop"
+        case "ghost_reward": "Ghost reward"
+        case "wandmaker_reward": "Wandmaker reward"
+        case "blacksmith_reward": "Blacksmith reward"
+        case "imp_reward": "Imp reward"
+        case "vault_treasure": "Imp vault treasure"
+        case "well": "Well"
+        case "pit": "Chasm room"
+        case "crypt": "Crypt"
+        case "pedestal": "Pedestal"
+        default: humanize(source)
+        }
+    }
+
+    static func itemLocation(_ item: SeedReportDocument.Item) -> String {
+        let base = "Floor \(item.depth), \(sourceLabel(item.source))"
+        return item.secret ? "\(base), in a secret room" : base
+    }
+
+    struct ItemTitleParts {
+        let prefix: String?
+        let name: String
+        let suffix: String?
+        let upgrade: String?
+    }
+
+    /// Game title order: `"Shocking assassin's blade +4"`, `"Plate armor of thorns +3"`.
+    static func itemTitleParts(_ item: SeedReportDocument.Item) -> ItemTitleParts {
+        let level = item.displayedUpgrade
+        let upgrade: String? = level > 0 ? "+\(level)" : (level < 0 ? "\(level)" : nil)
+        guard let effect = item.effect?.name else {
+            return ItemTitleParts(prefix: nil, name: item.name, suffix: nil, upgrade: upgrade)
+        }
+        if item.category == "armor" {
+            return ItemTitleParts(
+                prefix: nil, name: item.name, suffix: " of \(effect.lowercased())", upgrade: upgrade
+            )
+        }
+        let lowerName = item.name.prefix(1).lowercased() + item.name.dropFirst()
+        return ItemTitleParts(prefix: "\(effect) ", name: lowerName, suffix: nil, upgrade: upgrade)
+    }
+
+    static func upgradeTierColor(_ level: Int) -> Color {
+        switch level {
+        case ..<0: AppTheme.curse
+        case 1: AppTheme.upgrade
+        case 2: Color(red: 96/255, green: 178/255, blue: 255/255)
+        case 3: Color(red: 192/255, green: 132/255, blue: 252/255)
+        default: AppTheme.seed
+        }
+    }
+
+    static func effectBorderColor(_ item: SeedReportDocument.Item) -> Color? {
+        if let effect = item.effect {
+            if effect.kind == "curse" { return AppTheme.curse }
+            if let glow = effectGlow(effect.name) { return AppTheme.glowDisplayColor(glow) }
+        }
+        return item.cursed ? AppTheme.curse : nil
     }
 }
 

@@ -103,6 +103,7 @@ struct LevelMapPanel: View {
     let world: ScoutWorld
     let depth: Int
     let challenges: Int
+    let lorePages: Bool
     let animated: Bool
     var mapHeight: CGFloat?
     var onExpand: ((Int, Bool) -> Void)?
@@ -125,7 +126,7 @@ struct LevelMapPanel: View {
     @State private var toolbarWidth: CGFloat = 0
     @Namespace private var branchLens
 
-    init(world: ScoutWorld, depth: Int, challenges: Int, animated: Bool,
+    init(world: ScoutWorld, depth: Int, challenges: Int, lorePages: Bool = false, animated: Bool,
          mapHeight: CGFloat? = nil, onExpand: ((Int, Bool) -> Void)? = nil,
          expanded: Bool = false, floors: [Int] = [], changingTrinket: Bool = false,
          onSelectTrinket: @escaping (String) -> Void = { _ in },
@@ -134,6 +135,7 @@ struct LevelMapPanel: View {
         self.world = world
         self.depth = depth
         self.challenges = challenges
+        self.lorePages = lorePages
         self.animated = animated
         self.mapHeight = mapHeight
         self.onExpand = onExpand
@@ -144,17 +146,18 @@ struct LevelMapPanel: View {
         self.onClose = onClose
         self.navigate = navigate
         let profile = LevelMapRequest(seed: world.seed, depth: depth, challenges: challenges,
-                                      selectedTrinket: world.selectedTrinket)
+                                      lorePages: lorePages, selectedTrinket: world.selectedTrinket)
         _branchSelection = State(initialValue: (profile, initialBranch))
         _secrets = State(initialValue: initialSecrets)
     }
 
     private var profile: LevelMapRequest {
         LevelMapRequest(seed: world.seed, depth: depth, challenges: challenges,
-                        selectedTrinket: world.selectedTrinket)
+                        lorePages: lorePages, selectedTrinket: world.selectedTrinket)
     }
     private var location: LevelMapRequest {
-        LevelMapRequest(seed: world.seed, depth: depth, challenges: challenges, selectedTrinket: nil)
+        LevelMapRequest(seed: world.seed, depth: depth, challenges: challenges,
+                        lorePages: lorePages, selectedTrinket: nil)
     }
     private var branch: Int {
         guard let branchSelection, branchSelection.profile.hasSameLocation(as: profile) else { return 0 }
@@ -162,7 +165,8 @@ struct LevelMapPanel: View {
     }
     private var request: LevelMapRequest {
         LevelMapRequest(seed: world.seed, depth: depth, branch: branch,
-                        challenges: challenges, selectedTrinket: world.selectedTrinket)
+                        challenges: challenges, lorePages: lorePages,
+                        selectedTrinket: world.selectedTrinket)
     }
     private var map: LevelMapBundle? { loadedKey == request ? bundle : nil }
     private var branches: [LevelMapDocument.Branch] {

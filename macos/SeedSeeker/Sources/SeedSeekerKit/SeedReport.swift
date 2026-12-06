@@ -134,6 +134,7 @@ public struct SeedReportDocument: Decodable, Sendable {
         public let builder: String?
         public let appearances: [Appearance]?
         public let items: [Item]
+        public let encounters: [Encounter]?
         public let branches: [Branch]
         public var id: Int { depth }
     }
@@ -176,45 +177,13 @@ public struct SeedReportDocument: Decodable, Sendable {
         public let resinDonor: Bool
         public let excluded: Bool
         public let prediction: String?
+        public let conditions: [Condition]?
+        public let ranges: Ranges?
         /// Stable list identity; item `id` alone repeats across floors/sources.
         public var listID: String { "\(depth)-\(id)-\(source)-\(upgrade)-\(spriteIndex)" }
     }
 
-    /// Matches the report's tagged `accessibility` object (`docs/seed-report-format.md`).
-    public enum Accessibility: Decodable, Sendable, Equatable {
-        case independent
-        case choice(group: Int, option: Int)
-        case scenarios(group: Int, mask: String)
-
-        public init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            switch try container.decode(String.self, forKey: .type) {
-            case "independent":
-                self = .independent
-            case "choice":
-                self = .choice(
-                    group: try container.decode(Int.self, forKey: .group),
-                    option: try container.decode(Int.self, forKey: .option)
-                )
-            case "scenarios":
-                self = .scenarios(
-                    group: try container.decode(Int.self, forKey: .group),
-                    mask: try container.decode(String.self, forKey: .mask)
-                )
-            case let other:
-                throw DecodingError.dataCorruptedError(
-                    forKey: .type, in: container,
-                    debugDescription: "Unknown accessibility type \(other)"
-                )
-            }
-        }
-
-        private enum CodingKeys: String, CodingKey {
-            case type, group, option, mask
-        }
-    }
-
-    public struct Effect: Decodable, Sendable {
+    public struct Effect: Decodable, Sendable, Equatable {
         public let name: String
         public let kind: String
     }
@@ -231,7 +200,7 @@ public struct SeedReportDocument: Decodable, Sendable {
         public var id: String { "\(quest)-\(depth)" }
     }
 
-    public struct Range: Decodable, Sendable {
+    public struct Range: Decodable, Sendable, Equatable {
         public let min: Int
         public let max: Int
     }
@@ -249,7 +218,9 @@ public struct SeedReportDocument: Decodable, Sendable {
         public let level: Int
         public let levelPinned: Bool
         public let role: String?
+        public let levelRule: LevelRule?
         public let effect: String?
+        public let candidates: [SlotCandidate]?
         public let scenarioCount: Int
         public var id: Int { slot }
     }

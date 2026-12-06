@@ -119,6 +119,14 @@ public enum SpriteLayer: Hashable, Sendable {
     private let itemsAlpha: [UInt8]
     private var boundsCache: [Int: SpriteBounds] = [:]
     private var imageCache: [ImageKey: CGImage] = [:]
+    private var inspectionCache: [InspectionKey: CGImage] = [:]
+
+    private struct InspectionKey: Hashable {
+        let spriteIndex: Int
+        let icon: [Int]?
+        let pointSize: Int
+        let layer: SpriteLayer
+    }
 
     private struct ImageKey: Hashable {
         let spriteIndex: Int
@@ -238,9 +246,12 @@ public enum SpriteLayer: Hashable, Sendable {
 
     /// A centered item with its shared identity glyph, including exotic consumables.
     public func inspectionSprite(spriteIndex: Int, icon: [Int]?, pointSize: Int, layer: SpriteLayer = .whole) -> CGImage? {
+        let normalizedIcon = (icon?.count == 4) ? icon : nil
+        let key = InspectionKey(spriteIndex: spriteIndex, icon: normalizedIcon, pointSize: pointSize, layer: layer)
+        if let cached = inspectionCache[key] { return cached }
         guard let base = composedSprite(spriteIndex: spriteIndex, pointSize: pointSize, layer: .art) else { return nil }
         if layer == .art { return base }
-        guard let icon, icon.count == 4 else { return layer == .whole ? base : nil }
+        guard let icon = normalizedIcon else { return layer == .whole ? base : nil }
         let pixels = pointSize * Self.pixelScale
         guard let context = CGContext(data: nil, width: pixels, height: pixels,
             bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
@@ -254,7 +265,9 @@ public enum SpriteLayer: Hashable, Sendable {
             let w = CGFloat(icon[2]) * scale, h = CGFloat(icon[3]) * scale
             context.draw(glyph, in: CGRect(x: box - w, y: box - h, width: w, height: h))
         }
-        return context.makeImage()
+        guard let rendered = context.makeImage() else { return nil }
+        inspectionCache[key] = rendered
+        return rendered
     }
 
     /// Full journal frames, centered item and identity glyph flush top right.

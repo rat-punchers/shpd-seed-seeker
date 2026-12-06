@@ -50,7 +50,7 @@ final class AppModel {
     let controller: SearchController
     let backgroundSearch: BackgroundSearch
     let scout = ScoutModel()
-    let analyze = AnalyzeModel()
+    let analyze: AnalyzeModel
     var tab: AppTab = .finder
     var showResults = false
     var sheet: AppSheet?
@@ -76,6 +76,7 @@ final class AppModel {
 
     init(defaults: UserDefaults = .standard, checkpointURL: URL? = nil) {
         self.defaults = defaults
+        analyze = AnalyzeModel(defaults: defaults, restoreSaved: true)
         let checkpoint = checkpointURL ?? URL.applicationSupportDirectory
             .appendingPathComponent("SeedSeeker", isDirectory: true)
             .appendingPathComponent("search.json")
@@ -119,7 +120,14 @@ final class AppModel {
                 .filter { challenges & $0.key != 0 }
                 .map(\.value)
                 .sorted()
-            analyze.open(seeds: [seed], challenges: challengeNames, trinket: result?.selectedTrinket)
+            let queryJSON = request.flatMap { try? QueryDocument.encode($0) }
+            let trinket = result.map { $0.selectedTrinket ?? "none" }
+            analyze.openResult(
+                seed: seed,
+                challenges: challengeNames,
+                trinket: trinket,
+                queryJSON: queryJSON
+            )
             return
         }
         forceScoutAnalyze = false
@@ -188,6 +196,14 @@ final class AppModel {
         if url.scheme?.lowercased() == DeepLink.scheme,
            url.host?.lowercased() == "analyze-screenshot" {
             consumePendingScreenshot(allowPasteboard: true)
+            return
+        }
+        if let seedLink = AnalyzeSeedLink.parse(url) {
+            tab = .scout
+            if !usesScoutAnalyzeBeta {
+                forceScoutAnalyze = true
+            }
+            analyze.openLink(seedLink)
             return
         }
         guard url.scheme?.lowercased() == DeepLink.scheme || url.fragment?.hasPrefix("q=") == true
@@ -293,7 +309,11 @@ final class AppModel {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url), let image = UIImage(data: data) else {
-            showError("Could not open that image.", title: "Screenshot")
+            tab = .scout
+            if !usesScoutAnalyzeBeta {
+                forceScoutAnalyze = true
+            }
+            analyze.showScreenshotLoadError()
             return
         }
         openScreenshot(image)
@@ -325,7 +345,11 @@ struct SeedSeekerRootView: View {
                 NavigationStack {
                     Group {
                         if showScoutAnalyze {
-                            AnalyzeWorkspace(model: model.analyze)
+                            AnalyzeWorkspace(
+                                model: model.analyze,
+                                results: model.controller.results,
+                                onSelectResult: model.scoutResult
+                            )
                         } else {
                             ScoutView(model: model.scout, query: model.query,
                                       results: model.controller.results, onSelectResult: model.scoutResult)

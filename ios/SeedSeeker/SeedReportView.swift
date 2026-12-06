@@ -4,70 +4,244 @@ import SwiftUI
 
 struct SeedReportView: View {
     @Bindable var session: AnalyzeSession
-    @State private var mapDepth: Int?
-    @State private var mapBranch = 0
+    let onPersist: () -> Void
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var activeMap: MapTarget?
+    @State private var detailTarget: AnalyzeDetailTarget?
+    @State private var distributionQuest: SeedReportDocument.Quest?
+    @State private var visibleDepth: Int?
+
+    private struct MapTarget: Hashable {
+        let depth: Int
+        let branch: Int
+    }
 
     var body: some View {
         Group {
             if session.loading && session.report == nil {
-                ProgressView("Generating report")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 14) {
+                    ProgressView("Analyzing \(session.displaySeedCode)…")
+                    Button("Cancel analysis", role: .destructive) {
+                        session.cancel()
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if session.cancelled && session.report == nil {
+                ContentUnavailableView {
+                    Label("Analysis cancelled", systemImage: "xmark.circle")
+                } description: {
+                    Text("Retry to generate the report for \(session.displaySeedCode).")
+                } actions: {
+                    Button("Retry") { session.load(onComplete: onPersist) }
+                        .buttonStyle(.borderedProminent)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let error = session.error, session.report == nil {
-                ContentUnavailableView("Could not analyze", systemImage: "exclamationmark.triangle",
-                                       description: Text(error))
+                ContentUnavailableView {
+                    Label("Could not analyze", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(error)
+                } actions: {
+                    Button("Retry") { session.load(onComplete: onPersist) }
+                        .buttonStyle(.borderedProminent)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let report = session.report {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        RunHeader(report: report)
-                        AnalyzeRunSettings(session: session)
-                        if report.hasSection("trinketOffers"), let trinkets = report.trinkets {
-                            TrinketBand(trinkets: trinkets, selected: session.trinket) {
-                                session.selectTrinket($0)
-                            }
-                        }
-                        if report.hasSection("identities"), let identities = report.identities {
-                            IdentitiesPanel(identities: identities)
-                        }
-                        if report.hasSection("quests"), let quests = report.quests, !quests.isEmpty {
-                            QuestCards(quests: quests, report: report)
-                        }
-                        DescentRail(report: report, onOpenMap: openMap)
-                    }
-                    .padding(16)
-                    .padding(.bottom, 24)
-                }
-                .overlay {
-                    if session.loading {
-                        ProgressView().padding(12).background(.ultraThinMaterial, in: Capsule())
-                    }
-                }
+                reportContent(report)
             }
         }
         .fullScreenCover(isPresented: Binding(
-            get: { mapDepth != nil },
-            set: { if !$0 { mapDepth = nil } }
+            get: { activeMap != nil },
+            set: { if !$0 { activeMap = nil } }
         )) {
-            if let depth = mapDepth, let world = session.mapWorld {
+            if let target = activeMap, let world = session.mapWorld {
                 LevelMapPanel(
                     world: world,
-                    depth: depth,
+                    depth: target.depth,
                     challenges: session.challengeMask,
+                    lorePages: session.lorePages,
                     animated: true,
                     expanded: true,
                     floors: reportMapFloors,
                     changingTrinket: session.loading,
-                    onSelectTrinket: { session.selectTrinket($0) },
-                    onClose: { mapDepth = nil },
+                    onSelectTrinket: { session.selectTrinket($0, onComplete: onPersist) },
+                    onClose: { activeMap = nil },
                     navigate: navigateMap,
-                    initialBranch: mapBranch
+                    initialBranch: target.branch
                 )
+                .id(target)
                 .background {
                     VStack(spacing: 0) { AppTheme.background; Color.black }.ignoresSafeArea()
                 }
                 .tint(AppTheme.accent)
             }
         }
-        .onChange(of: session.id) { _, _ in mapDepth = nil }
+        .sheet(item: $detailTarget) { target in
+            AnalyzeDetailSheet(target: target)
+        }
+        .sheet(item: $distributionQuest) { quest in
+            AnalyzeRewardDistributionSheet(quest: quest, ringGems: session.ringGems)
+        }
+        .onChange(of: session.id) { _, _ in
+            activeMap = nil
+            detailTarget = nil
+            distributionQuest = nil
+            visibleDepth = nil
+        }
+    }
+
+    private func reportContent(_ report: SeedReportDocument) -> some View {
+        let hasTiming = report.hasSection("trinketTiming")
+        let selectionDepth = hasTiming ? report.trinkets?.timing?.selectionDepth : nil
+        let showTopTrinkets = report.hasSection("trinketOffers") && selectionDepth == nil
+        let maxColumnWidth: CGFloat? = sizeClass == .regular ? 780 : nil
+
+        return ScrollViewReader { proxy in
+            VStack(spacing: 0) {
+                AnalyzeDescentRail(
+                    report: report,
+                    activeDepth: visibleDepth ?? report.floors.first?.depth
+                ) { depth in
+                    visibleDepth = depth
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        proxy.scrollTo("floor-\(depth)", anchor: .top)
+                    }
+                }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 14, pinnedViews: [.sectionHeaders]) {
+                        AnalyzeRunHeader(
+                            session: session,
+                            report: report,
+                            onPersist: onPersist,
+                            onInspect: { detailTarget = $0 }
+                        )
+                        if showTopTrinkets, let trinkets = report.trinkets {
+                            trinketBand(trinkets, hasTiming: hasTiming)
+                                .id("trinket-choice")
+                        }
+                        ForEach(report.floors) { floor in
+                            floorSection(
+                                floor,
+                                report: report,
+                                hasTiming: hasTiming,
+                                inlineTrinket: selectionDepth == floor.depth,
+                                proxy: proxy
+                            )
+                        }
+                        if !report.notes.isEmpty {
+                            notesCard(report.notes)
+                        }
+                    }
+                    .frame(maxWidth: maxColumnWidth, alignment: .leading)
+                    .padding(16)
+                    .padding(.bottom, 24)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+    }
+
+    private func floorSection(
+        _ floor: SeedReportDocument.Floor,
+        report: SeedReportDocument,
+        hasTiming: Bool,
+        inlineTrinket: Bool,
+        proxy: ScrollViewProxy
+    ) -> some View {
+        let quests = report.hasSection("quests") ? (report.quests ?? []).filter { $0.depth == floor.depth } : []
+        let groups = AnalyzeReportHelpers.floorGroups(floor, quests: report.hasSection("quests") ? (report.quests ?? []) : [])
+        let matchedBranchIDs = Set(quests.compactMap { AnalyzeReportHelpers.matchingBranch(for: $0, on: floor)?.branch })
+        let extraBranches = report.hasSection("branches")
+            ? floor.branches.filter { !matchedBranchIDs.contains($0.branch) }
+            : []
+
+        return Section {
+            VStack(alignment: .leading, spacing: 12) {
+                if inlineTrinket, report.hasSection("trinketOffers"), let trinkets = report.trinkets {
+                    trinketBand(trinkets, hasTiming: hasTiming)
+                        .id("trinket-choice")
+                }
+                ForEach(quests) { quest in
+                    AnalyzeQuestCard(
+                        quest: quest,
+                        items: AnalyzeReportHelpers.questItems(for: quest, on: floor),
+                        branch: report.hasSection("branches")
+                            ? AnalyzeReportHelpers.matchingBranch(for: quest, on: floor)
+                            : nil,
+                        ringGems: session.ringGems,
+                        onOpenBranch: { branch in openMap(depth: floor.depth, branch: branch) },
+                        onInspect: { detailTarget = $0 },
+                        onShowDistribution: { distributionQuest = quest }
+                    )
+                }
+                AnalyzeFloorItemSections(groups: groups, ringGems: session.ringGems) { item in
+                    detailTarget = .item(item, ringGems: session.ringGems)
+                }
+                ForEach(extraBranches) { branch in
+                    Button {
+                        openMap(depth: floor.depth, branch: branch.branch)
+                    } label: {
+                        Label(AnalyzeReportHelpers.branchLabel(branch.kind), systemImage: "arrow.branch")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                    .tint(AppTheme.teal)
+                }
+            }
+            .padding(.top, 2)
+            .padding(.bottom, 8)
+            .id("floor-\(floor.depth)")
+            .onAppear { visibleDepth = floor.depth }
+        } header: {
+            AnalyzeFloorBanner(
+                floor: floor,
+                report: report,
+                heldTrinket: heldTrinket(for: floor.depth, report: report),
+                onJumpToTrinket: {
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        proxy.scrollTo("trinket-choice", anchor: .top)
+                    }
+                },
+                onOpenMap: { openMap(depth: floor.depth, branch: 0) }
+            )
+        }
+    }
+
+    private func trinketBand(_ trinkets: SeedReportDocument.Trinkets, hasTiming: Bool) -> some View {
+        AnalyzeTrinketBand(
+            trinkets: trinkets,
+            hasTiming: hasTiming,
+            selected: session.trinket,
+            disabled: session.loading,
+            onSelect: { session.selectTrinket($0, onComplete: onPersist) },
+            onInspect: { detailTarget = $0 }
+        )
+    }
+
+    private func heldTrinket(for depth: Int, report: SeedReportDocument) -> SeedReportDocument.ItemRef? {
+        guard report.hasSection("trinketTiming"),
+              let trinkets = report.trinkets,
+              let timing = trinkets.timing,
+              timing.firstEffectiveDepth > 0,
+              depth >= timing.firstEffectiveDepth,
+              let selected = trinkets.selected,
+              selected != "none"
+        else { return nil }
+        return trinkets.offers.first { $0.id == selected }
+    }
+
+    private func notesCard(_ notes: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Notes").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            ForEach(notes, id: \.self) { note in
+                Text("• \(note)").font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private var reportMapFloors: [Int] {
@@ -75,106 +249,31 @@ struct SeedReportView: View {
             .filter { EngineInfo.shared.levelMapDepths.contains($0) } ?? []
     }
 
+    /// Ordered main floors + quest branches so prev/next steps cleanly through mines/vault too.
+    private var reportMapTargets: [MapTarget] {
+        guard let report = session.report else { return [] }
+        var targets: [MapTarget] = []
+        for floor in report.floors where EngineInfo.shared.levelMapDepths.contains(floor.depth) {
+            targets.append(MapTarget(depth: floor.depth, branch: 0))
+            if report.hasSection("branches") {
+                for branch in floor.branches {
+                    targets.append(MapTarget(depth: floor.depth, branch: branch.branch))
+                }
+            }
+        }
+        return targets
+    }
+
     private func openMap(depth: Int, branch: Int) {
-        mapBranch = branch
-        mapDepth = depth
+        activeMap = MapTarget(depth: depth, branch: branch)
     }
 
     private func navigateMap(_ delta: Int) {
-        guard let depth = mapDepth,
-              let index = reportMapFloors.firstIndex(of: depth),
-              reportMapFloors.indices.contains(index + delta) else { return }
-        mapBranch = 0
-        mapDepth = reportMapFloors[index + delta]
-    }
-}
-
-private struct RunHeader: View {
-    let report: SeedReportDocument
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(report.seed.code)
-                .font(.title2.monospaced().weight(.bold))
-                .foregroundStyle(AppTheme.seed)
-            if report.seed.daily {
-                Text("Daily run").font(.caption).foregroundStyle(.secondary)
-            }
-            if let query = report.query {
-                Text("Matched \(query.matchedRequirements) of \(query.totalRequirements) requirements")
-                    .font(.caption)
-                    .foregroundStyle(AppTheme.softGreen)
-            }
-            ForEach(report.notes, id: \.self) { note in
-                Text(note).font(.caption2).foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
-struct AnalyzeRunSettings: View {
-    @Bindable var session: AnalyzeSession
-    private var challenges: [(mask: Int, name: String)] {
-        EngineInfo.shared.challengeNames.map { ($0.key, $0.value) }.sorted { $0.mask < $1.mask }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Run settings").font(.headline)
-            Toggle("Lore pages journal", isOn: Binding(
-                get: { session.lorePages },
-                set: { session.setLorePages($0) }
-            ))
-            .tint(AppTheme.accent)
-            FlowChallengePicker(
-                challenges: challenges,
-                selected: Set(session.challenges),
-                onToggle: { name in
-                    var next = Set(session.challenges)
-                    if next.contains(name) { next.remove(name) } else { next.insert(name) }
-                    session.setChallenges(next.sorted())
-                }
-            )
-        }
-        .padding(12)
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
-        .disabled(session.loading)
-    }
-}
-
-private struct FlowChallengePicker: View {
-    let challenges: [(mask: Int, name: String)]
-    let selected: Set<String>
-    let onToggle: (String) -> Void
-
-    var body: some View {
-        FlexibleChallengeWrap {
-            ForEach(challenges, id: \.mask) { entry in
-                let on = selected.contains(entry.name)
-                Button {
-                    onToggle(entry.name)
-                } label: {
-                    Text(entry.name.replacingOccurrences(of: "_", with: " ").capitalized)
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(on ? AppTheme.accent.opacity(0.3) : AppTheme.raised))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-}
-
-/// Simple wrapping layout for challenge chips without a third-party flow layout.
-private struct FlexibleChallengeWrap<Content: View>: View {
-    @ViewBuilder var content: Content
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // Keep chips readable; LazyVGrid wraps automatically.
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 6)], alignment: .leading, spacing: 6) {
-                content
-            }
-        }
+        guard let current = activeMap else { return }
+        let targets = reportMapTargets
+        guard let index = targets.firstIndex(of: current),
+              targets.indices.contains(index + delta)
+        else { return }
+        activeMap = targets[index + delta]
     }
 }

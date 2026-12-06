@@ -65,19 +65,46 @@ public enum SeedOcrClient {
     }
 
 #if canImport(UIKit)
+    public static let maxImageSide = 3200
+
     public static func recognize(_ image: UIImage) async throws -> [RecognizedSeed] {
-        guard let cgImage = image.cgImage else { throw SeedFinderEngineError.invalidArgument }
+        guard let cgImage = normalizedCGImage(from: image) else {
+            throw SeedFinderEngineError.invalidArgument
+        }
         var seeds = try await Task.detached {
             try recognize(cgImage: cgImage)
         }.value
         for index in seeds.indices {
-            seeds[index].cropImage = cropPreview(image, crop: seeds[index].crop)
+            seeds[index].cropImage = cropPreview(cgImage: cgImage, crop: seeds[index].crop)
         }
         return seeds
     }
 
-    private static func cropPreview(_ image: UIImage, crop: RecognizedSeed.Crop) -> UIImage? {
-        guard let cgImage = image.cgImage else { return nil }
+    /// Normalizes EXIF orientation to `.up` and clamps huge screenshots to
+    /// `maxImageSide` (matching `web-v2/src/features/analyze/screenshot/seed-ocr/read-image.ts`).
+    public static func normalizedCGImage(from image: UIImage) -> CGImage? {
+        let size = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        guard size.width > 0, size.height > 0 else { return image.cgImage }
+        let longest = max(size.width, size.height)
+        let needsScale = longest > CGFloat(maxImageSide)
+        if image.imageOrientation == .up, !needsScale, let raw = image.cgImage {
+            return raw
+        }
+        let ratio = needsScale ? CGFloat(maxImageSide) / longest : 1
+        let target = CGSize(
+            width: max(1, (size.width * ratio).rounded()),
+            height: max(1, (size.height * ratio).rounded())
+        )
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let rendered = UIGraphicsImageRenderer(size: target, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: target))
+        }
+        return rendered.cgImage
+    }
+
+    private static func cropPreview(cgImage: CGImage, crop: RecognizedSeed.Crop) -> UIImage? {
         let pad = max(2, Int(Double(crop.bottom - crop.top + 1) * 0.4))
         let left = max(0, crop.left - pad)
         let top = max(0, crop.top - pad)
@@ -89,7 +116,7 @@ public enum SeedOcrClient {
             height: max(1, bottom - top + 1)
         )
         guard let cropped = cgImage.cropping(to: rect) else { return nil }
-        return UIImage(cgImage: cropped, scale: image.scale, orientation: image.imageOrientation)
+        return UIImage(cgImage: cropped, scale: 1, orientation: .up)
     }
 #endif
 

@@ -6,7 +6,7 @@ import XCTest
 @testable import SeedSeeker
 
 @MainActor final class ScoutBetaTests: XCTestCase {
-    private func withTempEnv(_ body: (UserDefaults, AppModel) throws -> Void) rethrows {
+    private func withTempEnv(_ body: @MainActor (UserDefaults, AppModel) async throws -> Void) async rethrows {
         let suiteName = "ScoutBetaTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         let checkpointURL = FileManager.default.temporaryDirectory
@@ -15,19 +15,26 @@ import XCTest
             defaults.removePersistentDomain(forName: suiteName)
             try? FileManager.default.removeItem(at: checkpointURL)
         }
-        try body(defaults, AppModel(defaults: defaults, checkpointURL: checkpointURL))
+        try await body(defaults, AppModel(defaults: defaults, checkpointURL: checkpointURL))
     }
 
-    private func makeTinyImage() -> UIImage {
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4))
-        return renderer.image { context in
+    private func makeTinyImage(size: CGSize = CGSize(width: 4, height: 4)) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
             UIColor.black.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+            context.fill(CGRect(origin: .zero, size: size))
         }
     }
 
-    func testScreenshotHandoffForcesAnalyzeOnlyWhenClassicPreferred() {
-        withTempEnv { defaults, betaModel in
+    private func waitUntilLoaded(_ session: AnalyzeSession) async throws {
+        for _ in 0..<240 where session.loading {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+    }
+
+    func testScreenshotHandoffForcesAnalyzeOnlyWhenClassicPreferred() async {
+        await withTempEnv { defaults, betaModel in
             XCTAssertTrue(betaModel.usesScoutAnalyzeBeta)
             betaModel.openScreenshot(makeTinyImage())
             XCTAssertEqual(betaModel.tab, .scout)
@@ -43,7 +50,6 @@ import XCTest
             XCTAssertEqual(classicModel.tab, .scout)
             XCTAssertTrue(classicModel.forceScoutAnalyze)
 
-            // Stays forced while a scan sheet is active, then clears once idle.
             classicModel.endScoutAnalyzeHandoffIfIdle()
             XCTAssertTrue(classicModel.forceScoutAnalyze)
             classicModel.analyze.dismissScreenshot()
@@ -52,8 +58,8 @@ import XCTest
         }
     }
 
-    func testScoutResultInClassicModeClearsScreenshotHandoff() {
-        withTempEnv { defaults, model in
+    func testScoutResultInClassicModeClearsScreenshotHandoff() async {
+        await withTempEnv { defaults, model in
             defaults.set(false, forKey: AppModel.scoutUsesAnalyzeBetaKey)
             model.openScreenshot(makeTinyImage())
             XCTAssertTrue(model.forceScoutAnalyze)
@@ -66,8 +72,8 @@ import XCTest
         }
     }
 
-    func testScoutResultInBetaModeUsesResultQueryChallengesAndTrinket() throws {
-        try withTempEnv { _, model in
+    func testScoutResultInBetaModeUsesSharedResultsTabAndForwardsQuery() async throws {
+        try await withTempEnv { _, model in
             let challenge = try XCTUnwrap(EngineInfo.shared.challengeNames.first)
             let exported = SavedQuery(
                 requirements: [try ItemRequirement(key: 1, item: ItemCatalog.findById("wand_fireblast"), upgrade: 1, kind: .wand)],
@@ -75,64 +81,131 @@ import XCTest
             )
             model.query.challenges = 0
             model.controller.loadImported(
-                seeds: ["AAA-AAA-AAA"],
+                seeds: ["AAA-AAA-AAA", "AAA-AAA-AAB"],
                 query: exported,
-                trinkets: ["mimic_tooth"]
+                trinkets: ["mimic_tooth", nil]
             )
 
             model.scoutResult("AAA-AAA-AAA")
             XCTAssertEqual(model.tab, .scout)
             let session = try XCTUnwrap(model.analyze.active)
+            XCTAssertTrue(session.isResultsTab)
             XCTAssertEqual(session.seedInput, "AAA-AAA-AAA")
             XCTAssertEqual(session.challenges, [challenge.value])
             XCTAssertEqual(session.trinket, "mimic_tooth")
+            XCTAssertNotNil(session.queryJSON)
+            try await waitUntilLoaded(session)
+            XCTAssertNotNil(session.report?.query)
+
+            // Stepping to the next Finder result replaces the shared Results tab in place.
+            model.scoutResult("AAA-AAA-AAB")
+            XCTAssertEqual(model.analyze.sessions.count, 1)
+            XCTAssertEqual(model.analyze.active?.seedInput, "AAA-AAA-AAB")
+            XCTAssertEqual(model.analyze.active?.trinket, "none")
         }
     }
 
-    func testSeedReportSpritesMapWorldAndHostingLayout() async throws {
+    func testSessionPersistenceNeighborCloseAndSeedDeepLinks() async throws {
+        try await withTempEnv { defaults, model in
+            model.analyze.open(seeds: ["AAA-AAA-AAA", "AAA-AAA-AAB", "AAA-AAA-AAC"])
+            XCTAssertEqual(model.analyze.sessions.count, 3)
+            let middle = model.analyze.sessions[1]
+            let right = model.analyze.sessions[2]
+            model.analyze.select(middle.id)
+            model.analyze.close(middle.id)
+            XCTAssertEqual(model.analyze.activeID, right.id, "Closing a middle tab focuses its right neighbor")
+
+            let restored = AnalyzeModel(defaults: defaults, restoreSaved: true)
+            XCTAssertEqual(restored.sessions.map(\.seedInput), ["AAA-AAA-AAA", "AAA-AAA-AAC"])
+            XCTAssertEqual(restored.active?.seedInput, "AAA-AAA-AAC")
+
+            let link = AnalyzeSeedLink(
+                seed: "FVX-YTN-SLC",
+                challenges: ["into_darkness", "barren_land"],
+                lorePages: true,
+                trinket: "mimic_tooth"
+            )
+            let url = try XCTUnwrap(link.webURL)
+            XCTAssertEqual(AnalyzeSeedLink.parse(url), link)
+            let legacy = try XCTUnwrap(URL(string: "https://seedseeker.nerdcoder.xyz/?scout=AAA-AAA-AAA"))
+            XCTAssertEqual(AnalyzeSeedLink.parse(legacy)?.seed, "AAA-AAA-AAA")
+
+            model.open(url)
+            XCTAssertEqual(model.tab, .scout)
+            XCTAssertEqual(model.analyze.active?.seedInput, "FVX-YTN-SLC")
+            XCTAssertEqual(model.analyze.active?.lorePages, true)
+            XCTAssertEqual(model.analyze.active?.challenges, ["barren_land", "into_darkness"])
+            XCTAssertEqual(model.analyze.active?.trinket, "mimic_tooth")
+        }
+    }
+
+    func testReportDecodingAssetsMapLorePagesAndOcrNormalization() async throws {
         let session = AnalyzeSession(seed: "AAA-AAA-AAA")
         session.load()
-        for _ in 0..<200 where session.loading {
-            try await Task.sleep(for: .milliseconds(25))
-        }
+        try await waitUntilLoaded(session)
         XCTAssertNil(session.error)
         let report = try XCTUnwrap(session.report)
         let atlas = try XCTUnwrap(SpriteAtlas.bundled)
 
-        let identities = try XCTUnwrap(report.identities)
-        for entry in identities.scrolls + identities.potions + identities.rings {
+        // Verify newly decoded schema fields are present on AAA-AAA-AAA.
+        XCTAssertTrue(report.floors.contains { ($0.encounters ?? []).isEmpty == false })
+        XCTAssertTrue(report.floors.flatMap(\.items).contains { $0.ranges != nil })
+        let impQuest = try XCTUnwrap(report.quests?.first { $0.quest == "imp" })
+        XCTAssertTrue((impQuest.slots ?? []).contains { $0.levelRule != nil && $0.candidates != nil })
+
+        // Verify embedded Rust level-map assets load for quest NPCs, Goo, and alchemy pots.
+        for (_, spec) in AnalyzeArt.questNPCs {
+            let rect = spec.frameRect(at: 0)
             XCTAssertNotNil(
-                atlas.inspectionSprite(spriteIndex: entry.spriteIndex, icon: entry.icon, pointSize: 24, layer: .whole),
-                "Missing identity sprite for \(entry.name)"
+                LevelMapAssetStore.shared.crop(assetID: spec.assetID, x: rect.x, y: rect.y, width: rect.w, height: rect.h),
+                "Missing embedded asset \(spec.assetID)"
             )
         }
-        for floor in report.floors {
-            for item in floor.items where AnalyzeReportHelpers.isListed(item) {
-                XCTAssertNotNil(
-                    atlas.inspectionSprite(spriteIndex: item.spriteIndex, icon: item.icon, pointSize: 24, layer: .whole),
-                    "Missing floor sprite for \(item.id) on floor \(floor.depth)"
-                )
-            }
-        }
-        XCTAssertNil(AnalyzeReportHelpers.feelingLabel(nil))
-        XCTAssertNil(AnalyzeReportHelpers.feelingLabel("none"))
-        XCTAssertEqual(AnalyzeReportHelpers.feelingLabel("dark"), "Dark floor")
-
-        let world = try XCTUnwrap(session.mapWorld)
-        if let gems = report.ringGems {
-            XCTAssertEqual(world.ringGems.ordinals, gems)
+        for depth in [1, 6, 11, 16, 21] {
+            XCTAssertNotNil(AnalyzeArt.alchemyPotImage(depth: depth), "Missing alchemy pot for floor \(depth)")
         }
 
-        // Lay out AnalyzeWorkspace and AppSettingsView in real hosting controllers
-        // so SwiftUI rendering and ForEach identity checks execute in the simulator.
-        let model = AnalyzeModel()
+        // Verify inspectionSprite cache returns the exact cached CGImage instance.
+        let identities = try XCTUnwrap(report.identities)
+        for entry in identities.scrolls + identities.potions + identities.rings {
+            let first = try XCTUnwrap(atlas.inspectionSprite(spriteIndex: entry.spriteIndex, icon: entry.icon, pointSize: 24, layer: .whole))
+            let second = try XCTUnwrap(atlas.inspectionSprite(spriteIndex: entry.spriteIndex, icon: entry.icon, pointSize: 24, layer: .whole))
+            XCTAssertTrue(first === second)
+        }
+
+        // LevelMapRequest encodes lorePages when true and distinguishes location.
+        let plain = LevelMapRequest(seed: "AAA-AAA-AAA", depth: 1, challenges: 0, lorePages: false, selectedTrinket: nil)
+        let lore = LevelMapRequest(seed: "AAA-AAA-AAA", depth: 1, challenges: 0, lorePages: true, selectedTrinket: nil)
+        XCTAssertFalse(plain.hasSameLocation(as: lore))
+        let encodedLore = String(decoding: try lore.encoded(), as: UTF8.self)
+        XCTAssertTrue(encodedLore.contains("\"lorePages\":true"))
+
+        // OCR downscales oversized images to maxImageSide.
+        let huge = makeTinyImage(size: CGSize(width: 4000, height: 2000))
+        let normalized = try XCTUnwrap(SeedOcrClient.normalizedCGImage(from: huge))
+        XCTAssertEqual(normalized.width, SeedOcrClient.maxImageSide)
+        XCTAssertEqual(normalized.height, 1600)
+
+        // Layout pass on both iPhone (375pt) and iPad (1024pt) widths.
+        let model = AnalyzeModel(defaults: nil)
         model.sessions = [session]
         model.activeID = session.id
-        for rootView in [AnyView(AnalyzeWorkspace(model: model)), AnyView(AppSettingsView())] {
-            let host = UIHostingController(rootView: rootView)
-            host.view.frame = CGRect(x: 0, y: 0, width: 375, height: 812)
-            host.view.setNeedsLayout()
-            host.view.layoutIfNeeded()
+        let sampleItem = try XCTUnwrap(report.floors.flatMap(\.items).first)
+        let views: [AnyView] = [
+            AnyView(AnalyzeWorkspace(model: model)),
+            AnyView(AnalyzeDetailSheet(target: .item(sampleItem, ringGems: session.ringGems))),
+            AnyView(AnalyzeDetailSheet(target: .impStatue)),
+            AnyView(AnalyzeRewardDistributionSheet(quest: impQuest, ringGems: session.ringGems)),
+            AnyView(ScreenshotScanDialog(scan: .error(title: "No seed found", message: "Try again"), onAnalyze: { _ in }, onDismiss: {}, onPickAnother: {})),
+            AnyView(AppSettingsView()),
+        ]
+        for width in [375.0, 1024.0] {
+            for view in views {
+                let host = UIHostingController(rootView: view)
+                host.view.frame = CGRect(x: 0, y: 0, width: width, height: 812)
+                host.view.setNeedsLayout()
+                host.view.layoutIfNeeded()
+            }
         }
     }
 }

@@ -6,11 +6,24 @@ import UniformTypeIdentifiers
 
 struct AnalyzeWorkspace: View {
     @Bindable var model: AnalyzeModel
+    var results: [SeedResult] = []
+    var onSelectResult: ((String) -> Void)?
     @Environment(\.scenePhase) private var scenePhase
     @State private var photoItem: PhotosPickerItem?
     @State private var showingImporter = false
     @State private var hasPasteboardImage = UIPasteboard.general.hasImages
     @FocusState private var seedFocused: Bool
+
+    private var canSubmitDraft: Bool {
+        SeedCode.isScoutable(SeedCode.formatInput(model.seedDraft))
+    }
+
+    private var resultPosition: (index: Int, total: Int)? {
+        guard let active = model.active, active.isResultsTab, !results.isEmpty,
+              let index = ResultNavigation.position(of: active.displaySeedCode, in: results.map(\.seed))
+        else { return nil }
+        return (index, results.count)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -18,21 +31,42 @@ struct AnalyzeWorkspace: View {
             if !model.sessions.isEmpty {
                 sessionStrip
             }
+            if let position = resultPosition {
+                resultsBar(index: position.index, total: position.total)
+            }
             Divider().overlay(Color.white.opacity(0.08))
             if let session = model.active {
-                SeedReportView(session: session)
+                SeedReportView(session: session, onPersist: model.persist)
+                    .simultaneousGesture(resultSwipeGesture)
             } else {
                 emptyState
             }
         }
         .background(AppTheme.background)
+        .dropDestination(for: Data.self) { items, _ in
+            guard let data = items.first else { return false }
+            if let image = UIImage(data: data) {
+                model.beginScreenshot(image)
+            } else {
+                model.showScreenshotLoadError()
+            }
+            return true
+        }
         .sheet(isPresented: Binding(
             get: { model.screenshotScan != nil },
             set: { if !$0 { model.dismissScreenshot() } }
         )) {
             if let scan = model.screenshotScan {
-                ScreenshotScanDialog(scan: scan, onAnalyze: model.analyzeScreenshotSeeds,
-                                     onDismiss: model.dismissScreenshot)
+                ScreenshotScanDialog(
+                    scan: scan,
+                    openSeeds: model.openSeedCodes,
+                    onAnalyze: model.analyzeScreenshotSeeds,
+                    onDismiss: model.dismissScreenshot,
+                    onPickAnother: {
+                        model.dismissScreenshot()
+                        showingImporter = true
+                    }
+                )
             }
         }
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.png, .jpeg, .image]) { result in
@@ -59,10 +93,27 @@ struct AnalyzeWorkspace: View {
         }
     }
 
+    private var resultSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 32).onEnded { value in
+            guard resultPosition != nil,
+                  abs(value.translation.width) >= 60,
+                  abs(value.translation.width) >= abs(value.translation.height) * 1.5
+            else { return }
+            stepResult(value.translation.width < 0 ? 1 : -1)
+        }
+    }
+
+    private func stepResult(_ delta: Int) {
+        guard let active = model.active,
+              let next = ResultNavigation.seed(from: active.displaySeedCode, in: results.map(\.seed), offset: delta)
+        else { return }
+        onSelectResult?(next)
+    }
+
     private var inputBar: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                TextField("Seed or daily date", text: $model.seedDraft)
+                TextField("XXX-XXX-XXX or YYYY-MM-DD", text: $model.seedDraft)
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .font(.body.monospaced())
@@ -70,11 +121,13 @@ struct AnalyzeWorkspace: View {
                     .onChange(of: model.seedDraft) { _, value in
                         model.seedDraft = SeedCode.formatInput(value)
                     }
-                    .onSubmit { model.openDraft() }
+                    .onSubmit {
+                        if canSubmitDraft { model.openDraft() }
+                    }
                 Button("Analyze") { model.openDraft() }
                     .buttonStyle(.borderedProminent)
                     .tint(AppTheme.accent)
-                    .disabled(SeedCode.formatInput(model.seedDraft).isEmpty)
+                    .disabled(!canSubmitDraft)
             }
             HStack(spacing: 12) {
                 PhotosPicker(selection: $photoItem, matching: .images) {
@@ -108,13 +161,21 @@ struct AnalyzeWorkspace: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(model.sessions) { session in
+                    let isActive = session.id == model.active?.id
                     HStack(spacing: 6) {
                         Button {
-                            model.activeID = session.id
+                            model.select(session.id)
                         } label: {
-                            Text(session.title)
-                                .font(.caption.monospaced().weight(.semibold))
-                                .lineLimit(1)
+                            HStack(spacing: 5) {
+                                if session.loading {
+                                    ProgressView().controlSize(.mini)
+                                }
+                                Text(session.title)
+                                    .font(session.isResultsTab
+                                          ? .caption.weight(.semibold)
+                                          : .caption.monospaced().weight(.semibold))
+                                    .lineLimit(1)
+                            }
                         }
                         .buttonStyle(.plain)
                         Button {
@@ -129,15 +190,55 @@ struct AnalyzeWorkspace: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(
-                        Capsule().fill(session.id == model.active?.id
-                                       ? AppTheme.accent.opacity(0.28)
-                                       : AppTheme.raised)
+                        Capsule().fill(isActive ? AppTheme.accent.opacity(0.28) : AppTheme.raised)
                     )
+                    .overlay {
+                        Capsule().strokeBorder(
+                            isActive ? AppTheme.accent.opacity(0.6) : Color.white.opacity(0.08),
+                            lineWidth: 1
+                        )
+                    }
                 }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
         }
+    }
+
+    private func resultsBar(index: Int, total: Int) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                stepResult(-1)
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.caption.weight(.semibold))
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .disabled(index <= 0)
+            .accessibilityLabel("Previous result")
+
+            Text("Result \(index + 1) of \(total)")
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            Button {
+                stepResult(1)
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .disabled(index >= total - 1)
+            .accessibilityLabel("Next result")
+
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
     }
 
     private var emptyState: some View {

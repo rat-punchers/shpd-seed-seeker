@@ -4,118 +4,6 @@ import Observation
 import SeedSeekerKit
 import UIKit
 
-/// One Scout Analyze session: request context plus the loaded report.
-@MainActor @Observable
-final class AnalyzeSession: Identifiable {
-    let id = UUID()
-    var seedInput: String
-    var challenges: [String]
-    var lorePages: Bool
-    var trinket: String?
-    private(set) var report: SeedReportDocument?
-    private(set) var error: String?
-    private(set) var loading = false
-    private var generation = 0
-
-    init(seed: String, challenges: [String] = [], lorePages: Bool = false, trinket: String? = nil) {
-        seedInput = SeedCode.formatInput(seed)
-        self.challenges = challenges
-        self.lorePages = lorePages
-        self.trinket = trinket
-    }
-
-    var title: String { report?.seed.code ?? seedInput }
-
-    var challengeMask: Int {
-        EngineInfo.shared.challengeNames
-            .filter { challenges.contains($0.value) }
-            .reduce(0) { $0 | $1.key }
-    }
-
-    var mapWorld: ScoutWorld? {
-        guard let report else { return nil }
-        let offers = report.trinkets?.offers.compactMap { ItemCatalog.findById($0.id) } ?? []
-        let feelings = Dictionary(uniqueKeysWithValues: report.floors.compactMap { floor -> (Int, FloorFeeling)? in
-            guard let feeling = FloorFeeling.fromReport(floor.feeling) else { return nil }
-            return (floor.depth, feeling)
-        })
-        let ringGems = report.ringGems.flatMap(RingGems.init(ordinals:)) ?? .catalogDefault
-        return ScoutWorld(
-            seed: report.seed.code,
-            items: [],
-            ringGems: ringGems,
-            trinketOrder: offers,
-            feelings: feelings,
-            selectedTrinket: report.trinkets?.selected
-        )
-    }
-
-    func editSeed(_ value: String) {
-        seedInput = SeedCode.formatInput(value)
-        error = nil
-    }
-
-    func load() {
-        let seed = SeedCode.formatInput(seedInput)
-        guard SeedCode.isScoutable(seed) else {
-            error = "Choose a daily date or enter a XXX-XXX-XXX seed"
-            return
-        }
-        seedInput = seed
-        loading = true
-        error = nil
-        generation += 1
-        let current = generation
-        let request = SeedReportRequest(
-            seed: seed,
-            challenges: challenges,
-            lorePages: lorePages,
-            trinket: trinket
-        )
-        Task {
-            do {
-                let document = try await SeedReportClient.shared.load(request)
-                guard generation == current else { return }
-                report = document
-                if let selected = document.trinkets?.selected {
-                    trinket = selected
-                } else if trinket == nil {
-                    trinket = "none"
-                }
-            } catch {
-                guard generation == current else { return }
-                self.error = Self.describe(error)
-            }
-            if generation == current { loading = false }
-        }
-    }
-
-    func selectTrinket(_ id: String?) {
-        trinket = id ?? "none"
-        load()
-    }
-
-    func setChallenges(_ names: [String]) {
-        challenges = names
-        load()
-    }
-
-    func setLorePages(_ enabled: Bool) {
-        lorePages = enabled
-        load()
-    }
-
-    private static func describe(_ error: Error) -> String {
-        if let localized = error as? LocalizedError, let text = localized.errorDescription {
-            return text
-        }
-        if error is DecodingError {
-            return "The seed report response could not be read."
-        }
-        return "The seed report could not be generated."
-    }
-}
-
 @MainActor @Observable
 final class AnalyzeModel {
     static let maxSessions = 10
@@ -126,38 +14,144 @@ final class AnalyzeModel {
     var screenshotScan: ScreenshotScan?
     private var scanGeneration = 0
     private var scanTask: Task<Void, Never>?
+    private let defaults: UserDefaults?
+
+    init(defaults: UserDefaults? = .standard, restoreSaved: Bool = false) {
+        self.defaults = defaults
+        if restoreSaved, let defaults,
+           let snapshot = AnalyzeSessionPersistence.load(from: defaults, limit: Self.maxSessions) {
+            sessions = snapshot.sessions.map {
+                AnalyzeSession(
+                    seed: $0.seed, challenges: $0.challenges, lorePages: $0.lorePages,
+                    trinket: $0.trinket, isResultsTab: $0.isResultsTab
+                )
+            }
+            if let index = snapshot.activeIndex, sessions.indices.contains(index) {
+                activeID = sessions[index].id
+            } else {
+                activeID = sessions.last?.id
+            }
+            active?.load { [weak self] in self?.persist() }
+        }
+    }
 
     var active: AnalyzeSession? {
         sessions.first { $0.id == activeID } ?? sessions.last
     }
 
-    func open(seeds: [String], challenges: [String] = [], lorePages: Bool = false, trinket: String? = nil) {
+    var openSeedCodes: Set<String> {
+        Set(sessions.map(\.displaySeedCode))
+    }
+
+    func select(_ id: AnalyzeSession.ID) {
+        activeID = id
+        if let session = active, session.report == nil, !session.loading,
+           session.error == nil, !session.cancelled {
+            session.load { [weak self] in self?.persist() }
+        }
+        persist()
+    }
+
+    func open(
+        seeds: [String],
+        challenges: [String] = [],
+        lorePages: Bool = false,
+        trinket: String? = nil,
+        queryJSON: Data? = nil
+    ) {
         for seed in seeds {
             let formatted = SeedCode.formatInput(seed)
-            if let existing = sessions.first(where: { $0.seedInput == formatted || $0.report?.seed.code == formatted }) {
+            if let existing = sessions.first(where: {
+                !$0.isResultsTab && ($0.seedInput == formatted || $0.report?.seed.code == formatted)
+            }) {
                 activeID = existing.id
+                let needsReload = !existing.hasSameContext(
+                    challenges: challenges, lorePages: lorePages, trinket: trinket, queryJSON: queryJSON
+                ) || existing.error != nil || existing.cancelled || (existing.report == nil && !existing.loading)
+                if needsReload {
+                    existing.replace(
+                        seed: formatted, challenges: challenges, lorePages: lorePages,
+                        trinket: trinket, queryJSON: queryJSON
+                    ) { [weak self] in self?.persist() }
+                }
                 continue
             }
-            let session = AnalyzeSession(seed: formatted, challenges: challenges, lorePages: lorePages, trinket: trinket)
-            sessions.append(session)
-            if sessions.count > Self.maxSessions {
-                sessions.removeFirst(sessions.count - Self.maxSessions)
-            }
-            activeID = session.id
-            session.load()
+            let session = AnalyzeSession(
+                seed: formatted, challenges: challenges, lorePages: lorePages,
+                trinket: trinket, queryJSON: queryJSON
+            )
+            appendSession(session)
+            session.load { [weak self] in self?.persist() }
         }
+        persist()
+    }
+
+    /// Opens or updates the shared Finder-results tab in place.
+    func openResult(seed: String, challenges: [String], trinket: String?, queryJSON: Data?) {
+        let formatted = SeedCode.formatInput(seed)
+        if let existing = sessions.first(where: \.isResultsTab) {
+            activeID = existing.id
+            let sameSeed = existing.seedInput == formatted || existing.report?.seed.code == formatted
+            let sameContext = existing.hasSameContext(
+                challenges: challenges, lorePages: existing.lorePages, trinket: trinket, queryJSON: queryJSON
+            )
+            if !sameSeed || !sameContext || existing.error != nil || existing.cancelled || (existing.report == nil && !existing.loading) {
+                existing.replace(
+                    seed: formatted, challenges: challenges, lorePages: existing.lorePages,
+                    trinket: trinket, queryJSON: queryJSON
+                ) { [weak self] in self?.persist() }
+            }
+        } else {
+            let session = AnalyzeSession(
+                seed: formatted, challenges: challenges, trinket: trinket,
+                queryJSON: queryJSON, isResultsTab: true
+            )
+            appendSession(session)
+            session.load { [weak self] in self?.persist() }
+        }
+        persist()
+    }
+
+    func openLink(_ link: AnalyzeSeedLink) {
+        open(seeds: [link.seed], challenges: link.challenges, lorePages: link.lorePages, trinket: link.trinket)
     }
 
     func openDraft() {
         let seed = SeedCode.formatInput(seedDraft)
-        guard !seed.isEmpty else { return }
+        guard SeedCode.isScoutable(seed) else { return }
         open(seeds: [seed])
         seedDraft = ""
     }
 
     func close(_ id: AnalyzeSession.ID) {
-        sessions.removeAll { $0.id == id }
-        if activeID == id { activeID = sessions.last?.id }
+        guard let index = sessions.firstIndex(where: { $0.id == id }) else { return }
+        sessions[index].cancel()
+        sessions.remove(at: index)
+        if activeID == id {
+            if sessions.indices.contains(index) {
+                activeID = sessions[index].id
+            } else if index > 0, sessions.indices.contains(index - 1) {
+                activeID = sessions[index - 1].id
+            } else {
+                activeID = nil
+            }
+        }
+        if let current = active, current.report == nil, !current.loading,
+           current.error == nil, !current.cancelled {
+            current.load { [weak self] in self?.persist() }
+        }
+        persist()
+    }
+
+    func persist() {
+        guard let defaults else { return }
+        let activeIndex = activeID.flatMap { id in sessions.firstIndex { $0.id == id } }
+        AnalyzeSessionPersistence.save(
+            sessions.map { $0.persistedContext() },
+            activeIndex: activeIndex,
+            to: defaults,
+            limit: Self.maxSessions
+        )
     }
 
     func beginScreenshot(_ image: UIImage) {
@@ -207,6 +201,14 @@ final class AnalyzeModel {
         scanTask?.cancel()
         scanGeneration += 1
         screenshotScan = nil
+    }
+
+    private func appendSession(_ session: AnalyzeSession) {
+        sessions.append(session)
+        while sessions.count > Self.maxSessions {
+            sessions.removeFirst().cancel()
+        }
+        activeID = session.id
     }
 }
 
