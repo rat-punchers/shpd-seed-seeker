@@ -30,6 +30,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   searchStore.setState(() => initialCoordinatorState())
+  setQuery(defaultQueryState())
   localStorage.clear()
 })
 

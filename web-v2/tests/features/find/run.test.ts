@@ -32,10 +32,15 @@ import {
 
 installStubWorkers()
 beforeAll(loadEngine)
-beforeEach(() => searchStore.setState(() => initialCoordinatorState()))
+beforeEach(() => {
+  searchStore.setState(() => initialCoordinatorState())
+  setQuery(defaultQueryState())
+  $analysis.set(undefined)
+})
 afterEach(() => {
   searchStore.setState((state) => initialCoordinatorState(state.total))
   setQuery(defaultQueryState())
+  $analysis.set(undefined)
   setMode('analyze')
   $analyzeRequest.set(undefined)
   localStorage.clear()

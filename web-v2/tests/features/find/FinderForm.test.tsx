@@ -37,6 +37,7 @@ afterEach(() => {
   act(() => root?.unmount())
   document.body.innerHTML = ''
   searchStore.setState(() => initialCoordinatorState())
+  setQuery(defaultQueryState())
   $analysis.set(undefined)
   setFindView('simple')
   localStorage.clear()

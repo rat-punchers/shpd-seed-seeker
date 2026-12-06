@@ -1006,7 +1006,7 @@ mod tests {
             seedfinder_recognize_seeds(ptr::null(), 0, 0, 0, &raw mut pointer, &raw mut len),
             INVALID
         );
-        let rgba = vec![0_u8; 4];
+        let rgba = [0_u8; 4];
         assert_eq!(
             seedfinder_recognize_seeds(
                 rgba.as_ptr(),

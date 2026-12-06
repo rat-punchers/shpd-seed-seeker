@@ -40,7 +40,7 @@ fn synthetic_screenshot(lines: &[&str], scale: f64) -> RgbaImage {
     let margin = 20_i32;
     let line_height = (24.0 * scale).ceil() as i32;
     let laid: Vec<_> = lines.iter().map(|line| font_pixels(line)).collect();
-    let width = ((laid.iter().map(|(_, w)| *w).max().unwrap_or(0) as f64) * scale).ceil() as i32
+    let width = (f64::from(laid.iter().map(|(_, w)| *w).max().unwrap_or(0)) * scale).ceil() as i32
         + 2 * margin;
     let height = lines.len() as i32 * line_height + 2 * margin;
     let mut coverage = vec![0.0_f64; (width * height) as usize];
