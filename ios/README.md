@@ -9,19 +9,24 @@ implementation of the wire formats or query models.
 See the [iPhone screenshot gallery](../docs/ios/screenshots/README.md) for the
 Finder, requirement editors, search results, and Scout workflows.
 
-## Analyze and screenshots
+## Scout Analyze beta and screenshots
 
-The **Analyze** tab opens a seed (or daily date) through `seedfinder_seed_report`
-and shows identities, Catalyst offers, quests, and the floor descent with item
-lists and map buttons (reusing `level_map`).
+The **Scout** tab defaults to the Analyze beta UI: it opens a seed (or daily
+date) through `seedfinder_seed_report` and shows identities, Catalyst offers,
+quests, and the floor descent with item lists and map buttons (reusing
+`level_map`). App settings can turn the beta off to restore Classic Scout, and
+includes a link to send Scout beta feedback via a GitHub issue template.
 
 Seed codes can also be read from a hero-stats screenshot:
 
-- In Analyze: **Open screenshot**, **Choose file**, or **Paste**
+- In Scout (beta): **Open screenshot**, **Choose file**, or **Paste**
 - Shortcuts / App Intent: **Analyze Screenshot**
 - Share Sheet: **Analyze in Seed Seeker** (Share Extension
   `dev.seedseeker.ios.share`)
 - Files / Open In: PNG and JPEG document types
+
+Screenshot handoffs always open Scout's Analyze UI for that handoff, even when
+Classic Scout is preferred; the Classic preference itself is not changed.
 
 The Share Extension prefers the App Group `group.dev.seedseeker.ios` and falls
 back to the pasteboard for unsigned sideload builds. The host opens
@@ -207,9 +212,9 @@ Debug. Shared randomized test samples retain the repository's CI test budget.
 ## Project layout
 
 - `SeedSeeker/`: iOS SwiftUI interface and platform integrations (including the
-  Analyze tab, App Intent, and screenshot inbox). Xcode uses a synchronized
+  Scout Analyze beta, App Intent, and screenshot inbox). Xcode uses a synchronized
   source group, so new Swift files are included automatically.
-- `SeedSeekerShare/`: Share Extension that hands screenshots to Analyze.
+- `SeedSeekerShare/`: Share Extension that hands screenshots to Scout Analyze.
 - `SeedSeekerTests/`: iOS viewport and map inspection regressions, run alongside
   the shared `SeedSeekerKitTests` sources.
 - `../macos/SeedSeeker/Sources/SeedSeekerKit/`: shared models, persistence, codecs,

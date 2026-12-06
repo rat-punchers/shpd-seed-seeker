@@ -4,7 +4,7 @@ import Observation
 import SeedSeekerKit
 import UIKit
 
-/// One Analyze tab session: request context plus the loaded report.
+/// One Scout Analyze session: request context plus the loaded report.
 @MainActor @Observable
 final class AnalyzeSession: Identifiable {
     let id = UUID()
@@ -39,9 +39,11 @@ final class AnalyzeSession: Identifiable {
             guard let feeling = FloorFeeling.fromReport(floor.feeling) else { return nil }
             return (floor.depth, feeling)
         })
+        let ringGems = report.ringGems.flatMap(RingGems.init(ordinals:)) ?? .catalogDefault
         return ScoutWorld(
             seed: report.seed.code,
             items: [],
+            ringGems: ringGems,
             trinketOrder: offers,
             feelings: feelings,
             selectedTrinket: report.trinkets?.selected
@@ -122,6 +124,8 @@ final class AnalyzeModel {
     var activeID: AnalyzeSession.ID?
     var seedDraft = ""
     var screenshotScan: ScreenshotScan?
+    private var scanGeneration = 0
+    private var scanTask: Task<Void, Never>?
 
     var active: AnalyzeSession? {
         sessions.first { $0.id == activeID } ?? sessions.last
@@ -157,10 +161,14 @@ final class AnalyzeModel {
     }
 
     func beginScreenshot(_ image: UIImage) {
+        scanTask?.cancel()
+        scanGeneration += 1
+        let current = scanGeneration
         screenshotScan = .reading
-        Task {
+        scanTask = Task {
             do {
                 let seeds = try await SeedOcrClient.recognize(image)
+                guard !Task.isCancelled, scanGeneration == current else { return }
                 if seeds.isEmpty {
                     screenshotScan = .error(
                         title: "No seed found",
@@ -170,6 +178,7 @@ final class AnalyzeModel {
                     screenshotScan = .found(seeds)
                 }
             } catch {
+                guard !Task.isCancelled, scanGeneration == current else { return }
                 screenshotScan = .error(
                     title: "Could not open that image",
                     message: "Try a PNG or JPEG screenshot."
@@ -178,12 +187,27 @@ final class AnalyzeModel {
         }
     }
 
+    func showScreenshotLoadError() {
+        scanTask?.cancel()
+        scanGeneration += 1
+        screenshotScan = .error(
+            title: "Could not open that image",
+            message: "Try a PNG or JPEG screenshot."
+        )
+    }
+
     func analyzeScreenshotSeeds(_ codes: [String]) {
+        scanTask?.cancel()
+        scanGeneration += 1
         screenshotScan = nil
         open(seeds: codes)
     }
 
-    func dismissScreenshot() { screenshotScan = nil }
+    func dismissScreenshot() {
+        scanTask?.cancel()
+        scanGeneration += 1
+        screenshotScan = nil
+    }
 }
 
 enum ScreenshotScan {

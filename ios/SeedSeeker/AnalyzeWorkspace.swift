@@ -6,8 +6,10 @@ import UniformTypeIdentifiers
 
 struct AnalyzeWorkspace: View {
     @Bindable var model: AnalyzeModel
+    @Environment(\.scenePhase) private var scenePhase
     @State private var photoItem: PhotosPickerItem?
     @State private var showingImporter = false
+    @State private var hasPasteboardImage = UIPasteboard.general.hasImages
     @FocusState private var seedFocused: Bool
 
     var body: some View {
@@ -24,12 +26,14 @@ struct AnalyzeWorkspace: View {
             }
         }
         .background(AppTheme.background)
-        .sheet(item: Binding(
-            get: { model.screenshotScan.map(ScreenshotScanSheet.init) },
-            set: { if $0 == nil { model.dismissScreenshot() } }
-        )) { sheet in
-            ScreenshotScanDialog(scan: sheet.scan, onAnalyze: model.analyzeScreenshotSeeds,
-                                 onDismiss: model.dismissScreenshot)
+        .sheet(isPresented: Binding(
+            get: { model.screenshotScan != nil },
+            set: { if !$0 { model.dismissScreenshot() } }
+        )) {
+            if let scan = model.screenshotScan {
+                ScreenshotScanDialog(scan: scan, onAnalyze: model.analyzeScreenshotSeeds,
+                                     onDismiss: model.dismissScreenshot)
+            }
         }
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.png, .jpeg, .image]) { result in
             if case .success(let url) = result { openImageFile(url) }
@@ -40,13 +44,18 @@ struct AnalyzeWorkspace: View {
                 if let data = try? await item.loadTransferable(type: Data.self),
                    let image = UIImage(data: data) {
                     model.beginScreenshot(image)
+                } else {
+                    model.showScreenshotLoadError()
                 }
                 photoItem = nil
             }
         }
+        .onAppear { hasPasteboardImage = UIPasteboard.general.hasImages }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { hasPasteboardImage = UIPasteboard.general.hasImages }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in
-            guard model.active != nil || !model.sessions.isEmpty || seedFocused else { return }
-            // Paste of images is handled by the dedicated button / intent paths.
+            hasPasteboardImage = UIPasteboard.general.hasImages
         }
     }
 
@@ -79,11 +88,14 @@ struct AnalyzeWorkspace: View {
                 Button {
                     if let image = UIPasteboard.general.image {
                         model.beginScreenshot(image)
+                    } else {
+                        hasPasteboardImage = false
+                        model.showScreenshotLoadError()
                     }
                 } label: {
                     Label("Paste", systemImage: "doc.on.clipboard")
                 }
-                .disabled(UIPasteboard.general.image == nil)
+                .disabled(!hasPasteboardImage)
             }
             .font(.caption)
             .labelStyle(.titleAndIcon)
@@ -117,7 +129,7 @@ struct AnalyzeWorkspace: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(
-                        Capsule().fill(session.id == model.activeID
+                        Capsule().fill(session.id == model.active?.id
                                        ? AppTheme.accent.opacity(0.28)
                                        : AppTheme.raised)
                     )
@@ -140,18 +152,10 @@ struct AnalyzeWorkspace: View {
     private func openImageFile(_ url: URL) {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url), let image = UIImage(data: data) else { return }
-        model.beginScreenshot(image)
-    }
-}
-
-private struct ScreenshotScanSheet: Identifiable {
-    let scan: ScreenshotScan
-    var id: String {
-        switch scan {
-        case .reading: "reading"
-        case .found(let seeds): "found-\(seeds.map(\.code).joined())"
-        case .error(let title, _): "error-\(title)"
+        guard let data = try? Data(contentsOf: url), let image = UIImage(data: data) else {
+            model.showScreenshotLoadError()
+            return
         }
+        model.beginScreenshot(image)
     }
 }

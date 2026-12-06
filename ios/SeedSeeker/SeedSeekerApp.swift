@@ -28,7 +28,7 @@ struct SeedSeekerApp: App {
     }
 }
 
-enum AppTab: Hashable { case finder, scout, analyze }
+enum AppTab: Hashable { case finder, scout }
 enum AppSheet: String, Identifiable {
     case settings, searchSettings, about, presets, clipboardImport
     var id: String { rawValue }
@@ -63,12 +63,23 @@ final class AppModel {
     private var searchCopiedReset: Task<Void, Never>?
     var exportDocument: ResultsDocument?
     var showingImporter = false
+    static let scoutUsesAnalyzeBetaKey = "scoutUsesAnalyzeBeta"
+
+    /// Classic Scout still opens Analyze for a screenshot handoff until the
+    /// scan sheet is gone and no Analyze sessions remain.
+    var forceScoutAnalyze = false
     private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    var usesScoutAnalyzeBeta: Bool {
+        (defaults.object(forKey: Self.scoutUsesAnalyzeBetaKey) as? Bool) ?? true
+    }
+
+    init(defaults: UserDefaults = .standard, checkpointURL: URL? = nil) {
         self.defaults = defaults
-        let support = URL.applicationSupportDirectory.appendingPathComponent("SeedSeeker", isDirectory: true)
-        controller = SearchController(checkpointURL: support.appendingPathComponent("search.json"))
+        let checkpoint = checkpointURL ?? URL.applicationSupportDirectory
+            .appendingPathComponent("SeedSeeker", isDirectory: true)
+            .appendingPathComponent("search.json")
+        controller = SearchController(checkpointURL: checkpoint)
         backgroundSearch = BackgroundSearch(controller: controller)
         if let saved = defaults.string(forKey: "savedQuery") {
             query = QueryPersistence.decode(saved).loadedForBoard()
@@ -101,8 +112,18 @@ final class AppModel {
         let result = controller.results.first { $0.seed == seed }
         let request = result == nil ? self.request : (try? controller.exportQuery?.searchRequest()) ?? self.request
         controller.selectedSeed = seed
-        scout.scout(seed: seed, query: request, result: result, challenges: query.challenges)
         tab = .scout
+        if usesScoutAnalyzeBeta {
+            let challenges = request?.challenges ?? query.challenges
+            let challengeNames = EngineInfo.shared.challengeNames
+                .filter { challenges & $0.key != 0 }
+                .map(\.value)
+                .sorted()
+            analyze.open(seeds: [seed], challenges: challengeNames, trinket: result?.selectedTrinket)
+            return
+        }
+        forceScoutAnalyze = false
+        scout.scout(seed: seed, query: request, result: result, challenges: query.challenges)
     }
 
     func share() {
@@ -137,7 +158,21 @@ final class AppModel {
         let image = ScreenshotInbox.takeImage()
             ?? (allowPasteboard ? UIPasteboard.general.image : nil)
         guard let image else { return }
-        tab = .analyze
+        openScreenshot(image)
+    }
+
+    func endScoutAnalyzeHandoffIfIdle() {
+        guard forceScoutAnalyze else { return }
+        if analyze.screenshotScan == nil && analyze.sessions.isEmpty {
+            forceScoutAnalyze = false
+        }
+    }
+
+    func openScreenshot(_ image: UIImage) {
+        tab = .scout
+        if !usesScoutAnalyzeBeta {
+            forceScoutAnalyze = true
+        }
         analyze.beginScreenshot(image)
     }
 
@@ -261,16 +296,21 @@ final class AppModel {
             showError("Could not open that image.", title: "Screenshot")
             return
         }
-        tab = .analyze
-        analyze.beginScreenshot(image)
+        openScreenshot(image)
     }
 }
 
 struct SeedSeekerRootView: View {
     @Bindable var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(AppModel.scoutUsesAnalyzeBetaKey) private var scoutUsesAnalyzeBeta = true
     @State private var pastedResults: String?
     @Namespace private var sheetZoom
+
+    private var showScoutAnalyze: Bool { scoutUsesAnalyzeBeta || model.forceScoutAnalyze }
+    private var analyzeHandoffIdle: Bool {
+        model.analyze.screenshotScan == nil && model.analyze.sessions.isEmpty
+    }
 
     var body: some View {
         TabView(selection: $model.tab) {
@@ -283,37 +323,34 @@ struct SeedSeekerRootView: View {
             }
             Tab("Scout", systemImage: "mappin.and.ellipse", value: AppTab.scout) {
                 NavigationStack {
-                    ScoutView(model: model.scout, query: model.query,
-                              results: model.controller.results, onSelectResult: model.scoutResult)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("Settings", systemImage: "gearshape") { model.sheet = .settings }
-                            }
-                            .matchedTransitionSource(id: "settings-scout", in: sheetZoom)
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("About and licenses", systemImage: "info.circle") { model.sheet = .about }
-                            }
-                            .matchedTransitionSource(id: "about-scout", in: sheetZoom)
+                    Group {
+                        if showScoutAnalyze {
+                            AnalyzeWorkspace(model: model.analyze)
+                        } else {
+                            ScoutView(model: model.scout, query: model.query,
+                                      results: model.controller.results, onSelectResult: model.scoutResult)
                         }
+                    }
+                    .navigationTitle("Scout")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Settings", systemImage: "gearshape") { model.sheet = .settings }
+                        }
+                        .matchedTransitionSource(id: "settings-scout", in: sheetZoom)
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("About and licenses", systemImage: "info.circle") { model.sheet = .about }
+                        }
+                        .matchedTransitionSource(id: "about-scout", in: sheetZoom)
+                    }
                 }
             }
-            Tab("Analyze", systemImage: "square.stack.3d.up", value: AppTab.analyze) {
-                NavigationStack {
-                    AnalyzeWorkspace(model: model.analyze)
-                        .navigationTitle("Analyze")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("Settings", systemImage: "gearshape") { model.sheet = .settings }
-                            }
-                            .matchedTransitionSource(id: "settings-analyze", in: sheetZoom)
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("About and licenses", systemImage: "info.circle") { model.sheet = .about }
-                            }
-                            .matchedTransitionSource(id: "about-analyze", in: sheetZoom)
-                        }
-                }
-            }
+        }
+        .onChange(of: scoutUsesAnalyzeBeta) { _, _ in
+            model.forceScoutAnalyze = false
+        }
+        .onChange(of: analyzeHandoffIdle) { _, idle in
+            if idle { model.endScoutAnalyzeHandoffIfIdle() }
         }
         // A search keeps running while its seeds are scouted. Its status rides
         // above the tab bar there and folds inline when the bar minimizes.
@@ -382,7 +419,6 @@ struct SeedSeekerRootView: View {
         case .about:
             switch model.tab {
             case .scout: "about-scout"
-            case .analyze: "about-analyze"
             case .finder: "more-finder"
             }
         case .clipboardImport: "more-finder"

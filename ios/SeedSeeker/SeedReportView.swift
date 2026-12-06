@@ -48,28 +48,26 @@ struct SeedReportView: View {
             set: { if !$0 { mapDepth = nil } }
         )) {
             if let depth = mapDepth, let world = session.mapWorld {
-                NavigationStack {
-                    LevelMapPanel(
-                        world: world,
-                        depth: depth,
-                        challenges: session.challengeMask,
-                        animated: true,
-                        expanded: true,
-                        floors: reportMapFloors,
-                        changingTrinket: false,
-                        onSelectTrinket: { session.selectTrinket($0) },
-                        onClose: { mapDepth = nil },
-                        navigate: { mapDepth = $0 },
-                        initialBranch: mapBranch
-                    )
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Close") { mapDepth = nil }
-                        }
-                    }
+                LevelMapPanel(
+                    world: world,
+                    depth: depth,
+                    challenges: session.challengeMask,
+                    animated: true,
+                    expanded: true,
+                    floors: reportMapFloors,
+                    changingTrinket: session.loading,
+                    onSelectTrinket: { session.selectTrinket($0) },
+                    onClose: { mapDepth = nil },
+                    navigate: navigateMap,
+                    initialBranch: mapBranch
+                )
+                .background {
+                    VStack(spacing: 0) { AppTheme.background; Color.black }.ignoresSafeArea()
                 }
+                .tint(AppTheme.accent)
             }
         }
+        .onChange(of: session.id) { _, _ in mapDepth = nil }
     }
 
     private var reportMapFloors: [Int] {
@@ -80,6 +78,14 @@ struct SeedReportView: View {
     private func openMap(depth: Int, branch: Int) {
         mapBranch = branch
         mapDepth = depth
+    }
+
+    private func navigateMap(_ delta: Int) {
+        guard let depth = mapDepth,
+              let index = reportMapFloors.firstIndex(of: depth),
+              reportMapFloors.indices.contains(index + delta) else { return }
+        mapBranch = 0
+        mapDepth = reportMapFloors[index + delta]
     }
 }
 

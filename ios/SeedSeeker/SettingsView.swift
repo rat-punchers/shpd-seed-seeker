@@ -223,7 +223,13 @@ struct SearchSettingsView: View {
 
 struct AppSettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @AppStorage("compactChips") private var compactChips = false
+    @AppStorage(AppModel.scoutUsesAnalyzeBetaKey) private var scoutUsesAnalyzeBeta = true
+
+    private static let scoutBetaFeedbackURL = URL(
+        string: "https://github.com/rat-punchers/shpd-seed-seeker/issues/new?template=scout-beta-feedback.yml"
+    )!
 
     var body: some View {
         NavigationStack {
@@ -234,6 +240,29 @@ struct AppSettingsView: View {
                         supporting: "Shorter chips with smaller sprites and text, so more of the board fits on a line.",
                         isOn: $compactChips
                     )
+                }
+                Section {
+                    SettingsToggle(
+                        title: "Scout beta (Analyze)",
+                        supporting: "Seed report, floor descent, and screenshot OCR in the Scout tab. Turn off to restore Classic Scout.",
+                        isOn: $scoutUsesAnalyzeBeta
+                    )
+                    Button {
+                        openURL(Self.scoutBetaFeedbackURL)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("Send Scout beta feedback").font(.headline)
+                            Text("Opens a GitHub issue template for the Scout Analyze beta.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                } header: {
+                    Text("Scout")
                 }
             }
             .navigationTitle("App settings")

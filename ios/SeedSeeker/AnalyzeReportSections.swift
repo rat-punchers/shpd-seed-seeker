@@ -35,6 +35,11 @@ struct TrinketBand: View {
             HStack(spacing: 6) {
                 if let item = ItemCatalog.findById(id) {
                     ItemSpriteView(item: item, pointSize: 18)
+                } else if let sprite,
+                          let image = SpriteAtlas.bundled?.composedSprite(spriteIndex: sprite, pointSize: 18) {
+                    Image(decorative: image, scale: CGFloat(SpriteAtlas.pixelScale))
+                        .interpolation(.none)
+                        .antialiased(false)
                 } else if sprite != nil {
                     Image(systemName: "sparkles")
                 }
@@ -79,22 +84,32 @@ struct IdentitiesPanel: View {
                 HStack(spacing: 8) {
                     ForEach(items) { item in
                         VStack(spacing: 2) {
-                            if let catalog = ItemCatalog.findById(
-                                item.name.lowercased().replacingOccurrences(of: " ", with: "_")
-                            ) {
-                                ItemSpriteView(item: catalog, pointSize: 20)
-                            } else {
-                                Image(systemName: "questionmark.square")
-                            }
+                            ReportSpriteView(spriteIndex: item.spriteIndex, icon: item.icon, pointSize: 24)
+                            Text(shortIdentityName(item.name))
+                                .font(.caption2.weight(.semibold))
+                                .lineLimit(1)
                             Text(item.appearance)
                                 .font(.caption2)
+                                .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
-                        .frame(width: 64)
+                        .frame(width: 72)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("\(item.name), \(item.appearance)")
                     }
                 }
             }
         }
+    }
+
+    private func shortIdentityName(_ name: String) -> String {
+        for prefix in ["Scroll of ", "Potion of ", "Ring of "] {
+            if name.hasPrefix(prefix) {
+                let tail = String(name.dropFirst(prefix.count))
+                return tail.prefix(1).uppercased() + tail.dropFirst()
+            }
+        }
+        return name
     }
 }
 
@@ -113,7 +128,7 @@ struct QuestCards: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     if report.hasSection("questRewardSlots"), let slots = quest.slots, !slots.isEmpty {
-                        Text(slots.map { "\($0.item) +\($0.level)" }.joined(separator: " · "))
+                        Text(slots.map(formatSlot).joined(separator: " · "))
                             .font(.caption2)
                             .foregroundStyle(AppTheme.teal)
                     }
@@ -123,6 +138,12 @@ struct QuestCards: View {
                 .background(AppTheme.raised, in: RoundedRectangle(cornerRadius: 10))
             }
         }
+    }
+
+    private func formatSlot(_ slot: SeedReportDocument.RewardSlot) -> String {
+        let name = ItemCatalog.findById(slot.item)?.name
+            ?? slot.item.replacingOccurrences(of: "_", with: " ").capitalized
+        return slot.level > 0 ? "\(name) +\(slot.level)" : name
     }
 }
 
@@ -188,7 +209,7 @@ private struct FloorSection: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 6)], alignment: .leading, spacing: 6) {
-                    ForEach(items, id: \.listID) { item in
+                    ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                         ReportItemChip(item: item)
                     }
                 }
@@ -202,12 +223,8 @@ private struct ReportItemChip: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            if let catalog = ItemCatalog.findById(item.id) {
-                ItemSpriteView(item: catalog, pointSize: 22)
-                    .opacity(item.excluded ? 0.35 : 1)
-            } else {
-                Image(systemName: "square.dashed")
-            }
+            ReportSpriteView(spriteIndex: item.spriteIndex, icon: item.icon, pointSize: 24)
+                .opacity(item.excluded ? 0.35 : 1)
             Text(label)
                 .font(.caption2)
                 .lineLimit(2)
@@ -227,5 +244,29 @@ private struct ReportItemChip: View {
         if item.upgrade > 0 { text += " +\(item.upgrade)" }
         if item.cursed { text += " †" }
         return text
+    }
+}
+
+private struct ReportSpriteView: View {
+    let spriteIndex: Int
+    let icon: [Int]?
+    let pointSize: Int
+
+    var body: some View {
+        Group {
+            if let image = SpriteAtlas.bundled?.inspectionSprite(
+                spriteIndex: spriteIndex, icon: icon, pointSize: pointSize, layer: .whole
+            ) {
+                Image(decorative: image, scale: CGFloat(SpriteAtlas.pixelScale))
+                    .interpolation(.none)
+                    .antialiased(false)
+            } else {
+                Image(systemName: "square.dashed")
+                    .font(.system(size: CGFloat(pointSize) * 0.6))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: CGFloat(pointSize), height: CGFloat(pointSize))
+        .accessibilityHidden(true)
     }
 }

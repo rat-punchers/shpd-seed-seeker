@@ -8,6 +8,11 @@ struct ScreenshotScanDialog: View {
     let onDismiss: () -> Void
     @State private var selected: Set<String> = []
 
+    private var foundCodes: [String] {
+        if case .found(let seeds) = scan { return seeds.map(\.code) }
+        return []
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -32,16 +37,14 @@ struct ScreenshotScanDialog: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Analyze") {
                             let codes = seeds.map(\.code).filter(selected.contains)
-                            onAnalyze(codes.isEmpty ? seeds.map(\.code) : Array(codes))
+                            onAnalyze(codes)
                         }
-                        .disabled(seeds.isEmpty)
+                        .disabled(selected.isEmpty)
                     }
                 }
             }
-            .onAppear {
-                if case .found(let seeds) = scan {
-                    selected = Set(seeds.map(\.code))
-                }
+            .onChange(of: foundCodes, initial: true) { _, codes in
+                selected = Set(codes)
             }
         }
         .presentationDetents([.medium, .large])

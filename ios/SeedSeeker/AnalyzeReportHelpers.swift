@@ -71,7 +71,7 @@ extension FloorFeeling {
     /// Report JSON uses the game's snake-case feeling name.
     static func fromReport(_ name: String?) -> FloorFeeling? {
         switch name {
-        case nil, "none": .none
+        case nil, "none": nil
         case "chasm": .chasm
         case "water": .water
         case "grass": .grass
