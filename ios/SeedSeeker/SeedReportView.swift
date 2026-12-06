@@ -14,6 +14,9 @@ struct SeedReportView: View {
     private struct MapTarget: Hashable {
         let depth: Int
         let branch: Int
+        let name: String?
+        var dialogTitle: String { name.map { "\($0) · Floor \(depth)" } ?? "Floor \(depth)" }
+        var stepperTitle: String { name ?? "Floor \(depth)" }
     }
 
     var body: some View {
@@ -56,6 +59,8 @@ struct SeedReportView: View {
             set: { if !$0 { activeMap = nil } }
         )) {
             if let target = activeMap, let world = session.mapWorld {
+                let targets = reportMapTargets
+                let targetIndex = targets.firstIndex(of: target) ?? 0
                 LevelMapPanel(
                     world: world,
                     depth: target.depth,
@@ -64,11 +69,14 @@ struct SeedReportView: View {
                     animated: true,
                     expanded: true,
                     floors: reportMapFloors,
-                    changingTrinket: session.loading,
-                    onSelectTrinket: { session.selectTrinket($0, onComplete: onPersist) },
                     onClose: { activeMap = nil },
                     navigate: navigateMap,
-                    initialBranch: target.branch
+                    initialBranch: target.branch,
+                    analyzeMode: true,
+                    analyzeTitle: target.dialogTitle,
+                    analyzeStepperTitle: target.stepperTitle,
+                    canStepPrevious: targetIndex > 0,
+                    canStepNext: targetIndex < targets.count - 1
                 )
                 .id(target)
                 .background {
@@ -163,14 +171,17 @@ struct SeedReportView: View {
                         .id("trinket-choice")
                 }
                 ForEach(quests) { quest in
+                    let branch = report.hasSection("branches")
+                        ? AnalyzeReportHelpers.matchingBranch(for: quest, on: floor)
+                        : nil
                     AnalyzeQuestCard(
                         quest: quest,
                         items: AnalyzeReportHelpers.questItems(for: quest, on: floor),
-                        branch: report.hasSection("branches")
-                            ? AnalyzeReportHelpers.matchingBranch(for: quest, on: floor)
-                            : nil,
+                        branch: branch,
                         ringGems: session.ringGems,
-                        onOpenBranch: { branch in openMap(depth: floor.depth, branch: branch) },
+                        onOpenBranch: { branchID in
+                            openMap(depth: floor.depth, branch: branchID, name: branch.map { AnalyzeReportHelpers.branchLabel($0.kind) })
+                        },
                         onInspect: { detailTarget = $0 },
                         onShowDistribution: { distributionQuest = quest }
                     )
@@ -180,7 +191,7 @@ struct SeedReportView: View {
                 }
                 ForEach(extraBranches) { branch in
                     Button {
-                        openMap(depth: floor.depth, branch: branch.branch)
+                        openMap(depth: floor.depth, branch: branch.branch, name: AnalyzeReportHelpers.branchLabel(branch.kind))
                     } label: {
                         Label(AnalyzeReportHelpers.branchLabel(branch.kind), systemImage: "arrow.branch")
                             .font(.caption.weight(.semibold))
@@ -204,7 +215,7 @@ struct SeedReportView: View {
                         proxy.scrollTo("trinket-choice", anchor: .top)
                     }
                 },
-                onOpenMap: { openMap(depth: floor.depth, branch: 0) }
+                onOpenMap: { openMap(depth: floor.depth, branch: 0, name: nil) }
             )
         }
     }
@@ -254,18 +265,24 @@ struct SeedReportView: View {
         guard let report = session.report else { return [] }
         var targets: [MapTarget] = []
         for floor in report.floors where EngineInfo.shared.levelMapDepths.contains(floor.depth) {
-            targets.append(MapTarget(depth: floor.depth, branch: 0))
+            targets.append(MapTarget(depth: floor.depth, branch: 0, name: nil))
             if report.hasSection("branches") {
                 for branch in floor.branches {
-                    targets.append(MapTarget(depth: floor.depth, branch: branch.branch))
+                    targets.append(
+                        MapTarget(
+                            depth: floor.depth,
+                            branch: branch.branch,
+                            name: AnalyzeReportHelpers.branchLabel(branch.kind)
+                        )
+                    )
                 }
             }
         }
         return targets
     }
 
-    private func openMap(depth: Int, branch: Int) {
-        activeMap = MapTarget(depth: depth, branch: branch)
+    private func openMap(depth: Int, branch: Int, name: String?) {
+        activeMap = MapTarget(depth: depth, branch: branch, name: name)
     }
 
     private func navigateMap(_ delta: Int) {

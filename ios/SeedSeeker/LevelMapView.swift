@@ -113,6 +113,11 @@ struct LevelMapPanel: View {
     var onSelectTrinket: (String) -> Void
     var onClose: () -> Void
     var navigate: (Int) -> Void
+    var analyzeMode: Bool
+    var analyzeTitle: String?
+    var analyzeStepperTitle: String?
+    var canStepPrevious: Bool?
+    var canStepNext: Bool?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var branchSelection: (profile: LevelMapRequest, branch: Int)?
@@ -131,7 +136,10 @@ struct LevelMapPanel: View {
          expanded: Bool = false, floors: [Int] = [], changingTrinket: Bool = false,
          onSelectTrinket: @escaping (String) -> Void = { _ in },
          onClose: @escaping () -> Void = {}, navigate: @escaping (Int) -> Void = { _ in },
-         initialBranch: Int = 0, initialSecrets: Bool = false) {
+         initialBranch: Int = 0, initialSecrets: Bool = false,
+         analyzeMode: Bool = false, analyzeTitle: String? = nil,
+         analyzeStepperTitle: String? = nil, canStepPrevious: Bool? = nil,
+         canStepNext: Bool? = nil) {
         self.world = world
         self.depth = depth
         self.challenges = challenges
@@ -145,6 +153,11 @@ struct LevelMapPanel: View {
         self.onSelectTrinket = onSelectTrinket
         self.onClose = onClose
         self.navigate = navigate
+        self.analyzeMode = analyzeMode
+        self.analyzeTitle = analyzeTitle
+        self.analyzeStepperTitle = analyzeStepperTitle
+        self.canStepPrevious = canStepPrevious
+        self.canStepNext = canStepNext
         let profile = LevelMapRequest(seed: world.seed, depth: depth, challenges: challenges,
                                       lorePages: lorePages, selectedTrinket: world.selectedTrinket)
         _branchSelection = State(initialValue: (profile, initialBranch))
@@ -180,7 +193,9 @@ struct LevelMapPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if expanded {
+            if expanded && analyzeMode {
+                analyzeHeader
+            } else if expanded {
                 ScoutFloorHeading(depth: depth, world: world, onCloseMap: onClose)
                     .padding(.horizontal, 16).padding(.vertical, 4)
                 HStack(spacing: 12) {
@@ -203,12 +218,12 @@ struct LevelMapPanel: View {
         }
         .background(expanded ? AppTheme.background : AppTheme.surface)
         .clipShape(RoundedRectangle(cornerRadius: expanded ? 0 : 20))
-        .onChange(of: location) { _, _ in branchSelection = nil }
+        .onChange(of: location) { _, _ in if !analyzeMode { branchSelection = nil } }
         .task(id: LoadKey(request: request, retry: retry)) {
             let requested = request, parent = profile
             error = nil
             do {
-                if parentKey != parent {
+                if !analyzeMode && parentKey != parent {
                     let main = try await LevelMapClient.shared.load(parent)
                     guard !Task.isCancelled, requested == request else { return }
                     parentKey = parent
@@ -232,6 +247,36 @@ struct LevelMapPanel: View {
                 self.error = error.localizedDescription
             }
         }
+    }
+
+    private var analyzeHeader: some View {
+        HStack(spacing: 10) {
+            if branch != 0 {
+                Image(systemName: "arrow.branch")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.teal)
+                    .frame(width: 28, height: 28)
+            } else if let boss = AnalyzeArt.bossFilms[depth] {
+                let scale = min(26 / CGFloat(boss.cellWidth), 26 / CGFloat(boss.cellHeight))
+                AnalyzeFilmSprite(spec: boss, scale: scale)
+                    .frame(width: 28, height: 28)
+            } else if let feeling = world.feelings[depth], feeling != .none {
+                AnalyzeDungeonIcon(kind: .feeling(feeling), pointSize: 24)
+            } else {
+                AnalyzeDungeonIcon(kind: .stairs, pointSize: 24)
+            }
+            Text(analyzeTitle ?? "Floor \(depth)")
+                .font(.headline)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Button("Close map", systemImage: "xmark", action: onClose)
+                .labelStyle(.iconOnly)
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
     }
 
     private var trinketShortcuts: some View {
@@ -299,8 +344,9 @@ struct LevelMapPanel: View {
         ZStack {
             Color.black
             NativeLevelMap(bundle: map, request: request, secrets: secrets,
+                           fadeSecrets: analyzeMode,
                            animated: animated && scenePhase == .active, reduceMotion: reduceMotion,
-                           expanded: expanded, label: title, navigate: navigate)
+                           expanded: expanded, label: analyzeTitle ?? title, navigate: navigate)
             if let error {
                 VStack(spacing: 12) {
                     Text("Couldn’t load this map.").font(.headline)
@@ -330,29 +376,33 @@ struct LevelMapPanel: View {
         }
         .overlay(alignment: .bottom) {
             if expanded {
+                let prevEnabled = canStepPrevious ?? (floorIndex > 0)
+                let nextEnabled = canStepNext ?? (floorIndex < floors.count - 1)
+                let stepperLabel = analyzeStepperTitle ?? "Floor \(depth)"
                 // Clear glass lets the dungeon refract through the stepper.
                 HStack(spacing: 0) {
                     Button { navigate(-1) } label: {
                         Image(systemName: "chevron.left").frame(width: 52, height: 48).contentShape(.rect)
                     }
-                    .disabled(floorIndex == 0).opacity(floorIndex == 0 ? 0.3 : 1)
-                    .accessibilityLabel("Previous floor")
-                    Text("Floor \(depth)")
+                    .disabled(!prevEnabled).opacity(prevEnabled ? 1 : 0.3)
+                    .accessibilityLabel("Previous map")
+                    Text(stepperLabel)
                         .font(.subheadline.weight(.semibold)).monospacedDigit()
-                        .contentTransition(.numericText(value: Double(depth)))
+                        .lineLimit(1)
+                        .padding(.horizontal, 4)
                         .frame(minWidth: 70)
                         .accessibilityHidden(true)
                     Button { navigate(1) } label: {
                         Image(systemName: "chevron.right").frame(width: 52, height: 48).contentShape(.rect)
                     }
-                    .disabled(floorIndex >= floors.count - 1).opacity(floorIndex >= floors.count - 1 ? 0.3 : 1)
-                    .accessibilityLabel("Next floor")
+                    .disabled(!nextEnabled).opacity(nextEnabled ? 1 : 0.3)
+                    .accessibilityLabel("Next map")
                 }
                 .font(.headline).buttonStyle(.plain)
                 .foregroundStyle(.white)
                 .glassEffect(.clear.interactive(), in: .capsule)
-                .animation(reduceMotion ? nil : .snappy, value: depth)
-                .sensoryFeedback(.selection, trigger: depth)
+                .animation(reduceMotion ? nil : .snappy, value: stepperLabel)
+                .sensoryFeedback(.selection, trigger: stepperLabel)
                 .padding(12)
             }
         }
@@ -365,6 +415,7 @@ private struct NativeLevelMap: UIViewRepresentable {
     let bundle: LevelMapBundle?
     let request: LevelMapRequest
     let secrets: Bool
+    var fadeSecrets: Bool = false
     let animated: Bool
     let reduceMotion: Bool
     let expanded: Bool
@@ -374,6 +425,7 @@ private struct NativeLevelMap: UIViewRepresentable {
     func makeUIView(context: Context) -> MapViewport { MapViewport() }
     func updateUIView(_ view: MapViewport, context: Context) {
         view.update(bundle: bundle, request: request, secrets: secrets,
+                    fadeSecrets: fadeSecrets,
                     animated: animated, reduceMotion: reduceMotion, expanded: expanded,
                     label: label, navigate: navigate)
     }
@@ -390,6 +442,7 @@ private struct NativeLevelMap: UIViewRepresentable {
     private var renderer: MapRenderer?
     private var clock = LevelMapClock(now: 0)
     private var secrets = false
+    private var fadeSecrets = false
     private var animated = false
     private var reduceMotion = false
     private var expanded = false
@@ -428,10 +481,13 @@ private struct NativeLevelMap: UIViewRepresentable {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func update(bundle: LevelMapBundle?, request: LevelMapRequest, secrets: Bool,
+                fadeSecrets: Bool = false,
                 animated: Bool, reduceMotion: Bool, expanded: Bool,
                 label: String, navigate: @escaping (Int) -> Void) {
         let changed = self.request != request
-        if changed || bundle == nil || self.secrets != secrets { dismissInspection(animated: false) }
+        if changed || bundle == nil || self.secrets != secrets || self.fadeSecrets != fadeSecrets {
+            dismissInspection(animated: false)
+        }
         if self.request?.hasSameLocation(as: request) != true { zoom = 1; pan = .zero }
         self.request = request
         if let bundle {
@@ -441,6 +497,7 @@ private struct NativeLevelMap: UIViewRepresentable {
             }
         } else { renderer = nil }
         self.secrets = secrets
+        self.fadeSecrets = fadeSecrets
         self.animated = animated
         self.reduceMotion = reduceMotion
         self.expanded = expanded
@@ -452,7 +509,7 @@ private struct NativeLevelMap: UIViewRepresentable {
         ] : []
         // VoiceOver can inspect the same visible items without locating a tiny
         // map sprite. The engine's item name is also the action's label.
-        for tip in renderer?.map.itemTooltips ?? [] where secrets || !tip.hidden {
+        for tip in renderer?.map.itemTooltips ?? [] where secrets || fadeSecrets || !tip.hidden {
             actions.append(UIAccessibilityCustomAction(name: tip.items.map(\.name).joined(separator: ", ")) { [weak self] _ in
                 guard let self, let anchor = self.accessibilityInspectionAnchor else { return false }
                 self.presentInspection(tip, at: anchor)
@@ -521,7 +578,7 @@ private struct NativeLevelMap: UIViewRepresentable {
         let tip = renderer.map.itemAt(
             x: (point.x - bounds.midX - pan.x) / scale + CGFloat(renderer.map.pixelWidth) / 2,
             y: (point.y - bounds.midY - pan.y) / scale + CGFloat(renderer.map.pixelHeight) / 2,
-            secrets: secrets)
+            secrets: secrets || fadeSecrets)
         guard let tip else { dismissInspection(); return }
         if tip.cell == inspectedCell {
             if toggleSelection { dismissInspection() }
@@ -750,7 +807,9 @@ private struct NativeLevelMap: UIViewRepresentable {
         context.setShouldAntialias(false)
         renderer.draw(in: context,
                       elapsed: clock.elapsed(at: ProcessInfo.processInfo.systemUptime * 1000, reducedMotion: reduceMotion),
-                      secrets: secrets)
+                      secrets: secrets,
+                      fadeSecrets: fadeSecrets,
+                      reduceMotion: reduceMotion)
         context.restoreGState()
     }
 }
@@ -774,6 +833,8 @@ private struct NativeLevelMap: UIViewRepresentable {
     private var frameKey: [Int] = []
     private var showingSecrets: Bool?
     private var masks: [String: CGImage] = [:]
+    private var concealedOverlay: CGImage?
+    private var builtConcealedOverlay = false
 
     init(_ bundle: LevelMapBundle) {
         map = bundle.document
@@ -864,12 +925,14 @@ private struct NativeLevelMap: UIViewRepresentable {
         context.restoreGState()
     }
 
-    func draw(in context: CGContext, elapsed: Double, secrets: Bool) {
-        let layers = secrets ? map.scene.layers : map.scene.concealedLayers
-        let emitters = secrets ? map.scene.emitters : map.scene.concealedEmitters
+    func draw(in context: CGContext, elapsed: Double, secrets: Bool,
+              fadeSecrets: Bool = false, reduceMotion: Bool = false) {
+        let revealBase = secrets || fadeSecrets
+        let layers = revealBase ? map.scene.layers : map.scene.concealedLayers
+        let emitters = revealBase ? map.scene.emitters : map.scene.concealedEmitters
         let key = map.scene.sprites.map { $0.frameIndex(at: elapsed) }
         var dirty = Set<Int>()
-        if showingSecrets != secrets || sceneryContext == nil {
+        if showingSecrets != revealBase || sceneryContext == nil {
             sceneryContext = bitmap()
             cellSprites = Array(repeating: [], count: map.width * map.height)
             spriteCells.removeAll()
@@ -906,7 +969,7 @@ private struct NativeLevelMap: UIViewRepresentable {
             scenery = target.makeImage()
         }
         frameKey = key
-        if showingSecrets != secrets {
+        if showingSecrets != revealBase {
             masks.removeAll()
             for (name, names) in [("walls", ["raised", "walls", "room_walls", "boss_walls"]), ("darkness", ["darkness"])] {
                 if let target = bitmap() {
@@ -914,27 +977,88 @@ private struct NativeLevelMap: UIViewRepresentable {
                     masks[name] = target.makeImage()
                 }
             }
-            showingSecrets = secrets
+            showingSecrets = revealBase
         }
         guard let scenery else { return }
         image(scenery, in: rect, context: context)
-        guard !emitters.isEmpty else { return }
-        // Start with scenery as the additive destination. Removing occlusion
-        // silhouettes reveals the untouched scenery underneath this overlay.
-        context.saveGState(); context.beginTransparencyLayer(auxiliaryInfo: nil)
-        image(scenery, in: rect, context: context)
-        let chasms = CGMutablePath()
-        for emitter in emitters where emitter.clipToChasm == true {
-            chasms.addRect(CGRect(x: emitter.cell % map.width * 16, y: emitter.cell / map.width * 16, width: 16, height: 16))
+        if !emitters.isEmpty {
+            // Start with scenery as the additive destination. Removing occlusion
+            // silhouettes reveals the untouched scenery underneath this overlay.
+            context.saveGState(); context.beginTransparencyLayer(auxiliaryInfo: nil)
+            image(scenery, in: rect, context: context)
+            let chasms = CGMutablePath()
+            for emitter in emitters where emitter.clipToChasm == true {
+                chasms.addRect(CGRect(x: emitter.cell % map.width * 16, y: emitter.cell / map.width * 16, width: 16, height: 16))
+            }
+            context.saveGState(); context.addPath(chasms); context.clip()
+            for emitter in emitters where emitter.clipToChasm == true { particles(emitter, in: context, elapsed: elapsed) }
+            context.restoreGState()
+            for emitter in emitters where emitter.wallMask == true && emitter.clipToChasm != true { particles(emitter, in: context, elapsed: elapsed) }
+            erase("walls", in: context)
+            for emitter in emitters where emitter.wallMask != true && emitter.clipToChasm != true { particles(emitter, in: context, elapsed: elapsed) }
+            erase("darkness", in: context)
+            context.endTransparencyLayer(); context.restoreGState()
         }
-        context.saveGState(); context.addPath(chasms); context.clip()
-        for emitter in emitters where emitter.clipToChasm == true { particles(emitter, in: context, elapsed: elapsed) }
-        context.restoreGState()
-        for emitter in emitters where emitter.wallMask == true && emitter.clipToChasm != true { particles(emitter, in: context, elapsed: elapsed) }
-        erase("walls", in: context)
-        for emitter in emitters where emitter.wallMask != true && emitter.clipToChasm != true { particles(emitter, in: context, elapsed: elapsed) }
-        erase("darkness", in: context)
-        context.endTransparencyLayer(); context.restoreGState()
+        if fadeSecrets {
+            if !builtConcealedOverlay {
+                concealedOverlay = makeConcealedDiffOverlay()
+                builtConcealedOverlay = true
+            }
+            if let overlay = concealedOverlay {
+                // Match web-v2's `secret-fade-pulse`: 2.4s ease-in-out 0 -> 1 -> 0
+                // (or static 0.5 under Reduce Motion).
+                let alpha = reduceMotion ? 0.5 : 0.5 * (1 - cos(2 * .pi * elapsed / 2400.0))
+                if alpha > 0.001 {
+                    context.saveGState()
+                    context.setAlpha(alpha)
+                    image(overlay, in: rect, context: context)
+                    context.restoreGState()
+                }
+            }
+        }
+    }
+
+    /// Renders only the cells where concealed layers differ from revealed layers
+    /// so non-secret animated water and glows stay untouched while secrets fade.
+    private func makeConcealedDiffOverlay() -> CGImage? {
+        let cellCount = map.width * map.height
+        var revealed = Array(repeating: [(Int, Bool)](), count: cellCount)
+        var concealed = Array(repeating: [(Int, Bool)](), count: cellCount)
+        for entry in map.scene.layers {
+            let add = entry.blend == "add"
+            for (cell, sprite) in entry.cells.enumerated() where sprite != nil {
+                revealed[cell].append((sprite!, add))
+            }
+        }
+        for entry in map.scene.concealedLayers {
+            let add = entry.blend == "add"
+            for (cell, sprite) in entry.cells.enumerated() where sprite != nil {
+                concealed[cell].append((sprite!, add))
+            }
+        }
+        var diffCells: [Int] = []
+        for cell in 0..<cellCount {
+            let a = revealed[cell], b = concealed[cell]
+            if a.count != b.count || zip(a, b).contains(where: { $0.0 != $1.0 || $0.1 != $1.1 }) {
+                diffCells.append(cell)
+            }
+        }
+        guard !diffCells.isEmpty, let target = bitmap() else { return nil }
+        for cell in diffCells {
+            target.saveGState()
+            target.translateBy(x: CGFloat(cell % map.width * 16), y: CGFloat(cell / map.width * 16))
+            target.setBlendMode(.copy)
+            target.setFillColor(UIColor.black.cgColor)
+            target.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+            for (sprite, additive) in concealed[cell] {
+                target.setBlendMode(additive ? .plusLighter : .normal)
+                for draw in map.scene.sprites[sprite].frames[0] {
+                    command(draw, in: target, elapsed: 0)
+                }
+            }
+            target.restoreGState()
+        }
+        return target.makeImage()
     }
 
     private func erase(_ name: String, in context: CGContext) {

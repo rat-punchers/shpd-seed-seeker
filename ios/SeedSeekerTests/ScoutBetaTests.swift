@@ -153,7 +153,13 @@ import XCTest
         let impQuest = try XCTUnwrap(report.quests?.first { $0.quest == "imp" })
         XCTAssertTrue((impQuest.slots ?? []).contains { $0.levelRule != nil && $0.candidates != nil })
 
-        // Verify embedded Rust level-map assets load for quest NPCs, Goo, and alchemy pots.
+        // Verify all 5 boss sprites, quest NPCs, dungeon icons, and 16x20 alchemy pots load.
+        for (depth, spec) in AnalyzeArt.bossFilms {
+            let rect = spec.frameRect(at: 0)
+            let crop = LevelMapAssetStore.shared.crop(assetID: spec.assetID, x: rect.x, y: rect.y, width: rect.w, height: rect.h)
+                ?? AnalyzeBundleAssets.shared.crop(fileName: spec.assetID, x: rect.x, y: rect.y, width: rect.w, height: rect.h)
+            XCTAssertNotNil(crop, "Missing boss sprite for floor \(depth) (\(spec.assetID))")
+        }
         for (_, spec) in AnalyzeArt.questNPCs {
             let rect = spec.frameRect(at: 0)
             XCTAssertNotNil(
@@ -161,9 +167,27 @@ import XCTest
                 "Missing embedded asset \(spec.assetID)"
             )
         }
-        for depth in [1, 6, 11, 16, 21] {
-            XCTAssertNotNil(AnalyzeArt.alchemyPotImage(depth: depth), "Missing alchemy pot for floor \(depth)")
+        for kind in [AnalyzeDungeonIcon.Kind.catalog, .challengeOff, .challengeOn, .stairs, .feeling(.dark)] {
+            let r = kind.rect
+            XCTAssertNotNil(
+                AnalyzeBundleAssets.shared.crop(fileName: "dungeon-icons.png", x: r.x, y: r.y, width: r.w, height: r.h),
+                "Missing dungeon-icons crop for \(kind)"
+            )
         }
+        for depth in [1, 6, 11, 16, 21] {
+            let pot = try XCTUnwrap(AnalyzeArt.alchemyPotImage(depth: depth), "Missing alchemy pot for floor \(depth)")
+            XCTAssertEqual(pot.width, 16)
+            XCTAssertEqual(pot.height, 20)
+        }
+
+        // Verify fadeSecrets renders cleanly on a real floor map.
+        let mapReq = LevelMapRequest(seed: "AAA-AAA-AAA", depth: 2, challenges: 0, lorePages: false, selectedTrinket: nil)
+        let bundle = try await LevelMapClient.shared.load(mapReq)
+        let viewport = MapViewport(frame: CGRect(x: 0, y: 0, width: 320, height: 320))
+        viewport.update(bundle: bundle, request: mapReq, secrets: false, fadeSecrets: true,
+                        animated: false, reduceMotion: true, expanded: true,
+                        label: "Floor 2", navigate: { _ in })
+        viewport.draw(viewport.bounds)
 
         // Verify inspectionSprite cache returns the exact cached CGImage instance.
         let identities = try XCTUnwrap(report.identities)

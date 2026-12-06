@@ -181,42 +181,38 @@ struct AnalyzeFloorBanner: View {
         ZStack {
             RoundedRectangle(cornerRadius: 8)
                 .fill(regionColor.opacity(0.26))
-            if floor.depth == 5 {
-                AnalyzeFilmSprite(spec: AnalyzeArt.gooBoss, scale: 1.4)
-            } else if isBoss {
-                Image(systemName: "crown.fill")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(AppTheme.seed)
+            if let boss = AnalyzeArt.bossFilms[floor.depth] {
+                let scale = min(30 / CGFloat(boss.cellWidth), 30 / CGFloat(boss.cellHeight))
+                AnalyzeFilmSprite(spec: boss, scale: scale)
             } else if report.hasSection("feelings"),
                       let feeling = FloorFeeling.fromReport(floor.feeling) {
-                FloorFeelingSpriteView(feeling: feeling)
+                AnalyzeDungeonIcon(kind: .feeling(feeling), pointSize: 24)
             } else {
-                Image(systemName: "stairs")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(regionColor)
+                AnalyzeDungeonIcon(kind: .stairs, pointSize: 24)
             }
         }
-        .frame(width: 34, height: 34)
+        .frame(width: 36, height: 36)
     }
 
     private var alchemyPotButton: some View {
         Button {
             showingPotInfo = true
         } label: {
-            Group {
+            ZStack(alignment: .bottom) {
                 if let cg = AnalyzeArt.alchemyPotImage(depth: floor.depth) {
                     Image(decorative: cg, scale: 1)
                         .interpolation(.none)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 20, height: 20)
+                        .frame(width: 24, height: 30)
+                        .padding(.top, 4)
                 } else {
                     Image(systemName: "flask.fill")
                         .font(.caption)
                         .foregroundStyle(AppTheme.teal)
                 }
             }
-            .padding(5)
+            .frame(width: 32, height: 34, alignment: .bottom)
             .background(AppTheme.raised, in: RoundedRectangle(cornerRadius: 7))
         }
         .buttonStyle(.plain)

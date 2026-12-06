@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import ImageIO
 import SeedSeekerKit
 import SwiftUI
 
@@ -52,8 +53,88 @@ struct ReportSpriteView: View {
     }
 }
 
-/// Idle sprite film sourced from Rust's embedded `seedfinder_level_map_asset`
-/// PNG sheets, matching `web-v2/src/features/analyze/report/art.ts`.
+/// Cached decoded PNGs bundled in `Bundle.main` (bosses, alchemy pots, dungeon icons).
+@MainActor final class AnalyzeBundleAssets {
+    static let shared = AnalyzeBundleAssets()
+    private var sheets: [String: CGImage] = [:]
+    private var crops: [CropKey: CGImage] = [:]
+
+    private struct CropKey: Hashable {
+        let name: String
+        let x: Int
+        let y: Int
+        let width: Int
+        let height: Int
+    }
+
+    func sheet(named fileName: String) -> CGImage? {
+        if let cached = sheets[fileName] { return cached }
+        let stem = (fileName as NSString).deletingPathExtension
+        let ext = (fileName as NSString).pathExtension
+        guard let url = Bundle.main.url(forResource: stem, withExtension: ext.isEmpty ? "png" : ext),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else { return nil }
+        sheets[fileName] = image
+        return image
+    }
+
+    func crop(fileName: String, x: Int, y: Int, width: Int, height: Int) -> CGImage? {
+        let key = CropKey(name: fileName, x: x, y: y, width: width, height: height)
+        if let cached = crops[key] { return cached }
+        guard let sheet = sheet(named: fileName),
+              x >= 0, y >= 0, width > 0, height > 0,
+              x + width <= sheet.width, y + height <= sheet.height,
+              let cropped = sheet.cropping(to: CGRect(x: x, y: y, width: width, height: height))
+        else { return nil }
+        crops[key] = cropped
+        return cropped
+    }
+}
+
+/// Crops SHPD interface icons from bundled `dungeon-icons.png`, matching
+/// `web-v2/src/shared/ui/game-icons.ts`.
+struct AnalyzeDungeonIcon: View {
+    enum Kind {
+        case catalog
+        case challengeOff
+        case challengeOn
+        case stairs
+        case feeling(FloorFeeling)
+
+        var rect: (x: Int, y: Int, w: Int, h: Int) {
+            switch self {
+            case .catalog: (80, 48, 13, 16)
+            case .challengeOff: (144, 16, 15, 12)
+            case .challengeOn: (144, 32, 15, 12)
+            case .stairs: (0, 64, 15, 16)
+            case .feeling(let feeling): (16 * feeling.rawValue, 64, 15, 16)
+            }
+        }
+    }
+
+    let kind: Kind
+    var pointSize: CGFloat = 22
+
+    var body: some View {
+        let r = kind.rect
+        Group {
+            if let cg = AnalyzeBundleAssets.shared.crop(
+                fileName: "dungeon-icons.png", x: r.x, y: r.y, width: r.w, height: r.h
+            ) {
+                Image(decorative: cg, scale: 1)
+                    .interpolation(.none)
+                    .resizable()
+                    .scaledToFit()
+            }
+        }
+        .frame(width: pointSize, height: pointSize)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Idle sprite film sourced from `LevelMapAssetStore` (Rust-embedded PNGs) or
+/// `AnalyzeBundleAssets` (bundled PNGs), matching `web-v2/src/features/analyze/report/art.ts`.
 struct SpriteFilmSpec {
     let assetID: String
     let sheetWidth: Int
@@ -72,6 +153,14 @@ struct SpriteFilmSpec {
 }
 
 enum AnalyzeArt {
+    static let bossFilms: [Int: SpriteFilmSpec] = [
+        5: SpriteFilmSpec(assetID: "goo.png", sheetWidth: 256, cellWidth: 20, cellHeight: 14, frames: [2, 1, 0, 0, 1], fps: 10),
+        10: SpriteFilmSpec(assetID: "tengu.png", sheetWidth: 256, cellWidth: 14, cellHeight: 16, frames: [0, 0, 0, 1], fps: 2),
+        15: SpriteFilmSpec(assetID: "dm300.png", sheetWidth: 256, cellWidth: 25, cellHeight: 22, frames: [0, 1], fps: 10),
+        20: SpriteFilmSpec(assetID: "king.png", sheetWidth: 256, cellWidth: 16, cellHeight: 16, frames: Array(repeating: 0, count: 12) + [1, 2], fps: 12),
+        25: SpriteFilmSpec(assetID: "yog.png", sheetWidth: 256, cellWidth: 20, cellHeight: 19, frames: [0, 1, 2, 2, 1, 0, 3, 4, 4, 3, 0, 5, 6, 6, 5], fps: 10),
+    ]
+
     static let questNPCs: [String: SpriteFilmSpec] = [
         "ghost": SpriteFilmSpec(assetID: "ghost.png", sheetWidth: 128, cellWidth: 14, cellHeight: 15, frames: [0, 1], fps: 5),
         "wandmaker": SpriteFilmSpec(
@@ -107,18 +196,14 @@ enum AnalyzeArt {
 
     static let impStatueSpriteIndex = 474
 
-    static let gooBoss = SpriteFilmSpec(
-        assetID: "goo.png", sheetWidth: 256, cellWidth: 20, cellHeight: 14, frames: [2, 1, 0, 0, 1], fps: 10
-    )
-
-    /// Region-specific alchemy pot tile from `terrain_features.png` (`135 + 16 * region`).
+    /// Full 16×20 raised region alchemy pot from bundled `alchemy_pots.png`
+    /// (`packages/design/public/textures/alchemy_pots.png`), matching web-v2.
     @MainActor
     static func alchemyPotImage(depth: Int) -> CGImage? {
-        let region = min(4, max(0, (depth - 1) / 5))
-        let cell = 135 + 16 * region
-        return LevelMapAssetStore.shared.crop(
-            assetID: "terrain_features.png",
-            x: (cell % 16) * 16, y: (cell / 16) * 16, width: 16, height: 16
+        let region = regionIndex(for: depth)
+        return AnalyzeBundleAssets.shared.crop(
+            fileName: "alchemy_pots.png",
+            x: region * 16, y: 0, width: 16, height: 20
         )
     }
 
@@ -145,30 +230,21 @@ enum AnalyzeArt {
         default: Color(red: 192/255, green: 92/255, blue: 92/255)
         }
     }
-
-    static func regionTileset(for depth: Int) -> String {
-        switch regionIndex(for: depth) {
-        case 0: "tiles_sewers.png"
-        case 1: "tiles_prison.png"
-        case 2: "tiles_caves.png"
-        case 3: "tiles_city.png"
-        default: "tiles_halls.png"
-        }
-    }
 }
 
-/// Animated pixel-art sprite backed by `LevelMapAssetStore`, holding frame 0
-/// when Reduce Motion is enabled.
+/// Animated pixel-art sprite backed by `LevelMapAssetStore` or `AnalyzeBundleAssets`,
+/// holding frame 0 when Reduce Motion is enabled or `animated` is false.
 struct AnalyzeFilmSprite: View {
     let spec: SpriteFilmSpec
     var scale: CGFloat = 2
+    var animated: Bool = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let width = CGFloat(spec.cellWidth) * scale
         let height = CGFloat(spec.cellHeight) * scale
         Group {
-            if reduceMotion || spec.frames.count <= 1 {
+            if !animated || reduceMotion || spec.frames.count <= 1 {
                 frameImage(0)
             } else {
                 TimelineView(.periodic(from: .now, by: spec.frameDuration)) { timeline in
@@ -184,9 +260,12 @@ struct AnalyzeFilmSprite: View {
     @ViewBuilder
     private func frameImage(_ index: Int) -> some View {
         let rect = spec.frameRect(at: index)
-        if let cg = LevelMapAssetStore.shared.crop(
+        let cg = LevelMapAssetStore.shared.crop(
             assetID: spec.assetID, x: rect.x, y: rect.y, width: rect.w, height: rect.h
-        ) {
+        ) ?? AnalyzeBundleAssets.shared.crop(
+            fileName: spec.assetID, x: rect.x, y: rect.y, width: rect.w, height: rect.h
+        )
+        if let cg {
             Image(decorative: cg, scale: 1)
                 .interpolation(.none)
                 .resizable()

@@ -10,6 +10,7 @@ function IdentityGrid({
   label,
   entries,
   rings = false,
+  uppercase = false,
 }: {
   label: string
   entries: ReportIdentity[]
@@ -18,26 +19,33 @@ function IdentityGrid({
    * seed's gem, so the class glyph is the entry's position.
    */
   rings?: boolean
+  /** Scroll runes are all-caps in the game. */
+  uppercase?: boolean
 }) {
   return (
     <ul aria-label={label} className="flex flex-wrap gap-0.5">
-      {entries.map((entry, index) => (
-        <li key={entry.name}>
-          <SpriteSlot
-            art={
-              entry.icon
-                ? { cell: entry.spriteIndex, icon: entry.icon }
-                : rings
-                  ? { cell: entry.spriteIndex, ringGlyph: index }
-                  : { cell: entry.spriteIndex }
-            }
-            scale={IDENTITY_SCALE}
-            label={`${entry.name} (${entry.appearance.toLowerCase()})`}
-            caption={entry.appearance.toLowerCase()}
-            identity={entry}
-          />
-        </li>
-      ))}
+      {entries.map((entry, index) => {
+        const appearance = uppercase
+          ? entry.appearance.toUpperCase()
+          : entry.appearance.toLowerCase()
+        return (
+          <li key={entry.name}>
+            <SpriteSlot
+              art={
+                entry.icon
+                  ? { cell: entry.spriteIndex, icon: entry.icon }
+                  : rings
+                    ? { cell: entry.spriteIndex, ringGlyph: index }
+                    : { cell: entry.spriteIndex }
+              }
+              scale={IDENTITY_SCALE}
+              label={`${entry.name} (${appearance})`}
+              caption={appearance}
+              identity={entry}
+            />
+          </li>
+        )
+      })}
     </ul>
   )
 }
@@ -62,7 +70,7 @@ export function IdentitiesPanel({ report }: { report: SeedReport }) {
       </div>
       <div className="flex flex-col gap-3">
         <IdentityGrid label="Potions" entries={identities.potions} />
-        <IdentityGrid label="Scrolls" entries={identities.scrolls} />
+        <IdentityGrid label="Scrolls" entries={identities.scrolls} uppercase />
         <IdentityGrid label="Rings" entries={identities.rings} rings />
       </div>
     </section>
