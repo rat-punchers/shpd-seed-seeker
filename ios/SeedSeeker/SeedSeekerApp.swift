@@ -328,6 +328,7 @@ struct SeedSeekerRootView: View {
     @Namespace private var sheetZoom
 
     private var showScoutAnalyze: Bool { scoutUsesAnalyzeBeta || model.forceScoutAnalyze }
+    private var scoutTabTitle: String { showScoutAnalyze ? "Analyze" : "Scout" }
     private var analyzeHandoffIdle: Bool {
         model.analyze.screenshotScan == nil && model.analyze.sessions.isEmpty
     }
@@ -341,7 +342,7 @@ struct SeedSeekerRootView: View {
                         .navigationBarTitleDisplayMode(.inline)
                 }
             }
-            Tab("Scout", systemImage: "mappin.and.ellipse", value: AppTab.scout) {
+            Tab(scoutTabTitle, systemImage: "mappin.and.ellipse", value: AppTab.scout) {
                 NavigationStack {
                     Group {
                         if showScoutAnalyze {
@@ -355,7 +356,7 @@ struct SeedSeekerRootView: View {
                                       results: model.controller.results, onSelectResult: model.scoutResult)
                         }
                     }
-                    .navigationTitle("Scout")
+                    .navigationTitle(scoutTabTitle)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {

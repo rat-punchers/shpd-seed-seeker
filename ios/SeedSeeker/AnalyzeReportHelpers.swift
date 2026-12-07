@@ -110,6 +110,68 @@ enum AnalyzeReportHelpers {
         FloorFeeling.fromReport(feeling)?.label
     }
 
+    static func alchemyPots(
+        for floor: SeedReportDocument.Floor,
+        in report: SeedReportDocument
+    ) -> [SeedReportDocument.Appearance] {
+        guard report.hasSection("alchemyPots") else { return [] }
+        return (floor.appearances ?? []).filter { $0.kind == "alchemy_pot" }
+    }
+
+    static func alchemyPotDescription(_ pots: [SeedReportDocument.Appearance]) -> String {
+        pots.map { pot in
+            var parts = ["Alchemy pot"]
+            if let room = pot.room { parts.append(humanize(room).lowercased()) }
+            if pot.secret { parts.append("in a secret room") }
+            return parts.joined(separator: ", ")
+        }.joined(separator: "\n")
+    }
+
+    /// Deepest floor whose banner has reached or passed the top of the report scroll viewport.
+    static func activeFloorDepth(
+        bannerTops: [Int: CGFloat],
+        threshold: CGFloat = 12
+    ) -> Int? {
+        bannerTops
+            .filter { $0.value <= threshold }
+            .map(\.key)
+            .max()
+    }
+
+    struct MapTarget: Hashable {
+        let depth: Int
+        let branch: Int
+        let name: String?
+        var dialogTitle: String { name.map { "\($0) · Floor \(depth)" } ?? "Floor \(depth)" }
+        var stepperTitle: String { name ?? "Floor \(depth)" }
+    }
+
+    static func heldTrinket(for depth: Int, in report: SeedReportDocument) -> SeedReportDocument.ItemRef? {
+        guard report.hasSection("trinketTiming"),
+              let trinkets = report.trinkets,
+              let timing = trinkets.timing,
+              timing.firstEffectiveDepth > 0,
+              depth >= timing.firstEffectiveDepth,
+              let selected = trinkets.selected,
+              selected != "none"
+        else { return nil }
+        return trinkets.offers.first { $0.id == selected }
+    }
+
+    /// Ordered main floors + quest branches so prev/next steps cleanly through mines/vault too.
+    static func mapTargets(in report: SeedReportDocument, mapDepths: Set<Int>) -> [MapTarget] {
+        var targets: [MapTarget] = []
+        for floor in report.floors where mapDepths.contains(floor.depth) {
+            targets.append(MapTarget(depth: floor.depth, branch: 0, name: nil))
+            if report.hasSection("branches") {
+                for branch in floor.branches {
+                    targets.append(MapTarget(depth: floor.depth, branch: branch.branch, name: branchLabel(branch.kind)))
+                }
+            }
+        }
+        return targets
+    }
+
     static func sourceLabel(_ source: String) -> String {
         switch source {
         case "ground", "heap": "Floor"

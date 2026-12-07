@@ -244,7 +244,7 @@ struct AppSettingsView: View {
                 Section {
                     SettingsToggle(
                         title: "Scout beta (Analyze)",
-                        supporting: "Seed report, floor descent, and screenshot OCR in the Scout tab. Turn off to restore Classic Scout.",
+                        supporting: "Seed report, floor descent, and screenshot OCR in the Analyze tab. Turn off to restore Classic Scout.",
                         isOn: $scoutUsesAnalyzeBeta
                     )
                     Button {

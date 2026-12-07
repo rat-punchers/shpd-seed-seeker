@@ -210,6 +210,17 @@ import XCTest
         XCTAssertEqual(normalized.width, SeedOcrClient.maxImageSide)
         XCTAssertEqual(normalized.height, 1600)
 
+        // Verify activeFloorDepth tracks the deepest banner at or above the scroll top.
+        XCTAssertNil(AnalyzeReportHelpers.activeFloorDepth(bannerTops: [1: 240, 2: 520]))
+        XCTAssertEqual(AnalyzeReportHelpers.activeFloorDepth(bannerTops: [1: 0, 2: 260]), 1)
+        XCTAssertEqual(AnalyzeReportHelpers.activeFloorDepth(bannerTops: [1: -44, 2: 8, 3: 310]), 2)
+        XCTAssertEqual(AnalyzeReportHelpers.activeFloorDepth(bannerTops: [4: 0, 5: 140]), 4)
+
+        // Verify alchemy pot extraction and map header layout.
+        let potFloor = try XCTUnwrap(report.floors.first { !AnalyzeReportHelpers.alchemyPots(for: $0, in: report).isEmpty })
+        let pots = AnalyzeReportHelpers.alchemyPots(for: potFloor, in: report)
+        XCTAssertTrue(AnalyzeReportHelpers.alchemyPotDescription(pots).contains("Alchemy pot"))
+
         // Layout pass on both iPhone (375pt) and iPad (1024pt) widths.
         let model = AnalyzeModel(defaults: nil)
         model.sessions = [session]
@@ -217,6 +228,8 @@ import XCTest
         let sampleItem = try XCTUnwrap(report.floors.flatMap(\.items).first)
         let views: [AnyView] = [
             AnyView(AnalyzeWorkspace(model: model)),
+            AnyView(AnalyzeMapHeader(depth: potFloor.depth, branch: 0, title: "Floor \(potFloor.depth)", feeling: .secrets, alchemyPots: pots, onClose: {})),
+            AnyView(AnalyzeMapHeader(depth: 13, branch: 1, title: "Crystal Mine · Floor 13", feeling: nil, alchemyPots: [], onClose: {})),
             AnyView(AnalyzeDetailSheet(target: .item(sampleItem, ringGems: session.ringGems))),
             AnyView(AnalyzeDetailSheet(target: .impStatue)),
             AnyView(AnalyzeRewardDistributionSheet(quest: impQuest, ringGems: session.ringGems)),
@@ -230,6 +243,41 @@ import XCTest
                 host.view.setNeedsLayout()
                 host.view.layoutIfNeeded()
             }
+        }
+    }
+
+    func testScrollToFloorLandsBannerAtTopAndLeavesContentUncovered() async throws {
+        let session = AnalyzeSession(seed: "AAA-AAA-AAA")
+        session.load()
+        try await waitUntilLoaded(session)
+
+        var jump: ((Int) -> Void)?
+        var latestBanners: [Int: CGFloat] = [:]
+        var latestContents: [Int: CGFloat] = [:]
+
+        let view = SeedReportView(session: session, onPersist: {}) { jumpFn, banners, contents in
+            jump = jumpFn
+            latestBanners = banners
+            latestContents = contents
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let host = UIHostingController(rootView: view)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 375, height: 812)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil }
+
+        try await Task.sleep(for: .milliseconds(300))
+        let doJump = try XCTUnwrap(jump, "SeedReportView did not mount floor banners")
+
+        for depth in [1, 5, 10, 15, 3, 20, 1] {
+            doJump(depth)
+            try await Task.sleep(for: .milliseconds(500))
+            let bannerY = try XCTUnwrap(latestBanners[depth], "Floor \(depth) banner not visible after jump")
+            let contentY = try XCTUnwrap(latestContents[depth], "Floor \(depth) content not visible after jump")
+            XCTAssertLessThanOrEqual(abs(bannerY), 4, "Floor \(depth) banner misaligned: bannerY=\(bannerY), contentY=\(contentY)")
+            XCTAssertGreaterThanOrEqual(contentY, 50, "Floor \(depth) content tucked under sticky banner: bannerY=\(bannerY), contentY=\(contentY)")
         }
     }
 }

@@ -116,6 +116,8 @@ struct LevelMapPanel: View {
     var analyzeMode: Bool
     var analyzeTitle: String?
     var analyzeStepperTitle: String?
+    var analyzeFeeling: FloorFeeling?
+    var analyzeAlchemyPots: [SeedReportDocument.Appearance]
     var canStepPrevious: Bool?
     var canStepNext: Bool?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -138,8 +140,9 @@ struct LevelMapPanel: View {
          onClose: @escaping () -> Void = {}, navigate: @escaping (Int) -> Void = { _ in },
          initialBranch: Int = 0, initialSecrets: Bool = false,
          analyzeMode: Bool = false, analyzeTitle: String? = nil,
-         analyzeStepperTitle: String? = nil, canStepPrevious: Bool? = nil,
-         canStepNext: Bool? = nil) {
+         analyzeStepperTitle: String? = nil, analyzeFeeling: FloorFeeling? = nil,
+         analyzeAlchemyPots: [SeedReportDocument.Appearance] = [],
+         canStepPrevious: Bool? = nil, canStepNext: Bool? = nil) {
         self.world = world
         self.depth = depth
         self.challenges = challenges
@@ -156,6 +159,8 @@ struct LevelMapPanel: View {
         self.analyzeMode = analyzeMode
         self.analyzeTitle = analyzeTitle
         self.analyzeStepperTitle = analyzeStepperTitle
+        self.analyzeFeeling = analyzeFeeling
+        self.analyzeAlchemyPots = analyzeAlchemyPots
         self.canStepPrevious = canStepPrevious
         self.canStepNext = canStepNext
         let profile = LevelMapRequest(seed: world.seed, depth: depth, challenges: challenges,
@@ -250,33 +255,14 @@ struct LevelMapPanel: View {
     }
 
     private var analyzeHeader: some View {
-        HStack(spacing: 10) {
-            if branch != 0 {
-                Image(systemName: "arrow.branch")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(AppTheme.teal)
-                    .frame(width: 28, height: 28)
-            } else if let boss = AnalyzeArt.bossFilms[depth] {
-                let scale = min(26 / CGFloat(boss.cellWidth), 26 / CGFloat(boss.cellHeight))
-                AnalyzeFilmSprite(spec: boss, scale: scale)
-                    .frame(width: 28, height: 28)
-            } else if let feeling = world.feelings[depth], feeling != .none {
-                AnalyzeDungeonIcon(kind: .feeling(feeling), pointSize: 24)
-            } else {
-                AnalyzeDungeonIcon(kind: .stairs, pointSize: 24)
-            }
-            Text(analyzeTitle ?? "Floor \(depth)")
-                .font(.headline)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Button("Close map", systemImage: "xmark", action: onClose)
-                .labelStyle(.iconOnly)
-                .font(.subheadline.weight(.semibold))
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        AnalyzeMapHeader(
+            depth: depth,
+            branch: branch,
+            title: analyzeTitle ?? "Floor \(depth)",
+            feeling: analyzeFeeling ?? (branch == 0 ? world.feelings[depth] : nil),
+            alchemyPots: analyzeAlchemyPots,
+            onClose: onClose
+        )
     }
 
     private var trinketShortcuts: some View {
