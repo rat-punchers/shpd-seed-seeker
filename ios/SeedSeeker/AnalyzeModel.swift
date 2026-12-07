@@ -154,7 +154,7 @@ final class AnalyzeModel {
         )
     }
 
-    func beginScreenshot(_ image: UIImage) {
+    func beginScreenshot(_ image: UIImage, autoAnalyzeSingle: Bool = false) {
         scanTask?.cancel()
         scanGeneration += 1
         let current = scanGeneration
@@ -166,8 +166,12 @@ final class AnalyzeModel {
                 if seeds.isEmpty {
                     screenshotScan = .error(
                         title: "No seed found",
-                        message: "Use a full-size screenshot that shows the Dungeon Seed in the hero stats window."
+                        message: "Use a full-size screenshot that shows the Dungeon Seed in the hero stats window.",
+                        preview: image
                     )
+                } else if autoAnalyzeSingle, seeds.count == 1 {
+                    screenshotScan = nil
+                    open(seeds: [seeds[0].code])
                 } else {
                     screenshotScan = .found(seeds)
                 }
@@ -215,5 +219,5 @@ final class AnalyzeModel {
 enum ScreenshotScan {
     case reading
     case found([RecognizedSeed])
-    case error(title: String, message: String)
+    case error(title: String, message: String, preview: UIImage? = nil)
 }

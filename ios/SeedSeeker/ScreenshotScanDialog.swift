@@ -37,17 +37,8 @@ struct ScreenshotScanDialog: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .found(let seeds):
                     foundList(seeds)
-                case .error(let title, let message):
-                    ContentUnavailableView {
-                        Label(title, systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text(message)
-                    } actions: {
-                        if let onPickAnother {
-                            Button("Try another screenshot", action: onPickAnother)
-                                .buttonStyle(.borderedProminent)
-                        }
-                    }
+                case .error(let title, let message, let preview):
+                    errorView(title: title, message: message, preview: preview)
                 }
             }
             .navigationTitle(navigationTitle)
@@ -111,6 +102,51 @@ struct ScreenshotScanDialog: View {
                     }
                 }
                 .tint(AppTheme.accent)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func errorView(title: String, message: String, preview: UIImage?) -> some View {
+        if let preview {
+            ScrollView {
+                VStack(spacing: 16) {
+                    Image(uiImage: preview)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxHeight: 220)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 10)
+                                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                        }
+                        .accessibilityLabel("Captured screenshot preview")
+                    VStack(spacing: 6) {
+                        Label(title, systemImage: "exclamationmark.triangle")
+                            .font(.headline)
+                        Text(message)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    if let onPickAnother {
+                        Button("Try another screenshot", action: onPickAnother)
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity)
+            }
+        } else {
+            ContentUnavailableView {
+                Label(title, systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(message)
+            } actions: {
+                if let onPickAnother {
+                    Button("Try another screenshot", action: onPickAnother)
+                        .buttonStyle(.borderedProminent)
+                }
             }
         }
     }

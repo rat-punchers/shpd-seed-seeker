@@ -241,28 +241,30 @@ struct AppSettingsView: View {
                         isOn: $compactChips
                     )
                 }
-                Section {
+                Section("Analyze") {
                     SettingsToggle(
                         title: "Scout beta (Analyze)",
                         supporting: "Seed report, floor descent, and screenshot OCR in the Analyze tab. Turn off to restore Classic Scout.",
                         isOn: $scoutUsesAnalyzeBeta
                     )
-                    Button {
-                        openURL(Self.scoutBetaFeedbackURL)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 5) {
+                    NavigationLink(destination: ShortcutsGuideView()) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Screenshot Shortcut setup").font(.headline)
+                            Text("Capture from SHPD via Action Button, Back Tap, or Control Center.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }.padding(.vertical, 4)
+                    }
+                    Button { openURL(Self.scoutBetaFeedbackURL) } label: {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text("Send Scout beta feedback").font(.headline)
                             Text("Opens a GitHub issue template for the Scout Analyze beta.")
                                 .font(.subheadline).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        .padding(.vertical, 6)
+                        .padding(.vertical, 4)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                } header: {
-                    Text("Scout")
+                    }.buttonStyle(.plain)
                 }
             }
             .navigationTitle("App settings")

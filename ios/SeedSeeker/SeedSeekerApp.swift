@@ -163,10 +163,17 @@ final class AppModel {
     /// `allowPasteboard` is only for Share Extension handoff via
     /// `seedseeker://analyze-screenshot`; cold start must not steal unrelated clips.
     func consumePendingScreenshot(allowPasteboard: Bool = false) {
-        let image = ScreenshotInbox.takeImage()
-            ?? (allowPasteboard ? UIPasteboard.general.image : nil)
-        guard let image else { return }
-        openScreenshot(image)
+        if let pendingSeed = ScreenshotInbox.takePendingSeed() {
+            openAnalyzeSeed(pendingSeed)
+            return
+        }
+        if let pending = ScreenshotInbox.takePendingScreenshot() {
+            openScreenshot(pending.image, autoAnalyzeSingle: pending.autoAnalyzeSingle)
+            return
+        }
+        if allowPasteboard, let image = UIPasteboard.general.image {
+            openScreenshot(image, autoAnalyzeSingle: true)
+        }
     }
 
     func endScoutAnalyzeHandoffIfIdle() {
@@ -176,12 +183,20 @@ final class AppModel {
         }
     }
 
-    func openScreenshot(_ image: UIImage) {
+    func openScreenshot(_ image: UIImage, autoAnalyzeSingle: Bool = false) {
         tab = .scout
         if !usesScoutAnalyzeBeta {
             forceScoutAnalyze = true
         }
-        analyze.beginScreenshot(image)
+        analyze.beginScreenshot(image, autoAnalyzeSingle: autoAnalyzeSingle)
+    }
+
+    func openAnalyzeSeed(_ seed: String) {
+        tab = .scout
+        if !usesScoutAnalyzeBeta {
+            forceScoutAnalyze = true
+        }
+        analyze.open(seeds: [seed])
     }
 
     func open(_ url: URL) {
@@ -432,7 +447,10 @@ struct SeedSeekerRootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.backgroundSearch.didEnterBackground() }
-            if phase == .active { model.backgroundSearch.didBecomeActive() }
+            if phase == .active {
+                model.backgroundSearch.didBecomeActive()
+                model.consumePendingScreenshot()
+            }
         }
     }
 
