@@ -77,18 +77,18 @@ developer profile, and enabling Developer Mode in iOS Settings.
 
 ### Install via AltStore Classic or SideStore source (recommended)
 
-Adding the source gives you one-tap installation and automatic update notices
+Adding the source gives you in-app installation and automatic update notices
 whenever a new release is tagged:
 
-- **One-tap AltStore link:** [Add Seed Seeker to AltStore](https://altstore.io/source/seedseeker.nerdcoder.xyz/altstore.json)
 - **Primary source URL:** `https://seedseeker.nerdcoder.xyz/altstore.json`
 - **Fallback source URL (GitHub Releases):** `https://github.com/rat-punchers/shpd-seed-seeker/releases/latest/download/altstore.json`
-- **Direct URL schemes:**
+- **Direct URL schemes (open in Safari on iOS/iPadOS):**
   - AltStore Classic: `altstore://source?url=https%3A%2F%2Fseedseeker.nerdcoder.xyz%2Faltstore.json`
   - SideStore: `sidestore://source?url=https%3A%2F%2Fseedseeker.nerdcoder.xyz%2Faltstore.json`
 
-1. Open the one-tap link on your iPhone or iPad, or paste the primary source URL
-   under **Browse → Sources → +** in AltStore Classic or SideStore.
+1. In AltStore Classic or SideStore, open **Sources → +** (or **Browse → Sources → +**)
+   and paste the primary source URL, or open the matching `altstore://` /
+   `sidestore://` URL scheme in Safari on your device.
 2. Open the **Seed Seeker** source and tap **Free** (or **Get**) to download,
    sign, and install the latest release.
 3. If prompted about app extensions, choose **Keep App Extensions** to enable
