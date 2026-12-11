@@ -6,10 +6,10 @@ struct SeedReportView: View {
     @Bindable var session: AnalyzeSession
     let onPersist: () -> Void
     var onScrollMetrics: ((_ jump: @escaping (Int) -> Void, _ bannerTops: [Int: CGFloat], _ contentTops: [Int: CGFloat]) -> Void)? = nil
+    var onHeaderHiddenChange: ((Bool) -> Void)? = nil
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var activeMap: AnalyzeReportHelpers.MapTarget?
     @State private var detailTarget: AnalyzeDetailTarget?
-    @State private var distributionQuest: SeedReportDocument.Quest?
     @State private var visibleDepth: Int?
     @State private var bannerTops: [Int: CGFloat] = [:]
     @State private var contentTops: [Int: CGFloat] = [:]
@@ -95,13 +95,9 @@ struct SeedReportView: View {
         .sheet(item: $detailTarget) { target in
             AnalyzeDetailSheet(target: target)
         }
-        .sheet(item: $distributionQuest) { quest in
-            AnalyzeRewardDistributionSheet(quest: quest, ringGems: session.ringGems)
-        }
         .onChange(of: session.id) { _, _ in
             activeMap = nil
             detailTarget = nil
-            distributionQuest = nil
             visibleDepth = nil
             bannerTops = [:]
             jumpTargetDepth = nil
@@ -157,7 +153,6 @@ struct SeedReportView: View {
                                 },
                                 onOpenMap: openMap,
                                 onInspect: { detailTarget = $0 },
-                                onShowDistribution: { distributionQuest = $0 },
                                 onBannerMinYChange: { minY in
                                     bannerTops[floor.depth] = minY
                                     if jumpTargetDepth == nil {
@@ -207,6 +202,7 @@ struct SeedReportView: View {
                 } action: { _, atBottom in
                     scrollAtBottom = atBottom
                 }
+                .modifier(HeaderTravelTracker(onChange: onHeaderHiddenChange))
                 .onScrollPhaseChange { oldPhase, newPhase in
                     if newPhase == .interacting {
                         jumpTargetDepth = nil

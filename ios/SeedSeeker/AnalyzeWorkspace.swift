@@ -12,6 +12,7 @@ struct AnalyzeWorkspace: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var showingImporter = false
     @State private var hasPasteboardImage = UIPasteboard.general.hasImages
+    @State private var headerHidden = false
     @FocusState private var seedFocused: Bool
 
     private var canSubmitDraft: Bool {
@@ -27,22 +28,30 @@ struct AnalyzeWorkspace: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            inputBar
-            if !model.sessions.isEmpty {
-                sessionStrip
-            }
-            if let position = resultPosition {
-                resultsBar(index: position.index, total: position.total)
+            if !headerHidden {
+                VStack(spacing: 0) {
+                    inputBar
+                    if let position = resultPosition {
+                        resultsBar(index: position.index, total: position.total)
+                    }
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
             Divider().overlay(Color.white.opacity(0.08))
             if let session = model.active {
-                SeedReportView(session: session, onPersist: model.persist)
+                SeedReportView(session: session, onPersist: model.persist, onHeaderHiddenChange: setHeaderHidden)
                     .simultaneousGesture(resultSwipeGesture)
             } else {
                 emptyState
             }
         }
+        .clipped()
         .background(AppTheme.background)
+        .toolbarVisibility(headerHidden ? .hidden : .visible, for: .navigationBar)
+        .navigationTitle(model.active?.title ?? "Analyze")
+        .toolbarTitleMenu { AnalyzeSessionMenu(model: model) }
+        .onChange(of: model.activeID) { _, _ in setHeaderHidden(false) }
+        .onChange(of: seedFocused) { _, focused in if focused { setHeaderHidden(false) } }
         .dropDestination(for: Data.self) { items, _ in
             guard let data = items.first else { return false }
             if let image = UIImage(data: data) {
@@ -157,52 +166,12 @@ struct AnalyzeWorkspace: View {
         .padding(.vertical, 12)
     }
 
-    private var sessionStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(model.sessions) { session in
-                    let isActive = session.id == model.active?.id
-                    HStack(spacing: 6) {
-                        Button {
-                            model.select(session.id)
-                        } label: {
-                            HStack(spacing: 5) {
-                                if session.loading {
-                                    ProgressView().controlSize(.mini)
-                                }
-                                Text(session.title)
-                                    .font(session.isResultsTab
-                                          ? .caption.weight(.semibold)
-                                          : .caption.monospaced().weight(.semibold))
-                                    .lineLimit(1)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        Button {
-                            model.close(session.id)
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.caption2.weight(.bold))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Close \(session.title)")
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(
-                        Capsule().fill(isActive ? AppTheme.accent.opacity(0.28) : AppTheme.raised)
-                    )
-                    .overlay {
-                        Capsule().strokeBorder(
-                            isActive ? AppTheme.accent.opacity(0.6) : Color.white.opacity(0.08),
-                            lineWidth: 1
-                        )
-                    }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
-        }
+    /// Scrolling the report down tucks the navigation bar and seed input
+    /// away so the floor rail sits at the top; scrolling up brings them back.
+    private func setHeaderHidden(_ hidden: Bool) {
+        let hidden = hidden && model.active != nil
+        guard hidden != headerHidden else { return }
+        withAnimation(.snappy(duration: 0.25)) { headerHidden = hidden }
     }
 
     private func resultsBar(index: Int, total: Int) -> some View {

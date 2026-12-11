@@ -74,7 +74,7 @@ struct AnalyzeAlchemyPotButton: View {
     }
 }
 
-/// Shared region-tinted banner card background with 4pt left accent stripe.
+/// Shared region-tinted banner card background.
 private struct AnalyzeBannerSurface: ViewModifier {
     let regionColor: Color
 
@@ -86,10 +86,6 @@ private struct AnalyzeBannerSurface: ViewModifier {
                 ZStack {
                     AppTheme.surface
                     regionColor.opacity(0.18)
-                    HStack(spacing: 0) {
-                        regionColor.frame(width: 4)
-                        Spacer()
-                    }
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 10))

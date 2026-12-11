@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Inline per-floor quest card matching `web-v2`'s `QuestCard`:
 /// animated quest giver & target sprites from `LevelMapAssetStore`, reward
-/// summary + Wandmaker/Imp distribution sheet button, rewards grid, Imp vault
+/// summary, rewards grid, Imp vault
 /// treasure, and quest branch map launcher.
 struct AnalyzeQuestCard: View {
     let quest: SeedReportDocument.Quest
@@ -13,13 +13,8 @@ struct AnalyzeQuestCard: View {
     let ringGems: RingGems?
     let onOpenBranch: (Int) -> Void
     let onInspect: (AnalyzeDetailTarget) -> Void
-    let onShowDistribution: () -> Void
 
     private var isImp: Bool { quest.quest == "imp" }
-    private var hasDistribution: Bool {
-        guard let slots = quest.slots, !slots.isEmpty else { return false }
-        return quest.quest == "wandmaker" || quest.quest == "imp"
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -50,10 +45,9 @@ struct AnalyzeQuestCard: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            ZStack(alignment: .leading) {
+            ZStack {
                 AppTheme.raised
                 AppTheme.accent.opacity(0.08)
-                AppTheme.accent.frame(width: 4)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -147,15 +141,6 @@ struct AnalyzeQuestCard: View {
             Text(detail)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            if hasDistribution {
-                Button(action: onShowDistribution) {
-                    Image(systemName: "info.circle")
-                        .font(.subheadline)
-                        .foregroundStyle(AppTheme.teal)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isImp ? "Per-slot reward outlook" : "Wand reward outlook")
-            }
         }
     }
 }

@@ -231,16 +231,6 @@ enum AnalyzeReportHelpers {
         return ItemTitleParts(prefix: "\(effect) ", name: lowerName, suffix: nil, upgrade: upgrade)
     }
 
-    static func upgradeTierColor(_ level: Int) -> Color {
-        switch level {
-        case ..<0: AppTheme.curse
-        case 1: AppTheme.upgrade
-        case 2: Color(red: 96/255, green: 178/255, blue: 255/255)
-        case 3: Color(red: 192/255, green: 132/255, blue: 252/255)
-        default: AppTheme.seed
-        }
-    }
-
     static func effectBorderColor(_ item: SeedReportDocument.Item) -> Color? {
         if let effect = item.effect {
             if effect.kind == "curse" { return AppTheme.curse }

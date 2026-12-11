@@ -13,11 +13,12 @@ Finder, requirement editors, search results, and Scout workflows.
 
 The **Scout** tab defaults to the Analyze beta UI: it opens a seed (or daily
 date) through `seedfinder_seed_report` and shows identities, Catalyst offers and
-transmutation order, inline quest cards with Wandmaker/Imp reward outlooks, a
-sticky floor descent rail, region floor banners with alchemy pots, tap-to-inspect
-item/identity/trinket sheets, query match highlighting, shared Finder result
-stepping, persisted tabs, `/analyze?seed=…` link sharing/opening, and floor/branch
-maps (reusing `level_map` with `lorePages`). App settings can turn the beta off
+transmutation order, inline quest cards with the seed's rewards, a floor
+descent rail that stays at the top while the header hides on scroll, region floor
+banners with alchemy pots, tap-to-inspect item/identity/trinket sheets, query
+match highlighting, shared Finder result stepping, open seeds persisted and
+switched from the navigation title menu, `/analyze?seed=…` link sharing/opening,
+and floor/branch maps (reusing `level_map` with `lorePages`). App settings can turn the beta off
 to restore Classic Scout, and includes a link to send Scout beta feedback via a
 GitHub issue template.
 

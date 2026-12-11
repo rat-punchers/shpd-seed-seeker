@@ -3,8 +3,8 @@ import SeedSeekerKit
 import SwiftUI
 
 /// Compact clickable item tile matching web-v2's `ItemSlot` semantics:
-/// seeded sprite + glow, enchantment/curse border, upgrade tier badge,
-/// stack quantity badge, dashed variable border, and matched highlight ring.
+/// seeded sprite + glow, enchantment/curse border, the game's pixel-font
+/// `+N` level and stack quantity, dashed variable border, and matched highlight ring.
 struct AnalyzeItemSlot: View {
     let item: SeedReportDocument.Item
     let ringGems: RingGems?
@@ -45,22 +45,17 @@ struct AnalyzeItemSlot: View {
                 .frame(width: 48, height: 48)
                 .overlay(alignment: .topLeading) {
                     if let quantityText {
-                        Text(quantityText)
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(AppTheme.seed)
-                            .padding(.horizontal, 3)
-                            .background(Color.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 4))
-                            .padding(2)
+                        AnalyzePixelText(text: quantityText)
+                            .padding(3)
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if let upgradeText {
-                        Text(upgradeText)
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundStyle(AnalyzeReportHelpers.upgradeTierColor(item.displayedUpgrade))
-                            .padding(.horizontal, 3)
-                            .background(Color.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 4))
-                            .padding(2)
+                        AnalyzePixelText(
+                            text: upgradeText,
+                            color: item.displayedUpgrade > 0 ? AnalyzePixelText.upgraded : AnalyzePixelText.degraded
+                        )
+                        .padding(3)
                     }
                 }
                 .overlay {
@@ -149,11 +144,7 @@ struct AnalyzeFloorItemSections: View {
         emptyMessage: String?
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            AnalyzeGroupHeading(
-                title: title,
-                count: items.count,
-                hasVariable: items.contains { $0.prediction == "variable" }
-            )
+            AnalyzeGroupHeading(title: title, count: items.count)
             if items.isEmpty, let emptyMessage {
                 Text(emptyMessage)
                     .font(.caption)
@@ -168,8 +159,6 @@ struct AnalyzeFloorItemSections: View {
 private struct AnalyzeGroupHeading: View {
     let title: String
     let count: Int
-    let hasVariable: Bool
-    @State private var showingVariableInfo = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -180,24 +169,6 @@ private struct AnalyzeGroupHeading: View {
                 Text("\(count)")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.tertiary)
-            }
-            if hasVariable {
-                Button {
-                    showingVariableInfo = true
-                } label: {
-                    Image(systemName: "info.circle")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Varies with gameplay")
-                .popover(isPresented: $showingVariableInfo) {
-                    Text("Dashed items can shift based on earlier gameplay choices, such as dungeon drops or deck draws.")
-                        .font(.caption)
-                        .padding(12)
-                        .frame(maxWidth: 260)
-                        .presentationCompactAdaptation(.popover)
-                }
             }
         }
     }

@@ -11,7 +11,6 @@ struct AnalyzeFloorSection<TrinketContent: View>: View {
     let onJumpToTrinket: () -> Void
     let onOpenMap: (Int, Int, String?) -> Void
     let onInspect: (AnalyzeDetailTarget) -> Void
-    let onShowDistribution: (SeedReportDocument.Quest) -> Void
     let onBannerMinYChange: (CGFloat) -> Void
     var onContentMinYChange: (CGFloat) -> Void = { _ in }
     let onBannerDisappear: () -> Void
@@ -47,8 +46,7 @@ struct AnalyzeFloorSection<TrinketContent: View>: View {
                                 branch.map { AnalyzeReportHelpers.branchLabel($0.kind) }
                             )
                         },
-                        onInspect: onInspect,
-                        onShowDistribution: { onShowDistribution(quest) }
+                        onInspect: onInspect
                     )
                 }
                 AnalyzeFloorItemSections(groups: groups, ringGems: ringGems) { item in

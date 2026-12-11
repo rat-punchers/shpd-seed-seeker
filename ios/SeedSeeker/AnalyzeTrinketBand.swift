@@ -13,6 +13,8 @@ struct AnalyzeTrinketBand: View {
     let onInspect: (AnalyzeDetailTarget) -> Void
     @Namespace private var offerLens
 
+    fileprivate static let cardPadding: CGFloat = 12
+
     private var selectedID: String { selected ?? "none" }
 
     var body: some View {
@@ -39,6 +41,7 @@ struct AnalyzeTrinketBand: View {
                     .padding(.vertical, 2)
                 }
             }
+            .edgeToEdgeInCard()
 
             if !trinkets.transmutationOrder.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -52,11 +55,13 @@ struct AnalyzeTrinketBand: View {
                             }
                         }
                     }
+                    .edgeToEdgeInCard()
                 }
             }
         }
-        .padding(12)
+        .padding(Self.cardPadding)
         .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
         .disabled(disabled)
         .opacity(disabled ? 0.65 : 1)
     }
@@ -186,5 +191,14 @@ struct AnalyzeTrinketBand: View {
         case "none": return "No effect on floors"
         default: return nil
         }
+    }
+}
+
+private extension View {
+    /// Lets a horizontal strip scroll out to the card's edges instead of being
+    /// cut off at its inner padding, while its first item still lines up.
+    func edgeToEdgeInCard() -> some View {
+        contentMargins(.horizontal, AnalyzeTrinketBand.cardPadding, for: .scrollContent)
+            .padding(.horizontal, -AnalyzeTrinketBand.cardPadding)
     }
 }

@@ -3,7 +3,7 @@ import SeedSeekerKit
 import SwiftUI
 
 /// Top header of a seed report: seed title, Copy & Share actions, query match
-/// summary, run settings (4 level-gen challenges + Lore Pages), and Identities.
+/// summary, run settings (the 4 level-gen challenges), and Identities.
 struct AnalyzeRunHeader: View {
     @Bindable var session: AnalyzeSession
     let report: SeedReportDocument
@@ -102,8 +102,6 @@ struct AnalyzeRunSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            loreSection
-            Divider().overlay(Color.white.opacity(0.08))
             challengesSection
             if session.loading && session.report != nil {
                 HStack(spacing: 6) {
@@ -130,26 +128,6 @@ struct AnalyzeRunSettings: View {
             }
         }
         .disabled(session.loading)
-    }
-
-    private var loreSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                ReportSpriteView(spriteIndex: 496, icon: nil, pointSize: 22)
-                Text("Lore pages").font(.headline)
-            }
-            Text("A fresh journal adds guide and alchemy pages and can shift later loot.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Toggle("Use a fresh journal", isOn: Binding(
-                get: { session.lorePages },
-                set: { enabled in
-                    session.updateRunSettings(challenges: session.challenges, lorePages: enabled, onComplete: onPersist)
-                }
-            ))
-            .font(.subheadline)
-            .tint(AppTheme.accent)
-        }
     }
 
     private var challengesSection: some View {

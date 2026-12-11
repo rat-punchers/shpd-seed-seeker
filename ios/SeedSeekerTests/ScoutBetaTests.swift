@@ -232,7 +232,6 @@ import XCTest
             AnyView(AnalyzeMapHeader(depth: 13, branch: 1, title: "Crystal Mine · Floor 13", feeling: nil, alchemyPots: [], onClose: {})),
             AnyView(AnalyzeDetailSheet(target: .item(sampleItem, ringGems: session.ringGems))),
             AnyView(AnalyzeDetailSheet(target: .impStatue)),
-            AnyView(AnalyzeRewardDistributionSheet(quest: impQuest, ringGems: session.ringGems)),
             AnyView(ScreenshotScanDialog(scan: .error(title: "No seed found", message: "Try again"), onAnalyze: { _ in }, onDismiss: {}, onPickAnother: {})),
             AnyView(AppSettingsView()),
         ]
