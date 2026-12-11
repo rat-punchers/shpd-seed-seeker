@@ -11,6 +11,7 @@ struct AnalyzeWorkspace: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var photoItem: PhotosPickerItem?
     @State private var showingImporter = false
+    @State private var showingPhotoPicker = false
     @State private var hasPasteboardImage = UIPasteboard.general.hasImages
     @State private var headerHidden = false
     @FocusState private var seedFocused: Bool
@@ -77,6 +78,7 @@ struct AnalyzeWorkspace: View {
                 )
             }
         }
+        .photosPicker(isPresented: $showingPhotoPicker, selection: $photoItem, matching: .images)
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.png, .jpeg, .image]) { result in
             if case .success(let url) = result { openImageFile(url) }
         }
@@ -119,9 +121,9 @@ struct AnalyzeWorkspace: View {
     }
 
     private var inputBar: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                TextField("XXX-XXX-XXX or YYYY-MM-DD", text: $model.seedDraft)
+        HStack(spacing: 8) {
+            HStack(spacing: 4) {
+                TextField("Seed or date", text: $model.seedDraft)
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .font(.body.monospaced())
@@ -132,37 +134,60 @@ struct AnalyzeWorkspace: View {
                     .onSubmit {
                         if canSubmitDraft { model.openDraft() }
                     }
-                Button("Analyze") { model.openDraft() }
-                    .buttonStyle(.borderedProminent)
-                    .tint(AppTheme.accent)
-                    .disabled(!canSubmitDraft)
+                screenshotMenu
             }
-            HStack(spacing: 12) {
-                PhotosPicker(selection: $photoItem, matching: .images) {
-                    Label("Open screenshot", systemImage: "photo.on.rectangle")
+            .padding(.leading, 14)
+            .padding(.trailing, 4)
+            .frame(height: Self.inputHeight)
+            .glassEffect(.regular, in: .capsule)
+            Button {
+                model.openDraft()
+            } label: {
+                Text("Analyze")
+                    .font(.body.weight(.semibold))
+                    .padding(.horizontal, 6)
+                    .frame(height: Self.inputHeight - 14)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(AppTheme.accent)
+            .disabled(!canSubmitDraft)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 2)
+        .padding(.bottom, 10)
+    }
+
+    private static let inputHeight: CGFloat = 44
+
+    /// One menu for reading a seed from a hero-stats screenshot.
+    private var screenshotMenu: some View {
+        Menu {
+            Section("Read a seed from a screenshot") {
+                Button("Photo Library", systemImage: "photo.on.rectangle") {
+                    showingPhotoPicker = true
                 }
-                Button {
+                Button("Files", systemImage: "folder") {
                     showingImporter = true
-                } label: {
-                    Label("Choose file", systemImage: "doc")
                 }
-                Button {
+                Button("Paste Image", systemImage: "doc.on.clipboard") {
                     if let image = UIPasteboard.general.image {
                         model.beginScreenshot(image)
                     } else {
                         hasPasteboardImage = false
                         model.showScreenshotLoadError()
                     }
-                } label: {
-                    Label("Paste", systemImage: "doc.on.clipboard")
                 }
                 .disabled(!hasPasteboardImage)
             }
-            .font(.caption)
-            .labelStyle(.titleAndIcon)
+        } label: {
+            Image(systemName: "text.viewfinder")
+                .font(.body.weight(.medium))
+                .foregroundStyle(AppTheme.accent)
+                .frame(width: 36, height: 36)
+                .contentShape(.circle)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open screenshot")
     }
 
     /// Scrolling the report down tucks the navigation bar and seed input

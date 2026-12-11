@@ -15,7 +15,7 @@ struct AnalyzeSessionMenu: View {
             }
             .pickerStyle(.inline)
             Section {
-                Button("Close Seed", systemImage: "xmark", role: .destructive) {
+                Button("Close Seed", systemImage: "xmark") {
                     model.close(active.id)
                 }
                 if model.sessions.count > 1 {

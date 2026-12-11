@@ -24,7 +24,7 @@ GitHub issue template.
 
 Seed codes can also be read from a hero-stats screenshot:
 
-- In Scout (beta): **Open screenshot**, **Choose file**, or **Paste**
+- In Scout (beta): the screenshot menu beside the seed field (**Photo Library**, **Files**, or **Paste Image**)
 - Shortcuts / App Intent: **Analyze Screenshot**
 - Share Sheet: **Analyze in Seed Seeker** (Share Extension
   `dev.seedseeker.ios.share`)
