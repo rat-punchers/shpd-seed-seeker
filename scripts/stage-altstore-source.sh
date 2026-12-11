@@ -18,9 +18,16 @@ FALLBACK_URL="${ALTSTORE_FALLBACK_URL:-https://github.com/rat-punchers/shpd-seed
 validate_source_json() {
     python3 - "$1" <<'PY'
 import json, sys
-with open(sys.argv[1], encoding="utf-8") as handle:
-    data = json.load(handle)
-if not isinstance(data, dict) or not isinstance(data.get("apps"), list) or not data["apps"]:
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        data = json.load(handle)
+except (OSError, ValueError):
+    raise SystemExit(1)
+apps = data.get("apps") if isinstance(data, dict) else None
+if not isinstance(apps, list) or not any(
+    isinstance(a, dict) and isinstance(a.get("versions"), list) and a["versions"]
+    for a in apps
+):
     raise SystemExit(1)
 PY
 }

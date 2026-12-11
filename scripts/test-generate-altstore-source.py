@@ -76,6 +76,7 @@ class GenerateAltStoreSourceTests(unittest.TestCase):
                 expected_tag="v0.23.0",
             )
             app = source["apps"][0]
+            self.assertEqual(source["identifier"], "dev.seedseeker.altstore")
             self.assertEqual(app["developerName"], "Rat Punchers")
             self.assertEqual(len(app["versions"]), 1)
             latest = app["versions"][0]
@@ -211,6 +212,66 @@ class GenerateAltStoreSourceTests(unittest.TestCase):
             self.assertEqual(rc, 0)
             written = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(written["apps"][0]["versions"][0]["localizedDescription"], "Line 1\nLine 2")
+
+    def test_rejects_missing_or_empty_identifier(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ipa = _make_fake_ipa(Path(tmp) / "app.ipa")
+            meta = gen.inspect_ipa(ipa)
+            for bad_tpl in ({k: v for k, v in self.template.items() if k != "identifier"}, {**self.template, "identifier": "  "}):
+                with self.assertRaisesRegex(ValueError, "identifier"):
+                    gen.build_source(bad_tpl, meta, "https://example.com/app.ipa", "2026-12-12T00:00:00Z", "Notes.")
+
+    def test_rejects_duplicate_version_with_different_download_url(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ipa = _make_fake_ipa(Path(tmp) / "app.ipa")
+            meta = gen.inspect_ipa(ipa)
+            existing = gen.build_source(self.template, meta, "https://example.com/a.ipa", "2026-12-12T00:00:00Z", "First.")
+            with self.assertRaisesRegex(ValueError, "different downloadURL"):
+                gen.build_source(self.template, meta, "https://example.com/b.ipa", "2026-12-12T01:00:00Z", "Second.", existing=existing)
+
+    def test_rejects_marketplace_id_at_source_app_and_version_levels(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ipa = _make_fake_ipa(Path(tmp) / "app.ipa")
+            meta = gen.inspect_ipa(ipa)
+            valid = gen.build_source(self.template, meta, "https://example.com/app.ipa", "2026-12-12T00:00:00Z", "Notes.")
+
+            root_bad = json.loads(json.dumps(valid))
+            root_bad["marketplaceID"] = "123"
+            with self.assertRaisesRegex(ValueError, "marketplaceID"):
+                gen.validate_source(root_bad, meta)
+
+            app_bad = json.loads(json.dumps(valid))
+            app_bad["apps"][0]["marketplaceID"] = "123"
+            with self.assertRaisesRegex(ValueError, "marketplaceID"):
+                gen.validate_source(app_bad, meta)
+
+            ver_bad = json.loads(json.dumps(valid))
+            ver_bad["apps"][0]["versions"][0]["marketplaceID"] = "123"
+            with self.assertRaisesRegex(ValueError, "marketplaceID"):
+                gen.validate_source(ver_bad, meta)
+
+    def test_validates_dict_screenshots_and_dimensions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ipa = _make_fake_ipa(Path(tmp) / "app.ipa")
+            meta = gen.inspect_ipa(ipa)
+            tpl = json.loads(json.dumps(self.template))
+            tpl["apps"][0]["screenshots"] = {
+                "iphone": ["https://example.com/iphone.png"],
+                "ipad": [{"imageURL": "https://example.com/ipad.png", "width": 2048, "height": 2732}],
+            }
+            source = gen.build_source(tpl, meta, "https://example.com/app.ipa", "2026-12-12T00:00:00Z", "Notes.")
+            self.assertEqual(source["apps"][0]["screenshots"]["ipad"][0]["width"], 2048)
+
+            for bad_entry in (
+                {"imageURL": "http://example.com/ipad.png", "width": 2048, "height": 2732},
+                {"imageURL": "https://example.com/ipad.png", "width": 0},
+                {"imageURL": "https://example.com/ipad.png", "height": True},
+                123,
+            ):
+                bad_tpl = json.loads(json.dumps(self.template))
+                bad_tpl["apps"][0]["screenshots"] = {"ipad": [bad_entry]}
+                with self.assertRaises(ValueError):
+                    gen.build_source(bad_tpl, meta, "https://example.com/app.ipa", "2026-12-12T00:00:00Z", "Notes.")
 
 
 if __name__ == "__main__":

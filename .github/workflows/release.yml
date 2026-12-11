@@ -327,6 +327,18 @@ jobs:
       - name: Package IPA
         run: bash scripts/package-ios-ipa.sh "seed-seeker-${IOS_RELEASE_TAG}-ios-arm64.ipa"
 
+      - name: Validate AltStore source metadata
+        if: github.ref_type == 'tag'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          GITHUB_REPO: ${{ github.repository }}
+        run: |
+          python3 scripts/generate-altstore-source.py \
+            --ipa "seed-seeker-${RELEASE_TAG}-ios-arm64.ipa" \
+            --download-url "https://github.com/${GITHUB_REPO}/releases/download/${RELEASE_TAG}/seed-seeker-${RELEASE_TAG}-ios-arm64.ipa" \
+            --tag "$RELEASE_TAG" \
+            --validate-only
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -426,15 +438,17 @@ jobs:
         if: env.HAVE_SPARKLE == 'true'
         env:
           SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          GITHUB_REPO: ${{ github.repository }}
         run: |
           KEY_FILE="$RUNNER_TEMP/sparkle-ed-key"
           printf '%s' "$SPARKLE_ED_PRIVATE_KEY" > "$KEY_FILE"
           mkdir "$RUNNER_TEMP/appcast"
-          cp "seed-seeker-${{ github.ref_name }}-macos-arm64.dmg" "$RUNNER_TEMP/appcast/"
+          cp "seed-seeker-${RELEASE_TAG}-macos-arm64.dmg" "$RUNNER_TEMP/appcast/"
           macos/SeedSeeker/.build/artifacts/sparkle/Sparkle/bin/generate_appcast \
             --ed-key-file "$KEY_FILE" \
-            --download-url-prefix "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/" \
-            --link "https://github.com/${{ github.repository }}/releases" \
+            --download-url-prefix "https://github.com/${GITHUB_REPO}/releases/download/${RELEASE_TAG}/" \
+            --link "https://github.com/${GITHUB_REPO}/releases" \
             -o appcast.xml "$RUNNER_TEMP/appcast"
           rm "$KEY_FILE"
 
@@ -615,12 +629,33 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # Fetch prior AltStore history before creating the new release so the
-      # GitHub Releases /latest/download fallback still points to the previous tag.
+      # Fetch prior AltStore history before creating the new release so
+      # GitHub Releases /latest/download still points to the previous tag
+      # without Cloudflare cache lag.
       - name: Fetch prior AltStore source
         env:
-          ALTSTORE_FALLBACK_URL: https://github.com/${{ github.repository }}/releases/latest/download/altstore.json
+          ALTSTORE_PRIMARY_URL: https://github.com/${{ github.repository }}/releases/latest/download/altstore.json
+          ALTSTORE_FALLBACK_URL: https://seedseeker.nerdcoder.xyz/altstore.json
         run: bash scripts/stage-altstore-source.sh --allow-missing "$RUNNER_TEMP/existing-altstore.json"
+
+      # Validate tag, IPA metadata, privacy declarations, and version history
+      # before publishing the GitHub Release so failures never leave a release
+      # without altstore.json.
+      - name: Validate AltStore source
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          GITHUB_REPO: ${{ github.repository }}
+        run: |
+          ARGS=(
+            --ipa "dist/seed-seeker-${RELEASE_TAG}-ios-arm64.ipa"
+            --download-url "https://github.com/${GITHUB_REPO}/releases/download/${RELEASE_TAG}/seed-seeker-${RELEASE_TAG}-ios-arm64.ipa"
+            --tag "$RELEASE_TAG"
+            --validate-only
+          )
+          if [ -f "$RUNNER_TEMP/existing-altstore.json" ]; then
+            ARGS+=(--existing "$RUNNER_TEMP/existing-altstore.json")
+          fi
+          python3 scripts/generate-altstore-source.py "${ARGS[@]}"
 
       - name: Generate checksums
         working-directory: dist
@@ -636,12 +671,14 @@ jobs:
       - name: Generate and publish AltStore source
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          GITHUB_REPO: ${{ github.repository }}
         run: |
-          gh release view "${{ github.ref_name }}" --json body --jq .body > "$RUNNER_TEMP/release-notes.md"
+          gh release view "$RELEASE_TAG" --json body --jq .body > "$RUNNER_TEMP/release-notes.md"
           ARGS=(
-            --ipa "dist/seed-seeker-${{ github.ref_name }}-ios-arm64.ipa"
-            --download-url "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/seed-seeker-${{ github.ref_name }}-ios-arm64.ipa"
-            --tag "${{ github.ref_name }}"
+            --ipa "dist/seed-seeker-${RELEASE_TAG}-ios-arm64.ipa"
+            --download-url "https://github.com/${GITHUB_REPO}/releases/download/${RELEASE_TAG}/seed-seeker-${RELEASE_TAG}-ios-arm64.ipa"
+            --tag "$RELEASE_TAG"
             --notes-file "$RUNNER_TEMP/release-notes.md"
             --output dist-altstore/altstore.json
           )
@@ -649,7 +686,7 @@ jobs:
             ARGS+=(--existing "$RUNNER_TEMP/existing-altstore.json")
           fi
           python3 scripts/generate-altstore-source.py "${ARGS[@]}"
-          gh release upload "${{ github.ref_name }}" dist-altstore/altstore.json --clobber
+          gh release upload "$RELEASE_TAG" dist-altstore/altstore.json --clobber
 
       - name: Upload AltStore source artifact
         uses: actions/upload-artifact@v4

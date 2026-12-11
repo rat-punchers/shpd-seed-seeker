@@ -48,17 +48,11 @@ def _is_main_plist(name: str) -> bool:
 
 def _is_ext_plist(name: str) -> bool:
     p = Path(name).parts
-    return (
-        len(p) == 5 and p[0] == "Payload" and p[1].endswith(".app")
-        and p[2] == "PlugIns" and p[3].endswith(".appex") and p[4] == "Info.plist"
-    )
+    return len(p) == 5 and p[0] == "Payload" and p[1].endswith(".app") and p[2] == "PlugIns" and p[3].endswith(".appex") and p[4] == "Info.plist"
 
 
 def _usage_descriptions(plist: dict[str, Any]) -> dict[str, str]:
-    return {
-        k: str(v) for k, v in plist.items()
-        if k.startswith("NS") and k.endswith("UsageDescription")
-    }
+    return {k: str(v) for k, v in plist.items() if k.startswith("NS") and k.endswith("UsageDescription")}
 
 
 def inspect_ipa(ipa_path: Path) -> IpaMetadata:
@@ -103,21 +97,33 @@ def _require_non_empty_str(obj: dict[str, Any], key: str, ctx: str) -> None:
         raise ValueError(f"{ctx} missing required string field: {key}")
 
 
+def _validate_screenshot(item: Any, field: str) -> None:
+    if isinstance(item, str):
+        _require_https(item, field)
+        return
+    if not isinstance(item, dict):
+        raise ValueError(f"{field} must be an https:// URL or screenshot object")
+    _require_https(item.get("imageURL"), f"{field}.imageURL")
+    for dim in ("width", "height"):
+        val = item.get(dim)
+        if val is not None and (isinstance(val, bool) or not isinstance(val, int) or val <= 0):
+            raise ValueError(f"{field}.{dim} must be a positive integer")
+
+
 def _validate_screenshots(screenshots: Any) -> None:
     if screenshots is None:
         return
     if isinstance(screenshots, list):
-        for i, item in enumerate(screenshots):
-            _require_https(item, f"screenshots[{i}]")
-        return
-    if isinstance(screenshots, dict):
-        for device, items in screenshots.items():
-            if not isinstance(items, list):
-                raise ValueError(f"screenshots.{device} must be a list")
-            for i, item in enumerate(items):
-                _require_https(item, f"screenshots.{device}[{i}]")
-        return
-    raise ValueError("screenshots must be a list or device dictionary")
+        groups = [("screenshots", screenshots)]
+    elif isinstance(screenshots, dict):
+        groups = [(f"screenshots.{device}", items) for device, items in screenshots.items()]
+    else:
+        raise ValueError("screenshots must be a list or device dictionary")
+    for prefix, items in groups:
+        if not isinstance(items, list):
+            raise ValueError(f"{prefix} must be a list")
+        for i, item in enumerate(items):
+            _validate_screenshot(item, f"{prefix}[{i}]")
 
 
 def _prior_versions(existing: dict[str, Any] | None, bundle_id: str) -> list[dict[str, Any]]:
@@ -179,18 +185,12 @@ def build_source(
         prev_ver, prev_build = prev.get("version"), prev.get("buildVersion")
         if prev_ver == ipa_meta.version and prev_build == ipa_meta.build_version:
             if prev.get("downloadURL") and prev.get("downloadURL") != download_url:
-                raise ValueError(
-                    f"Duplicate version {ipa_meta.version} ({ipa_meta.build_version}) "
-                    "points to a different downloadURL; bump CURRENT_PROJECT_VERSION"
-                )
+                raise ValueError(f"Duplicate version {ipa_meta.version} ({ipa_meta.build_version}) points to a different downloadURL; bump CURRENT_PROJECT_VERSION")
             continue
         if prev_ver == ipa_meta.version and new_build_int is not None:
             prev_build_int = _parse_int(prev_build)
             if prev_build_int is not None and new_build_int < prev_build_int:
-                raise ValueError(
-                    f"buildVersion {ipa_meta.build_version} regressed below {prev_build} "
-                    f"for version {ipa_meta.version}"
-                )
+                raise ValueError(f"buildVersion {ipa_meta.build_version} regressed below {prev_build} for version {ipa_meta.version}")
         kept_prior.append(prev)
 
     app["versions"] = [new_version, *kept_prior]
@@ -200,6 +200,7 @@ def build_source(
 
 def validate_source(source: dict[str, Any], ipa_meta: IpaMetadata) -> None:
     _require_non_empty_str(source, "name", "Source")
+    _require_non_empty_str(source, "identifier", "Source")
     if "marketplaceID" in source:
         raise ValueError("PAL-only marketplaceID is not allowed in AltStore Classic sources")
     for field in ("iconURL", "headerURL", "website"):
@@ -274,13 +275,7 @@ def main(argv: list[str] | None = None) -> int:
         notes = f"Seed Seeker {args.tag}" if args.tag else "Seed Seeker iOS release"
 
     source = build_source(
-        template=template,
-        ipa_meta=inspect_ipa(args.ipa),
-        download_url=args.download_url,
-        release_date=args.date,
-        release_notes=notes,
-        existing=existing,
-        expected_tag=args.tag,
+        template, inspect_ipa(args.ipa), args.download_url, args.date, notes, existing, args.tag
     )
     rendered = json.dumps(source, indent=2, ensure_ascii=False) + "\n"
     if not args.validate_only:

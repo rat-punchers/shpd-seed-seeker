@@ -80,7 +80,7 @@ developer profile, and enabling Developer Mode in iOS Settings.
 Adding the source gives you one-tap installation and automatic update notices
 whenever a new release is tagged:
 
-- **One-tap AltStore link:** [Add Seed Seeker to AltStore](https://altstore.io/source/https://seedseeker.nerdcoder.xyz/altstore.json)
+- **One-tap AltStore link:** [Add Seed Seeker to AltStore](https://altstore.io/source/seedseeker.nerdcoder.xyz/altstore.json)
 - **Primary source URL:** `https://seedseeker.nerdcoder.xyz/altstore.json`
 - **Fallback source URL (GitHub Releases):** `https://github.com/rat-punchers/shpd-seed-seeker/releases/latest/download/altstore.json`
 - **Direct URL schemes:**

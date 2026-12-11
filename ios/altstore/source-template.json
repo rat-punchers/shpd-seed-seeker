@@ -1,5 +1,6 @@
 {
   "name": "Seed Seeker",
+  "identifier": "dev.seedseeker.altstore",
   "subtitle": "Fast Shattered Pixel Dungeon seed finder & scout",
   "description": "An extremely fast seed finder and scout for Shattered Pixel Dungeon, powered by a native Rust engine. Open source (GPL-3.0-or-later).",
   "iconURL": "https://seedseeker.nerdcoder.xyz/altstore/icon.png",
