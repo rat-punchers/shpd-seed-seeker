@@ -16,7 +16,7 @@ struct AboutView: View {
                             .resizable().scaledToFit().frame(width: 68, height: 68)
                             .clipShape(.rect(cornerRadius: 18))
                             .accessibilityHidden(true)
-                        Link("Seed Seeker", destination: URL(string: "https://github.com/akhial/shpd-seed-seeker")!)
+                        Link("Seed Seeker", destination: URL(string: "https://github.com/rat-punchers/shpd-seed-seeker")!)
                             .font(.title2.weight(.semibold)).foregroundStyle(.primary)
                     }
                     .padding(.vertical, 6)

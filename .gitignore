@@ -40,6 +40,7 @@
 # Claude
 .claude
 .agents
+/.local/
 
 # PGO raw counter dumps (the merged .profdata is checked in).
 pgo/*.profraw
