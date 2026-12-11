@@ -45,7 +45,6 @@ struct AnalyzeWorkspace: View {
                 emptyState
             }
         }
-        .clipped()
         .background(AppTheme.background)
         .toolbarVisibility(headerHidden ? .hidden : .visible, for: .navigationBar)
         .navigationTitle(model.active?.title ?? "Analyze")

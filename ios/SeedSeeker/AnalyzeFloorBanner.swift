@@ -150,9 +150,11 @@ struct AnalyzeFloorBanner: View {
             }
         }
         .modifier(AnalyzeBannerSurface(regionColor: regionColor))
-        // Opaque backdrop hides scrolling floor content behind the pinned rounded corners.
-        .padding(.vertical, 4)
-        .background(AppTheme.background)
+        // The banner's own surface is opaque, so pinned, it covers the content
+        // scrolling under it; the transparent gap above it shows that content
+        // between the floor rail and the banner.
+        .padding(.top, 8)
+        .padding(.bottom, 4)
     }
 
     private func heldTrinketChip(_ ref: SeedReportDocument.ItemRef) -> some View {
