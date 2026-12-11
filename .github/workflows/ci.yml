@@ -216,6 +216,14 @@ jobs:
       - name: Package and validate IPA
         run: bash scripts/package-ios-ipa.sh
 
+      - name: Validate AltStore source metadata
+        run: |
+          python3 -m unittest scripts/test-generate-altstore-source.py
+          python3 scripts/generate-altstore-source.py \
+            --ipa dist/ios/SeedSeeker.ipa \
+            --download-url "https://github.com/${{ github.repository }}/releases/download/v0.0.0/seed-seeker-v0.0.0-ios-arm64.ipa" \
+            --validate-only
+
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:

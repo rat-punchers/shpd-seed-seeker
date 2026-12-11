@@ -64,7 +64,7 @@ jobs:
 
   web-deploy:
     name: Deploy web
-    needs: web
+    needs: [web, release]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -86,6 +86,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: seed-seeker-web-dist
+          path: web-v2/dist
+
+      - name: Download AltStore source
+        uses: actions/download-artifact@v4
+        with:
+          name: altstore-source
           path: web-v2/dist
 
       - name: Deploy to Cloudflare Workers
@@ -427,8 +433,8 @@ jobs:
           cp "seed-seeker-${{ github.ref_name }}-macos-arm64.dmg" "$RUNNER_TEMP/appcast/"
           macos/SeedSeeker/.build/artifacts/sparkle/Sparkle/bin/generate_appcast \
             --ed-key-file "$KEY_FILE" \
-            --download-url-prefix "https://github.com/akhial/shpd-seed-seeker/releases/download/${{ github.ref_name }}/" \
-            --link "https://github.com/akhial/shpd-seed-seeker/releases" \
+            --download-url-prefix "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/" \
+            --link "https://github.com/${{ github.repository }}/releases" \
             -o appcast.xml "$RUNNER_TEMP/appcast"
           rm "$KEY_FILE"
 
@@ -599,6 +605,8 @@ jobs:
       contents: write
 
     steps:
+      - uses: actions/checkout@v6
+
       - name: Download artifacts
         uses: actions/download-artifact@v4
         with:
@@ -606,6 +614,13 @@ jobs:
           pattern: '!seed-seeker-web-dist'
           path: dist
           merge-multiple: true
+
+      # Fetch prior AltStore history before creating the new release so the
+      # GitHub Releases /latest/download fallback still points to the previous tag.
+      - name: Fetch prior AltStore source
+        env:
+          ALTSTORE_FALLBACK_URL: https://github.com/${{ github.repository }}/releases/latest/download/altstore.json
+        run: bash scripts/stage-altstore-source.sh --allow-missing "$RUNNER_TEMP/existing-altstore.json"
 
       - name: Generate checksums
         working-directory: dist
@@ -617,3 +632,28 @@ jobs:
           files: dist/*
           generate_release_notes: true
           fail_on_unmatched_files: true
+
+      - name: Generate and publish AltStore source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "${{ github.ref_name }}" --json body --jq .body > "$RUNNER_TEMP/release-notes.md"
+          ARGS=(
+            --ipa "dist/seed-seeker-${{ github.ref_name }}-ios-arm64.ipa"
+            --download-url "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/seed-seeker-${{ github.ref_name }}-ios-arm64.ipa"
+            --tag "${{ github.ref_name }}"
+            --notes-file "$RUNNER_TEMP/release-notes.md"
+            --output dist-altstore/altstore.json
+          )
+          if [ -f "$RUNNER_TEMP/existing-altstore.json" ]; then
+            ARGS+=(--existing "$RUNNER_TEMP/existing-altstore.json")
+          fi
+          python3 scripts/generate-altstore-source.py "${ARGS[@]}"
+          gh release upload "${{ github.ref_name }}" dist-altstore/altstore.json --clobber
+
+      - name: Upload AltStore source artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: altstore-source
+          path: dist-altstore/altstore.json
+          if-no-files-found: error

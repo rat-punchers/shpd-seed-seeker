@@ -1,0 +1,35 @@
+{
+  "name": "Seed Seeker",
+  "subtitle": "Fast Shattered Pixel Dungeon seed finder & scout",
+  "description": "An extremely fast seed finder and scout for Shattered Pixel Dungeon, powered by a native Rust engine. Open source (GPL-3.0-or-later).",
+  "iconURL": "https://seedseeker.nerdcoder.xyz/altstore/icon.png",
+  "website": "https://seedseeker.nerdcoder.xyz/",
+  "tintColor": "#2E6AC8",
+  "featuredApps": [
+    "dev.seedseeker.ios"
+  ],
+  "apps": [
+    {
+      "name": "Seed Seeker",
+      "bundleIdentifier": "dev.seedseeker.ios",
+      "developerName": "Rat Punchers",
+      "subtitle": "Fast Shattered Pixel Dungeon seed finder",
+      "localizedDescription": "Find and scout Shattered Pixel Dungeon seeds at native Rust speed.\n\n- Rich search queries across weapons, armor, wands, rings, artifacts, and trinkets\n- Full seed scout with item identities, quest rewards, alchemy pots, and daily run support\n- Interactive floor and Imp Vault maps with secret reveal and item inspection\n- Seed OCR from hero-stats screenshots via Photo Library, Files, Paste, Shortcuts, or Share Sheet\n- Open source under GPL-3.0-or-later",
+      "iconURL": "https://seedseeker.nerdcoder.xyz/altstore/icon.png",
+      "tintColor": "#2E6AC8",
+      "category": "utilities",
+      "screenshots": [
+        "https://seedseeker.nerdcoder.xyz/altstore/screenshots/01-requirement-board.png",
+        "https://seedseeker.nerdcoder.xyz/altstore/screenshots/04-search-results.png",
+        "https://seedseeker.nerdcoder.xyz/altstore/screenshots/05-scout-and-trinkets.png",
+        "https://seedseeker.nerdcoder.xyz/altstore/screenshots/07-interactive-map.png"
+      ],
+      "versions": [],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    }
+  ],
+  "news": []
+}
