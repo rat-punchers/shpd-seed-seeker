@@ -20,26 +20,31 @@ public struct LevelMapRequest: Hashable, Sendable {
     public let depth: Int
     public let branch: Int
     public let challenges: Int
+    public let lorePages: Bool
     public let selectedTrinket: String?
 
-    public init(seed: String, depth: Int, branch: Int = 0, challenges: Int, selectedTrinket: String?) {
+    public init(seed: String, depth: Int, branch: Int = 0, challenges: Int,
+                lorePages: Bool = false, selectedTrinket: String?) {
         self.seed = seed; self.depth = depth; self.branch = branch
-        self.challenges = challenges; self.selectedTrinket = selectedTrinket
+        self.challenges = challenges; self.lorePages = lorePages; self.selectedTrinket = selectedTrinket
     }
 
     /// Trinket changes refresh a scene without navigating away from its map.
     public func hasSameLocation(as other: Self) -> Bool {
-        seed == other.seed && depth == other.depth && branch == other.branch && challenges == other.challenges
+        seed == other.seed && depth == other.depth && branch == other.branch
+            && challenges == other.challenges && lorePages == other.lorePages
     }
 
     public func encoded() throws -> Data {
         guard (0...SearchLimits.challengeMask).contains(challenges) else { throw SeedFinderEngineError.invalidArgument }
         let names = EngineInfo.shared.challengeNames.filter { $0.key & challenges != 0 }.map(\.value).sorted()
-        return try JSONSerialization.data(withJSONObject: [
+        var object: [String: Any] = [
             "seed": seed, "depth": depth, "branch": branch,
             "challenges": names,
             "trinket": selectedTrinket ?? "none",
-        ], options: [.sortedKeys])
+        ]
+        if lorePages { object["lorePages"] = true }
+        return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     }
 }
 

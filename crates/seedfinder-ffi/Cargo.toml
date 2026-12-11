@@ -16,6 +16,7 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 # roughly a third of the throughput on Windows.
 mimalloc = "0.1.52"
 shpd-seedfinder-core = { path = "../seedfinder-core", features = ["json-query"] }
+shpd-seedfinder-seed-ocr = { path = "../seedfinder-seed-ocr" }
 shpd-seedfinder-session = { path = "../seedfinder-session" }
 
 [dev-dependencies]

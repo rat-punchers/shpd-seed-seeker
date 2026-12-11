@@ -392,6 +392,77 @@ pub extern "C" fn seedfinder_level_map(
     .unwrap_or(INTERNAL)
 }
 
+/// Returns a UTF-8 Analyze seed report for the JSON request in
+/// `docs/seed-report-format.md`. Free the response with `seedfinder_buffer_free`.
+#[unsafe(no_mangle)]
+pub extern "C" fn seedfinder_seed_report(
+    request: *const u8,
+    request_len: usize,
+    out_packet: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
+    clear_outputs(out_packet, out_len);
+    catch_unwind(AssertUnwindSafe(|| {
+        if out_packet.is_null() || out_len.is_null() {
+            return INVALID;
+        }
+        let Some(bytes) = request_slice(request, request_len) else {
+            return INVALID;
+        };
+        match shpd_seedfinder_session::production_seed_report_document(bytes) {
+            Ok(document) => return_packet(document.into_bytes(), out_packet, out_len),
+            Err(shpd_seedfinder_session::SeedReportCallError::Request(_)) => INVALID,
+            Err(_) => INTERNAL,
+        }
+    }))
+    .unwrap_or(INTERNAL)
+}
+
+/// Recognize seed codes in an RGBA8 screenshot. Free with `seedfinder_buffer_free`.
+#[unsafe(no_mangle)]
+pub extern "C" fn seedfinder_recognize_seeds(
+    rgba: *const u8,
+    rgba_len: usize,
+    width: usize,
+    height: usize,
+    out_packet: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
+    clear_outputs(out_packet, out_len);
+    catch_unwind(AssertUnwindSafe(|| {
+        if out_packet.is_null() || out_len.is_null() || width == 0 || height == 0 {
+            return INVALID;
+        }
+        let Some(expected) = width
+            .checked_mul(height)
+            .and_then(|pixels| pixels.checked_mul(4))
+        else {
+            return INVALID;
+        };
+        if rgba_len != expected {
+            return INVALID;
+        }
+        let Some(bytes) = request_slice(rgba, rgba_len) else {
+            return INVALID;
+        };
+        let Ok(width_u32) = u32::try_from(width) else {
+            return INVALID;
+        };
+        let Ok(height_u32) = u32::try_from(height) else {
+            return INVALID;
+        };
+        let image = shpd_seedfinder_seed_ocr::RgbaImage {
+            width: width_u32,
+            height: height_u32,
+            data: bytes.to_vec(),
+        };
+        let scaled = shpd_seedfinder_seed_ocr::downscale_if_needed(&image);
+        let json = shpd_seedfinder_seed_ocr::recognize_seeds_json(&scaled);
+        return_packet(json.into_bytes(), out_packet, out_len)
+    }))
+    .unwrap_or(INTERNAL)
+}
+
 /// Returns an embedded PNG by its UTF-8 map asset ID. Unknown IDs are invalid.
 /// Free the response with `seedfinder_buffer_free`.
 #[unsafe(no_mangle)]
@@ -878,6 +949,77 @@ mod tests {
         );
         assert!(pointer.is_null());
         assert_eq!(len, 0);
+    }
+
+    #[test]
+    fn seed_report_bridge_returns_shared_json_and_rejects_bad_requests() {
+        let request = br#"{"seed":"AAA-AAA-AAA"}"#;
+        let mut pointer = ptr::null_mut();
+        let mut len = 0;
+        assert_eq!(
+            seedfinder_seed_report(
+                request.as_ptr(),
+                request.len(),
+                &raw mut pointer,
+                &raw mut len
+            ),
+            OK
+        );
+        let document = unsafe { take_packet(pointer, len) };
+        assert_eq!(
+            document,
+            shpd_seedfinder_session::production_seed_report_document(request)
+                .unwrap()
+                .into_bytes()
+        );
+        let parsed: serde_json::Value = serde_json::from_slice(&document).unwrap();
+        assert_eq!(parsed["format"], "seed-seeker-seed-report");
+        assert_eq!(parsed["seed"]["code"], "AAA-AAA-AAA");
+        for bad in [br#"{"seed":"not-a-seed"}"#.as_slice(), b"", &[0xff]] {
+            assert_eq!(
+                seedfinder_seed_report(bad.as_ptr(), bad.len(), &raw mut pointer, &raw mut len),
+                INVALID
+            );
+            assert!(pointer.is_null());
+            assert_eq!(len, 0);
+        }
+        assert_eq!(
+            seedfinder_seed_report(ptr::null(), 0, &raw mut pointer, &raw mut len),
+            INVALID
+        );
+        assert_eq!(
+            seedfinder_seed_report(
+                request.as_ptr(),
+                request.len(),
+                ptr::null_mut(),
+                &raw mut len
+            ),
+            INVALID
+        );
+    }
+
+    #[test]
+    fn recognize_seeds_rejects_bad_geometry_and_returns_json_array() {
+        let mut pointer = ptr::null_mut();
+        let mut len = 0;
+        assert_eq!(
+            seedfinder_recognize_seeds(ptr::null(), 0, 0, 0, &raw mut pointer, &raw mut len),
+            INVALID
+        );
+        let rgba = [0_u8; 4];
+        assert_eq!(
+            seedfinder_recognize_seeds(
+                rgba.as_ptr(),
+                rgba.len(),
+                1,
+                1,
+                &raw mut pointer,
+                &raw mut len
+            ),
+            OK
+        );
+        let document = unsafe { take_packet(pointer, len) };
+        assert_eq!(document, b"[]");
     }
 
     #[test]

@@ -50,6 +50,7 @@ final class AppModel {
     let controller: SearchController
     let backgroundSearch: BackgroundSearch
     let scout = ScoutModel()
+    let analyze: AnalyzeModel
     var tab: AppTab = .finder
     var showResults = false
     var sheet: AppSheet?
@@ -62,12 +63,24 @@ final class AppModel {
     private var searchCopiedReset: Task<Void, Never>?
     var exportDocument: ResultsDocument?
     var showingImporter = false
+    static let scoutUsesAnalyzeBetaKey = "scoutUsesAnalyzeBeta"
+
+    /// Classic Scout still opens Analyze for a screenshot handoff until the
+    /// scan sheet is gone and no Analyze sessions remain.
+    var forceScoutAnalyze = false
     private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    var usesScoutAnalyzeBeta: Bool {
+        (defaults.object(forKey: Self.scoutUsesAnalyzeBetaKey) as? Bool) ?? true
+    }
+
+    init(defaults: UserDefaults = .standard, checkpointURL: URL? = nil) {
         self.defaults = defaults
-        let support = URL.applicationSupportDirectory.appendingPathComponent("SeedSeeker", isDirectory: true)
-        controller = SearchController(checkpointURL: support.appendingPathComponent("search.json"))
+        analyze = AnalyzeModel(defaults: defaults, restoreSaved: true)
+        let checkpoint = checkpointURL ?? URL.applicationSupportDirectory
+            .appendingPathComponent("SeedSeeker", isDirectory: true)
+            .appendingPathComponent("search.json")
+        controller = SearchController(checkpointURL: checkpoint)
         backgroundSearch = BackgroundSearch(controller: controller)
         if let saved = defaults.string(forKey: "savedQuery") {
             query = QueryPersistence.decode(saved).loadedForBoard()
@@ -100,8 +113,25 @@ final class AppModel {
         let result = controller.results.first { $0.seed == seed }
         let request = result == nil ? self.request : (try? controller.exportQuery?.searchRequest()) ?? self.request
         controller.selectedSeed = seed
-        scout.scout(seed: seed, query: request, result: result, challenges: query.challenges)
         tab = .scout
+        if usesScoutAnalyzeBeta {
+            let challenges = request?.challenges ?? query.challenges
+            let challengeNames = EngineInfo.shared.challengeNames
+                .filter { challenges & $0.key != 0 }
+                .map(\.value)
+                .sorted()
+            let queryJSON = request.flatMap { try? QueryDocument.encode($0) }
+            let trinket = result.map { $0.selectedTrinket ?? "none" }
+            analyze.openResult(
+                seed: seed,
+                challenges: challengeNames,
+                trinket: trinket,
+                queryJSON: queryJSON
+            )
+            return
+        }
+        forceScoutAnalyze = false
+        scout.scout(seed: seed, query: request, result: result, challenges: query.challenges)
     }
 
     func share() {
@@ -130,8 +160,67 @@ final class AppModel {
         }
     }
 
+    /// `allowPasteboard` is only for Share Extension handoff via
+    /// `seedseeker://analyze-screenshot`; cold start must not steal unrelated clips.
+    func consumePendingScreenshot(allowPasteboard: Bool = false) {
+        if let pendingSeed = ScreenshotInbox.takePendingSeed() {
+            openAnalyzeSeed(pendingSeed)
+            return
+        }
+        if let pending = ScreenshotInbox.takePendingScreenshot() {
+            openScreenshot(pending.image, autoAnalyzeSingle: pending.autoAnalyzeSingle)
+            return
+        }
+        if allowPasteboard, let image = UIPasteboard.general.image {
+            openScreenshot(image, autoAnalyzeSingle: true)
+        }
+    }
+
+    func endScoutAnalyzeHandoffIfIdle() {
+        guard forceScoutAnalyze else { return }
+        if analyze.screenshotScan == nil && analyze.sessions.isEmpty {
+            forceScoutAnalyze = false
+        }
+    }
+
+    func openScreenshot(_ image: UIImage, autoAnalyzeSingle: Bool = false) {
+        tab = .scout
+        if !usesScoutAnalyzeBeta {
+            forceScoutAnalyze = true
+        }
+        analyze.beginScreenshot(image, autoAnalyzeSingle: autoAnalyzeSingle)
+    }
+
+    func openAnalyzeSeed(_ seed: String) {
+        tab = .scout
+        if !usesScoutAnalyzeBeta {
+            forceScoutAnalyze = true
+        }
+        analyze.open(seeds: [seed])
+    }
+
     func open(_ url: URL) {
-        if url.isFileURL { importFile(url); return }
+        if url.isFileURL {
+            if isImageURL(url) {
+                openImageFile(url)
+                return
+            }
+            importFile(url)
+            return
+        }
+        if url.scheme?.lowercased() == DeepLink.scheme,
+           url.host?.lowercased() == "analyze-screenshot" {
+            consumePendingScreenshot(allowPasteboard: true)
+            return
+        }
+        if let seedLink = AnalyzeSeedLink.parse(url) {
+            tab = .scout
+            if !usesScoutAnalyzeBeta {
+                forceScoutAnalyze = true
+            }
+            analyze.openLink(seedLink)
+            return
+        }
         guard url.scheme?.lowercased() == DeepLink.scheme || url.fragment?.hasPrefix("q=") == true
                 || URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(where: { $0.name == "q" }) == true
         else { return }
@@ -225,13 +314,39 @@ final class AppModel {
     func showError(_ message: String, title: String = "Results transfer") {
         alertTitle = title; alertMessage = message
     }
+
+    private func isImageURL(_ url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        return ["png", "jpg", "jpeg", "heic", "webp"].contains(ext)
+    }
+
+    private func openImageFile(_ url: URL) {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url), let image = UIImage(data: data) else {
+            tab = .scout
+            if !usesScoutAnalyzeBeta {
+                forceScoutAnalyze = true
+            }
+            analyze.showScreenshotLoadError()
+            return
+        }
+        openScreenshot(image)
+    }
 }
 
 struct SeedSeekerRootView: View {
     @Bindable var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(AppModel.scoutUsesAnalyzeBetaKey) private var scoutUsesAnalyzeBeta = true
     @State private var pastedResults: String?
     @Namespace private var sheetZoom
+
+    private var showScoutAnalyze: Bool { scoutUsesAnalyzeBeta || model.forceScoutAnalyze }
+    private var scoutTabTitle: String { showScoutAnalyze ? "Analyze" : "Scout" }
+    private var analyzeHandoffIdle: Bool {
+        model.analyze.screenshotScan == nil && model.analyze.sessions.isEmpty
+    }
 
     var body: some View {
         TabView(selection: $model.tab) {
@@ -242,28 +357,46 @@ struct SeedSeekerRootView: View {
                         .navigationBarTitleDisplayMode(.inline)
                 }
             }
-            Tab("Scout", systemImage: "mappin.and.ellipse", value: AppTab.scout) {
+            Tab(scoutTabTitle, systemImage: "mappin.and.ellipse", value: AppTab.scout) {
                 NavigationStack {
-                    ScoutView(model: model.scout, query: model.query,
-                              results: model.controller.results, onSelectResult: model.scoutResult)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("Settings", systemImage: "gearshape") { model.sheet = .settings }
-                            }
-                            .matchedTransitionSource(id: "settings-scout", in: sheetZoom)
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("About and licenses", systemImage: "info.circle") { model.sheet = .about }
-                            }
-                            .matchedTransitionSource(id: "about-scout", in: sheetZoom)
+                    Group {
+                        if showScoutAnalyze {
+                            AnalyzeWorkspace(
+                                model: model.analyze,
+                                results: model.controller.results,
+                                onSelectResult: model.scoutResult
+                            )
+                        } else {
+                            ScoutView(model: model.scout, query: model.query,
+                                      results: model.controller.results, onSelectResult: model.scoutResult)
                         }
+                    }
+                    .navigationTitle(scoutTabTitle)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Settings", systemImage: "gearshape") { model.sheet = .settings }
+                        }
+                        .matchedTransitionSource(id: "settings-scout", in: sheetZoom)
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("About and licenses", systemImage: "info.circle") { model.sheet = .about }
+                        }
+                        .matchedTransitionSource(id: "about-scout", in: sheetZoom)
+                    }
                 }
             }
         }
+        .onChange(of: scoutUsesAnalyzeBeta) { _, _ in
+            model.forceScoutAnalyze = false
+        }
+        .onChange(of: analyzeHandoffIdle) { _, idle in
+            if idle { model.endScoutAnalyzeHandoffIfIdle() }
+        }
         // A search keeps running while its seeds are scouted. Its status rides
         // above the tab bar there and folds inline when the bar minimizes.
-        .tabViewBottomAccessory(isEnabled: model.controller.isRunning && model.tab == .scout) {
-            SearchStatusAccessory(model: model)
-        }
+        // tabViewBottomAccessory(isEnabled:) needs iOS 26.1; 26.0 keeps the bar.
+        .modifier(ScoutSearchAccessory(enabled: model.controller.isRunning && model.tab == .scout,
+                                       model: model))
         // The Finder's action floats above the bar, so only the Scout's long
         // floor list lets the bar shrink away.
         .tabBarMinimizeBehavior(model.tab == .scout ? .onScrollDown : .never)
@@ -305,10 +438,19 @@ struct SeedSeekerRootView: View {
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
             if let url = activity.webpageURL { model.open(url) }
         }
-        .task { model.backgroundSearch.didBecomeActive() }
+        .onReceive(NotificationCenter.default.publisher(for: .seedSeekerPendingScreenshot)) { _ in
+            model.consumePendingScreenshot()
+        }
+        .task {
+            model.backgroundSearch.didBecomeActive()
+            model.consumePendingScreenshot()
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.backgroundSearch.didEnterBackground() }
-            if phase == .active { model.backgroundSearch.didBecomeActive() }
+            if phase == .active {
+                model.backgroundSearch.didBecomeActive()
+                model.consumePendingScreenshot()
+            }
         }
     }
 
@@ -317,10 +459,31 @@ struct SeedSeekerRootView: View {
     private func zoomSource(_ sheet: AppSheet) -> String {
         switch sheet {
         case .settings: "settings-\(model.tab)"
-        case .about: model.tab == .scout ? "about-scout" : "more-finder"
+        case .about:
+            switch model.tab {
+            case .scout: "about-scout"
+            case .finder: "more-finder"
+            }
         case .clipboardImport: "more-finder"
         case .searchSettings: "search-settings"
         case .presets: "presets"
+        }
+    }
+}
+
+/// Attaches the Scout search accessory when the OS supports the enabled flag.
+private struct ScoutSearchAccessory: ViewModifier {
+    let enabled: Bool
+    let model: AppModel
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: enabled) {
+                SearchStatusAccessory(model: model)
+            }
+        } else {
+            content
         }
     }
 }

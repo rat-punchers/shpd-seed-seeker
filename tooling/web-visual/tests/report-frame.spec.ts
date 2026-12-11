@@ -59,7 +59,7 @@ test('the report frames the seed like the game and opening an item keeps the scr
   ).toContainText('permanently increasing your strength by one point')
   await expect(detail).toContainText('Unidentified appearance: Crimson')
   const scroll = page.getByRole('button', {
-    name: 'Scroll of upgrade (kaunan)',
+    name: 'Scroll of upgrade (KAUNAN)',
     exact: true,
   })
   await scroll.press('Enter')

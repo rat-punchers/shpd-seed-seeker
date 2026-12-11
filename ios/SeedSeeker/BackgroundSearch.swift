@@ -105,14 +105,22 @@ final class BackgroundSearch {
         #endif
     }
 
-    // The iOS 27 SDK requires submission away from the main thread; its async
-    // API also reports errors that the previous synchronous API could miss.
+    // Submission must leave the main thread. iOS 27's async API reports
+    // every rejection; earlier releases still use the throwing sync submit.
     @concurrent
     private static func submit(identifier: String, title: String, subtitle: String) async -> Bool {
         let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: title, subtitle: subtitle)
         request.strategy = .fail
+        if #available(iOS 27.0, *) {
+            do {
+                try await BGTaskScheduler.shared.submitTaskRequest(request)
+                return true
+            } catch {
+                return false
+            }
+        }
         do {
-            try await BGTaskScheduler.shared.submitTaskRequest(request)
+            try BGTaskScheduler.shared.submit(request)
             return true
         } catch {
             return false

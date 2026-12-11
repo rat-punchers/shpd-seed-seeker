@@ -1126,6 +1126,7 @@ dependencies = [
  "mimalloc",
  "serde_json",
  "shpd-seedfinder-core",
+ "shpd-seedfinder-seed-ocr",
  "shpd-seedfinder-session",
 ]
 
@@ -1152,6 +1153,14 @@ dependencies = [
  "serde_json",
  "shpd-seedfinder-core",
  "shpd-seedfinder-session",
+]
+
+[[package]]
+name = "shpd-seedfinder-seed-ocr"
+version = "0.23.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

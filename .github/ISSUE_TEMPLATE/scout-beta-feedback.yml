@@ -1,0 +1,50 @@
+name: Scout beta feedback
+description: Report a problem or suggestion for the iOS Scout Analyze beta
+title: "Scout beta: "
+labels: ["ios", "scout-beta"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying the Scout Analyze beta. Classic Scout is still available in App settings.
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Which Scout UI were you using?
+      options:
+        - Scout beta (Analyze)
+        - Classic Scout
+        - Both / switched between them
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      placeholder: iPhone 16 Pro, iPad Air, …
+    validations:
+      required: true
+  - type: input
+    id: ios-version
+    attributes:
+      label: iOS / iPadOS version
+      placeholder: "26.0"
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: App version (About screen, or the IPA tag)
+      placeholder: "0.23.0"
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Steps, expected result, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: keep-or-drop
+    attributes:
+      label: What should we keep or change?
+      description: Anything about the beta UI that works well, or that Classic Scout still does better.
