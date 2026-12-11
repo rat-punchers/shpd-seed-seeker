@@ -197,8 +197,11 @@ struct AnalyzeTrinketBand: View {
 private extension View {
     /// Lets a horizontal strip scroll out to the card's edges instead of being
     /// cut off at its inner padding, while its first item still lines up.
+    /// The scroll view itself does not clip, so the glass chips keep their
+    /// full height; the card's rounded shape clips them at its edges.
     func edgeToEdgeInCard() -> some View {
         contentMargins(.horizontal, AnalyzeTrinketBand.cardPadding, for: .scrollContent)
+            .scrollClipDisabled()
             .padding(.horizontal, -AnalyzeTrinketBand.cardPadding)
     }
 }

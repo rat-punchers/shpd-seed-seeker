@@ -180,10 +180,6 @@ struct SeedReportView: View {
                                 }
                             }
                         }
-                        if !report.notes.isEmpty {
-                            notesCard(report.notes)
-                                .padding(.top, 6)
-                        }
                     }
                     .frame(maxWidth: maxColumnWidth, alignment: .leading)
                     .padding(.horizontal, 16)
@@ -252,18 +248,6 @@ struct SeedReportView: View {
             onSelect: { session.selectTrinket($0, onComplete: onPersist) },
             onInspect: { detailTarget = $0 }
         )
-    }
-
-    private func notesCard(_ notes: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Notes").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            ForEach(notes, id: \.self) { note in
-                Text("• \(note)").font(.caption2).foregroundStyle(.secondary)
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private var reportMapFloors: [Int] {
