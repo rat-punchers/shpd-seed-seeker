@@ -5,7 +5,7 @@
 <h1 align="center">Seed Seeker</h1>
 
 <p align="center">
-  <a href="https://github.com/akhial/shpd-seed-seeker/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/akhial/shpd-seed-seeker/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/rat-punchers/shpd-seed-seeker/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/rat-punchers/shpd-seed-seeker/actions/workflows/ci.yml/badge.svg"></a>
   <a href="COPYING"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg"></a>
 </p>
 
@@ -27,7 +27,7 @@ written in Rust — with native apps for Android, iOS, Linux, macOS, and Windows
 - 🔗 **Share links**: short links to share your search
 - 📅 **Daily scouting**: scout today’s UTC daily run, or choose a past or future date
 - 🗺️ **Interactive maps**: explore fullscreen floors and the Imp Vault, reveal secrets, and find the Rat King
-- 📱 **Native apps** Material 3, GTK 4 and libadwaita, SwiftUI, WinUI 3
+- 📱 **Native apps**: Material 3, GTK 4 and libadwaita, SwiftUI, WinUI 3
 
 https://github.com/user-attachments/assets/b5baa6be-b305-4d9b-bbdb-bfd1009c187e
 
@@ -51,9 +51,7 @@ Run searches directly at
 
 ### Download a release
 
-Binaries are published on the [GitHub Releases page](https://github.com/akhial/shpd-seed-seeker/releases).
-
-**iPhone and iPad:** [install the IPA with SideStore or AltStore Classic](ios/README.md#installation).
+Binaries are published on the [GitHub Releases page](https://github.com/rat-punchers/shpd-seed-seeker/releases).
 
 | Asset | Platforms |
 | --- | --- |
@@ -91,32 +89,13 @@ Searches and benchmarks start at `AAA-AAA-AAA` by default. Add `--random-start` 
 seed-seeker --items requirements.json --random-start
 ```
 
-Searches print one matching seed per line to stdout. Use `--output FILE` (or
-`-o FILE`) to write those lines to a file, or add `--json` to export the query
-and matches in the [shared results format](docs/results-export-format.md).
+Searches print one matching seed per line to stdout. Pass `--output FILE` (`-o`) to write to a file, or `--json` to export in the [shared results format](docs/results-export-format.md):
 
 ```sh
 seed-seeker --items requirements.json --json --output results.json
 ```
 
-Interactive searches print `Seed Seeker v<version>` once at startup, before the
-optional starting seed and `Searching for N requirements...`, using the CLI's release version.
-This preamble is suppressed when stdout or stderr is piped or redirected, or
-when `TERM=dumb`.
-
-Press Ctrl+C to stop a search gracefully. On Unix, SIGTERM and SIGHUP also
-request a graceful shutdown. The CLI waits for its workers, saves completed
-matches, and prints time spent, average seeds/second, seeds searched, and
-matches found to stderr. The same summary is printed when a search completes,
-including when a JSON export reaches its result limit. Benchmarks also stop
-gracefully and print their report for the seeds searched so far.
-The summary starts on a fresh line after Ctrl+C and uses SHPD's title yellow,
-white values, and Shattered green in terminals. Set `NO_COLOR=1` to
-disable colors; redirected stderr and `TERM=dumb` remain plain text.
-Seeds searched stays an integer below 100,000; larger counts use K, M, or B
-with up to three decimal places (for example, `151 K` or `2.675 B`).
-
-Scout today's daily run, a chosen date, or a normal seed:
+Scout today's UTC daily run, a date, or a seed (see [docs/daily-runs.md](docs/daily-runs.md)):
 
 ```sh
 seed-seeker --daily
@@ -125,25 +104,9 @@ seed-seeker --scout ABC-DEF-GHI
 seed-seeker --daily 2026-09-25 --items requirements.json --output daily.txt
 ```
 
-Scouting prints an item manifest grouped by floor. `--items` applies the query's
-challenges and automatic trinket selection; `--output` saves the text report.
-`--json` is reserved for search-result exports.
-
-In the apps, open **Scout** and enter a seed code or `YYYY-MM-DD`; the field
-detects the format as you type. **Choose date** opens the date picker, and
-**Today** scouts the current daily run immediately. Days change at midnight **UTC**, regardless
-of your device's time zone. Dates from 1970 through 9999 are accepted, using the
-supported Shattered Pixel Dungeon version for all dates. Historical versions
-are not reconstructed, and future game updates may change those runs.
-See [daily-run scouting](docs/daily-runs.md) for engine and API details.
-
 ## Search queries<a id="search-queries"></a>
 
-See the [search query format](docs/search-query-format.md) for the JSON
-reference, Ring of Wealth farming floor filters, and blanket requirements.
-Every app edits requirements with the same board and sheet, whose rules live
-in the shared core; the [requirement editor](docs/requirement-editor.md)
-documents that contract.
+See [docs/search-query-format.md](docs/search-query-format.md) for the JSON schema and [docs/requirement-editor.md](docs/requirement-editor.md) for the shared requirement editor.
 
 ## Benchmarks<a id="benchmarks"></a>
 
@@ -169,50 +132,15 @@ tooling/benchmarks/run-linux.sh --minutes 10 --workers 8 --output /tmp/seed-seek
 
 ### Web app
 
-`web-v2/` is the web app, with Find (Simple and Advanced) and an Analyze
-report. It lives in the root Bun workspace with `packages/design`,
-`tooling/web-visual` and `tooling/web-deploy`. Install [Bun](https://bun.sh),
-Rust with the `wasm32-unknown-unknown` target, and `wasm-pack`, then from the
-repository root:
+Requires [Bun](https://bun.sh), Rust (`wasm32-unknown-unknown`), and `wasm-pack`:
 
 ```sh
 bun install
-bun run build:wasm   # build the browser engine into web-v2/
-bun run dev:web-v2   # http://localhost:46000
+bun run build:wasm
+bun run dev:web-v2
 ```
 
-`bun run dev:design` starts the design preview (port 46002), and `bun run dev`
-starts web-v2 and the design preview together.
-Checks, in order: `bun run check` (Biome), `bun run check:types`,
-`bun run build`, `bun run test`. Browser tests run in Playwright Chromium:
-`bun run install:visual-browser` once, then `bun run test:visual`. See
-[web-v2/README.md](web-v2/README.md) for the source layout and
-[tooling/web-visual/README.md](tooling/web-visual/README.md) for the browser
-tests.
-
-The `CI` workflow runs those checks on pull requests and pushes to `main`.
-Pushing a `v*` tag runs the `Release` workflow, which builds web-v2 and deploys
-`web-v2/dist` as the Cloudflare Worker
-`shpd-seed-seeker-v2` (`web-v2/wrangler.toml`) to
-[seedseeker.nerdcoder.xyz](https://seedseeker.nerdcoder.xyz). The deploy reads
-`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from the repository's
-GitHub Actions secrets; `bun run deploy:setup` creates the token and stores both
-there and in the gitignored `web-v2/.env`, which a manual `bun run deploy` in
-`web-v2/` reads ([tooling/web-deploy/README.md](tooling/web-deploy/README.md)).
-
-Share links still use the `shpd-seed-seeker.pages.dev` host, which keeps
-serving the last build of the retired first web app and the
-`/.well-known/assetlinks.json` for Android App Links; web-v2 opens the same
-`#q=` codes. The original Firebase Hosting site, `shpd-seed-seeker.web.app`,
-redirects to Pages, and browsers carry the `#q=` fragment across the 301.
-`firebase.json` redirects every path except those starting with a dot
-(Firebase's RE2 regexes have no lookahead), so it keeps serving
-`firebase/public/.well-known/assetlinks.json`. Redeploy it by hand only if that
-file changes:
-
-```sh
-npx firebase-tools deploy --only hosting --project shpd-seed-seeker
-```
+See [web-v2/README.md](web-v2/README.md), [tooling/web-visual/README.md](tooling/web-visual/README.md), and [tooling/web-deploy/README.md](tooling/web-deploy/README.md) for checks, browser tests, and deployment.
 
 ### Android
 
@@ -222,9 +150,7 @@ npx firebase-tools deploy --only hosting --project shpd-seed-seeker
 JAVA_HOME=/path/to/java-21 ./android/gradlew -p android :app:assembleRelease
 ```
 
-Local builds include both supported architectures. Set `ANDROID_ABIS=arm64-v8a`
-or `ANDROID_ABIS=x86_64` to build a smaller APK for one architecture, as release
-CI does. Most supported phones and tablets use the `arm64-v8a` release download.
+Set `ANDROID_ABIS=arm64-v8a` or `x86_64` to build for a single architecture. See [android/README.md](android/README.md) for setup details.
 
 #### Signing
 
@@ -247,15 +173,11 @@ CI does. Most supported phones and tablets use the `arm64-v8a` release download.
 
 ### iOS
 
-The SwiftUI app targets iOS 26 and uses Liquid Glass with the Android app's
-Finder and Scout workflows. Build for the iPhone 18 Pro simulator:
-
 ```sh
 bash scripts/build-ios-app.sh simulator
 ```
 
-Open `ios/SeedSeeker.xcodeproj` to run in Xcode. See [ios/README.md](ios/README.md)
-for installation, IPA packaging, device signing, background search, and tests.
+Open `ios/SeedSeeker.xcodeproj` in Xcode. See [ios/README.md](ios/README.md) for signing, installation, and tests.
 
 ### macOS
 
@@ -274,14 +196,13 @@ rustup component add llvm-tools && bash scripts/record-pgo-profile.sh
 
 ### Linux
 
-The Linux app requires GTK 4.22, libadwaita 1.9, and `glib-compile-resources`;
-[`linux/README.md`](linux/README.md) lists the development packages.
+Requires GTK 4.22, libadwaita 1.9, and `glib-compile-resources` (see [linux/README.md](linux/README.md)):
 
 ```sh
 cargo run -p shpd-seedfinder-gtk
 ```
 
-To build the AppImage on Fedora 44, install the packages from [`linux/README.md`](linux/README.md), plus `curl` and `file`, then run:
+AppImage (Fedora 44):
 
 ```sh
 APPIMAGE_VERSION=dev bash scripts/build-linux-appimage.sh
@@ -290,15 +211,13 @@ APPIMAGE_VERSION=dev bash scripts/build-linux-appimage.sh
 
 ### Windows
 
-The Windows app requires Visual Studio with the WinUI application development and .NET desktop development workloads, and the Rust MSVC target (`rustup target add aarch64-pc-windows-msvc`); [`windows/README.md`](windows/README.md) lists the development packages.
+Requires Visual Studio (WinUI + .NET desktop workloads) and the Rust MSVC target (see [windows/README.md](windows/README.md)):
 
 ```powershell
 .\scripts\build-windows-app.ps1
 ```
 
-The script builds for the host architecture; pass `-Platform ARM64` or `-Platform x64` to cross-build, and `-Configuration Debug` for a debug build.
-
-Pass `-EngineIsa avx2` to build the engine for x86-64-v3.
+Pass `-Platform ARM64|x64`, `-Configuration Debug`, or `-EngineIsa avx2` as needed.
 
 #### PGO
 
@@ -315,7 +234,7 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-The workspace includes the GTK app, so the commands above need its system libraries (GTK 4.22 and libadwaita 1.9). Add `--exclude shpd-seedfinder-gtk` on macOS and Windows to exclude the GTK app from the test run.
+Add `--exclude shpd-seedfinder-gtk` on macOS and Windows.
 
 #### Android
 
