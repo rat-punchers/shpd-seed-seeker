@@ -12,7 +12,7 @@
     "preview": "vite preview",
     "test": "bun test",
     "check:types": "tsc -b",
-    "deploy": "wrangler deploy"
+    "deploy": "bash ../scripts/stage-altstore-source.sh && wrangler deploy"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "21.0.4",

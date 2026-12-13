@@ -48,37 +48,60 @@ pointer hover and VoiceOver actions.
 
 ## Installation
 
-Download `seed-seeker-<tag>-ios-arm64.ipa` from
-[GitHub Releases](https://github.com/akhial/shpd-seed-seeker/releases).
-It requires **iOS 26 or iPadOS 26 or later**. The IPA contains an unsigned device
-app: SideStore or AltStore Classic signs it with your own Apple Account before
-installing it. Opening the download directly in Files does not install the app.
+Seed Seeker requires **iOS 26 or iPadOS 26 or later**. Releases ship an unsigned
+ARM64 device IPA (`seed-seeker-<tag>-ios-arm64.ipa`) on
+[GitHub Releases](https://github.com/rat-punchers/shpd-seed-seeker/releases)
+alongside an AltStore Classic / SideStore source feed. AltStore Classic or
+SideStore signs the app with your own Apple Account before installing it.
+Opening the IPA directly in Files does not install the app.
 
-Build against the iOS 27 SDK with `IPHONEOS_DEPLOYMENT_TARGET` 26.0. Installation
-through these tools on a physical device has not yet been verified; check their
-current compatibility and setup instructions for your OS version.
+Built against the iOS 27 SDK with `IPHONEOS_DEPLOYMENT_TARGET` 26.0. Sideloaded
+apps require **Developer Mode** enabled in iOS/iPadOS Settings.
 
 ### Set up a sideloading tool
 
 Choose one:
 
-- **SideStore:** follow its [prerequisites](https://docs.sidestore.io/docs/installation/prerequisites)
-  and [installation guide](https://docs.sidestore.io/docs/installation/install).
-  Initial setup needs a computer. Afterward, installation and refresh use Wi-Fi
-  with LocalDevVPN connected on your device.
 - **AltStore Classic:** follow the [macOS](https://faq.altstore.io/altstore-classic/how-to-install-altstore-macos)
   or [Windows](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows)
   setup guide. Keep [AltServer](https://faq.altstore.io/altstore-classic/altserver)
   running on your computer, with the device on the same Wi-Fi network or
   connected by USB when installing or refreshing apps.
+- **SideStore:** follow its [prerequisites](https://docs.sidestore.io/docs/installation/prerequisites)
+  and [installation guide](https://docs.sidestore.io/docs/installation/install).
+  Initial setup needs a computer. Afterward, installation and refresh use Wi-Fi
+  with LocalDevVPN connected on your device.
 
 Both setup guides cover signing in with your Apple Account, trusting its
 developer profile, and enabling Developer Mode in iOS Settings.
 
-### Install Seed Seeker
+### Install via AltStore Classic or SideStore source (recommended)
 
-1. Save the release IPA to Files on your iPhone or iPad.
-2. Open SideStore or AltStore Classic and go to **My Apps**.
+Adding the source gives you in-app installation and automatic update notices
+whenever a new release is tagged:
+
+- **Primary source URL:** `https://seedseeker.nerdcoder.xyz/altstore.json`
+- **Fallback source URL (GitHub Releases):** `https://github.com/rat-punchers/shpd-seed-seeker/releases/latest/download/altstore.json`
+- **Direct URL schemes (open in Safari on iOS/iPadOS):**
+  - AltStore Classic: `altstore://source?url=https%3A%2F%2Fseedseeker.nerdcoder.xyz%2Faltstore.json`
+  - SideStore: `sidestore://source?url=https%3A%2F%2Fseedseeker.nerdcoder.xyz%2Faltstore.json`
+
+1. In AltStore Classic or SideStore, open **Sources → +** (or **Browse → Sources → +**)
+   and paste the primary source URL, or open the matching `altstore://` /
+   `sidestore://` URL scheme in Safari on your device.
+2. Open the **Seed Seeker** source and tap **Free** (or **Get**) to download,
+   sign, and install the latest release.
+3. If prompted about app extensions, choose **Keep App Extensions** to enable
+   the **Analyze in Seed Seeker** Share Sheet extension (uses 2 of your 10 weekly
+   free-account App IDs), or **Remove App Extensions** to use 1 App ID (Photo
+   Library, Files, Paste Image, and Shortcuts still work).
+
+### Install manually from an IPA
+
+1. Download `seed-seeker-<tag>-ios-arm64.ipa` from
+   [GitHub Releases](https://github.com/rat-punchers/shpd-seed-seeker/releases)
+   and save it to Files on your iPhone or iPad.
+2. Open AltStore Classic or SideStore and go to **My Apps**.
 3. Tap **+**, select the downloaded IPA, and wait for signing and installation
    to finish.
 4. Open **Seed Seeker** from the Home Screen or App Library.
@@ -87,20 +110,21 @@ developer profile, and enabling Developer Mode in iOS Settings.
 
 With a free Apple Account, sideloaded apps expire after **7 days**. Refresh
 both Seed Seeker and your sideloading tool before their timers expire. In
+AltStore Classic, use **Refresh All** while AltServer is reachable. In
 SideStore, tap the remaining-days counter in **My Apps** while connected to
-Wi-Fi and LocalDevVPN. In AltStore Classic, use **Refresh All** while AltServer
-is reachable. Background refresh can help, but check the expiry timers yourself.
-See [SideStore's refresh steps](https://docs.sidestore.io/docs/installation/install)
-and [AltStore's refresh guide](https://faq.altstore.io/altstore-classic/your-altstore).
+Wi-Fi and LocalDevVPN. Background refresh can help, but check the expiry timers
+yourself. See [AltStore's refresh guide](https://faq.altstore.io/altstore-classic/your-altstore)
+and [SideStore's refresh steps](https://docs.sidestore.io/docs/installation/install).
 
-To update Seed Seeker, download the newer release IPA and import it through
-**My Apps → +** again. Keep the existing app installed and use the same
-sideloading tool and Apple Account to preserve its local data. Refreshing renews
-the signature; it does not download a new Seed Seeker release. Deleting the app
-removes its local data.
+If you installed from the AltStore/SideStore source, updates appear in the
+**My Apps** tab automatically. If you installed manually, download the newer
+release IPA and import it through **My Apps → +** again. Keep the existing app
+installed and use the same sideloading tool and Apple Account to preserve local
+data. Deleting the app removes its local data.
 
-Free accounts normally allow three active sideloaded apps, including the
-sideloading tool. See [SideStore's account limits](https://docs.sidestore.io/docs/faq#what-limitations-does-sidestore-have)
+Free accounts normally allow three active sideloaded apps (including AltStore
+or SideStore) and ten active App IDs per seven-day window. See
+[SideStore's account limits](https://docs.sidestore.io/docs/faq#what-limitations-does-sidestore-have)
 for details.
 
 ## Build requirements
@@ -163,13 +187,19 @@ output path as its first argument to choose a different filename:
 bash scripts/package-ios-ipa.sh dist/ios/seed-seeker-dev-ios-arm64.ipa
 ```
 
-The [release workflow](../.github/workflows/release.yml) builds this device IPA
-and publishes `seed-seeker-<tag>-ios-arm64.ipa` alongside the other downloads
-when a `v*` tag is pushed. A manual workflow run builds downloadable Actions
-artifacts without publishing a GitHub release. CI needs no Apple signing
-certificate, provisioning profile, or signing secrets; users sign the IPA
-with their own accounts when installing it. The IPA is included in the release's
-`SHA256SUMS.txt` alongside the other assets.
+The [release workflow](../.github/workflows/release.yml) builds this device IPA,
+publishes `seed-seeker-<tag>-ios-arm64.ipa` on GitHub Releases, and generates
+`altstore.json` from `ios/altstore/source-template.json` and the packaged IPA's
+`Info.plist`. `altstore.json` is published to both
+`https://seedseeker.nerdcoder.xyz/altstore.json` (primary) and the GitHub
+Release (`releases/latest/download/altstore.json`, fallback). Before tagging
+`vX.Y.Z`, bump both `MARKETING_VERSION` (to `X.Y.Z`) and
+`CURRENT_PROJECT_VERSION` in `ios/SeedSeeker.xcodeproj/project.pbxproj` so
+AltStore Classic and SideStore detect the update. A manual workflow run builds
+downloadable Actions artifacts without publishing a GitHub release. CI needs no
+Apple signing certificate, provisioning profile, or signing secrets; users sign
+the IPA with their own accounts when installing it. The IPA is included in the
+release's `SHA256SUMS.txt` alongside the other assets.
 
 ### Device behavior
 
