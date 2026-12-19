@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Runs the v4.0.3 parity oracle.  The compiled oracle/shadow classes come
-# FIRST on the classpath so that the headless TextureFilm stand-in shadows the
-# JAR's copy; everything else is loaded from the unmodified official JAR.
+# Runs the v4.0.4 parity oracle.  The compiled oracle/shadow classes come
+# FIRST on the classpath for the headless TextureFilm and ItemSprite stand-ins.
+# Generation classes come from the unmodified official JAR.
 set -euo pipefail
 
 ORACLE_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 WORK="$ORACLE_DIR/.work"
-JAR="$WORK/ShatteredPD-v4.0.3-Java.jar"
+JAR="$WORK/ShatteredPD-v4.0.4-Java.jar"
 CLASSES=$("$ORACLE_DIR/build.sh")
 
 if [[ -n "${JAVA_21_HOME:-}" ]]; then

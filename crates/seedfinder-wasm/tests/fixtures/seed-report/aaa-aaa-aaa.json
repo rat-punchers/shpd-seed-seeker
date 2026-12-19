@@ -1,8 +1,8 @@
 {
   "format": "seed-seeker-seed-report",
   "schemaVersion": 1,
-  "shpdVersion": "4.0.3",
-  "shpdCommit": "0fbf411d7e785c4cd99e2459d5361e2c534d65f6",
+  "shpdVersion": "4.0.4",
+  "shpdCommit": "2c0f83b57a248008c7db2c54f41c8f2a39c03475",
   "status": "complete",
   "notes": [
     "Floor items and encounters leave out the Blacksmith mines and the Imp's vault, apart from the vault's treasure equipment."
@@ -300,7 +300,7 @@
       {
         "name": "Potion of purity",
         "appearance": "Jade",
-        "description": "This magical reagent will quickly neutralize all harmful area-bound effects in a large area. Drinking it will give you temporary immunity to such effects.",
+        "description": "This magical reagent will quickly neutralize all harmful area-bound effects in a large area. This includes gasses, fire, arcing electricity, frost, and gripping plants or webs. Drinking it will envelop you in a protective film, giving you temporary immunity to such effects.",
         "spriteIndex": 355,
         "icon": [
           80,
@@ -386,7 +386,7 @@
       {
         "name": "Ring of force",
         "appearance": "Garnet",
-        "description": "This ring enhances the force of the wearer's melee blows. This extra power is fairly weak when wielding weapons, but an unarmed attack will be made much stronger. A cursed ring will instead weaken the wearer's blows.",
+        "description": "This ring enhances the force of the wearer's physical attacks. This extra power is weaker when wielding or throwing weapons, but an unarmed attack will be made much stronger. A cursed ring will instead weaken the wearer's blows.",
         "spriteIndex": 224,
         "icon": [
           40,
@@ -6282,7 +6282,7 @@
           "id": "potion_of_purity",
           "name": "Potion of purity",
           "category": "potion",
-          "description": "This magical reagent will quickly neutralize all harmful area-bound effects in a large area. Drinking it will give you temporary immunity to such effects.",
+          "description": "This magical reagent will quickly neutralize all harmful area-bound effects in a large area. This includes gasses, fire, arcing electricity, frost, and gripping plants or webs. Drinking it will envelop you in a protective film, giving you temporary immunity to such effects.",
           "spriteIndex": 355,
           "icon": [
             80,
@@ -10224,7 +10224,7 @@
           "id": "potion_of_purity",
           "name": "Potion of purity",
           "category": "potion",
-          "description": "This magical reagent will quickly neutralize all harmful area-bound effects in a large area. Drinking it will give you temporary immunity to such effects.",
+          "description": "This magical reagent will quickly neutralize all harmful area-bound effects in a large area. This includes gasses, fire, arcing electricity, frost, and gripping plants or webs. Drinking it will envelop you in a protective film, giving you temporary immunity to such effects.",
           "spriteIndex": 355,
           "icon": [
             80,
@@ -11551,7 +11551,7 @@
           "id": "potion_of_purity",
           "name": "Potion of purity",
           "category": "potion",
-          "description": "This magical reagent will quickly neutralize all harmful area-bound effects in a large area. Drinking it will give you temporary immunity to such effects.",
+          "description": "This magical reagent will quickly neutralize all harmful area-bound effects in a large area. This includes gasses, fire, arcing electricity, frost, and gripping plants or webs. Drinking it will envelop you in a protective film, giving you temporary immunity to such effects.",
           "spriteIndex": 355,
           "icon": [
             80,
@@ -15695,7 +15695,7 @@
           "id": "potion_of_purity",
           "name": "Potion of purity",
           "category": "potion",
-          "description": "This magical reagent will quickly neutralize all harmful area-bound effects in a large area. Drinking it will give you temporary immunity to such effects.",
+          "description": "This magical reagent will quickly neutralize all harmful area-bound effects in a large area. This includes gasses, fire, arcing electricity, frost, and gripping plants or webs. Drinking it will envelop you in a protective film, giving you temporary immunity to such effects.",
           "spriteIndex": 355,
           "icon": [
             80,

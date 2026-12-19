@@ -12,7 +12,7 @@ pub struct MapAsset {
     pub png: &'static [u8],
 }
 
-pub const SOURCE_REVISION: &str = "0fbf411d7e785c4cd99e2459d5361e2c534d65f6";
+pub const SOURCE_REVISION: &str = "2c0f83b57a248008c7db2c54f41c8f2a39c03475";
 
 pub const ASSETS: &[MapAsset] = &[
     MapAsset {
@@ -229,7 +229,7 @@ pub const ASSETS: &[MapAsset] = &[
         id: "crystal_spire.png",
         width: 256,
         height: 128,
-        sha256: "8c9e800d8a1cb83b3138c6e2121a3f01795ca5b617b330c097efed2956af914d",
+        sha256: "18840eaf7979de2f373830e028b1329656be0a044dd2db04c8fdc309dda3aca7",
         png: include_bytes!("../../assets/level-map/crystal_spire.png"),
     },
     MapAsset {
@@ -537,7 +537,7 @@ pub const ASSETS: &[MapAsset] = &[
         id: "icons.png",
         width: 256,
         height: 128,
-        sha256: "592ba061fde6ebba4c6c912604f4e2846c956a473d6e89b53ffc05339e0f49d8",
+        sha256: "a02f4a8b37e9b4dc8f168160bd8b49e78861f3be6a883b9ebecac355c0592628",
         png: include_bytes!("../../assets/level-map/icons.png"),
     },
     MapAsset {

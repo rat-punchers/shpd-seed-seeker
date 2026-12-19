@@ -1,6 +1,6 @@
 {
-  "jar_url": "https://github.com/00-Evan/shattered-pixel-dungeon/releases/download/v4.0.0/ShatteredPD-v4.0.0-Java.jar",
-  "jar_sha256": "b3e6f9508dea1a7a32a9934e2bc18f20a9a905df5732550404294340d31c87a1",
+  "jar_url": "https://github.com/00-Evan/shattered-pixel-dungeon/releases/download/v4.0.4/ShatteredPD-v4.0.4-Java.jar",
+  "jar_sha256": "1e98d7d7b15034c1853f83a177bb92fb2244810686fbfb259cc2f1197e0a8d7f",
   "profile": "isolated branch 1; forced Crystal/Gnoll; no trinket; no bones",
   "levels": [
     {
@@ -130,20 +130,20 @@
       "challenges": 0,
       "width": 41,
       "height": 66,
-      "hash": 1464257821,
+      "hash": 173159306,
       "entrance": 2079,
       "secretRooms": [
-        [
-          14,
-          21,
-          18,
-          26
-        ],
         [
           8,
           28,
           13,
           32
+        ],
+        [
+          14,
+          21,
+          18,
+          26
         ]
       ],
       "traps": []
@@ -155,7 +155,7 @@
       "challenges": 104,
       "width": 41,
       "height": 66,
-      "hash": 1464257821,
+      "hash": 173159306,
       "entrance": 2079,
       "secretRooms": [
         [
@@ -372,16 +372,16 @@
       "entrance": 1617,
       "secretRooms": [
         [
-          31,
-          5,
-          36,
-          9
-        ],
-        [
           5,
           26,
           10,
           31
+        ],
+        [
+          31,
+          5,
+          36,
+          9
         ]
       ],
       "traps": []
@@ -608,16 +608,16 @@
       "entrance": 437,
       "secretRooms": [
         [
-          34,
-          13,
-          39,
-          19
-        ],
-        [
           12,
           4,
           18,
           8
+        ],
+        [
+          34,
+          13,
+          39,
+          19
         ]
       ],
       "traps": []
@@ -724,20 +724,20 @@
       "challenges": 0,
       "width": 51,
       "height": 49,
-      "hash": -1377692782,
+      "hash": -458564308,
       "entrance": 1522,
       "secretRooms": [
-        [
-          14,
-          22,
-          18,
-          27
-        ],
         [
           3,
           11,
           8,
           16
+        ],
+        [
+          14,
+          22,
+          18,
+          27
         ]
       ],
       "traps": []
@@ -749,7 +749,7 @@
       "challenges": 104,
       "width": 51,
       "height": 49,
-      "hash": -1377692782,
+      "hash": -458564308,
       "entrance": 1522,
       "secretRooms": [
         [
@@ -842,7 +842,7 @@
       "challenges": 0,
       "width": 42,
       "height": 55,
-      "hash": 1151685341,
+      "hash": -1727223734,
       "entrance": 2034,
       "secretRooms": [
         [
@@ -867,7 +867,7 @@
       "challenges": 104,
       "width": 42,
       "height": 55,
-      "hash": 1151685341,
+      "hash": -1727223734,
       "entrance": 2034,
       "secretRooms": [
         [
@@ -960,20 +960,20 @@
       "challenges": 0,
       "width": 54,
       "height": 53,
-      "hash": 735213716,
+      "hash": -1645744069,
       "entrance": 1341,
       "secretRooms": [
-        [
-          38,
-          21,
-          42,
-          27
-        ],
         [
           4,
           8,
           9,
           13
+        ],
+        [
+          38,
+          21,
+          42,
+          27
         ]
       ],
       "traps": []
@@ -985,7 +985,7 @@
       "challenges": 104,
       "width": 54,
       "height": 53,
-      "hash": 735213716,
+      "hash": -1645744069,
       "entrance": 1341,
       "secretRooms": [
         [

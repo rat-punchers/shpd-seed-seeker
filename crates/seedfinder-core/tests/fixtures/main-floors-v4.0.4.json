@@ -1,5 +1,5 @@
 {
-  "source": "0976b88673e442e8ec054e00f21d77fff048db271d09a59bb247337695e883be",
+  "source": "1e98d7d7b15034c1853f83a177bb92fb2244810686fbfb259cc2f1197e0a8d7f",
   "floors": [
     {"seed":"AAA-AAA-AAA","challenges":0,"depth":1,"size":[37,43],"mapHash":948236574,"entrance":278,"exit":974,"feeling":"NONE","occupied":[289,394,494,505,507,568,650,761,895,1084,1376],"mobs":[["rat",289],["rat",494],["rat",568],["rat",650],["rat",761],["rat",1376],["snake",895],["snake",1084]],"items":[["throwing_spear",2,false,"-","chest",false]]},
     {"seed":"AAA-AAA-AAA","challenges":0,"depth":2,"size":[35,48],"mapHash":1525181381,"entrance":1275,"exit":500,"feeling":"CHASM","occupied":[461,502,645,691,693,1130],"mobs":[["gnoll",645],["gnoll",691],["rat",461],["rat",693],["rat",1130],["snake",502]],"items":[["kunai",0,false,"-","lockedchest",true],["mail_armor",1,true,"Displacement","tomb",false]]},

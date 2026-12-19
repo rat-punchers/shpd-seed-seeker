@@ -1,11 +1,11 @@
 # Raised map rendering fixtures
 
 `raised-map-visuals.expected.json` records all-cell atlas-index hashes from the
-unmodified official **v4.0.3** desktop JAR, matching the generation engine's pin.
+unmodified official **v4.0.4** desktop JAR, matching the generation engine's pin.
 JAR SHA-256:
 
 ```
-0976b88673e442e8ec054e00f21d77fff048db271d09a59bb247337695e883be
+1e98d7d7b15034c1853f83a177bb92fb2244810686fbfb259cc2f1197e0a8d7f
 ```
 
 The 13 maps cover depths 1, 7, 12, 16, 23 for AAA-AAA-AAA and JHG-HJJ-BKK,
@@ -29,11 +29,11 @@ Reproduce from the repository root, supplying the official release JAR:
 
 ```sh
 cargo build -p shpd-seedfinder-core --features json-query --example level_map
-javac -cp /path/to/ShatteredPD-v4.0.3-Java.jar -d /tmp/map-oracle \
+javac -cp /path/to/ShatteredPD-v4.0.4-Java.jar -d /tmp/map-oracle \
   tooling/oracle-4.0/src/com/shatteredpixel/shatteredpixeldungeon/MapVisualOracle.java
 target/debug/examples/level_map \
   '{"seed":"JHG-HJJ-BKK","depth":7}' > /tmp/map-input.json
-java -cp /tmp/map-oracle:/path/to/ShatteredPD-v4.0.3-Java.jar \
+java -cp /tmp/map-oracle:/path/to/ShatteredPD-v4.0.4-Java.jar \
   com.shatteredpixel.shatteredpixeldungeon.MapVisualOracle /tmp/map-input.json
 ```
 

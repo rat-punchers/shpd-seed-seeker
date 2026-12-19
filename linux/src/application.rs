@@ -164,7 +164,7 @@ mod tests {
         // The artwork is pinned to the current source revision and release JAR.
         assert!(
             attribution
-                .contains("0976b88673e442e8ec054e00f21d77fff048db271d09a59bb247337695e883be")
+                .contains("1e98d7d7b15034c1853f83a177bb92fb2244810686fbfb259cc2f1197e0a8d7f")
         );
         assert!(attribution.contains(shpd_seedfinder_core::SHPD_COMMIT));
         // Markdown punctuation is rendered away rather than shown verbatim.

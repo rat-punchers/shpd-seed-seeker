@@ -3,11 +3,11 @@
   "upstream": {
     "name": "Shattered Pixel Dungeon",
     "repository": "https://github.com/00-Evan/shattered-pixel-dungeon",
-    "version": "4.0.3",
-    "release": "https://github.com/00-Evan/shattered-pixel-dungeon/releases/download/v4.0.3/ShatteredPD-v4.0.3-Java.jar",
-    "releaseSha256": "0976b88673e442e8ec054e00f21d77fff048db271d09a59bb247337695e883be",
+    "version": "4.0.4",
+    "release": "https://github.com/00-Evan/shattered-pixel-dungeon/releases/download/v4.0.4/ShatteredPD-v4.0.4-Java.jar",
+    "releaseSha256": "1e98d7d7b15034c1853f83a177bb92fb2244810686fbfb259cc2f1197e0a8d7f",
     "license": "GPL-3.0-or-later",
-    "sourceCommit": "0fbf411d7e785c4cd99e2459d5361e2c534d65f6"
+    "sourceCommit": "2c0f83b57a248008c7db2c54f41c8f2a39c03475"
   },
   "asset": {
     "file": "items.png",

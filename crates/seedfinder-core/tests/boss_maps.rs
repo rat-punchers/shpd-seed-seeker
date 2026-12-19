@@ -1,5 +1,5 @@
 //! Full terrain captured with tooling/oracle-4.0/run.sh SEED 5,15
-//! --no-phases --format json --challenges MASK (pinned official v4.0.0).
+//! --no-phases --format json --challenges MASK. Rechecked against v4.0.4.
 use shpd_seedfinder_core::{
     challenges::Challenges, level_map::generate_level_map, seed::DungeonSeed,
 };

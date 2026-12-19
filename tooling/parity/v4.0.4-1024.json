@@ -1,0 +1,82 @@
+{
+  "schema": "shpd-release-equivalence/v1",
+  "result": "PASS",
+  "game_version": "4.0.4",
+  "game_build": 937,
+  "game_commit": "2c0f83b57a248008c7db2c54f41c8f2a39c03475",
+  "jar_sha256": "1e98d7d7b15034c1853f83a177bb92fb2244810686fbfb259cc2f1197e0a8d7f",
+  "source_comparison": {
+    "base_commit": "0fbf411d7e785c4cd99e2459d5361e2c534d65f6",
+    "target_commit": "2c0f83b57a248008c7db2c54f41c8f2a39c03475",
+    "assessment": "Plain darts now default to one. The vault explicitly places two. No change to the sampled searchable loot or main and vault terrain."
+  },
+  "profile": {
+    "hero": "Warrior",
+    "challenges": 0,
+    "equipped_trinkets": [],
+    "journal": "Debug defaults with the Halls attrition page unread",
+    "floors": 24,
+    "vault": true
+  },
+  "scope": "All catalog equipment, artifacts, initial catalyst offers, physical equipment and artifact cells, and complete terrain arrays on 20 regular floors and the vault. Excludes boss and mining terrain, consumables, quantities, mob identities, visual layers, secret flags and accessibility groups.",
+  "comparison_fields": [
+    "floor",
+    "source",
+    "item",
+    "upgrade",
+    "cursed",
+    "effect",
+    "branch",
+    "cell",
+    "width",
+    "height",
+    "terrain_cells"
+  ],
+  "runtime": "openjdk version \"21.0.13.1\" 2026-11-17 LTS\nOpenJDK Runtime Environment Temurin-21.0.13.1+2 (build 21.0.13.1+2-LTS)\nOpenJDK 64-Bit Server VM Temurin-21.0.13.1+2 (build 21.0.13.1+2-LTS, mixed mode, sharing)",
+  "platform": "macOS arm64",
+  "rust_toolchain": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "base_commit": "fadb640d830bbd3dfeff0a95cf5cbf8ab790e1c1",
+  "working_tree_changes": true,
+  "seed_range": {
+    "start": 0,
+    "end_exclusive": 1024
+  },
+  "totals": {
+    "tested": 1024,
+    "deviations": 0,
+    "errors": 0,
+    "entries": 101191,
+    "floors": 21504,
+    "terrain_cells": 41311652,
+    "item_locations": 76116
+  },
+  "comparator_sha256": "74591a593cc89e8ea383415c7f6601331d812d95516b386172dfdff72d5affd1",
+  "batch_oracle_source_sha256": "e811cc973ba541601fb6c38b8724be0d3d70146bac741bd2b2c73aed4f60256d",
+  "elapsed_seconds": 15.353614091873169,
+  "checks": {
+    "oracle_fixture_groups_passed": 8,
+    "comparator_controls_passed": 9,
+    "mining_maps_passed": 36,
+    "rendering_layers_passed": 65
+  },
+  "fixture_refresh": "The earlier mining fixtures used v4.0.0. Rolling all Crystal Wisp colours before placement fixes the mining branch mismatch with RegularLevel.createMobs introduced in v4.0.3.",
+  "shards": [
+    {
+      "shard": 0,
+      "start": 0,
+      "end_exclusive": 1024,
+      "java_exit": 0,
+      "rust_exit": 0,
+      "elapsed": 15.353614091873169,
+      "deviations": 0,
+      "entries": 101191,
+      "errors": 0,
+      "floors": 21504,
+      "item_locations": 76116,
+      "requested": 1024,
+      "summary": true,
+      "terrain_cells": 41311652,
+      "tested": 1024
+    }
+  ]
+}

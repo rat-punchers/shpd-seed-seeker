@@ -292,7 +292,7 @@ pub enum BombKind {
 }
 
 /// One generated missile stack. All ordinary missiles start with quantity 3;
-/// the zero-weight plain Dart starts with quantity 2.
+/// the zero-weight plain Dart starts with quantity 1. The vault queues two explicitly.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GeneratedMissile {
     pub kind: MissileKind,
@@ -1291,7 +1291,7 @@ fn randomize_missile(
     let kind = missile_identity(category, index)?;
     Ok(GeneratedMissile {
         kind,
-        quantity: if kind == MissileKind::Dart { 2 } else { 3 },
+        quantity: if kind == MissileKind::Dart { 1 } else { 3 },
         roll: roll_weapon(random),
     })
 }
@@ -1557,6 +1557,15 @@ mod tests {
                 cursed,
             },
         }
+    }
+
+    #[test]
+    fn plain_darts_default_to_a_single_missile() {
+        let dart =
+            super::randomize_missile(&mut outer(ABC_SEED), GeneratorCategory::MissileTier1, 3)
+                .unwrap();
+        assert_eq!(dart.kind, MissileKind::Dart);
+        assert_eq!(dart.quantity, 1);
     }
 
     #[test]

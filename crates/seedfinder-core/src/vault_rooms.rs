@@ -1,4 +1,4 @@
-//! Room graph for the v4.0.3 Imp Vault (`levels/rooms/quest/vault/*`).
+//! Room graph for the v4.0.4 Imp Vault (`levels/rooms/quest/vault/*`).
 //!
 //! The vault's rooms are a closed family that never mixes with the regular
 //! dungeon's room classes, and every one of them has a rigid 11- or 21-cell
@@ -752,7 +752,7 @@ mod tests {
         ));
         rooms[2].set_position(20, 0);
         // Tokens refuses anything within two hops of the entrance; with the
-        // v4.0.3 bidirectional `room.canConnect(this)` check, both directions fail.
+        // v4.0.4 bidirectional `room.canConnect(this)` check, both directions fail.
         assert!(!connect_rooms(&mut rooms, 2, 1));
         assert!(!connect_rooms(&mut rooms, 1, 2));
     }

@@ -1013,7 +1013,7 @@ mod tests {
     /// Evasion, and `Ring.upgrade()` always consumes its curse-clearing
     /// `Int(3)` even though the prize pass cleared the curse first. Skipping
     /// that draw shifts every later draw of the run, including the Prison
-    /// floors below. Expected values come from the official v4.0.3 engine.
+    /// floors below. Expected values come from the official v4.0.4 engine.
     #[test]
     fn golden_mimic_ring_upgrade_consumes_the_curse_reroll_draw() {
         let seed = DungeonSeed::from_code("AAA-AAA-AED").unwrap();

@@ -5423,11 +5423,11 @@
       ]
     }
   },
-  "game_version": "4.0.3",
-  "game_jar_sha256": "0976b88673e442e8ec054e00f21d77fff048db271d09a59bb247337695e883be",
+  "game_version": "4.0.4",
+  "game_jar_sha256": "1e98d7d7b15034c1853f83a177bb92fb2244810686fbfb259cc2f1197e0a8d7f",
   "runtime": {
-    "java_version": "27.0.1.1",
-    "java_vendor": "Homebrew",
+    "java_version": "21.0.13.1",
+    "java_vendor": "Eclipse Adoptium",
     "java_vm": "OpenJDK 64-Bit Server VM"
   }
 }

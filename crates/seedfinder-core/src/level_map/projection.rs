@@ -264,8 +264,8 @@ impl Projection<'_> {
         }
         let tile = self.at(cell, 0, 0);
         if door(tile) {
-            // WallOcclusionTilemap: DOOR_* + 8*((depth-1)%5 + 1)
-            let region = u16::try_from((self.level.depth - 1) % 5 + 1).expect("region");
+            // WallOcclusionTilemap indexes door shadows by depth within the region.
+            let region = u16::try_from((self.level.depth - 1) % 5).expect("region");
             return Some(if wall(self.at(cell, -1, 0)) && wall(self.at(cell, 1, 0)) {
                 7 + 8 * region
             } else {
@@ -324,7 +324,7 @@ impl Projection<'_> {
         })
     }
     pub fn raised(&self, cell: usize) -> Option<u16> {
-        // RaisedTerrainTilemap: regionOffset = region*8; horizontal doors use +4.
+        // Horizontal doors are drawn by TerrainFeaturesTilemap alone.
         let region = u16::try_from((self.level.depth - 1) / 5).expect("supported region");
         let region_offset = region * 8;
         let alt = 2 * u16::from(self.variance[cell] < 50);
@@ -332,9 +332,6 @@ impl Projection<'_> {
         match tile {
             t::HIGH_GRASS => Some(region_offset + alt),
             t::FURROWED_GRASS => Some(region_offset + 1 + alt),
-            _ if door(tile) && wall(self.at(cell, -1, 0)) && wall(self.at(cell, 1, 0)) => {
-                Some(region_offset + 4)
-            }
             _ => None,
         }
     }

@@ -1,5 +1,5 @@
 /**
- * Sprite crops for the preview, from SPD v4.0.3 (`0fbf411d7`).
+ * Sprite crops for the preview, from SPD v4.0.4 (`2c0f83b57`).
  * Item cells are `ItemSpriteSheet` indices on items.png (16px grid, 16 cols);
  * widths and heights are the film crops from web/src/lib/item-sprite-rects.ts.
  */

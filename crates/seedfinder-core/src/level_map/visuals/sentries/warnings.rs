@@ -1,6 +1,6 @@
 //! GameScene.targetedCell resets the existing reticle at a cell. Merge the
 //! lasers' schedules so crossings never draw simultaneous warning particles.
-use super::{base, curve, gcd, position};
+use super::{base, gcd, position};
 use crate::level_map::{MapCurve, MapDraw, MapEmitter, MapParticle};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -47,31 +47,29 @@ fn warning(cell: usize, period: u32, lifespan: u16) -> MapEmitter {
         asset: "icons.png",
         source: [0, 32, 16, 16],
         destination: [0, 0, 16, 16],
-        tint: Some([255, 0, 0]),
+        tint: Some([255, 68, 68]),
         opacity: 255,
         glow: None,
     };
-    e.alpha = if lifespan == 1000 {
-        curve(&[[0, 1000], [400, 600], [1000, 600]])
-    } else {
-        curve(&[[0, 1000], [250, 600], [625, 600], [1000, 0]])
-    };
+    // TargetedCell pauses at 0.6s remaining until the shot, then fades and
+    // shrinks along the same curve.
     e.scale = MapCurve {
         points: (0..=lifespan / 20)
             .map(|i| {
                 let time = f32::from(i) * 20.0;
-                let alpha = if time <= 1000.0 {
+                let left = if time <= 1000.0 {
                     (1.0 - time / 1000.0).max(0.6)
                 } else {
                     (1600.0 - time) / 1000.0
                 };
                 [
                     (u32::from(i) * 20000 / u32::from(lifespan)) as u16,
-                    (alpha.powf(0.33) * 1000.0).round() as u16,
+                    (left.powf(0.4368) * 1000.0).round() as u16,
                 ]
             })
             .collect(),
         sqrt: false,
     };
+    e.alpha = e.scale.clone();
     e
 }

@@ -1,4 +1,4 @@
-"""Run disjoint v4.0.0 equipment and cell streams against a frozen comparator.
+"""Run disjoint equipment and cell streams against a frozen comparator.
 Retains gzip-compressed oracle records, deviations, progress, and exact coverage.
 """
 import argparse
@@ -16,31 +16,41 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("count", type=int)
-parser.add_argument("workers", type=int, nargs="?", default=6)
+parser.add_argument("workers", type=int, nargs="?", default=1)
 parser.add_argument("--output", type=Path, required=True)
 parser.add_argument("--exe", type=Path, required=True)
-parser.add_argument("--java", default=str(Path(os.environ.get("JAVA_21_HOME", os.environ.get("JAVA_HOME", ""))) / "bin/java") if os.environ.get("JAVA_21_HOME") or os.environ.get("JAVA_HOME") else "java")
+parser.add_argument("--java", help="Java executable in the JDK used for both oracles")
 args = parser.parse_args()
 COUNT, WORKERS = args.count, args.workers
 if not 0 < WORKERS <= COUNT:
     parser.error("require 0 < workers <= count")
 WORK = args.output.resolve()
 WORK.mkdir(parents=True, exist_ok=False)
-JAVA = args.java
-JAR = ROOT / "tooling/oracle-4.0/.work/ShatteredPD-v4.0.0-Java.jar"
+java_home = os.environ.get("JAVA_21_HOME") or os.environ.get("JAVA_HOME")
+JAVA = args.java or (str(Path(java_home) / "bin/java") if java_home else "java")
+env = os.environ.copy()
+if args.java:
+    executable = shutil.which(args.java)
+    if not executable:
+        parser.error(f"Java executable not found: {args.java}")
+    env["JAVA_21_HOME"] = str(Path(executable).resolve().parents[1])
+# Use the same verified release, bootstrap and classpath as the fixture oracle.
+ORACLE = ROOT / "tooling/oracle-4.0"
+run = json.loads(subprocess.check_output([
+    "bash", "run.sh", "--seed", "AAA-AAA-AAA", "--floors", "1", "--format", "json",
+], cwd=ORACLE, env=env))["records"][0]
+JAR = ORACLE / ".work" / run["game_jar_url"].split("/")[-1]
 jar_hash = hashlib.sha256(JAR.read_bytes()).hexdigest()
-assert jar_hash == "b3e6f9508dea1a7a32a9934e2bc18f20a9a905df5732550404294340d31c87a1", "wrong oracle JAR"
-CP = os.pathsep.join(str(p) for p in [
-    ROOT / "tooling/oracle-4.0/.work/batch-classes",
-    ROOT / "tooling/java-finder/.work/classes", JAR,
-])
+if jar_hash != run["game_jar_sha256"]:
+    raise SystemExit("wrong oracle JAR")
+CP = os.pathsep.join(map(str, [ORACLE / ".work/classes", JAR]))
 EXE = WORK / ("equivalence.exe" if os.name == "nt" else "equivalence")
 shutil.copy2(args.exe.resolve(), EXE)
 manifest = {
     "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
     "dirty": bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip()),
-    "game_version": "4.0.0", "game_build": 912,
-    "game_commit": "2bb34a4e91d29c8785a9363cad6ddfe5122b1d4f",
+    "game_version": run["game_version"], "game_build": run["game_version_code"],
+    "game_commit": run["game_commit"],
     "jar_sha256": jar_hash, "exe_sha256": hashlib.sha256(EXE.read_bytes()).hexdigest(),
     "java_runtime": subprocess.check_output([JAVA, "-version"], stderr=subprocess.STDOUT, text=True).strip(),
     "start": 0, "count": COUNT, "workers": WORKERS, "floors": 24,

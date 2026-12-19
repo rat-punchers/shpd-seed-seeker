@@ -7,9 +7,9 @@
     "terrainHash": 948236574,
     "layers": {
       "terrain": 1224090128,
-      "shadows": 1738162849,
+      "shadows": 986968729,
       "features": 1669665947,
-      "raised": 1084604803,
+      "raised": -156561597,
       "walls": 222861186
     }
   },
@@ -21,9 +21,9 @@
     "terrainHash": -588538309,
     "layers": {
       "terrain": -819165279,
-      "shadows": 1758824195,
+      "shadows": -749987101,
       "features": -1536981376,
-      "raised": 1527392931,
+      "raised": -818417002,
       "walls": 281885149
     }
   },
@@ -35,9 +35,9 @@
     "terrainHash": 1119815479,
     "layers": {
       "terrain": 1822146068,
-      "shadows": 732286244,
+      "shadows": 684796700,
       "features": -2118346730,
-      "raised": -1355804926,
+      "raised": -1598968564,
       "walls": 2002016832
     }
   },
@@ -49,9 +49,9 @@
     "terrainHash": -1592197877,
     "layers": {
       "terrain": 1276370055,
-      "shadows": 1462059409,
+      "shadows": 434907553,
       "features": -2000324327,
-      "raised": -1143688842,
+      "raised": 1023205261,
       "walls": 1553892747
     }
   },
@@ -63,9 +63,9 @@
     "terrainHash": 420767075,
     "layers": {
       "terrain": 2012240385,
-      "shadows": -743036642,
+      "shadows": 1568244774,
       "features": -968945735,
-      "raised": -312528896,
+      "raised": -1254785888,
       "walls": -390332625
     }
   },
@@ -77,9 +77,9 @@
     "terrainHash": -1720320293,
     "layers": {
       "terrain": 1259237044,
-      "shadows": 997296040,
+      "shadows": 1975375744,
       "features": -1153268180,
-      "raised": 551945408,
+      "raised": -1260851136,
       "walls": 1872151724
     }
   },
@@ -91,9 +91,9 @@
     "terrainHash": -1921307712,
     "layers": {
       "terrain": 450422620,
-      "shadows": 856595829,
+      "shadows": -1928224083,
       "features": -181556173,
-      "raised": -636218104,
+      "raised": -1570743364,
       "walls": 1325475068
     }
   },
@@ -105,9 +105,9 @@
     "terrainHash": 818895169,
     "layers": {
       "terrain": 1014857048,
-      "shadows": 2125320630,
+      "shadows": 2094637782,
       "features": -638360000,
-      "raised": -1980113029,
+      "raised": -92639365,
       "walls": 1906147491
     }
   },
@@ -119,9 +119,9 @@
     "terrainHash": 3228137,
     "layers": {
       "terrain": 1494463635,
-      "shadows": 700667243,
+      "shadows": 1178890099,
       "features": 1309165649,
-      "raised": 560612889,
+      "raised": -1532158407,
       "walls": 1150120400
     }
   },
@@ -133,9 +133,9 @@
     "terrainHash": -1615420021,
     "layers": {
       "terrain": 853544296,
-      "shadows": -1592825418,
+      "shadows": 1909139926,
       "features": 1357958903,
-      "raised": 812274161,
+      "raised": 1779203675,
       "walls": -1541409051
     }
   },
@@ -144,13 +144,13 @@
     "depth": 13,
     "branch": 1,
     "kind": "blacksmith_crystal",
-    "terrainHash": 1464257821,
+    "terrainHash": 173159306,
     "layers": {
-      "terrain": 1538409530,
+      "terrain": -1491542513,
       "shadows": 147783640,
-      "features": 1690102622,
-      "raised": 1062831273,
-      "walls": 1475430777
+      "features": -555693094,
+      "raised": -1154540964,
+      "walls": -237968885
     }
   },
   {
@@ -175,9 +175,9 @@
     "terrainHash": -1032072244,
     "layers": {
       "terrain": -2104325858,
-      "shadows": 1035707952,
+      "shadows": -362200344,
       "features": 1092625803,
-      "raised": -1238651784,
+      "raised": 237077834,
       "walls": -494441879
     }
   }

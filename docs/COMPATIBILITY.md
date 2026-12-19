@@ -2,13 +2,19 @@
 
 Shattered Pixel Dungeon generation changes between versions. Every engine result
 must therefore carry the target version, commit, and run profile. This project
-targets the final [v4.0.3 source release](https://github.com/00-Evan/shattered-pixel-dungeon/tree/v4.0.3),
-build 932. `SHPD_COMMIT` holds its source commit,
-`0fbf411d7e785c4cd99e2459d5361e2c534d65f6`. The 4.0.3 parity oracle
+targets the final [v4.0.4 source release](https://github.com/00-Evan/shattered-pixel-dungeon/tree/v4.0.4),
+build 937. `SHPD_COMMIT` holds its source commit,
+`2c0f83b57a248008c7db2c54f41c8f2a39c03475`. The 4.0.4 parity oracle
 (`tooling/oracle-4.0`) runs the matching unmodified official release JAR,
 with its SHA-256 pinned separately. The v3.3.8 fixtures
 that still exist were pinned at commit
 `7b8b845a76fe76c6b7c031ae9e570852411f56db`.
+
+The [v4.0.4 comparison](../tooling/parity/EQUIVALENCE.md) found zero differences
+in searchable loot, equipment cells or terrain across seeds 0–1023 through
+depth 24 and the Imp vault. Separate fixtures cover the Blacksmith mines,
+boss maps, challenges and selected trinkets. This is a sample of the supported
+profile. It does not establish equivalence for every seed or play history.
 
 ## What “exact” means
 
@@ -166,7 +172,7 @@ official oracle preserves the runtime result and records JVM provenance.
 5. Whole-floor item/event snapshots across randomized and targeted seeds.
 6. An Android/ART oracle pass for runtime-sensitive collection ordering.
 
-The current desktop fixtures use Temurin 25.0.4.1. `tooling/oracle-4.0` retains
+The current desktop fixtures use Temurin 21.0.13.1. `tooling/oracle-4.0` retains
 official Java behavior and has no diagnostic RNG canonicalization.
 
 Android native builds use Rust `opt-level=2` with fat LTO. The workspace's
