@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, beforeEach, expect } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, expect } from 'bun:test'
 import type { QueryDocument } from '../../../src/engine/types'
 import { searchStore } from '../../../src/features/search/coordinator'
+import { resetResultsTabs } from '../../../src/features/search/tabs'
 
 /**
  * Enough of the Worker interface for the coordinator, which only constructs
@@ -46,6 +47,8 @@ export function installStubWorkers(): void {
     StubWorker.posted = []
     StubWorker.listeners = []
   })
+  // Stub workers can leave a search running, which locks the next test's query.
+  afterEach(resetResultsTabs)
 }
 
 export const postedTypes = () =>

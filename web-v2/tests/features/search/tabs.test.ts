@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'bun:test'
+import { describe, expect, it } from 'bun:test'
 import { SearchCoordinator } from '../../../src/features/search/coordinator'
 import {
   type CoordinatorState,
@@ -8,7 +8,6 @@ import { searchStore } from '../../../src/features/search/store'
 import {
   addResultsTab,
   closeResultsTab,
-  resetResultsTabs,
   resultsTabsStore,
   selectResultsTab,
   tabSearch,
@@ -26,7 +25,6 @@ import {
 } from './harness'
 
 installStubWorkers()
-afterEach(resetResultsTabs)
 
 const running = (over: Partial<CoordinatorState> = {}): CoordinatorState => ({
   ...initialCoordinatorState(TOTAL),
