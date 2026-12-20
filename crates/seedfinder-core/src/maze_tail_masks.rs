@@ -116,26 +116,26 @@ pub(crate) fn build_hit_masks<const X_POW2: bool, const Y_POW2: bool, const CHEC
     };
     #[cfg(not(target_arch = "aarch64"))]
     let max_b = {
-        let mut m = bits[124].max(bits[125]).max(bits[126]).max(bits[127]);
-        for k in 0..124 {
-            let (bx, by) = (bits[k], bits[k + 1]);
-            m = m.max(bx);
+        let mut max_bits = bits[124].max(bits[125]).max(bits[126]).max(bits[127]);
+        for idx in 0..124 {
+            let (bx, by) = (bits[idx], bits[idx + 1]);
+            max_bits = max_bits.max(bx);
             let x = (if X_POW2 { bx >> x_shift } else { x_rem.rem(bx) }) as usize;
             let y = if Y_POW2 { by >> y_shift } else { y_rem.rem(by) };
-            let (h, v) = ((cols[x] >> y) & 1, (valid_cols[x] >> y) & 1);
-            if k < 64 {
-                hit_lo |= h << k;
+            let (hit, valid) = ((cols[x] >> y) & 1, (valid_cols[x] >> y) & 1);
+            if idx < 64 {
+                hit_lo |= hit << idx;
                 if CHECK_VALID {
-                    val_lo |= v << k;
+                    val_lo |= valid << idx;
                 }
             } else {
-                hit_hi |= h << (k - 64);
+                hit_hi |= hit << (idx - 64);
                 if CHECK_VALID {
-                    val_hi |= v << (k - 64);
+                    val_hi |= valid << (idx - 64);
                 }
             }
         }
-        m
+        max_bits
     };
     (
         u128::from(hit_lo) | (u128::from(hit_hi) << 64),
