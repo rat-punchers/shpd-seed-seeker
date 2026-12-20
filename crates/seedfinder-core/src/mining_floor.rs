@@ -593,7 +593,7 @@ fn populate(
     let mut flags = LevelFlags::build_for_generation(&level.map);
     let entrance = level.entrance().expect("mine entrance");
     let entrance_room = rooms.iter().position(Room::is_entrance).unwrap();
-    let mut count = crate::caves_mobs::caves_mob_limit(level.depth, false, rng) - 1;
+    let count = crate::caves_mobs::caves_mob_limit(level.depth, false, rng) - 1;
     let mut candidates: Vec<_> = level
         .room_order
         .iter()
@@ -624,46 +624,29 @@ fn populate(
     }
     let mut finder = PathFinder::new(level.width(), level.height());
     finder.build_distance_map_limited(entrance, &walkable, 8);
+    // RegularLevel.createMobs constructs the entire group before placement.
+    // CrystalWisp draws its color here. MiningLevel skips champion rolls.
+    let mut spawning: std::collections::VecDeque<_> = (0..count)
+        .map(|_| {
+            if variant == BlacksmithQuestType::Crystal {
+                ["BlueCrystalWisp", "GreenCrystalWisp", "RedCrystalWisp"]
+                    [usize::try_from(rng.int_bound(3)).unwrap()]
+            } else {
+                "GnollGuard"
+            }
+        })
+        .collect();
     let mut room_index = 0;
-    let mut pending = false;
-    let mut actor = "GnollGuard";
-    while count > 0 {
-        if !pending && variant == BlacksmithQuestType::Crystal {
-            actor = ["BlueCrystalWisp", "GreenCrystalWisp", "RedCrystalWisp"]
-                [usize::try_from(rng.int_bound(3)).unwrap()];
-        }
-        let room = candidates[room_index % candidates.len()];
+    while let Some(&actor) = spawning.front() {
+        let room = &rooms[candidates[room_index % candidates.len()]];
         room_index += 1;
-        pending = true;
-        if place_mob(
-            level,
-            &flags,
-            &rooms[room],
-            &fov,
-            &finder.distance,
-            actor,
-            rng,
-        ) {
-            count -= 1;
-            pending = false;
-            if count > 0 && rng.int_bound(4) == 0 {
-                if variant == BlacksmithQuestType::Crystal {
-                    actor = ["BlueCrystalWisp", "GreenCrystalWisp", "RedCrystalWisp"]
-                        [usize::try_from(rng.int_bound(3)).unwrap()];
-                }
-                pending = true;
-                if place_mob(
-                    level,
-                    &flags,
-                    &rooms[room],
-                    &fov,
-                    &finder.distance,
-                    actor,
-                    rng,
-                ) {
-                    count -= 1;
-                    pending = false;
-                }
+        let mut place = |actor, rng: &mut RandomStack| {
+            place_mob(level, &flags, room, &fov, &finder.distance, actor, rng)
+        };
+        if place(actor, rng) {
+            spawning.pop_front();
+            if !spawning.is_empty() && rng.int_bound(4) == 0 && place(spawning[0], rng) {
+                spawning.pop_front();
             }
         }
     }

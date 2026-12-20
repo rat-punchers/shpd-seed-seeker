@@ -28,7 +28,8 @@ QUESTS = {'ghost_quest': 'ghost', 'wandmaker_quest': 'wandmaker',
 GHOST_DECKS = 'WEP_T2,WEP_T3,WEP_T4,WEP_T5'
 IMP_DECKS = 'ARTIFACT,RING,WAND,WEP_T4,WEP_T5,MIS_T4,MIS_T5'
 DRIFTS = (1, 2, 3)
-RANDOM_SEEDS = 15
+# Keep the original cases and ILZ-UUQ-EFR, previously skipped on a headless RingRoom drop.
+RANDOM_SEEDS = 16
 NAMED = [('AAA-AAA-AAA', False), ('RZN-LKU-EFS', False), ('BAD-RAT-KNG', False),
          ('ZZZ-ZZZ-ZZZ', False), ('2026-01-01', True)]
 
@@ -36,7 +37,7 @@ NAMED = [('AAA-AAA-AAA', False), ('RZN-LKU-EFS', False), ('BAD-RAT-KNG', False),
 def random_seeds():
     rng = random.Random(14)
     letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
-    while True:
+    for _ in range(RANDOM_SEEDS):
         code = ''.join(rng.choice(letters) for _ in range(9))
         yield (f'{code[:3]}-{code[3:6]}-{code[6:]}', False)
 
@@ -93,18 +94,8 @@ def format_fixture(fixture):
 
 
 def main():
-    # run.sh rebuilds the oracle on every call, so the runs stay sequential.
-    samples = [generate(case) for case in NAMED]
-    seeds = random_seeds()
-    while len(samples) < len(NAMED) + RANDOM_SEEDS:
-        case = next(seeds)
-        try:
-            samples.append(generate(case))
-        except subprocess.CalledProcessError:
-            # Some floors drop items whose sprite needs textures the headless
-            # oracle does not load (RingRoom); those seeds are skipped.
-            print(f'Skipped {case[0]}: the oracle failed', file=sys.stderr)
-    fixture = dict(source='official ShatteredPD-v4.0.3-Java.jar; ParityOracle --floors 1-19; '
+    samples = [generate(case) for case in NAMED + list(random_seeds())]
+    fixture = dict(source='official ShatteredPD-v4.0.4-Java.jar; ParityOracle --floors 1-19; '
                           'rewards: [quest, depth, option, item, level, effect] (--vault); '
                           'drifted: k extra deck draws before the quest floor '
                           '(seedfinder.deckDrift), [quest, option, item, level]',

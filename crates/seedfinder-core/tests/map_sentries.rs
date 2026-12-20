@@ -51,6 +51,7 @@ fn is_warning(emitter: &MapEmitter) -> bool {
         MapDraw::Blit {
             asset: "icons.png",
             source: [0, 32, 16, 16],
+            tint: Some([255, 68, 68]),
             ..
         }
     )
@@ -116,20 +117,20 @@ fn check_warnings(map: &LevelMap, expected: &[Value], code: &str) {
                             active.insert(cell, age).is_none(),
                             "{code}: overlapping warning reticles at cell {cell}, {time}ms"
                         );
-                        let alpha = if age <= 1000 {
+                        let left = if age <= 1000 {
                             (1.0 - f64::from(age) / 1000.0).max(0.6)
                         } else {
                             f64::from(1600 - age) / 1000.0
                         };
                         let progress = f64::from(age) / f64::from(particle.lifespan_ms);
-                        assert!((curve_value(&emitter.alpha, progress) - alpha).abs() < 0.001);
-                        // Check the scale before a reset can truncate the
-                        // warning; its later fade uses the existing curve.
-                        if age <= 1000 {
-                            assert!(
-                                (curve_value(&emitter.scale, progress) - alpha.powf(0.33)).abs()
-                                    < 0.001
-                            );
+                        // The last 20 ms interpolate from the final sample to zero.
+                        let expected = if age > 1580 {
+                            0.02_f64.powf(0.4368) * f64::from(1600 - age) / 20.0
+                        } else {
+                            left.powf(0.4368)
+                        };
+                        for curve in [&emitter.alpha, &emitter.scale] {
+                            assert!((curve_value(curve, progress) - expected).abs() < 0.001);
                         }
                     }
                 }

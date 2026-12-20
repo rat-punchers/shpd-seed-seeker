@@ -4,22 +4,23 @@
 size, entrance, secret-room bounds and trap cells. It covers three seeds,
 depths 12–14, both Blacksmith variants, and challenge masks 0/104 (36 maps).
 
-These mining fixtures use the **official v4.0.0 release**, matching the
+These mining fixtures use the **official v4.0.4 release**, matching the
 generation engine's pin. The recorded JAR URL and SHA-256 are in the JSON. No game
 classes are changed: `MiningMapOracle` invokes the existing headless bootstrap,
 forces the requested Blacksmith type, and calls `Dungeon.newLevel()` at branch
 1. There are no bones or equipped trinkets. Map API tests separately validate
 the quest's actual location and variant in a run with the selected trinket.
 
-To reproduce, download and verify the JSON's JAR, then from the repository root:
+The v4.0.4 oracle constructs every mob before attempting placement. In Crystal
+mines this draws all wisp colours before the first cell roll. For AAA-AAA-AAA
+at depth 13 the food lands at cell 1830 and the terrain hash is 173159306.
+The older v4.0.0 fixture placed the food at 1949.
+
+Run the pinned oracle from the repository root with
 
 ```sh
-javac -encoding UTF-8 -cp /path/to/ShatteredPD-v4.0.0-Java.jar -d /tmp/mining-oracle \
-  tooling/oracle-4.0/src/com/watabou/noosa/TextureFilm.java \
-  tooling/oracle-4.0/src/com/shatteredpixel/shatteredpixeldungeon/ParityOracle.java \
-  tooling/oracle-4.0/src/com/shatteredpixel/shatteredpixeldungeon/MiningMapOracle.java
-java -cp /tmp/mining-oracle:/path/to/ShatteredPD-v4.0.0-Java.jar \
-  com.shatteredpixel.shatteredpixeldungeon.MiningMapOracle AAA-AAA-AAA 12 1 0
+ORACLE_MAIN_CLASS=com.shatteredpixel.shatteredpixeldungeon.MiningMapOracle \
+  tooling/oracle-4.0/run.sh AAA-AAA-AAA 12 1 0
 ```
 
 Arguments are seed, depth, variant (`1` Crystal / `2` Gnoll), challenge mask.

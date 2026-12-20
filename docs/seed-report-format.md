@@ -170,8 +170,8 @@ report types and writes back unchanged.
 {
   "format": "seed-seeker-seed-report",
   "schemaVersion": 1,
-  "shpdVersion": "4.0.3",
-  "shpdCommit": "0fbf411d7e785c4cd99e2459d5361e2c534d65f6",
+  "shpdVersion": "4.0.4",
+  "shpdCommit": "2c0f83b57a248008c7db2c54f41c8f2a39c03475",
   "status": "complete",
   "notes": [],
   "sections": [

@@ -131,7 +131,9 @@ public final class BatchEquipmentOracle {
     }
     public static void main(String[] args) throws Exception {
         long start=Long.parseLong(args[0]),count=Long.parseLong(args[1]);
-        JarSeedFinder.main(new String[]{"--seeds","1","--warmup","0","--floors","1","--no-vault"});
+        ParityOracle.setupHeadless();
+        Dungeon.daily = Dungeon.dailyReplay = false;
+        SPDSettings.challenges(0);
         PrintWriter out=new PrintWriter(new BufferedWriter(new OutputStreamWriter(System.out),65536));
         long began=System.nanoTime();
         for(long seed=start;seed<start+count;seed++) {

@@ -27,6 +27,7 @@ import com.shatteredpixel.shatteredpixeldungeon.items.Item;
 import com.shatteredpixel.shatteredpixeldungeon.items.armor.Armor;
 import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.Artifact;
 import com.shatteredpixel.shatteredpixeldungeon.items.artifacts.TimekeepersHourglass;
+import com.shatteredpixel.shatteredpixeldungeon.items.food.Pasty;
 import com.shatteredpixel.shatteredpixeldungeon.items.potions.Potion;
 import com.shatteredpixel.shatteredpixeldungeon.items.quest.CeremonialCandle;
 import com.shatteredpixel.shatteredpixeldungeon.items.rings.Ring;
@@ -42,6 +43,7 @@ import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.Room;
 import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.secret.SecretRoom;
 import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.special.SpecialRoom;
 import com.shatteredpixel.shatteredpixeldungeon.levels.rooms.standard.ImpShopRoom;
+import com.shatteredpixel.shatteredpixeldungeon.sprites.ItemSpriteSheet;
 import com.shatteredpixel.shatteredpixeldungeon.utils.DungeonSeed;
 import com.watabou.noosa.Game;
 import com.watabou.utils.GameSettings;
@@ -63,7 +65,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * A non-interactive, machine-readable oracle over the official v4.0.3
+ * A non-interactive, machine-readable oracle over the official v4.0.4
  * generation path, driven headlessly against the unmodified desktop JAR.
  * This class deliberately avoids identifying or otherwise mutating generated
  * items while recording them.
@@ -71,16 +73,16 @@ import java.util.TreeSet;
 public final class ParityOracle {
 
 	private static final String SCHEMA = "shpd-parity-oracle/v2";
-	private static final String GAME_VERSION = "4.0.3";
-	private static final int GAME_VERSION_CODE = 932;
-	private static final String GAME_COMMIT = "0fbf411d7e785c4cd99e2459d5361e2c534d65f6";
+	private static final String GAME_VERSION = "4.0.4";
+	private static final int GAME_VERSION_CODE = 937;
+	private static final String GAME_COMMIT = "2c0f83b57a248008c7db2c54f41c8f2a39c03475";
 	private static final String GAME_JAR_URL =
-			"https://github.com/00-Evan/shattered-pixel-dungeon/releases/download/v4.0.3/ShatteredPD-v4.0.3-Java.jar";
+			"https://github.com/00-Evan/shattered-pixel-dungeon/releases/download/v4.0.4/ShatteredPD-v4.0.4-Java.jar";
 	private static final String GAME_JAR_SHA256 =
-			"0976b88673e442e8ec054e00f21d77fff048db271d09a59bb247337695e883be";
+			"1e98d7d7b15034c1853f83a177bb92fb2244810686fbfb259cc2f1197e0a8d7f";
 	/**
 	 * The JAR's own {@code DeviceCompat.isDebug()} is {@code Game.version.contains("INDEV")}.
-	 * Debug mode marks guide pages read (v4.0.3 excludes the Halls attrition lore page), keeping the unseeded
+	 * Debug mode marks guide pages read (v4.0.4 excludes the Halls attrition lore page), keeping the unseeded
 	 * early-Guidebook heap off the first floors.  Nothing else on the generation path
 	 * reads {@code Game.version} (see README), so the suffix is the smallest possible
 	 * headless intervention.
@@ -114,10 +116,7 @@ public final class ParityOracle {
 		}
 	}
 
-	private static void run(Options options) throws Exception {
-		requestedDepths = options.depths;
-		output = new Output(options.format);
-
+	static void setupHeadless() throws Exception {
 		Game.version = EFFECTIVE_GAME_VERSION;
 		Game.versionCode = GAME_VERSION_CODE;
 		GameSettings.set(new MemoryPreferences());
@@ -129,6 +128,12 @@ public final class ParityOracle {
 		setStaticField(Bones.class, "branch", -1);
 		setStaticField(Bones.class, "item", null);
 		setStaticField(Bones.class, "heroClass", null);
+	}
+
+	private static void run(Options options) throws Exception {
+		requestedDepths = options.depths;
+		output = new Output(options.format);
+		setupHeadless();
 
 		Dungeon.daily = options.dailyDate != null;
 		Dungeon.dailyReplay = false;
@@ -315,6 +320,11 @@ public final class ParityOracle {
         return Json.encode(levelRecord(level));
     }
 
+    private static int itemImage(Item item) {
+        // Pasty.reset() picks seasonal art from the host calendar, independently of the seed.
+        return item instanceof Pasty ? ItemSpriteSheet.PASTY : item.image();
+    }
+
 	private static Map<String, Object> levelRecord(Level level) throws Exception {
 		Map<String, Object> record = record("level");
 		record.put("depth", Dungeon.depth);
@@ -342,7 +352,7 @@ public final class ParityOracle {
             List<Map<String,Object>> contents = new ArrayList<>();
             for (Item item : heap.items) {
                 Map<String,Object> i = new LinkedHashMap<>();
-                i.put("kind", className(item)); i.put("image", item.image()); i.put("quantity", item.quantity());
+                i.put("kind", className(item)); i.put("image", itemImage(item)); i.put("quantity", item.quantity());
                 contents.add(i);
             }
             h.put("items", contents); heaps.add(h);
@@ -590,7 +600,7 @@ public final class ParityOracle {
             List<Map<String,Object>> inventory = new ArrayList<Map<String,Object>>();
             for (Item item : carried) {
                 Map<String,Object> entry = new LinkedHashMap<String,Object>();
-                entry.put("kind", className(item)); entry.put("image",item.image()); entry.put("quantity",item.quantity());
+                entry.put("kind", className(item)); entry.put("image",itemImage(item)); entry.put("quantity",item.quantity());
                 inventory.add(entry);
             }
             value.put("items", inventory);
@@ -1118,7 +1128,7 @@ public final class ParityOracle {
 					}
 				}
 			}
-			// v4.0.3: Imp.Quest.spawn rolls six reward options (artifact-or-ring, ring,
+			// v4.0.4: Imp.Quest.spawn rolls six reward options (artifact-or-ring, ring,
 			// weapon/missile pair, PlateArmor, wand) on the Imp's floor.  The list is
 			// captured here, before VaultFinalRoom.paint() clears it.
 			if (!imp && !Imp.Quest.rewardOptions.isEmpty()) {

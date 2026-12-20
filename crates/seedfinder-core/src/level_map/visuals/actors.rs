@@ -1,4 +1,4 @@
-//! Idle/disguise films from Shattered 4.0.0 at `assets::SOURCE_REVISION`.
+//! Idle/disguise films from Shattered Pixel Dungeon at `assets::SOURCE_REVISION`.
 use super::objects::ActorSprite;
 #[allow(clippy::too_many_lines)]
 pub(super) fn actor(kind: &str) -> Option<ActorSprite> {

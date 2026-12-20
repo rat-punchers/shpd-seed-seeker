@@ -1,5 +1,5 @@
 {
-  "source": "official ShatteredPD-v4.0.3-Java.jar; ParityOracle --floors 1-24 --map-contents; level mobs other than npcs, with carried items",
+  "source": "official ShatteredPD-v4.0.4-Java.jar; ParityOracle --floors 1-24 --map-contents; level mobs other than npcs, with carried items",
   "samples": [
     {"seed": "AAA-AAA-AAA", "challenges": 0, "trinket": null, "floors": [
       {"depth":1,"mobs":[["Piranha",[]],["Piranha",[]],["Piranha",[]],["Rat",[]],["Rat",[]],["Rat",[]],["Rat",[]],["Rat",[]],["Rat",[]],["Snake",[]],["Snake",[]]]},

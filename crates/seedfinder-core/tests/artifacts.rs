@@ -26,7 +26,7 @@ fn scout_artifact_levels_match_the_games_double_rounding() {
             accessibility: Accessibility::Independent,
             secret: false,
         };
-        // Official 4.0.3 level caps: Sandals 3; Chains/Hourglass 5; other spawnables 10.
+        // Official 4.0.4 level caps: Sandals 3; Chains/Hourglass 5; other spawnables 10.
         let expected = match entry.item {
             ItemId::SandalsOfNature => 7,
             ItemId::EtherealChains | ItemId::TimekeepersHourglass => 6,
@@ -40,11 +40,11 @@ fn scout_artifact_levels_match_the_games_double_rounding() {
 }
 
 #[test]
-fn all_spawn_artifacts_match_eight_official_v403_worlds() {
+fn all_spawn_artifacts_match_eight_official_worlds() {
     // ParityOracle 1-24; pinned official JAR SHA-256:
-    // 0976b88673e442e8ec054e00f21d77fff048db271d09a59bb247337695e883be
+    // 1e98d7d7b15034c1853f83a177bb92fb2244810686fbfb259cc2f1197e0a8d7f
     let mut identities = std::collections::HashSet::new();
-    for line in include_str!("fixtures/v4.0.3-artifacts.txt").lines() {
+    for line in include_str!("fixtures/v4.0.4-artifacts.txt").lines() {
         let (seed, expected) = line.split_once('|').unwrap();
         let seed = DungeonSeed::from_code(seed).unwrap();
         let world = CanonicalMainWorldGenerator.generate(seed, 24);
@@ -86,7 +86,7 @@ fn all_spawn_artifacts_match_eight_official_v403_worlds() {
 }
 
 #[test]
-fn aaa_artifacts_match_v403_oracle_and_round_trip_native_wire() {
+fn aaa_artifacts_match_official_oracle_and_round_trip_native_wire() {
     let mut world = CanonicalMainWorldGenerator.generate(DungeonSeed::MIN, 24);
     let actual: Vec<_> = world
         .items
@@ -102,7 +102,7 @@ fn aaa_artifacts_match_v403_oracle_and_round_trip_native_wire() {
             )
         })
         .collect();
-    // Official 4.0.3 ParityOracle AAA-AAA-AAA 1-24. Sandals have
+    // Official 4.0.4 ParityOracle AAA-AAA-AAA 1-24. Sandals have
     // internal trueLevel 2; the search displays the transferUpgrade(5) amount.
     assert_eq!(
         actual,

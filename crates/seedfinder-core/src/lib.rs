@@ -93,8 +93,8 @@ pub mod vault_sentries;
 pub mod wire;
 
 /// Upstream generation line this engine targets.
-pub const SHPD_VERSION: &str = "4.0.3";
+pub const SHPD_VERSION: &str = "4.0.4";
 
-/// Upstream source commit tagged `v4.0.3`. The matching official release
+/// Upstream source commit tagged `v4.0.4`. The matching official release
 /// JAR and its SHA-256 digest are pinned separately in `tooling/oracle-4.0`.
-pub const SHPD_COMMIT: &str = "0fbf411d7e785c4cd99e2459d5361e2c534d65f6";
+pub const SHPD_COMMIT: &str = "2c0f83b57a248008c7db2c54f41c8f2a39c03475";

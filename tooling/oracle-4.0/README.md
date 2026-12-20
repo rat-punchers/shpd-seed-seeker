@@ -1,21 +1,21 @@
-# Shattered Pixel Dungeon v4.0.3 parity oracle
+# Shattered Pixel Dungeon v4.0.4 parity oracle
 
 This directory builds an isolated, deterministic generation oracle for
-Shattered Pixel Dungeon `v4.0.3`. The full
-[source release](https://github.com/00-Evan/shattered-pixel-dungeon/tree/v4.0.3)
+Shattered Pixel Dungeon `v4.0.4`. The full
+[source release](https://github.com/00-Evan/shattered-pixel-dungeon/tree/v4.0.4)
 is published and pins the Rust port's upstream revision. This oracle continues
 to drive the **unmodified official desktop JAR** headlessly, validating the
-shipped build without recompiling game classes. Only the oracle itself and a
-small geometry-only stand-in precede the JAR (see "Headless technique").
+shipped build without recompiling game classes. The headless tools replace only the
+texture film and item sprite classes (see "Headless technique").
 
 The pin is:
 
-- source commit: `0fbf411d7e785c4cd99e2459d5361e2c534d65f6` (`v4.0.3`)
+- source commit: `2c0f83b57a248008c7db2c54f41c8f2a39c03475` (`v4.0.4`)
 
-- artifact: `ShatteredPD-v4.0.3-Java.jar`
-- URL: `https://github.com/00-Evan/shattered-pixel-dungeon/releases/download/v4.0.3/ShatteredPD-v4.0.3-Java.jar`
-- sha256: `0976b88673e442e8ec054e00f21d77fff048db271d09a59bb247337695e883be`
-- manifest: `Specification-Version: 4.0.3`, `Implementation-Version: 932`
+- artifact: `ShatteredPD-v4.0.4-Java.jar`
+- URL: `https://github.com/00-Evan/shattered-pixel-dungeon/releases/download/v4.0.4/ShatteredPD-v4.0.4-Java.jar`
+- sha256: `1e98d7d7b15034c1853f83a177bb92fb2244810686fbfb259cc2f1197e0a8d7f`
+- manifest: `Specification-Version: 4.0.4`, `Implementation-Version: 937`
   (used as `Game.versionCode`)
 
 `build.sh` downloads the JAR into `.work/` when absent, verifies the sha256
@@ -24,8 +24,7 @@ The pin is:
 needed and runs `com.shatteredpixel.shatteredpixeldungeon.ParityOracle` with
 the classpath `classes` first, then the JAR (`;` separated on Windows/MSYS,
 `:` elsewhere). Both honour `JAVA_21_HOME`, then `JAVA_HOME`, then `PATH`; the
-fixtures retain their recorded JVM provenance; v4.0.3 was also checked with
-OpenJDK 21.0.12.1 on Linux x86_64.
+v4.0.4 fixtures record Eclipse Adoptium JDK 21.0.13.1 on macOS arm64.
 
 Set `ORACLE_MAIN_CLASS` to run another oracle entry point with the same JDK
 and classpath handling. The vault-door fixture generator uses this to run
@@ -68,7 +67,7 @@ until the Imp has spawned; those extra floors only appear as
 CLI compatibility with the v3.3.8 runner: `--seed`, `--floors`/`--depths`,
 `--format`, `--challenges`, `--run-checkpoints`, `--boss-skip-checkpoints` and
 the positional `SEED FLOORS` form are unchanged. `--no-phases` is accepted as a
-no-op (schema v2 has no phase records). `--transmute-imp` is gone: the v4.0.3
+no-op (schema v2 has no phase records). `--transmute-imp` is gone: the v4.0.4
 Imp no longer hands out a single ring, so the diagnostic is obsolete.
 
 ## Deck drift
@@ -91,9 +90,7 @@ without libGDX's absent file service), then `Dungeon.initSeed()`,
 `Dungeon.init()` with the Warrior selected, and sequential
 `Dungeon.newLevel()` / `Dungeon.depth++`.
 
-Two things stood between the unmodified JAR and a headless run. The v3.3.8
-oracle solved both with source patches; here they are solved without touching
-any game class:
+Three details make generation work without a graphics context or saved profile.
 
 1. **Debug journal defaults** (`DeviceCompat.isDebug()`). In debug mode every
    journal page except the final Halls lore page counts as read. This keeps the
@@ -101,15 +98,15 @@ any game class:
    `AAA-AAA-AAA` floor 1 gains an
    eleventh heap and floor 2 changes). The JAR implements `isDebug()` as
    `Game.version.contains("INDEV")`, so the oracle simply sets
-   `Game.version = "4.0.3-INDEV"`. The published source shows
+   `Game.version = "4.0.4-INDEV"`. The published source shows
    `Game.version` is otherwise read only by `DesktopLauncher`, the title/menu
    version labels, and `SPDSettings.betas()` (an update-checker default), none
    of which are on the generation path; the other `isDebug()` call sites are
    `HeroClass.isUnlocked` (Warrior is always unlocked anyway) and UI scenes.
    `run_init.game_commit` records the published source revision,
-   `run_init.game_version` records the true `4.0.3`;
+   `run_init.game_version` records the true `4.0.4`;
    `run_init.effective_game_version` records the string actually installed.
-   v4.0.3 deliberately leaves the Halls King's `attrition` lore page unfound even
+   v4.0.4 deliberately leaves the Halls King's `attrition` lore page unfound even
    in debug mode. It is placed on floor 24 and can clear high grass at its cell;
    the engine mirrors this exception rather than suppressing the oracle page.
 2. **An eagerly loaded texture atlas.** `ItemSpriteSheet.Icons.film` is
@@ -122,12 +119,15 @@ any game class:
    geometry exactly, but texture-backed constructors read the texture size
    from the PNG's IHDR header on the classpath (128x64 for `item_icons.png`)
    rather than uploading a texture. It contains no random calls, keeps the
-   JAR's `ItemSpriteSheet` (and every sprite index) intact, and is the only
-   shadow class.
+   JAR's `ItemSpriteSheet` and its sprite indices intact.
+3. **Discarded heaps.** `RingRoom` can call `Level.drop` after exhausting the
+   available prizes. The discarded heap creates an `ItemSprite` that tries to
+   load a texture. The oracle shares the Java finder's drawing-free
+   [stand-in](../java-finder/src/com/shatteredpixel/shatteredpixeldungeon/sprites/ItemSprite.java).
+   This lets the quest suite include `ILZ-UUQ-EFR` and fail on generation errors
+   instead of skipping seeds.
 
-Both interventions are RNG-neutral by construction: neither touches
-`com.watabou.utils.Random`, and the resulting floors are byte-identical to the
-proof-of-concept that used full `DeviceCompat`/`ItemSpriteSheet` shadows.
+Neither stand-in draws from `com.watabou.utils.Random`.
 
 There is no `Level.create()` patch, so **`level_phase` records are gone** in
 v2. Every other checkpoint (`generator_checkpoint`, `boss_transition`, the
@@ -196,7 +196,7 @@ nothing changed, the v1 vocabulary is kept verbatim.
   room queues and shop state.
 
 The quest snapshot (`boss_transition`/`vault_transition` hashes) records the
-v4.0.3 Imp fields `oldQuest`, `alternative`, `spawned`, `given`, `completed`,
+v4.0.4 Imp fields `oldQuest`, `alternative`, `spawned`, `given`, `completed`,
 `reward`, `hazardFreebies`, `mirrorUsed`, `score`; `rewardOptions` is
 deliberately excluded because it is transient (rolled on the Imp's floor,
 cleared by the Vault) and is already recorded as item records.
@@ -246,23 +246,23 @@ preserves the official behaviour rather than canonicalising it;
 ## Tests
 
 ```sh
-export JAVA_21_HOME=/path/to/jdk-21.0.11   # e.g. "C:/Program Files/Java/jdk-21.0.11"
+export JAVA_21_HOME=/path/to/jdk-21.0.13.1   # e.g. "C:/Program Files/Java/jdk-21.0.13.1"
 export PYTHON=python                        # when python3 is not on PATH
-tooling/oracle-4.0/tests/smoke.sh
-tooling/oracle-4.0/tests/prison.sh
-tooling/oracle-4.0/tests/caves.sh
-tooling/oracle-4.0/tests/city.sh
-tooling/oracle-4.0/tests/halls.sh
-tooling/oracle-4.0/tests/boss-skips.sh
-tooling/oracle-4.0/tests/challenges.sh
-tooling/oracle-4.0/tests/vault.sh
+bash tooling/oracle-4.0/tests/smoke.sh
+bash tooling/oracle-4.0/tests/prison.sh
+bash tooling/oracle-4.0/tests/caves.sh
+bash tooling/oracle-4.0/tests/city.sh
+bash tooling/oracle-4.0/tests/halls.sh
+bash tooling/oracle-4.0/tests/boss-skips.sh
+bash tooling/oracle-4.0/tests/challenges.sh
+bash tooling/oracle-4.0/tests/vault.sh
 ```
 
 Every script accepts `--print` to regenerate its `*.expected.json` fixture
 from a fresh run. Retained floor and selected-trinket records were rechecked
-against 4.0.3. The 4.0 Builder change
+against 4.0.4. The 4.0 Builder change
 altered every floor from depth 1: `AAA-AAA-AAA` floor 1 is now 37x43 with map
-hash -445847158, versus 40x30 / -188128262 in 3.3.8. The fixtures use the same seeds and
+hash 948236574, versus 40x30 / -188128262 in 3.3.8. The fixtures use the same seeds and
 floors as the v3.3.8 tests:
 
 - `smoke.sh` runs `AAA-AAA-AAA` floor 1 twice, requires byte-identical NDJSON,
@@ -291,6 +291,18 @@ the v3.3.8 caveat about `ShopRoom.ChooseBag` iterating a `HashMap` still
 applies, and the Vault consumable caveat above is new.
 
 ## Comparing against the engine
+
+### 4.0.4 parity
+
+The [batch comparison](../parity/EQUIVALENCE.md) checks the regular floors and
+Imp vault against build 937. Plain darts now default to one, and
+`VaultLevel.build` explicitly places two. The mining fixtures now use this same
+JAR. The change to mob creation order in 4.0.3 also applies to Crystal mines,
+where wisp colour draws precede all placement attempts.
+
+For map and report fixtures, the recorder uses `ItemSpriteSheet.PASTY` for
+`Pasty`. The host calendar changes its holiday sprite independently of the
+seed. This affects only the recorded image, leaving the generated item intact.
 
 ### 4.0.3 generation changes
 
@@ -371,7 +383,7 @@ BETA-3 JAR. The canonical scout still models a run generated entirely on
 its advertised version; a seed alone does not specify an upgrade history.
 
 The active floor, challenge, boss and vault fixtures are regenerated against
-the pinned v4.0.3 JAR. Historical BETA-3/BETA-4 fixture and benchmark
+the pinned v4.0.4 JAR. Historical BETA-3/BETA-4 fixture and benchmark
 measurements retain their original provenance.
 Probability supply tables are calibrated against BETA-4, including artifacts.
 
@@ -392,9 +404,7 @@ skeleton) and skips the boss depths the engine never simulates.
 
 ## Isolation
 
-No file outside this directory is touched. `.work/` (JAR, compiled classes,
-scratch decompilations) is gitignored. The decompiled trees under `.work/` are
-reading aids only; nothing from them is copied into the repository except the
-minimal, clearly marked `TextureFilm` stand-in. Shattered Pixel Dungeon is
-GPL-3.0 software; the oracle and the stand-in are provided under the same
-license and are intended only as parity tooling.
+The build reads the shared `ItemSprite` stand-in and
+[`BatchEquipmentOracle`](../parity/BatchEquipmentOracle.java). It writes only
+to the gitignored `.work/` directory. The JAR remains unmodified. The oracle
+and stand-ins use the same GPL-3.0 license as Shattered Pixel Dungeon.

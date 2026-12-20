@@ -1,4 +1,4 @@
-//! Daily fixtures come from the unmodified official v4.0.0 JAR:
+//! Daily fixtures recorded on v4.0.0 and rechecked against the official v4.0.4 JAR.
 //! `tooling/oracle-4.0/run.sh --daily 2026-09-25 --floors 1 --format json`.
 
 use shpd_seedfinder_core::{

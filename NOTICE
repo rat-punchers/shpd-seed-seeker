@@ -15,10 +15,10 @@ Copyright (C) 2014-2026 Evan Debenham
 https://github.com/00-Evan/shattered-pixel-dungeon
 
 Compatibility source revision:
-0fbf411d7e785c4cd99e2459d5361e2c534d65f6 (v4.0.3)
+2c0f83b57a248008c7db2c54f41c8f2a39c03475 (v4.0.4)
 
 Level-map sprite and item-description source revision:
-0fbf411d7e785c4cd99e2459d5361e2c534d65f6 (v4.0.3)
+2c0f83b57a248008c7db2c54f41c8f2a39c03475 (v4.0.4)
 (see crates/seedfinder-core/assets/level-map/ATTRIBUTION.md)
 
 The program and bundled derived assets are distributed under the GNU General
