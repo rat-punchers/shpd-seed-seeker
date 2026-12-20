@@ -93,24 +93,27 @@ async function slide(thumb: HTMLElement, index: number) {
   for (let step = 0; step < index; step++) await key('ArrowRight')
 }
 
-it('lays the settings out below the boards, collapsed after Search scope', async () => {
+it('keeps the floor limit visible and folds the other settings into More options', async () => {
   await render()
-  const settings = container.querySelector('[data-testid="advanced-settings"]')
-  const titles = [...(settings?.children ?? [])].map((element) =>
-    element.tagName === 'SECTION'
-      ? (element.getAttribute('aria-label') ??
-        element.querySelector('h3')?.textContent)
-      : null
+  const settings = scope()
+  const details = settings?.querySelector('details')
+  expect(details?.open).toBe(false)
+  expect(details?.querySelector('summary')?.textContent).toContain(
+    'More options'
   )
+  expect(details?.querySelector('[aria-label="Floor limit"]')).toBeNull()
+  const titles = [...(details?.querySelectorAll('section[aria-label]') ?? [])]
+    .filter((el) => el.parentElement === details?.lastElementChild)
+    .map((el) => el.getAttribute('aria-label'))
   expect(titles).toEqual([
-    'Search scope',
+    'Blanket Requirements',
     'Wandmaker',
     'Blacksmith',
     'Rooms and feelings',
     'Performance',
     'Challenges',
   ])
-  for (const name of titles.slice(1))
+  for (const name of titles)
     expect(
       section(name as string)
         ?.querySelector('[data-slot="collapsible"]')
@@ -128,13 +131,13 @@ it('moves the floor limit across the selector floors only', async () => {
     '[role="slider"]'
   ) as HTMLElement
   expect(slider.getAttribute('aria-label')).toBe('Floor limit')
-  expect(scope()?.textContent).toContain('first 24 floors')
+  expect(scope()?.textContent).toContain('Floors 1–24')
   // Option 4 is floor 6: the empty boss floor 5 is not offered.
   await slide(slider, 4)
   expect($query.get().maxDepth).toBe(6)
-  expect(scope()?.textContent).toContain('first 6 floors')
+  expect(scope()?.textContent).toContain('Floors 1–6')
   await slide(slider, 0)
-  expect(scope()?.textContent).toContain('first 1 floor')
+  expect(scope()?.textContent).toContain('Floor 1')
 })
 
 it('shows AutoTrinket on and defers only to an explicit trinket selection', async () => {

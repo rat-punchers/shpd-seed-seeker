@@ -1,34 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
-
-/**
- * Publishes an element's height as a CSS custom property on `<html>`, so
- * sticky layers below it can offset themselves. Removed while `active` is
- * false or on unmount.
- */
-export function usePublishedHeight(
-  ref: { current: HTMLElement | null },
-  property: `--${string}`,
-  active: boolean
-) {
-  useLayoutEffect(() => {
-    const root = document.documentElement
-    const element = ref.current
-    if (!active || !element) {
-      root.style.removeProperty(property)
-      return
-    }
-    const publish = () => {
-      root.style.setProperty(property, `${element.offsetHeight}px`)
-    }
-    publish()
-    const observer = new ResizeObserver(publish)
-    observer.observe(element)
-    return () => {
-      observer.disconnect()
-      root.style.removeProperty(property)
-    }
-  }, [ref, property, active])
-}
+import { useEffect, useState } from 'react'
 
 /** Viewport y of a sticky element's bottom once it is stuck. */
 export function stuckBottom(element: HTMLElement | null): number {
@@ -57,10 +27,28 @@ export function useCurrentFloor(
       const root = container.current
       if (!root) return
       const line = stuckBottom(anchor.current) + 1
+      const floors = root.querySelectorAll<HTMLElement>('[data-floor-depth]')
+      // The last floor may be too short to reach the sticky strip.
+      const last = floors[floors.length - 1]
+      if (
+        last &&
+        window.scrollY > 0 &&
+        window.scrollY + window.innerHeight + 1 >=
+          document.documentElement.scrollHeight
+      ) {
+        const focused =
+          document.activeElement?.closest<HTMLElement>('[data-floor-depth]')
+        const target =
+          focused &&
+          root.contains(focused) &&
+          focused.getBoundingClientRect().top >= line - 2
+            ? focused
+            : last
+        setDepth(Number(target.dataset.floorDepth))
+        return
+      }
       let current: number | null = null
-      for (const section of root.querySelectorAll<HTMLElement>(
-        '[data-floor-depth]'
-      )) {
+      for (const section of floors) {
         if (section.getBoundingClientRect().top > line) break
         current = Number(section.dataset.floorDepth)
       }
@@ -69,11 +57,15 @@ export function useCurrentFloor(
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(measure)
     }
+    const observer = new ResizeObserver(schedule)
+    if (container.current) observer.observe(container.current)
+    if (anchor.current) observer.observe(anchor.current)
     measure()
     window.addEventListener('scroll', schedule, { passive: true })
     window.addEventListener('resize', schedule)
     return () => {
       if (frame) cancelAnimationFrame(frame)
+      observer.disconnect()
       window.removeEventListener('scroll', schedule)
       window.removeEventListener('resize', schedule)
     }

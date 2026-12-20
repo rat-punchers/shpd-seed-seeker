@@ -127,7 +127,7 @@ it('ticks effects through the core and keeps an unchanged save from touching the
 
 it('shows why a draft cannot be saved and keeps its button off', async () => {
   await render('{"requirements":[{"item":"rat_skull"}]}')
-  await click('Add')
+  await click('Add requirement')
   await click('Trinket', inSheet('[aria-label="Category"]'))
   await pick('Item', 'Rat Skull')
   expect(inSheet('[data-slot="sheet-subject"]').textContent).toBe('Rat Skull')
@@ -139,7 +139,7 @@ it('shows why a draft cannot be saved and keeps its button off', async () => {
 
 it('picks the family from tabs and the item and source from searchable lists, and keeps a named weapon general', async () => {
   await render('{"requirements":[]}')
-  await click('Add')
+  await click('Add requirement')
   await click('Thrown', inSheet('[aria-label="Weapon type"]'))
   expect(inSheet('[aria-label="Item"]').textContent).toContain(
     'Any thrown weapon'
@@ -151,7 +151,7 @@ it('picks the family from tabs and the item and source from searchable lists, an
     { kind: 'thrown_weapon', source: 'locked_chest' },
   ])
 
-  await click('Add')
+  await click('Add requirement')
   await pick('Item', 'Spear')
   await click('Add Requirement', sheet() ?? document)
   expect(requirements().at(-1)).toEqual({ kind: 'weapon', item: 'spear' })
@@ -159,13 +159,13 @@ it('picks the family from tabs and the item and source from searchable lists, an
 
 it('adds an enchanted weapon through the sheet, and Cancel leaves the query', async () => {
   await render('{"requirements":[]}')
-  await click('Add')
+  await click('Add requirement')
   expect(inSheet('h2').textContent).toBe('New Requirement')
   await click('Cancel', sheet() ?? document)
   expect(sheet()).toBeNull()
   expect(requirements()).toEqual([])
 
-  await click('Add')
+  await click('Add requirement')
   await pick('Enchantment', 'Blazing')
   await togglePicker('Enchantment')
   await click('Add Requirement', sheet() ?? document)
@@ -175,7 +175,7 @@ it('adds an enchanted weapon through the sheet, and Cancel leaves the query', as
 
 it("lists only the chosen tab's family, Skeleton Key among the artifacts", async () => {
   await render('{"requirements":[]}')
-  await click('Add')
+  await click('Add requirement')
   await click('Artifact', inSheet('[aria-label="Category"]'))
   await togglePicker('Item')
   const labels = entries().map((entry) => entry.textContent?.trim())

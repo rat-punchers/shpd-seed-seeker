@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import type { SeedReport } from '../../../src/engine/types'
 import {
+  resultMatches,
   resultPosition,
   stepActiveResult,
   stepResult,
   swipeDelta,
+  typingOrModal,
 } from '../../../src/features/analyze/navigation'
 import { scoutLinkSeed } from '../../../src/features/analyze/seed-link'
 import {
@@ -14,10 +16,46 @@ import {
   resetSessions,
   setReportClient,
 } from '../../../src/features/analyze/sessions'
-import { initialCoordinatorState } from '../../../src/features/search/coordinator-state'
+import {
+  initialCoordinatorState,
+  RESULT_CAP,
+} from '../../../src/features/search/coordinator-state'
 import { searchStore } from '../../../src/features/search/store'
 
 const SEEDS = ['AAA-AAA-AAB', 'AAA-AAA-AAC', 'AAA-AAA-AAD']
+
+describe('result shortcuts', () => {
+  function blocked(target: HTMLElement) {
+    let skipped = false
+    target.addEventListener(
+      'keydown',
+      (event) => {
+        skipped = typingOrModal(event)
+      },
+      { once: true }
+    )
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }))
+    return skipped
+  }
+
+  it('leaves text entry and menu type-ahead alone', () => {
+    expect(blocked(document.createElement('input'))).toBe(true)
+    for (const role of ['menu', 'combobox', 'listbox']) {
+      const menu = document.createElement('div')
+      menu.setAttribute('role', role)
+      const child = document.createElement('span')
+      menu.append(child)
+      expect(blocked(child)).toBe(true)
+    }
+    expect(blocked(document.createElement('button'))).toBe(false)
+  })
+
+  it('ignores a key that another control consumed', () => {
+    const event = new KeyboardEvent('keydown', { key: 'j', cancelable: true })
+    event.preventDefault()
+    expect(typingOrModal(event)).toBe(true)
+  })
+})
 
 describe('result position and steps', () => {
   it('locates a result and ignores other seeds', () => {
@@ -86,6 +124,22 @@ describe('stepping the active tab through Find results', () => {
       query: { requirements: [{ kind: 'ring' }] },
       trinket: 'none',
     })
+  })
+
+  it('stops at the last visible match even when the worker saved more', async () => {
+    const matches = Array(RESULT_CAP - 1).fill({
+      code: 'AAA-AAA-AAB',
+      value: 1,
+    })
+    matches.push(
+      { code: 'AAA-AAA-AAC', value: 2 },
+      { code: 'AAA-AAA-AAD', value: 3 }
+    )
+    searchStore.setState((state) => ({ ...state, matches }))
+    await openSeed({ seed: 'AAA-AAA-AAC', results: 1 })
+    expect(resultMatches(1)).toHaveLength(RESULT_CAP)
+    expect(stepActiveResult(1)).toBe(false)
+    expect(searchStore.state.matches.at(-1)?.code).toBe('AAA-AAA-AAD')
   })
 
   it('opens another seed of the same results in the same tab', async () => {

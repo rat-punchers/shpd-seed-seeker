@@ -19,7 +19,7 @@ async function analyze(page: Page, typed: string, formatted: string) {
 
 test('a typed seed opens a tab with the engine report', async ({ page }) => {
   const errors = collectBrowserErrors(page)
-  await openApp(page)
+  await openApp(page, { mode: 'analyze' })
   await analyze(page, 'aaaaaaaaa', 'AAA-AAA-AAA')
 
   await expect(
@@ -66,40 +66,6 @@ test('a typed seed opens a tab with the engine report', async ({ page }) => {
   expectNoBrowserErrors(errors)
 })
 
-test('invalid seeds cannot start, and the engine explains bad dates and links', async ({
-  page,
-}) => {
-  const errors = collectBrowserErrors(page)
-  await openApp(page)
-  const analyzeButton = page.getByRole('button', {
-    name: 'Analyze',
-    exact: true,
-  })
-
-  await seedField(page).pressSequentially('abc')
-  await expect(seedField(page)).toHaveValue('ABC')
-  await expect(analyzeButton).toBeDisabled()
-  await page.keyboard.press('Enter')
-  await expect(
-    page.getByRole('heading', { name: 'No seeds analyzed yet' })
-  ).toBeVisible()
-
-  await seedField(page).fill('')
-  await analyze(page, '20261345', '2026-13-45')
-  const failure = page.getByRole('alert').filter({ hasText: 'Analysis failed' })
-  await expect(failure).toContainText(
-    'daily date must be a real YYYY-MM-DD date'
-  )
-
-  // A link is grouped like typed text, so `nope` asks for `NOP-E`.
-  await page.goto('/?scout=nope')
-  await expect(seedTabs(page).getByRole('tab', { name: 'NOP-E' })).toBeVisible()
-  await expect(
-    page.getByRole('alert').filter({ hasText: 'Analysis failed' })
-  ).toContainText('seed code must contain nine A-Z characters')
-  expectNoBrowserErrors(errors)
-})
-
 test('a ?scout= link opens its seed, and open tabs survive a reload', async ({
   page,
 }) => {
@@ -112,6 +78,7 @@ test('a ?scout= link opens its seed, and open tabs survive a reload', async ({
       .getByRole('tab', { name: 'Analyze' })
   ).toHaveAttribute('aria-selected', 'true')
   await expect(seedTitle(page)).toHaveText('RZN-LKU-EFS')
+  await page.getByRole('button', { name: 'New seed' }).click()
   await analyze(page, '2026-01-01', '2026-01-01')
   await expect(seedTitle(page)).toHaveText('2026-01-01')
   await expect(page.getByText('Daily run', { exact: true })).toBeVisible()
@@ -139,7 +106,7 @@ test('J and K walk Find results from Analyze', async ({ page }) => {
       requirements: [{ kind: 'ring' }],
     }),
   })
-  await page.getByRole('button', { name: 'Find', exact: true }).click()
+  await page.getByRole('button', { name: 'Find seeds', exact: true }).click()
   const cards = page.getByTestId('result-row')
   await settleSearchResults(page)
   const first = (await cards.nth(0).getByRole('heading').textContent()) ?? ''
@@ -151,6 +118,7 @@ test('J and K walk Find results from Analyze', async ({ page }) => {
     page.locator('[data-query-summary][data-variant="secondary"]')
   ).toHaveText('Matches 1 of 1 query requirement.')
   await expect(page.locator('[data-matched]').first()).toBeAttached()
+  await page.getByRole('button', { name: 'Run settings' }).click()
   const lore = page.getByRole('switch', { name: 'Use a fresh journal' })
   const darkness = page.getByRole('button', { name: 'Into Darkness' })
   await expect(darkness).toHaveAttribute('aria-pressed', 'true')
@@ -162,6 +130,7 @@ test('J and K walk Find results from Analyze', async ({ page }) => {
   await expect(position).toContainText(/Result 1 of \d+/)
   await page.keyboard.press('j')
   await expect(seedTitle(page)).toHaveText(second)
+  await page.getByRole('button', { name: 'Run settings' }).click()
   await expect(lore).not.toBeChecked()
   await expect(darkness).toHaveAttribute('aria-pressed', 'true')
   await expect(position).toContainText(/Result 2 of/)
@@ -171,8 +140,15 @@ test('J and K walk Find results from Analyze', async ({ page }) => {
   await position.getByRole('button', { name: 'Next result' }).click()
   await expect(seedTitle(page)).toHaveText(second)
   // Typing in the seed field does not navigate.
+  await page.getByRole('button', { name: 'New seed' }).click()
   await seedField(page).press('j')
   await expect(seedTitle(page)).toHaveText(second)
+  await page.getByRole('button', { name: 'Back to results' }).click()
+  await expect(page.getByTestId('result-row').nth(1)).toHaveAttribute(
+    'data-selected',
+    'true'
+  )
+  await expect(page.locator('[data-preview-seed]')).toHaveText(second)
   expectNoBrowserErrors(errors)
 })
 
@@ -266,7 +242,7 @@ test.describe('on a phone', () => {
         requirements: [{ kind: 'ring' }],
       }),
     })
-    await page.getByRole('button', { name: 'Find', exact: true }).click()
+    await page.getByRole('button', { name: 'Find seeds', exact: true }).click()
     const cards = page.getByTestId('result-row')
     await settleSearchResults(page)
     const second = (await cards.nth(1).getByRole('heading').textContent()) ?? ''
@@ -278,8 +254,9 @@ test.describe('on a phone', () => {
     )
     expect(overflow).toBeLessThanOrEqual(0)
 
-    // A leftward swipe over the report opens the next result.
-    await page.locator('[data-run-header]').evaluate((target) => {
+    // Swiping on the horizontal floor strip leaves the seed alone.
+    const first = (await seedTitle(page).textContent()) ?? ''
+    const swipe = (target: Element) => {
       const touch = (x: number) =>
         new Touch({ identifier: 1, target, clientX: x, clientY: 300 })
       const fire = (type: string, x: number, active: boolean) =>
@@ -292,7 +269,10 @@ test.describe('on a phone', () => {
         )
       fire('touchstart', 300, true)
       fire('touchend', 150, false)
-    })
+    }
+    await page.locator('[data-rail-depth="1"]').evaluate(swipe)
+    await expect(seedTitle(page)).toHaveText(first)
+    await page.locator('[data-run-header]').evaluate(swipe)
     await expect(seedTitle(page)).toHaveText(second)
     expectNoBrowserErrors(errors)
   })

@@ -13,7 +13,6 @@ import { itemArt } from '../../../shared/sprites/sprites'
 import { ItemSprite } from '../../../shared/ui/ItemSprite'
 import { BLACKSMITH_TARGETS, GHOST_TARGET_FILMS, QUEST_NPC_FILMS } from './art'
 import { FilmSprite } from './FilmSprite'
-import { FloorBanner } from './FloorBanner'
 import { ItemList } from './FloorItemSections'
 import { BranchMapButton } from './FloorMapButton'
 import type { QuestItemGroups } from './floor-items'
@@ -77,7 +76,7 @@ function QuestTarget({ quest }: { quest: ReportQuest }) {
   const sprite =
     quest.quest === 'wandmaker' ? WANDMAKER_ITEMS[quest.variant] : undefined
   return (
-    <span className="flex items-center gap-1.5 text-sm font-semibold text-white/85">
+    <span className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
       {sprite === undefined ? null : (
         <ItemSprite art={itemArt(sprite)} size={32} />
       )}
@@ -87,8 +86,7 @@ function QuestTarget({ quest }: { quest: ReportQuest }) {
 }
 
 /**
- * A quest giver's card: the giver and target, how many rewards the player
- * keeps, the reward items, and the quest's branch floor.
+ * One quest row with the giver, target, branch map and reward choices.
  */
 export function QuestCard({
   quest,
@@ -107,29 +105,21 @@ export function QuestCard({
   const { optionCount, selectedCount, favorRequirement } = quest.rewards
   const favor = favorRequirement ? ` at ${favorRequirement} favor` : ''
   return (
-    // Quests share one band: the lantern rule marks them out of the item
-    // lists without spending a hue the regions and loot tiers already own.
     <section
       data-quest={quest.quest}
+      tabIndex={-1}
       aria-label={`${questTitle(quest.quest)} quest`}
-      className="border-l-primary bg-accent/40 flex flex-col overflow-hidden rounded-md border border-l-4"
+      className="focus-visible:outline-ring flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2 border-b pb-3"
     >
-      <FloorBanner
-        depth={quest.depth}
-        title={questTitle(quest.quest)}
-        headingLevel={4}
-        showDepth={false}
-        leading={<FilmSprite film={QUEST_NPC_FILMS[quest.quest]} />}
-        meta={null}
-        action={
-          branch ? (
+      <div className="min-w-0 basis-[22rem]">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <FilmSprite film={QUEST_NPC_FILMS[quest.quest]} />
+          <h4 className="font-pixel text-px-1">{questTitle(quest.quest)}</h4>
+          <QuestTarget quest={quest} />
+          {branch ? (
             <BranchMapButton depth={quest.depth} branch={branch} />
-          ) : undefined
-        }
-      >
-        <QuestTarget quest={quest} />
-      </FloorBanner>
-      <div className="flex flex-col gap-2 border-t px-3 py-2.5">
+          ) : null}
+        </div>
         <div className="flex items-center gap-1">
           <p className="text-sm font-semibold">
             {imp ? 'Final room rewards' : 'Rewards'}{' '}
@@ -151,13 +141,15 @@ export function QuestCard({
             <WandmakerRewardDistribution slots={slots} />
           ) : null}
         </div>
-        {rewards.length > 0 ? (
-          <ItemList items={rewards} ringGems={ringGems} />
-        ) : null}
-        {imp ? (
-          <ImpVaultLoot treasure={vaultTreasure} ringGems={ringGems} />
-        ) : null}
       </div>
+      {rewards.length > 0 ? (
+        <ItemList items={rewards} ringGems={ringGems} />
+      ) : null}
+      {imp && vaultTreasure.length > 0 ? (
+        <div className="w-full">
+          <ImpVaultLoot treasure={vaultTreasure} ringGems={ringGems} />
+        </div>
+      ) : null}
     </section>
   )
 }

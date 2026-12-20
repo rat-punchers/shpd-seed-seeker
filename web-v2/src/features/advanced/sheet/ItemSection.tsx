@@ -6,8 +6,10 @@ import type {
   TierMode,
   UpgradeMode,
 } from '../../../engine/types'
+import { singleEffectGlow } from '../../../shared/sprites/glow'
 import { requirementArt } from '../../../shared/sprites/requirement-art'
 import { ItemSprite } from '../../../shared/ui/ItemSprite'
+import { KIND_HEADINGS } from '../../query/item-list'
 import {
   Caption,
   CheckBox,
@@ -43,9 +45,8 @@ const UPGRADE_SLIDER: Record<UpgradeMode, string> = {
   at_least: 'Minimum upgrade',
 }
 
-export const SECTION =
-  'flex flex-col gap-3 border-t pt-4 first:border-t-0 first:pt-0'
-export const HEADING = 'font-pixel text-px-1'
+export const SECTION = 'flex min-w-0 flex-col gap-2'
+export const HEADING = 'text-sm font-semibold'
 
 /** A searchable list of the chosen family's items, grouped by tier. */
 function ItemPicker({
@@ -62,6 +63,7 @@ function ItemPicker({
   return (
     <GroupedPicker<ItemEntry>
       label="Item"
+      category={KIND_HEADINGS[form.kind.value]}
       face={
         <>
           <ItemSprite
@@ -69,9 +71,9 @@ function ItemPicker({
               item: form.item.value,
               kind: form.kind.value,
             })}
-            size={24}
+            glow={singleEffectGlow(form.preview?.effect?.effects)}
           />
-          <span className="min-w-0 flex-1 truncate">{label}</span>
+          <span className="min-w-0 flex-1 truncate font-semibold">{label}</span>
         </>
       }
       groups={() => itemGroups(form)}
@@ -79,11 +81,10 @@ function ItemPicker({
       icon={(entry) => (
         <ItemSprite
           art={requirementArt({ item: entry.item, kind: form.kind.value })}
-          size={24}
         />
       )}
       searchPlaceholder="Search items…"
-      emptyText="No items match."
+      emptyText="No items match. Try another category or a shorter name."
       onPick={(entry) => onChange({ type: 'set_item', value: entry.item })}
     />
   )
@@ -102,14 +103,8 @@ export function ItemSection({
   return (
     <section className={SECTION}>
       <h3 className={HEADING}>Item</h3>
-      {form.category.visible ? (
-        <Segmented
-          value={form.category.value}
-          options={form.category.options}
-          onChange={(value) => onChange({ type: 'set_category', value })}
-          ariaLabel="Category"
-          fill
-        />
+      {form.item.visible ? (
+        <ItemPicker sheet={sheet} onChange={onChange} />
       ) : null}
       {form.weapon_type.visible ? (
         <LabeledControl label="Weapon type">
@@ -118,11 +113,9 @@ export function ItemSection({
             options={form.weapon_type.options}
             onChange={(value) => onChange({ type: 'set_weapon_type', value })}
             ariaLabel="Weapon type"
+            fill
           />
         </LabeledControl>
-      ) : null}
-      {form.item.visible ? (
-        <ItemPicker sheet={sheet} onChange={onChange} />
       ) : null}
       {tier.visible ? (
         <>
@@ -132,6 +125,7 @@ export function ItemSection({
               options={tier.modes}
               onChange={(value) => onChange({ type: 'set_tier_mode', value })}
               ariaLabel="Tier predicate"
+              fill
             />
           </LabeledControl>
           {tier.value_visible ? (
@@ -225,8 +219,9 @@ export function ResinSection({
           />
           {!resin.auto ? (
             <Input
-              className="w-28"
+              className="h-10 w-28 max-sm:text-base"
               type="number"
+              inputMode="numeric"
               aria-label={resin.label}
               min={resin.min}
               max={resin.max}

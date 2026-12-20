@@ -131,6 +131,7 @@ describe('the requirement board bridge', () => {
       value: {
         requirements: crowded.requirements,
         changed: false,
+        focus: null,
         refused: {
           reason: 'no_free_group',
           message:

@@ -71,7 +71,7 @@ test('screens initialize from the route and only stores change the in-app route'
   await mode.getByRole('tab', { name: 'Analyze' }).click()
   await expect(page).toHaveURL(/\/analyze$/)
   await expect(
-    page.getByRole('heading', { name: 'No seeds analyzed yet' })
+    page.getByRole('heading', { name: 'Explore a dungeon' })
   ).toBeVisible()
   await mode.getByRole('tab', { name: 'Find' }).click()
   await expect(page).toHaveURL(/\/find$/)
@@ -103,6 +103,7 @@ for (const { width, height } of [
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     await page.goto('/analyze?seed=AAA-AAA-AAA')
     const share = page.getByRole('button', { name: /^Share seed / })
+    await page.getByRole('button', { name: 'Run settings' }).click()
     await page.getByRole('switch', { name: 'Use a fresh journal' }).click()
     const darkness = page.getByRole('button', { name: 'Into Darkness' })
     await expect(darkness).toBeEnabled()
@@ -128,6 +129,7 @@ for (const { width, height } of [
       await expect(recipient.locator('[data-seed-title]')).toHaveText(
         'AAA-AAA-AAA'
       )
+      await recipient.getByRole('button', { name: 'Run settings' }).click()
       await expect(
         recipient.getByRole('switch', { name: 'Use a fresh journal' })
       ).toBeChecked()
@@ -179,7 +181,7 @@ test('reloading a result URL keeps the local Find context', async ({
     mode: 'find',
     query: JSON.stringify({ requirements: [{ kind: 'ring' }] }),
   })
-  await page.getByRole('button', { name: 'Find', exact: true }).click()
+  await page.getByRole('button', { name: 'Find seeds', exact: true }).click()
   await settleSearchResults(page)
   const first = page.getByTestId('result-row').first()
   const seed = (await first.getByRole('heading').textContent()) ?? ''
@@ -192,4 +194,41 @@ test('reloading a result URL keeps the local Find context', async ({
     page.getByRole('navigation', { name: 'Search results' })
   ).toContainText(/Result 1 of/)
   await expect(page.locator('[data-query-summary]')).toBeVisible()
+})
+
+test('an incoming search link opens over saved results and keeps the previous list available', async ({
+  page,
+  context,
+}) => {
+  const errors = collectBrowserErrors(page)
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await openApp(page)
+  const search = page.getByLabel('Search all items')
+  await search.fill('katana')
+  await search.press('Enter')
+  const share = page.getByRole('button', { name: 'Share this search' })
+  await share.click()
+  await expect(share).toContainText('Copied')
+  const link = await page.evaluate(() => navigator.clipboard.readText())
+
+  await page.getByRole('button', { name: 'Reset search' }).click()
+  await search.fill('any ring')
+  await search.press('Enter')
+  await page.getByRole('button', { name: 'Find seeds', exact: true }).click()
+  await settleSearchResults(page)
+  const first = page.getByTestId('result-row').first().getByRole('heading')
+  const seed = (await first.textContent()) ?? ''
+  expect(seed).toMatch(/^[A-Z]{3}-[A-Z]{3}-[A-Z]{3}$/)
+  const results = page.getByRole('button', { name: 'Results', exact: true })
+
+  await page.goto(link)
+  await expect(page.locator('[data-slot=chip]')).toContainText('Katana')
+  await results.click()
+  await expect(first).toHaveText(seed)
+  await page.goto('/find/advanced?share=1#q=not-a-share-code')
+  await expect(page.getByText('Share link not loaded')).toBeVisible()
+  await expect(page.locator('[data-slot=chip]')).toContainText('Katana')
+  await results.click()
+  await expect(first).toHaveText(seed)
+  expectNoBrowserErrors(errors)
 })

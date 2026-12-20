@@ -11,8 +11,22 @@ export async function selectOption(
 }
 
 /** Loads a preset by name from the Presets picker. */
-export const loadPreset = (page: Page, name: string): Promise<void> =>
-  selectOption(page, page.getByLabel('Load preset'), name)
+export async function loadPreset(page: Page, name: string): Promise<void> {
+  await openPresets(page)
+  await selectOption(page, page.getByLabel('Load preset'), name)
+}
+
+// A closing select can still hide the rest of the page from role queries.
+// Read the native disclosure state before deciding to toggle it.
+async function openPanel(page: Page, label: string) {
+  const summary = page.locator('summary').filter({ hasText: label })
+  if (!(await summary.evaluate((node) => node.closest('details')?.open)))
+    await summary.click()
+}
+
+export const openPresets = (page: Page) => openPanel(page, 'Presets & files')
+
+export const openOptions = (page: Page) => openPanel(page, 'More options')
 
 /** The heading button that opens or closes a collapsible section. */
 export const sectionToggle = (page: Page, name: string): Locator =>

@@ -1,0 +1,91 @@
+/* The title scene's fires sit in a pair of stone bowls. Only the active
+   layout fetches its strip. All dimensions keep the source pixels whole. */
+.brazier {
+  --cell: 94px;
+  --bowl-width: 42px;
+  --bowl-height: 26px;
+  --fire-base: -7px;
+  position: absolute;
+  bottom: 4px;
+  left: 10%;
+  width: var(--bowl-width);
+  height: var(--bowl-height);
+  translate: -50% 0;
+  background: url("./art/brazier.png") center / 100% 100% no-repeat;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.brazier:last-child {
+  left: 90%;
+  transform: scaleX(-1);
+}
+
+.brazier::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: calc(var(--cell) * 2.2);
+  height: calc(var(--cell) * 1.55);
+  translate: -50% -60%;
+  background: radial-gradient(
+    ellipse,
+    #5eff7d38,
+    #45fc7614 42%,
+    transparent 70%
+  );
+}
+
+.green-fire {
+  position: absolute;
+  left: 50%;
+  translate: -50%;
+  bottom: var(--fire-base);
+  width: var(--cell);
+  height: var(--cell);
+  overflow: hidden;
+}
+
+.green-fire::before {
+  content: "";
+  display: block;
+  width: 2400%;
+  height: 100%;
+  background: url("./art/fireball-short.webp") center / 100% 100% no-repeat;
+}
+
+@media (width >= 40rem) {
+  .brazier {
+    --cell: 122px;
+    --bowl-width: 56px;
+    --bowl-height: 34px;
+    --fire-base: -1px;
+    bottom: 6px;
+  }
+  .green-fire::before {
+    background-image: url("./art/fireball-tall.webp");
+  }
+}
+
+/* Fireball.java loops 24 frames at 24 fps. Its mirror starts on frame 12. */
+@keyframes title-fire {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .green-fire::before {
+    animation: title-fire 1s steps(24) infinite;
+  }
+  .brazier:last-child .green-fire::before {
+    animation-delay: -0.5s;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brazier:last-child .green-fire::before {
+    transform: translateX(-50%);
+  }
+}

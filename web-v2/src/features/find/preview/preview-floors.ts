@@ -7,6 +7,7 @@
 import type {
   FloorFeeling,
   QueryDocument,
+  ReportBranch,
   ReportItem,
   ReportQuest,
   SeedReport,
@@ -21,6 +22,7 @@ import { hasSection } from '../../analyze/report/report-text'
 
 export interface PreviewQuest extends QuestItemGroups {
   quest: ReportQuest
+  branch?: ReportBranch
 }
 
 export interface PreviewFloor {
@@ -53,15 +55,21 @@ export function previewFloors(
   const quests = hasSection(report, 'quests')
     ? report.quests.filter((quest) => quest.depth <= limit)
     : []
+  const equipment =
+    hasSection(report, 'equipment') || hasSection(report, 'allItems')
   const floors: PreviewFloor[] = []
   for (const floor of report.floors) {
+    const branches = hasSection(report, 'branches') ? floor.branches : []
     const floorQuests = quests
       .filter((quest) => quest.depth === floor.depth)
       .map((quest) => ({
         quest,
-        ...questItemGroups(floor, quest),
+        branch: branches.find((branch) => branch.access.quest === quest.quest),
+        ...(equipment
+          ? questItemGroups(floor, quest)
+          : { rewards: [], vaultTreasure: [] }),
       }))
-    const items = floor.items.filter(
+    const items = (equipment ? floor.items : []).filter(
       (item) =>
         item.matched &&
         isListed(item) &&
@@ -72,9 +80,7 @@ export function previewFloors(
       ? [...new Set(wanted.rooms)].filter((room) => floor.rooms.includes(room))
       : []
     const feeling =
-      wanted.feeling &&
-      wanted.feeling !== 'none' &&
-      floor.feeling === wanted.feeling
+      hasSection(report, 'feelings') && floor.feeling === wanted.feeling
         ? wanted.feeling
         : undefined
     if (

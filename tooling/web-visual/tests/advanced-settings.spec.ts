@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test'
-import { sectionToggle, selectOption } from './helpers/advanced'
+import { openOptions, sectionToggle, selectOption } from './helpers/advanced'
 import { openApp, STORAGE_PREFIX } from './helpers/app'
 import {
   collectBrowserErrors,
@@ -13,6 +13,7 @@ const viewTab = (page: Page, name: 'Simple' | 'Advanced') =>
 
 /** A collapsed settings section, opened. */
 async function openSettings(page: Page, name: string) {
+  await openOptions(page)
   await sectionToggle(page, name).click()
   return page.getByRole('region', { name, exact: true })
 }
@@ -39,7 +40,7 @@ for (const viewport of [
     await expect(floorLimit).toHaveAttribute('aria-valuetext', '24')
     await floorLimit.focus()
     await page.keyboard.press('Home')
-    await expect(page.getByText('first 1 floor', { exact: true })).toBeVisible()
+    await expect(page.getByText('Floor 1', { exact: true })).toBeVisible()
 
     // A farming floor past the limit raises it.
     const rooms = await openSettings(page, 'Rooms and feelings')
@@ -102,6 +103,10 @@ for (const viewport of [
     )
     await expect(floorLimit).toHaveAttribute('aria-valuetext', '17')
     await expect(
+      page.locator('summary').filter({ hasText: 'More options' })
+    ).toContainText('AutoTrinket off')
+    await openOptions(page)
+    await expect(
       page.getByRole('switch', { name: 'AutoTrinket' })
     ).toHaveAttribute('aria-checked', 'false')
     await expect(sectionToggle(page, 'Wandmaker')).toContainText('1')
@@ -129,6 +134,7 @@ test('the worker count is its own setting, kept across reloads', async ({
   await page.keyboard.press('Home')
   await expect(performance).toContainText('1 of 4 cores')
   await page.reload()
+  await openOptions(page)
   await expect(page.getByRole('region', { name: 'Performance' })).toContainText(
     '1 of 4 cores'
   )

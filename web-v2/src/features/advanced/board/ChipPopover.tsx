@@ -1,6 +1,7 @@
-import type { CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import type { ChipView } from '../../../engine/types'
 import { movingFace } from './drop'
+import { useOverlay } from './use-overlay'
 
 /** The popover's mark for each relation line. */
 const RELATION_GLYPHS: Record<ChipView['relations'][number]['glyph'], string> =
@@ -17,21 +18,24 @@ const RELATION_GLYPHS: Record<ChipView['relations'][number]['glyph'], string> =
 export function ChipPopover({
   chip,
   moving,
-  style,
+  left,
+  top,
 }: {
   chip: ChipView
   moving: boolean
-  style: CSSProperties
+  left: number
+  top: number
 }) {
+  const ref = useOverlay(left, top)
   const face = moving ? movingFace(chip) : chip
   // A bare copy has no stack of its own to relate, nor the row's problem.
   const own = face === chip
-  return (
+  return createPortal(
     <div
+      ref={ref}
       data-slot="chip-popover"
       role="tooltip"
       className="pointer-events-none fixed z-50 flex w-72 max-w-[calc(100vw-1rem)] flex-col gap-1 rounded-sm border bg-popover p-2.5 text-sm text-popover-foreground shadow-window"
-      style={style}
     >
       <div data-slot="popover-title" className="font-semibold">
         {face.title}
@@ -60,6 +64,7 @@ export function ChipPopover({
           {chip.problem}
         </div>
       ) : null}
-    </div>
+    </div>,
+    document.body
   )
 }

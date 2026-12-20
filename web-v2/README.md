@@ -1,29 +1,55 @@
 # web-v2
 
-Seed Seeker's second web app: React 19, Vite, Tailwind CSS v4 and the
-`@seed-seeker/design` components, running this repository's engine as
-WebAssembly in the browser. It has two modes:
+Seed Seeker runs the repository's WebAssembly engine in the browser using
+React 19, Vite, Tailwind CSS v4 and `@seed-seeker/design` components.
 
-- **Find** searches for seeds. Simple edits one item list; Advanced edits the
-  full query (requirement board and sheet, presets, share links, search
-  scope, quests, rooms, challenges, workers, results files). Both are views
-  of one saved query.
-- **Analyze** shows one seed per tab from the engine's `seed_report`
-  ([docs/seed-report-format.md](../docs/seed-report-format.md)), with floor
-  maps from `level_map` and seeds read from a screenshot.
+- **Find** opens in Advanced for new visitors. Search across all items, choose
+  a category or select **Custom item**. **Presets & files** has examples,
+  saved searches and imports. **More options** includes blanket requirements,
+  quests, room filters, challenges and performance. Choose **Compare floor
+  limits** to see the estimated odds for each region. Simple offers a shorter
+  item list with per-item floors. Both views edit the same saved query.
+- **Analyze** opens a report per seed from the engine's `seed_report`
+  ([format](../docs/seed-report-format.md)). Start from a match, a code,
+  a daily run, a shared link or a hero stats screenshot. Screenshot reading
+  runs locally. **New seed** opens the input again. Search a report or a map
+  to find an item. **Identities** reveals the potion, scroll and ring key.
+  **Run settings** changes the challenges and journal for the current seed.
+
+Find switches from the editor to the results list when a search starts. At
+1024 CSS pixels and wider the list also shows a preview beside it. On smaller
+screens, select a seed to open its report. **Edit search** reopens the form
+and **Results** returns to the current selection. A result opened in Analyze
+links back to its row. The Guide lists keyboard shortcuts.
+
+| Shortcut                         | Action                                                |
+| -------------------------------- | ----------------------------------------------------- |
+| `?`                              | Open the guide                                        |
+| `/`                              | Search items, the current report or an open map       |
+| `Ctrl/Cmd+Enter`                 | Start or cancel a search, or save an open requirement |
+| `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z` | Undo or redo a query edit                             |
+| `J`, `K`                         | Step through results in preview or Analyze            |
+| `[`, `]`, `0`                    | Previous map, next map, fit to window                 |
+
+Undo keeps up to 40 query edits in memory. A slider drag counts as one
+edit. Reloading restores the saved query, presets and tabs and starts a
+new undo history.
 
 ## Routes and share links
 
 The build serves static shells at `/`, `/analyze`, `/find`, and
-`/find/advanced`. The root opens the saved workspace. The browser reads the
-route on document load, then the TanStack stores drive navigation and update
-the address bar.
+`/find/advanced`. The root respects saved mode and view preferences and
+otherwise opens `/find/advanced`. Explicit `/find` links still open Simple.
+The browser reads the route on document load, then TanStack stores drive
+navigation and update the address bar.
 
 **Share seed** opens a link such as `/analyze?seed=ABC-DEF-GHI` with the replay
 settings. `challenge` can be repeated, `lore=1` selects a fresh journal,
 and `trinket` identifies the selected Catalyst offer. Daily runs use
 `YYYY-MM-DD` in `seed`. Query links use `/find/advanced?share=1#q=CODE`.
-Legacy `/?scout=…` and `/#q=…` links also open on document load.
+A search link opens the editor even when results are saved. Choose
+**Results** to return to the previous list. Legacy `/?scout=…` and `/#q=…`
+links also open on document load.
 
 ## Commands
 
@@ -43,28 +69,47 @@ bun run test:visual     # build, then Playwright in tooling/web-visual
 Run `bun run build:wasm` again after engine changes. The preview server
 (`vite preview`, port 46001) is started by the browser tests.
 
+## Loading and search
+
+The shell requests the active workspace and requirement editor together.
+Hovering or focusing the other mode preloads its interface. An empty new
+search uses the small editor module alone. Adding a requirement loads the
+search engine for a debounced estimate. Opening **Compare floor limits**
+starts a temporary worker. It releases its copy of the engine after the
+comparison or when the user closes it. The scan worker
+pool starts on the first search. A failed engine download can be retried
+without discarding the query.
+
 ## Source layout
 
-- `src/main.tsx`, `src/index.css`: entry point and theme import.
+- `src/main.tsx` starts the app. `src/index.css` defines both themes and
+  imports `src/controls.css` and `src/sliders.css` for the controls.
+  Sprite glows use the game's effect colors and timing. Reduced motion keeps
+  the effect visible at a steady intensity.
+- `src/workbench.css` styles the stone surfaces. `src/braziers.css` plays
+  the [title scene artwork](src/art/ATTRIBUTION.md) from Shattered Pixel
+  Dungeon v4.0.4. As in `Fireball.java`, the 24 frames loop at 24 fps and
+  the right flame is mirrored and starts on frame 12. Narrow screens use
+  the short flame. Reduced motion holds the pair on frames 0 and 12.
 - `src/config.ts`: app name, `seed-seeker-v2-` localStorage keys and links.
   The only module that may read `import.meta.env`.
-- `src/app/`: the shell (`App`, `AppSidebar`, `SiteFooter`, `ThemeToggle`)
-  and the TanStack stores for mode, theme, query, Find view and presets.
+- `src/app/` contains the header, guide, footer and theme toggle.
+  `workspaces.tsx` loads the form and content together for each mode.
+  `store/` holds mode, theme, query, Find view and presets.
 - `src/engine/`: the wasm wrappers (`wasm.ts`, `editor.ts`), engine
   constants, the seed-report worker and its protocol, and the engine's
   TypeScript types (`types/`). `pkg/` and `editor-pkg/` are build output of
   `bun run build:wasm` and are not committed.
-- `src/features/find/`: Simple Find (`simple.ts` maps the item list to
-  requirements and decides when a query needs Advanced), the result list,
-  the seed preview beside it on wide screens (`preview/`) and the results
-  file.
+- `src/features/find/` contains quick add, query history, search controls,
+  the Simple editor, results tabs, paging, file import and export, and
+  the seed preview. `simple.ts` checks which queries Simple can edit.
 - `src/features/advanced/`: the requirement board (`board/`), the
   requirement sheet (`sheet/`), presets, share-link import and the settings
   panels (`settings/`).
 - `src/features/query/`: the query document, its codec and share links,
   validation and limits, and the item list (`item-list.ts`): every item a
-  requirement can name, read from the shared core's picker. Simple shows it
-  in one menu; Advanced shows one family at a time behind category tabs.
+  requirement can name, read from the shared core's picker. Both views search
+  across families. The Advanced editor filters its choices by category.
 - `src/features/search/`: the search coordinator, its workers and the
   search store, and the results tabs (`tabs.ts`), saved to localStorage.
 - `src/features/analyze/`: seed tabs, the seed field, seed share links,
@@ -77,7 +122,7 @@ Run `bun run build:wasm` again after engine changes. The preview server
   shared UI.
 - `src/generated/`: catalog, sprite art and bounds written by
   `bun run build:wasm`; not committed.
-- `public/`: `_headers`, favicons, and (written by `bun run build:wasm`) the
+- `public/` includes `_headers` and favicons. The wasm build copies in the
   game's runtime assets and license texts.
 - `tests/`: `bun test` suites mirroring `src/`. Report tests read the
   engine's real fixtures in

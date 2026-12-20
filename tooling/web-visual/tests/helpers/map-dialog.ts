@@ -13,7 +13,7 @@ export async function analyzeSeed(
   typed: string,
   seed: string
 ): Promise<void> {
-  await openApp(page)
+  await openApp(page, { mode: 'analyze' })
   const field = page.getByLabel('Enter your seed')
   await field.pressSequentially(typed)
   await expect(field).toHaveValue(seed)

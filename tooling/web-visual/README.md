@@ -15,6 +15,26 @@ reproducible pixels: UTC, `en-US`, light color scheme, reduced motion, a
 - **Everything else** (DOM, text, layout) is checked with assertions, not
   screenshots.
 
+## Workspace coverage
+
+Opening `/` with cleared storage starts Find in Advanced. Tests for Simple
+set `'find-view': 'simple'` in `openApp` or use the explicit `/find` route.
+Use `settleSearchResults(page, count)` before asserting result order.
+
+- `find-start.spec.ts` covers loading, keyboard editing, query history,
+  engine retry, returning from results and saved preferences.
+- `find-touch.spec.ts` exercises touch input, floor estimates, layout and
+  the return to a selected match from Analyze on narrow screens.
+- `find-recovery.spec.ts` covers manual copying, undoing preset changes
+  and the interaction between room filters and the floor limit.
+- `workbench.spec.ts` verifies both title fire strips, their frame order
+  and offset, reduced motion and the space around the Analyze heading.
+- `analyze-input.spec.ts`, `report-search.spec.ts` and `map-locator.spec.ts`
+  cover entering a run, finding report entries and locating map features.
+- `report-frame.spec.ts` checks that the first floor is visible immediately,
+  the sprites are frameless and the enchantment mask, timing and reduced
+  motion treatment match the game art.
+
 ## Helpers
 
 `tests/helpers/`:
@@ -22,8 +42,9 @@ reproducible pixels: UTC, `en-US`, light color scheme, reduced motion, a
 - `app.ts`: `openApp(page, storage)` opens the app with cleared storage, the
   given `seed-seeker-v2-` entries, light theme and reduced motion.
 - `advanced.ts`: `selectOption(page, trigger, name)` for the Select and
-  grouped pickers, `loadPreset(page, name)`, and `sectionToggle(page, name)`
-  for a collapsible Advanced section's heading.
+  grouped pickers. Use `openPresets(page)` or `loadPreset(page, name)` for
+  **Presets & files**. Call `openOptions(page)` before using
+  `sectionToggle(page, name)` for a section inside **More options**.
 - `browser-errors.ts`: `collectBrowserErrors(page)` and
   `expectNoBrowserErrors(errors)` for console errors and uncaught exceptions.
 - `canvas.ts`: `waitForCanvasPaint(canvas)` and

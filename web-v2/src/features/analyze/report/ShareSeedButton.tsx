@@ -49,8 +49,9 @@ export function ShareSeedButton({
     <>
       <Button
         type="button"
-        variant="outline"
+        variant="ghost"
         size="icon-sm"
+        className="max-sm:size-10"
         disabled={disabled}
         onClick={() => void shareSeed(seed, url)}
         aria-label={`Share seed ${seed}`}

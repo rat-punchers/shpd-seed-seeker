@@ -1,14 +1,15 @@
-import { ArrowRightIcon, CheckIcon, CopyIcon } from '@phosphor-icons/react'
+import { ArrowRightIcon } from '@phosphor-icons/react'
 import { Button } from '@seed-seeker/design/ui/button'
 import { cn } from '@seed-seeker/design/utils'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import type { ParsedSeed } from '../../engine/types'
 import { getItem } from '../../shared/game/catalog'
 import { itemArt } from '../../shared/sprites/sprites'
 import { ItemSprite } from '../../shared/ui/ItemSprite'
+import { CopySeedButton } from './preview/CopySeedButton'
 import { analyzeMatch } from './run'
 
-/** The trinket the search chose: its sprite, and its name where it fits. */
+/** A chosen trinket matters for reproducing a match, even on a phone. */
 function TrinketMark({ match }: { match: ParsedSeed }) {
   const trinket = match.selectedTrinket
     ? getItem(match.selectedTrinket)
@@ -20,108 +21,99 @@ function TrinketMark({ match }: { match: ParsedSeed }) {
         title={trinket.name}
       >
         <ItemSprite art={itemArt(trinket.sprite)} size={16} />
-        <span className="sr-only truncate @[20rem]:not-sr-only">
-          {trinket.name}
-        </span>
+        <span className="truncate">{trinket.name}</span>
       </span>
     )
   if (match.selectedTrinket !== null) return null
-  return (
-    <span className="text-muted-foreground sr-only text-xs @[20rem]:not-sr-only">
-      No trinket
-    </span>
-  )
+  return <span className="sr-only">No trinket</span>
 }
 
-/**
- * One matching seed. With the preview on screen, clicking the row previews
- * it and double-clicking opens it in Analyze; without, clicking opens it.
- */
-export function ResultRow({
+/** The seed button covers the row except for the copy and Analyze actions. */
+export const ResultRow = memo(function ResultRow({
   match,
   index,
-  selected = false,
-  preview = false,
+  selected,
+  preview,
   onPreview,
 }: {
   match: ParsedSeed
   index: number
-  selected?: boolean
-  /** The preview is on screen, so the row previews instead of opening. */
-  preview?: boolean
-  onPreview?: (code: string) => void
+  selected: boolean
+  preview: boolean
+  onPreview: (code: string) => void
 }) {
-  const [copied, setCopied] = useState(false)
   const rowRef = useRef<HTMLDivElement>(null)
 
-  // Keep the previewed row in view as J/K walk the list.
   useEffect(() => {
-    if (selected && preview)
-      rowRef.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [selected, preview])
+    if (selected) rowRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [selected])
 
-  function copy() {
-    void navigator.clipboard?.writeText(match.code).then(() => {
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1_200)
-    })
+  function open() {
+    onPreview(match.code)
+    analyzeMatch(match)
   }
 
-  const open = () => analyzeMatch(match)
+  const analyzeLabel = `Analyze seed ${match.code}`
   return (
     <div
       ref={rowRef}
       data-testid="result-row"
       data-selected={selected || undefined}
       className={cn(
-        'group/result @container relative flex items-center gap-2 border-l-2 py-1 pr-1 pl-2',
+        'group/result relative flex min-h-11 items-center gap-1 border-l-[3px] px-1 py-1.5',
         selected
-          ? 'border-primary bg-accent inset-shadow-pressed'
+          ? 'border-primary bg-accent'
           : 'hover:bg-muted border-transparent'
       )}
       style={{
-        scrollMarginTop: 'calc(var(--results-tabs-height, 3rem) + 0.5rem)',
+        scrollMarginTop:
+          'calc(var(--results-tabs-height, 3rem) + var(--pager-height, 0rem) + 0.25rem)',
       }}
     >
-      <span className="text-muted-foreground w-7 shrink-0 text-right font-mono text-xs tabular-nums">
+      <span
+        aria-hidden="true"
+        className="text-muted-foreground mr-1 w-7 shrink-0 text-right text-xs tabular-nums"
+      >
         {index + 1}
       </span>
-      <h3 className="shrink-0 font-mono text-sm">{match.code}</h3>
-      <div className="flex min-w-0 flex-1">
+      <div className="min-w-0 flex-1">
+        <h3 className="font-mono text-sm font-semibold">
+          <button
+            type="button"
+            id={selected ? 'selected-result' : undefined}
+            className="focus-visible:before:ring-ring cursor-pointer scroll-mt-[calc(var(--results-tabs-height,3rem)+var(--pager-height,0rem)+1rem)] outline-none before:absolute before:inset-0 focus-visible:before:ring-2 focus-visible:before:ring-inset"
+            aria-label={preview ? `Preview ${match.code}` : analyzeLabel}
+            aria-current={selected ? 'true' : undefined}
+            onClick={() => (preview ? onPreview(match.code) : open())}
+            onDoubleClick={preview ? open : undefined}
+          >
+            <span className="relative select-all">{match.code}</span>
+          </button>
+        </h3>
         <TrinketMark match={match} />
       </div>
-      <button
-        type="button"
-        className="focus-visible:ring-ring absolute inset-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset"
-        aria-label={preview ? `Preview ${match.code}` : undefined}
-        aria-current={selected && preview ? 'true' : undefined}
-        aria-hidden={preview ? undefined : true}
-        tabIndex={preview ? undefined : -1}
-        onClick={() => (preview ? onPreview?.(match.code) : open())}
-        onDoubleClick={preview ? open : undefined}
+      <CopySeedButton
+        code={match.code}
+        className="text-muted-foreground relative pointer-coarse:size-10"
       />
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        className="relative opacity-0 group-hover/result:opacity-100 group-data-selected/result:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-        aria-label={`Copy seed ${match.code}`}
-        title="Copy seed"
-        onClick={copy}
-      >
-        {copied ? <CheckIcon /> : <CopyIcon />}
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        className="relative"
-        aria-label={`Analyze seed ${match.code}`}
-        title="Analyze seed"
-        onClick={open}
-      >
-        <ArrowRightIcon />
-      </Button>
+      {preview ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="text-muted-foreground group-data-selected/result:text-primary relative pointer-coarse:size-10"
+          aria-label={analyzeLabel}
+          title="Analyze seed"
+          onClick={open}
+        >
+          <ArrowRightIcon />
+        </Button>
+      ) : (
+        <ArrowRightIcon
+          aria-hidden="true"
+          className="text-muted-foreground pointer-events-none mx-2 size-4"
+        />
+      )}
     </div>
   )
-}
+})

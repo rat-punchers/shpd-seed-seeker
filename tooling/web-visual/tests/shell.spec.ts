@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test'
-import { loadPreset, sectionToggle } from './helpers/advanced'
+import { loadPreset, openOptions, sectionToggle } from './helpers/advanced'
 import { openApp, STORAGE_PREFIX } from './helpers/app'
 import {
   collectBrowserErrors,
@@ -21,32 +21,32 @@ test('the mode tabs switch workspaces and the choice survives a reload', async (
   const analyze = tabs.getByRole('tab', { name: 'Analyze' })
   const find = tabs.getByRole('tab', { name: 'Find' })
 
+  await expect(find).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tab', { name: 'Advanced' })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  )
+  await expect(page).toHaveURL(/\/find\/advanced$/)
+  await expect(page.getByRole('heading', { name: 'Find a seed' })).toBeVisible()
+
+  await analyze.click()
   await expect(analyze).toHaveAttribute('aria-selected', 'true')
   await expect(
-    page.getByRole('heading', { name: 'No seeds analyzed yet' })
+    page.getByRole('heading', { name: 'Explore a dungeon' })
   ).toBeVisible()
-
-  await find.click()
-  await expect(find).toHaveAttribute('aria-selected', 'true')
-  await expect(
-    page.getByRole('heading', { name: 'No search yet' })
-  ).toBeVisible()
-  await expect(
-    page.getByRole('heading', { name: 'No seeds analyzed yet' })
-  ).toBeHidden()
-  expect(await stored(page, 'mode')).toBe('find')
+  await expect(page.getByRole('heading', { name: 'Find a seed' })).toBeHidden()
+  expect(await stored(page, 'mode')).toBe('analyze')
 
   await page.reload()
-  await expect(find).toHaveAttribute('aria-selected', 'true')
+  await expect(analyze).toHaveAttribute('aria-selected', 'true')
   await expect(
-    page.getByRole('heading', { name: 'No search yet' })
+    page.getByRole('heading', { name: 'Explore a dungeon' })
   ).toBeVisible()
 
-  // Keyboard: arrow keys move between the tabs.
-  await find.focus()
+  await analyze.focus()
   await page.keyboard.press('ArrowLeft')
-  await expect(analyze).toHaveAttribute('aria-selected', 'true')
-  expect(await stored(page, 'mode')).toBe('analyze')
+  await expect(find).toHaveAttribute('aria-selected', 'true')
+  expect(await stored(page, 'mode')).toBe('find')
   expectNoBrowserErrors(errors)
 })
 
@@ -68,20 +68,18 @@ test('opening in Find shows a loading screen until Find has loaded', async ({
     page.getByRole('status').filter({ hasText: 'Loading Seed Seeker…' })
   ).toBeVisible()
   release()
-  await expect(
-    page.getByRole('heading', { name: 'No search yet' })
-  ).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Find a seed' })).toBeVisible()
   await expect(page.getByText('Loading Seed Seeker…')).toBeHidden()
   expectNoBrowserErrors(errors)
 })
 
-test('the loading screen is a centered spinner without the app stylesheet', async ({
+test('the loading screen stays centered and keeps its light colors as CSS loads', async ({
   page,
 }) => {
   // The dev server applies the app stylesheet only once the module graph has
-  // loaded, so the boot screen must style itself.
+  // loaded. Block the entry script to keep the same boot screen on both loads.
   await page.route('**/assets/*.css', (route) => route.abort())
-  await page.route('**/assets/find-chunk-*.js', () => {})
+  await page.route('**/assets/*.js', (route) => route.abort())
   await openApp(page, { mode: 'find' })
 
   await expect(
@@ -96,6 +94,19 @@ test('the loading screen is a centered spinner without the app stylesheet', asyn
   expect(Math.abs(middle - viewport.height / 2)).toBeLessThanOrEqual(2)
   expect(spinner.x).toBeGreaterThan(viewport.width / 4)
   expect(spinner.x).toBeLessThan(viewport.width / 2)
+
+  const boot = page.locator('.boot-loading')
+  const fallback = await boot.evaluate((node) => {
+    const { backgroundColor, color } = getComputedStyle(node)
+    return { backgroundColor, color }
+  })
+  await page.unroute('**/assets/*.css')
+  await page.reload()
+  await expect(page.locator('body')).toHaveCSS(
+    'background-color',
+    fallback.backgroundColor
+  )
+  await expect(boot).toHaveCSS('color', fallback.color)
 })
 
 test('the theme toggle cycles system → light → dark and persists', async ({
@@ -150,30 +161,34 @@ test('footer links serve the license and asset attribution', async ({
     expect(href).toBeTruthy()
     const response = await page.request.get(href ?? '')
     expect(response.status(), href ?? '').toBe(200)
+    if (name === 'Asset attribution') {
+      const credits = await response.text()
+      expect(credits).toContain('items.png')
+      expect(credits).toContain('effects/fireball-tall.png')
+      expect(credits).toContain('splashes/title/archs.png')
+    }
   }
   expectNoBrowserErrors(errors)
 })
 
-test('at 390px the sidebar stacks above the workspace and fits', async ({
+test('at 390px the search and floor limit fit in one form', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   const errors = collectBrowserErrors(page)
   await openApp(page)
 
-  const sidebar = page.getByRole('complementary')
   const main = page.getByRole('main')
-  const sidebarBox = await sidebar.boundingBox()
-  const mainBox = await main.boundingBox()
-  expect(sidebarBox?.width).toBe(390)
-  expect(mainBox?.y ?? 0).toBeGreaterThanOrEqual(
-    (sidebarBox?.y ?? 0) + (sidebarBox?.height ?? 0)
-  )
-
-  await page.getByRole('tab', { name: 'Find' }).click()
+  await expect(main.getByLabel('Search all items')).toBeInViewport()
   await expect(
-    page.getByRole('heading', { name: 'No search yet' })
-  ).toBeVisible()
+    main.getByRole('slider', { name: 'Floor limit' })
+  ).toBeInViewport()
+  await expect(
+    main.getByRole('button', { name: 'Find seeds', exact: true })
+  ).toBeInViewport()
+  await expect(page.getByRole('complementary')).toHaveCount(0)
+  await page.getByRole('tab', { name: 'Find' }).click()
+  await expect(page.getByRole('heading', { name: 'Find a seed' })).toBeVisible()
   await page.getByRole('button', { name: /^Theme: / }).click()
   await expect(page.getByRole('contentinfo')).toBeVisible()
 
@@ -184,29 +199,26 @@ test('at 390px the sidebar stacks above the workspace and fits', async ({
   expectNoBrowserErrors(errors)
 })
 
-test('on desktop a long Advanced query scrolls inside the sidebar, not the page', async ({
+test('a long Advanced query scrolls with the page and keeps the run action visible', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 700 })
   const errors = collectBrowserErrors(page)
   await openApp(page, { mode: 'find', 'find-view': 'advanced' })
   await loadPreset(page, 'Necromancer')
+  await openOptions(page)
   for (const name of ['Wandmaker', 'Challenges'])
     await sectionToggle(page, name).click()
 
-  const scroll = page.getByTestId('find-query-scroll')
-  const heights = await scroll.evaluate((node) => ({
-    client: node.clientHeight,
-    scroll: node.scrollHeight,
-    page: document.documentElement.scrollHeight,
-  }))
-  expect(heights.scroll).toBeGreaterThan(heights.client)
-  expect(heights.page).toBe(700)
+  await page
+    .getByRole('switch', { name: 'Barren Land' })
+    .scrollIntoViewIfNeeded()
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
   await expect(
-    page.getByRole('tablist', { name: 'Query view' })
+    page.getByRole('switch', { name: 'Barren Land' })
   ).toBeInViewport()
   await expect(
-    page.getByRole('button', { name: 'Find', exact: true })
+    page.getByRole('button', { name: 'Find seeds', exact: true })
   ).toBeInViewport()
   expectNoBrowserErrors(errors)
 })

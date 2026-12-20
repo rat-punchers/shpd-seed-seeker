@@ -23,7 +23,14 @@ let enginePromise: Promise<void> | undefined
 export function initEngine(): Promise<void> {
   enginePromise ??= init({
     module_or_path: new URL('./pkg/seedfinder_bg.wasm', import.meta.url),
-  }).then(() => undefined)
+  }).then(
+    () => undefined,
+    (error: unknown) => {
+      // A transient download failure must not poison every later attempt.
+      enginePromise = undefined
+      throw error
+    }
+  )
   return enginePromise
 }
 

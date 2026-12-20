@@ -3,6 +3,10 @@ import type { AnalysisResult, RequirementKind } from '../../../src/engine/types'
 import { analyzeQuery } from '../../../src/engine/wasm'
 import { fromSimple } from '../../../src/features/find/simple'
 import {
+  choiceFor,
+  ITEM_CATEGORIES,
+  itemChoiceGroups,
+  matchesItem,
   requiresItem,
   upgradeLevels,
 } from '../../../src/features/find/simple-items'
@@ -135,5 +139,31 @@ describe("Simple's menu is the Advanced sheet's list", () => {
     for (const absent of ['cloth_armor', 'dagger', 'worn_shortsword'])
       expect(named).not.toContain(absent)
     expect(named.filter((item) => item.endsWith('_dart'))).toEqual([])
+  })
+})
+
+describe('browsing the item picker', () => {
+  it('keeps each choice once across the category filters', () => {
+    const all = itemChoiceGroups().flatMap((group) => group.items)
+    const filtered = ITEM_CATEGORIES.filter((category) => category !== 'all')
+      .flatMap((category) => itemChoiceGroups(category))
+      .flatMap((group) => group.items)
+    expect(filtered).toHaveLength(all.length)
+    expect(new Set(filtered)).toEqual(new Set(all))
+    const weapons = itemChoiceGroups('weapon').flatMap((group) => group.items)
+    for (const kind of ['weapon', 'melee_weapon', 'thrown_weapon'])
+      expect(weapons.some((entry) => entry.kind === kind)).toBe(true)
+  })
+
+  it('matches names, families and tiers in any order', () => {
+    const blade = choiceFor('melee_weapon', 'assassins_blade')
+    expect(matchesItem(blade, '  BLADE  assassins ')).toBe(true)
+    expect(matchesItem(blade, 'blade_melee')).toBe(true)
+    const ring = choiceFor('ring', 'ring_wealth')
+    expect(matchesItem(ring, 'wealth ring')).toBe(true)
+    expect(matchesItem(ring, 'wealth wand')).toBe(false)
+    const mail = choiceFor('armor', 'mail_armor')
+    expect(matchesItem(mail, 'tier 3 armor')).toBe(true)
+    expect(matchesItem(mail, 'armor tier 4')).toBe(false)
   })
 })

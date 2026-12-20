@@ -3,7 +3,6 @@ import * as React from 'react'
 
 import { cn } from '../../lib/utils'
 
-/* A recessed groove and a square, raised thumb: a lever like the switch. */
 function Slider({
   className,
   defaultValue,
@@ -33,14 +32,14 @@ function Slider({
       min={min}
       max={max}
       className={cn(
-        'relative flex w-full touch-none items-center select-none data-disabled:opacity-50 data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-40 data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col',
+        'relative flex w-full touch-none data-[orientation=horizontal]:min-h-10 pointer-coarse:data-[orientation=horizontal]:min-h-11 items-center select-none data-disabled:opacity-50 data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-40 data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col',
         className
       )}
       {...props}
     >
       <SliderPrimitive.Track
         data-slot="slider-track"
-        className="relative grow overflow-hidden rounded-[1px] border border-input bg-muted inset-shadow-recessed data-[orientation=horizontal]:h-2 data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-2"
+        className="relative grow overflow-hidden rounded-full bg-input data-[orientation=horizontal]:h-[5px] data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-[5px]"
       >
         <SliderPrimitive.Range
           data-slot="slider-range"
@@ -51,7 +50,7 @@ function Slider({
         <SliderPrimitive.Thumb
           data-slot="slider-thumb"
           key={index}
-          className="block size-4 shrink-0 rounded-[2px] border border-input bg-foreground/80 inset-shadow-raised transition-[color,box-shadow] outline-none hover:ring-2 hover:ring-ring/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50"
+          className="block size-5 shrink-0 rounded-full border-[3px] border-primary bg-card shadow-[0_1px_3px_#0003] transition-[color,box-shadow] outline-none hover:ring-4 hover:ring-primary/15 active:ring-4 active:ring-primary/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50"
           {...thumbProps}
         />
       ))}

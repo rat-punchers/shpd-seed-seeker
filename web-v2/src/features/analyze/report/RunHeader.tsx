@@ -5,9 +5,6 @@ import { useEffect, useState } from 'react'
 import type { ChallengeName, SeedReport } from '../../../engine/types'
 import { GameWindow } from '../../../shared/ui/GameWindow'
 import { seedPath } from '../seed-link'
-import { IdentitiesPanel } from './IdentitiesPanel'
-import { RunSettings, type RunSettingsChoice } from './RunSettings'
-import { hasSection } from './report-text'
 import { ShareSeedButton } from './ShareSeedButton'
 
 const COPIED_MS = 2000
@@ -45,12 +42,13 @@ function SeedTitle({
   }
 
   return (
-    <div className="flex flex-col items-start gap-2">
+    <div className="flex flex-wrap items-center gap-3">
       <GameWindow className="max-w-full">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1.5 py-0.5">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2 px-1 sm:gap-x-4 sm:px-1.5 py-0.5">
           <h2
             data-seed-title
-            className="font-pixel text-px-2 lg:text-px-3 min-w-0 break-all select-all"
+            tabIndex={-1}
+            className="font-pixel text-px-2 min-w-0 break-all select-all text-[#ffff66] focus-visible:outline-ring max-sm:text-[clamp(1.5rem,calc(16vw-1.5rem),2.56rem)] max-sm:leading-none"
           >
             {text}
           </h2>
@@ -59,7 +57,8 @@ function SeedTitle({
           ) : null}
           <Button
             type="button"
-            variant="outline"
+            className="max-sm:size-10"
+            variant="ghost"
             size="icon-sm"
             onClick={() => void copy()}
             aria-label={copied ? `Copied ${text}` : `Copy seed ${text}`}
@@ -78,7 +77,7 @@ function SeedTitle({
         <Badge
           data-query-summary
           variant={complete ? 'secondary' : 'warning'}
-          className="h-auto min-h-6 max-w-full py-1 text-sm whitespace-normal tabular-nums"
+          className="h-auto min-h-6 max-w-full py-1 text-sm whitespace-normal tabular-nums data-[variant=secondary]:bg-transparent data-[variant=secondary]:text-muted-foreground"
           aria-live="polite"
         >
           {complete ? (
@@ -103,21 +102,22 @@ function SeedTitle({
   )
 }
 
-/** The seed and query summary, replay settings, and identities. */
+/** Share the seed with the replay settings currently on screen. */
 export function RunHeader({
   report,
   challenges,
   lorePages,
-  runSettings,
+  busy,
 }: {
   report: SeedReport
   challenges: readonly ChallengeName[]
   lorePages: boolean
-  runSettings?: RunSettingsChoice
+  busy?: boolean
 }) {
   return (
-    <header data-run-header className="flex flex-col gap-6 pb-6">
+    <header data-run-header>
       <SeedTitle
+        key={report.seed.code}
         report={report}
         sharePath={seedPath({
           seed: report.seed.code,
@@ -125,19 +125,8 @@ export function RunHeader({
           lorePages,
           trinket: report.trinkets.selected ?? undefined,
         })}
-        shareDisabled={runSettings?.busy}
+        shareDisabled={busy}
       />
-      {runSettings ? (
-        <RunSettings
-          report={report}
-          challenges={challenges}
-          lorePages={lorePages}
-          choice={runSettings}
-        />
-      ) : null}
-      {hasSection(report, 'identities') ? (
-        <IdentitiesPanel report={report} />
-      ) : null}
     </header>
   )
 }

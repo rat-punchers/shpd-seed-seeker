@@ -12,7 +12,12 @@ import {
   isSearchActive,
 } from './coordinator-state'
 import { searchStore } from './store'
-import { decodeTabs, encodeTabs, type ResultsTabs } from './tabs-codec'
+import {
+  decodeTabs,
+  encodeTabs,
+  type ResultsTab,
+  type ResultsTabs,
+} from './tabs-codec'
 
 export type { ResultsTab, ResultsTabs } from './tabs-codec'
 
@@ -163,6 +168,21 @@ export function closeResultsTab(id: number): void {
     activeId: shown?.id ?? state.activeId,
   }))
   if (shown) searchStore.setState(() => shown.search)
+}
+
+/** Restore a closed tab without ever evicting or overwriting another run. */
+export function restoreResultsTab(tab: ResultsTab, index: number): void {
+  const { tabs } = resultsTabsStore.state
+  if (
+    tabs.length >= MAX_RESULTS_TABS ||
+    isSearchActive(tab.search) ||
+    tabs.some((entry) => entry.id === tab.id)
+  )
+    return
+  const restored = tabs.slice()
+  restored.splice(index, 0, tab)
+  resultsTabsStore.setState((state) => ({ ...state, tabs: restored }))
+  selectResultsTab(tab.id)
 }
 
 /** Back to one empty tab, for tests. */

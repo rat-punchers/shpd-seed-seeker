@@ -1,49 +1,52 @@
-import { ImageIcon } from '@phosphor-icons/react'
+import { ImageIcon, LockSimpleIcon } from '@phosphor-icons/react'
 import { Button } from '@seed-seeker/design/ui/button'
-import {
-  Field,
-  FieldDescription,
-  FieldTitle,
-} from '@seed-seeker/design/ui/field'
 import { type ChangeEvent, useRef } from 'react'
 import { ScreenshotScanDialog } from './ScreenshotScanDialog'
-import { firstImageFile } from './seed-ocr/read-image'
-import { scanScreenshot } from './store'
+import { readScreenshotFiles } from './store'
 import { useScreenshotPasteDrop } from './use-screenshot-paste-drop'
 
-/**
- * Read seed codes from a game screenshot: open one here, or paste or drop one
- * anywhere on the page while `active`.
- */
+/** Pick a screenshot here, or paste or drop it anywhere in Analyze. */
 export function ScreenshotSeedSection({ active }: { active: boolean }) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   useScreenshotPasteDrop(active)
 
   function onFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const image = firstImageFile(event.target.files)
-    event.target.value = ''
-    if (image) void scanScreenshot(image)
+    const files = event.currentTarget.files
+    if (files?.length) void readScreenshotFiles(files)
+    // The same file can be chosen again after a failed or cancelled scan.
+    event.currentTarget.value = ''
   }
 
   const pickScreenshot = () => fileInputRef.current?.click()
 
   return (
-    <Field>
-      <FieldTitle>Read from a screenshot</FieldTitle>
+    <section aria-label="Read from a screenshot" className="grid gap-2">
       <Button
         type="button"
-        variant="outline"
-        className="w-full"
+        variant="ghost"
+        aria-describedby="screenshot-privacy"
+        className="h-auto w-full justify-start gap-3 px-2 py-2 text-left whitespace-normal"
         onClick={pickScreenshot}
       >
-        <ImageIcon data-icon="inline-start" />
-        Open screenshot
+        <ImageIcon
+          className="size-6 text-primary"
+          weight="duotone"
+          aria-hidden
+        />
+        <span className="min-w-0">
+          <span className="block">Open screenshot</span>{' '}
+          <span className="block text-sm font-normal text-muted-foreground">
+            Paste or drop a hero stats screenshot.
+          </span>
+        </span>
       </Button>
-      <FieldDescription>
-        Open a screenshot of the hero stats window, or paste or drop one
-        anywhere on the page. You choose which of the seeds found in it to
-        analyze.
-      </FieldDescription>
+      <p
+        id="screenshot-privacy"
+        className="flex items-center gap-1.5 pl-2 text-xs text-muted-foreground"
+      >
+        <LockSimpleIcon aria-hidden className="size-3.5 shrink-0" />
+        Screenshots stay on this device.
+      </p>
       <input
         ref={fileInputRef}
         type="file"
@@ -52,6 +55,6 @@ export function ScreenshotSeedSection({ active }: { active: boolean }) {
         onChange={onFileChange}
       />
       <ScreenshotScanDialog onPickAnother={pickScreenshot} />
-    </Field>
+    </section>
   )
 }

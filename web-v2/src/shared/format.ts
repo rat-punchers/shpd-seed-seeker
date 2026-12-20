@@ -39,9 +39,19 @@ export function estimateDuration(milliseconds: number | undefined): string {
   return `${Math.floor(hours / 24)}d ${hours % 24}h`
 }
 
-/** The engine's per-seed match probability as "1 in N". */
+/** Avoid rounding a likely match to "1 in 1". */
+export function oddsLabel(probability: number): string {
+  if (probability > 0.5) {
+    const percent = Math.round(probability * 100)
+    return percent === 100 && probability < 1 ? '>99%' : `${percent}%`
+  }
+  return `1 in ${compactNumber(1 / probability)}`
+}
+
+/** The engine's per-seed match probability. */
 export function probabilityLabel(probability: number | null): string {
   if (probability === 0) return 'Match probability ≈ 0'
   if (!probability || probability <= 0) return 'Probability unavailable'
-  return `Match probability ≈ 1 in ${compactNumber(1 / probability)}`
+  const odds = oddsLabel(probability)
+  return `Match probability ${odds.startsWith('>') ? '' : '≈ '}${odds}`
 }

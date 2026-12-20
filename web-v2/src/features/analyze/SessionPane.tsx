@@ -1,6 +1,7 @@
 import {
-  CaretLeftIcon,
-  CaretRightIcon,
+  ArrowClockwiseIcon,
+  ArrowLeftIcon,
+  PencilSimpleIcon,
   SpinnerGapIcon,
 } from '@phosphor-icons/react'
 import {
@@ -9,15 +10,24 @@ import {
   AlertTitle,
 } from '@seed-seeker/design/ui/alert'
 import { Button } from '@seed-seeker/design/ui/button'
-import { Kbd } from '@seed-seeker/design/ui/kbd'
 import { useStore } from '@tanstack/react-store'
 import type { ReactNode } from 'react'
+import { setMode } from '../../app/store/mode'
 import type { ParsedSeed } from '../../engine/types'
-import { resultsTabsStore } from '../search/tabs'
+import { ResultSteps } from '../../shared/ui/ResultSteps'
+import { returnToResult } from '../find/navigation'
+import { pickPreview } from '../find/preview/selection'
+import { listedMatches } from '../search/coordinator-state'
+import { resultsTabsStore, selectResultsTab } from '../search/tabs'
 import { resultPosition, stepActiveResult } from './navigation'
 import { SeedReportView } from './report/SeedReportView'
+import { focusSeedField } from './seed-entry'
+import { invalidDailyDate, isCompleteSeedInput } from './seed-input'
 import {
+  $seedInput,
   cancelReport,
+  closeSession,
+  openSeed,
   type SeedSession,
   selectTrinket,
   updateRunSettings,
@@ -39,42 +49,78 @@ function ResultNavigator({
       state.tabs.find((tab) => tab.id === results)?.search.matches ?? NO_MATCHES
   )
   const position = resultPosition(
-    seeds.map((match) => match.code),
+    listedMatches(seeds).map((match) => match.code),
     code
   )
-  if (!position) return null
+  if (!position || results === undefined) return null
+
   return (
-    <nav
-      aria-label="Search results"
-      className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm"
-    >
+    <div className="@container flex items-center justify-between gap-2">
       <Button
         type="button"
-        variant="outline"
-        size="icon-sm"
-        aria-label="Previous result"
-        disabled={position.index === 0}
-        onClick={() => stepActiveResult(-1)}
+        variant="ghost"
+        size="sm"
+        aria-label="Back to results"
+        title="Back to results"
+        className="text-muted-foreground h-10 px-2"
+        onClick={() => {
+          selectResultsTab(results)
+          pickPreview(code)
+          setMode('find')
+          returnToResult()
+        }}
       >
-        <CaretLeftIcon />
+        <ArrowLeftIcon aria-hidden />
+        <span className="hidden @sm:inline">Back to results</span>
       </Button>
-      <span className="tabular-nums" aria-live="polite">
-        Result {position.index + 1} of {position.total}
-      </span>
-      <Button
-        type="button"
-        variant="outline"
-        size="icon-sm"
-        aria-label="Next result"
-        disabled={position.index === position.total - 1}
-        onClick={() => stepActiveResult(1)}
-      >
-        <CaretRightIcon />
-      </Button>
-      <span className="hidden md:inline">
-        <Kbd>J</Kbd> next, <Kbd>K</Kbd> previous
-      </span>
-    </nav>
+      <ResultSteps
+        label="Search results"
+        index={position.index}
+        total={position.total}
+        onStep={stepActiveResult}
+      />
+    </div>
+  )
+}
+
+/** Keep the replay on retries. A malformed link needs an edit instead. */
+function Recovery({ session }: { session: SeedSession }) {
+  const failed = session.status === 'error'
+  const retryable =
+    isCompleteSeedInput(session.seed) && !invalidDailyDate(session.seed)
+
+  function edit() {
+    $seedInput.set(session.seed)
+    // A corrected code should not replay the failed link's settings again.
+    closeSession(session.id)
+    focusSeedField(true)
+  }
+
+  return (
+    <Alert variant={failed ? 'destructive' : 'default'}>
+      <AlertTitle>
+        {failed ? 'Analysis failed' : 'Analysis cancelled'}
+      </AlertTitle>
+      <AlertDescription className="wrap-anywhere">
+        {failed ? (session.error ?? 'Could not open this seed.') : null}
+        <div className="mt-2 flex flex-wrap gap-2">
+          {retryable ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void openSeed(session)}
+            >
+              <ArrowClockwiseIcon aria-hidden />
+              Retry analysis
+            </Button>
+          ) : null}
+          <Button type="button" variant="outline" onClick={edit}>
+            <PencilSimpleIcon aria-hidden />
+            Edit seed
+          </Button>
+        </div>
+      </AlertDescription>
+    </Alert>
   )
 }
 
@@ -91,11 +137,14 @@ export function SessionPane({ session }: { session: SeedSession }) {
         <SpinnerGapIcon className="text-muted-foreground size-6 animate-spin" />
         <p className="text-muted-foreground text-sm" role="status">
           Analyzing{' '}
-          <span className="text-foreground font-mono">{session.seed}</span>…
+          <span className="text-foreground wrap-anywhere font-mono">
+            {session.seed}
+          </span>
+          …
         </p>
         <Button
           type="button"
-          variant="destructive"
+          variant="outline"
           size="sm"
           onClick={() => cancelReport(session.id)}
         >
@@ -103,22 +152,8 @@ export function SessionPane({ session }: { session: SeedSession }) {
         </Button>
       </div>
     )
-  } else if (session.status === 'cancelled') {
-    body = (
-      <Alert>
-        <AlertTitle>Analysis cancelled</AlertTitle>
-        <AlertDescription>Enter the seed again to analyze it.</AlertDescription>
-      </Alert>
-    )
-  } else if (session.status === 'error') {
-    body = (
-      <Alert variant="destructive">
-        <AlertTitle>Analysis failed</AlertTitle>
-        <AlertDescription>
-          {session.error ?? 'Unknown error analyzing this seed.'}
-        </AlertDescription>
-      </Alert>
-    )
+  } else if (session.status === 'cancelled' || session.status === 'error') {
+    body = <Recovery session={session} />
   } else if (session.report) {
     body = (
       <SeedReportView
@@ -142,7 +177,7 @@ export function SessionPane({ session }: { session: SeedSession }) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-2">
       <ResultNavigator code={code} results={session.results} />
       {body}
     </div>

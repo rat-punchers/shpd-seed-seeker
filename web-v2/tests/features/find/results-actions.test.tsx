@@ -80,7 +80,7 @@ afterEach(async () => {
 
 const named = (label: string) =>
   host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)
-const pasteButton = () => named('Import results or a search from the clipboard')
+const pasteButton = () => named('Paste results or a search from the clipboard')
 const fileButton = () => named('Import results or a search from a file')
 const paste = () => act(async () => pasteButton()?.click())
 const alertText = () => host.querySelector('[role="alert"]')?.textContent
@@ -164,6 +164,40 @@ it('explains a denied clipboard read and keeps file import available', async () 
   expect(alertText()).toContain('Allow clipboard access')
   expect(fileButton()?.disabled).toBe(false)
   expect(searchStore.state.state).toBe('idle')
+  const textarea = host.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="Search or results JSON"]'
+  )
+  if (!textarea) throw new Error('Missing manual paste fallback')
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype,
+    'value'
+  )?.set
+  act(() => {
+    setter?.call(textarea, fixture)
+    textarea.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const submit = [...host.querySelectorAll('button')].find(
+    (button) => button.textContent === 'Import JSON'
+  )
+  await act(async () => submit?.click())
+  expect(searchStore.state.state).toBe('imported')
+  expect(readText).toHaveBeenCalledTimes(1)
+})
+
+it('does not overwrite edits made while a clipboard read is pending', async () => {
+  let resolve: (text: string) => void = () => {}
+  readText.mockReturnValueOnce(
+    new Promise((done) => {
+      resolve = done
+    })
+  )
+  await paste()
+  const edited = { ...defaultQueryState(), maxDepth: 7 }
+  act(() => setQuery(edited))
+  await act(async () => resolve(fixture))
+  expect(alertText()).toContain('changed before the import finished')
+  expect($query.get()).toBe(edited)
+  expect(searchStore.state.state).toBe('idle')
 })
 
 it('explains when the browser has no clipboard API', async () => {
@@ -219,7 +253,7 @@ it('exports the shown results with their search-time query, and Clear drops them
     }))
   )
   // The live query differs from the one that found the results.
-  setQuery(defaultQueryState())
+  act(() => setQuery(defaultQueryState()))
   const blobs: Blob[] = []
   const created = spyOn(URL, 'createObjectURL').mockImplementation(
     (blob: Blob | MediaSource) => {

@@ -1,7 +1,11 @@
-// The sidebar's seed field. The engine's `format_seed_code` groups the
+// The engine's `format_seed_code` groups the seed field's
 // text; these helpers keep the caret where the user typed. The engine loads
 // on first use of the field, not at startup.
-import { formatSeedCode, initEngine } from '../../engine/wasm'
+import {
+  formatSeedCode,
+  initEngine,
+  parseSeedCodeSync,
+} from '../../engine/wasm'
 import { AppStore } from '../../shared/store/persistent'
 import { $seedInput } from './sessions'
 
@@ -18,16 +22,48 @@ let loading: Promise<void> | undefined
  * safe to call more than once.
  */
 export function loadSeedFormatter(): Promise<void> {
-  loading ??= initEngine().then(() => {
-    $seedInput.set(formatSeedCode($seedInput.get()))
-    $seedFormatterReady.set(true)
-  })
+  loading ??= initEngine().then(
+    () => {
+      const draft = $seedInput.get()
+      $seedInput.set(
+        typeof draft === 'string'
+          ? formatSeedCode(draft)
+          : { ...draft, seed: formatSeedCode(draft.seed) }
+      )
+      $seedFormatterReady.set(true)
+    },
+    (error: unknown) => {
+      loading = undefined
+      throw error
+    }
+  )
   return loading
 }
 
 /** A whole seed code (`ABC-DEF-GHI`) or daily date (`YYYY-MM-DD`). */
 export function isCompleteSeedInput(value: string): boolean {
   return SEED_CODE.test(value) || DAILY_DATE.test(value)
+}
+
+/** The shared engine validates complete dates while the field is editable. */
+export function invalidDailyDate(value: string): boolean {
+  if (!DAILY_DATE.test(value) || !$seedFormatterReady.get()) return false
+  try {
+    parseSeedCodeSync(value)
+    return false
+  } catch {
+    return true
+  }
+}
+
+export function seedInputHint(value: string): string {
+  const kind = kindOf(value)
+  if (!kind) return 'Nine letters, YYYY-MM-DD or a seed link.'
+  const daily = kind === 'daily'
+  const left = (daily ? 8 : 9) - significantCountBefore(value, value.length)
+  if (left < 1) return daily ? 'Daily run in UTC.' : 'Seed code complete.'
+  const unit = daily ? 'digit' : 'letter'
+  return `${left} more ${unit}${left === 1 ? '' : 's'}${daily ? ' (YYYY-MM-DD)' : ''}.`
 }
 
 /**

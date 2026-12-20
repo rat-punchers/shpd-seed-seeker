@@ -58,8 +58,11 @@ function TransmutationSlot({
       type="button"
       data-slot="trinket-box"
       aria-label={`${step}. ${trinket.name}${trinket.matched ? ', used by the query' : ''}`}
-      className="bg-muted inset-shadow-recessed grid size-[42px] shrink-0 cursor-pointer place-items-center border p-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
-      onPointerEnter={() => ref.current && showItemDetail(ref.current, subject)}
+      className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg p-0 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+      onPointerMove={(event) => {
+        if (event.pointerType !== 'touch')
+          showItemDetail(event.currentTarget, subject)
+      }}
       onPointerLeave={() => ref.current && scheduleHideItemDetail(ref.current)}
       onClick={() => ref.current && togglePinItemDetail(ref.current, subject)}
     >
@@ -84,7 +87,7 @@ export function TrinketChoiceBand({
     <section
       data-trinket-choice
       aria-labelledby="trinket-choice-title"
-      className="bg-muted/30 flex flex-col gap-3 rounded-md border p-3"
+      className="flex flex-col gap-2 py-1"
       aria-busy={choice.busy}
     >
       <div className="space-y-1">
@@ -99,9 +102,8 @@ export function TrinketChoiceBand({
 
       <ToggleGroup
         type="single"
-        variant="outline"
         spacing={2}
-        className="flex-wrap items-stretch"
+        className="grid w-full grid-cols-2 items-stretch sm:grid-cols-4"
         value={value}
         disabled={choice.busy}
         aria-label="Trinket to take from the Catalyst"
@@ -117,8 +119,9 @@ export function TrinketChoiceBand({
               key={offer.id}
               value={offer.id}
               aria-label={offer.name}
-              className="h-auto w-32 cursor-pointer flex-col justify-start gap-1 px-2 py-2 whitespace-normal"
-              onPointerEnter={(event) =>
+              className="h-auto min-w-0 cursor-pointer flex-col justify-start gap-1 px-2 py-2 whitespace-normal data-[state=on]:bg-accent"
+              onPointerMove={(event) => {
+                if (event.pointerType === 'touch') return
                 showItemDetail(event.currentTarget, {
                   kind: 'trinket',
                   trinket: offer,
@@ -126,12 +129,12 @@ export function TrinketChoiceBand({
                     ? `Offered by the Trinket Catalyst. ${trinketEffectLabel(effect)}.`
                     : 'Offered by the Trinket Catalyst.',
                 })
-              }
+              }}
               onPointerLeave={(event) =>
                 scheduleHideItemDetail(event.currentTarget)
               }
             >
-              <ItemSprite art={itemArt(offer.spriteIndex)} size={48} />
+              <ItemSprite art={itemArt(offer.spriteIndex)} size={32} />
               <span className="text-foreground text-center leading-tight">
                 {offer.name}
               </span>
@@ -152,7 +155,7 @@ export function TrinketChoiceBand({
       {trinkets.transmutationOrder.length > 0 ? (
         <div data-transmutation-order className="flex flex-col gap-1">
           <p className="text-muted-foreground text-xs">Transmutation order</p>
-          <ol className="flex flex-wrap gap-px">
+          <ol className="flex flex-wrap gap-1">
             {trinkets.transmutationOrder.map((item, index) => (
               <li key={`${index}-${item.id}`}>
                 <TransmutationSlot trinket={item} step={index + 1} />

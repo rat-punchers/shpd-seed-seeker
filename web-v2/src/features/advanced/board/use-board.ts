@@ -26,6 +26,7 @@ const NOTICE_MS = 4_000
 export interface BoardEditReport {
   /** A refusal or failure to say. */
   notice: string | null
+  focus?: number | null
   /** Keys the core renumbered, `[old, new]`. */
   rekeyed: [number, number][]
 }
@@ -92,16 +93,26 @@ export function useBoard(items: BoardItemView[], handlers: BoardHandlers) {
     setStepper(moved)
   }
 
+  const openMenu = (key: DragSource, x: number, y: number) => {
+    setPick(null)
+    setStepper(null)
+    setHoveredState(null)
+    setMenu({ key, x, y })
+  }
+
   const setHovered = (key: number | null, element?: HTMLElement) => {
     if (key === null || !element) {
       setHoveredState(null)
       return
     }
     const rect = element.getBoundingClientRect()
+    const beside = rect.right + 304 <= window.innerWidth
     setHoveredState({
       key,
-      left: Math.max(8, Math.min(rect.left, window.innerWidth - 300)),
-      top: rect.bottom + 8,
+      left: beside
+        ? rect.right + 8
+        : Math.max(8, Math.min(rect.left, window.innerWidth - 296)),
+      top: beside ? rect.top : rect.bottom + 8,
     })
   }
 
@@ -123,6 +134,18 @@ export function useBoard(items: BoardItemView[], handlers: BoardHandlers) {
   }
 
   const removeChip = (key: DragSource) => {
+    setPick(null)
+    // Keyboard users can keep editing the next row, even after the last
+    // removal, when the next control is the board's Add button.
+    const controls = wrapRef.current?.querySelectorAll<HTMLElement>(
+      '[data-board-control]'
+    )
+    if (controls) {
+      const index = Array.from(controls).findIndex(
+        (element) => element.dataset.boardControl === String(key)
+      )
+      if (index >= 0) controls[index + 1]?.focus()
+    }
     if (key === 'resin') handlers.onResinRemove?.()
     else edit({ type: 'remove', key })
   }
@@ -135,13 +158,16 @@ export function useBoard(items: BoardItemView[], handlers: BoardHandlers) {
   }
 
   const tap = (key: DragSource) => {
+    setHoveredState(null)
     if (pick && key !== 'resin') pickChip(pick.source, key)
-    else editChip(key)
+    else {
+      setPick(null)
+      editChip(key)
+    }
   }
 
   const pointer = usePointer(wrapRef, {
-    onTap: tap,
-    onLongPress: (key, x, y) => setMenu({ key, x, y }),
+    onLongPress: openMenu,
     onDragStart: () => {
       setMenu(null)
       setHovered(null)
@@ -163,8 +189,17 @@ export function useBoard(items: BoardItemView[], handlers: BoardHandlers) {
   cancelRef.current = pointer.cancel
 
   useEffect(() => {
+    const hideDetails = () => setHoveredState(null)
+    const leave = (event: Event) => {
+      if (
+        event.target instanceof Node &&
+        !wrapRef.current?.contains(event.target)
+      )
+        setPick(null)
+    }
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
+      hideDetails()
       cancelRef.current()
       setMenu(null)
       setPick(null)
@@ -172,19 +207,30 @@ export function useBoard(items: BoardItemView[], handlers: BoardHandlers) {
       setNotice(null)
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('focusin', leave)
+    window.addEventListener('pointerdown', leave)
+    window.addEventListener('scroll', hideDetails, true)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('focusin', leave)
+      window.removeEventListener('pointerdown', leave)
+      window.removeEventListener('scroll', hideDetails, true)
+    }
   }, [])
 
   const onKeyDown =
     (key: DragSource) => (event: ReactKeyboardEvent<HTMLElement>) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return
+      if ((event.target as HTMLElement).closest('[data-no-drag]')) return
       if (event.key === 'Enter' || event.key === ' ') {
-        // The resin chip is a button; its native click opens its sheet.
-        if (key === 'resin') return
+        // Native buttons activate via click. The chip group itself may
+        // receive programmatic focus, in which case it acts as Edit too.
+        if (event.target !== event.currentTarget) return
         event.preventDefault()
         tap(key)
       } else if (event.key === 'Delete' || event.key === 'Backspace') {
         event.preventDefault()
-        removeChip(key)
+        if (!event.repeat) removeChip(key)
       } else if (
         event.key === 'ContextMenu' ||
         (event.shiftKey && event.key === 'F10') ||
@@ -192,14 +238,14 @@ export function useBoard(items: BoardItemView[], handlers: BoardHandlers) {
       ) {
         event.preventDefault()
         const rect = event.currentTarget.getBoundingClientRect()
-        setMenu({ key, x: rect.left, y: rect.bottom })
+        openMenu(key, rect.left, rect.bottom)
       }
     }
 
   const onContextMenu =
     (key: DragSource) => (event: ReactMouseEvent<HTMLElement>) => {
       event.preventDefault()
-      setMenu({ key, x: event.clientX, y: event.clientY })
+      openMenu(key, event.clientX, event.clientY)
     }
 
   /** What releasing the chip in flight over its target would do. */
@@ -214,6 +260,7 @@ export function useBoard(items: BoardItemView[], handlers: BoardHandlers) {
     drag,
     menu,
     setMenu,
+    openMenu,
     pick,
     setPick,
     stepper,
@@ -225,7 +272,9 @@ export function useBoard(items: BoardItemView[], handlers: BoardHandlers) {
     edit,
     editChip,
     removeChip,
-    takeResinClickSuppression: pointer.takeResinClickSuppression,
+    activate: (key: DragSource, event: ReactMouseEvent<HTMLElement>) => {
+      if (!pointer.suppressClick(event.detail > 0)) tap(key)
+    },
     gestures: (key: DragSource) => ({
       ...pointer.handlers(key),
       onKeyDown: onKeyDown(key),

@@ -1,7 +1,13 @@
-import { formatLevel, tierClass } from '@seed-seeker/design/spd/item-slot'
+import { CheckIcon, SkullIcon } from '@phosphor-icons/react'
+import { formatLevel } from '@seed-seeker/design/spd/item-slot'
 import { cn } from '@seed-seeker/design/utils'
-import type { ReactNode } from 'react'
-import { useRef } from 'react'
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useRef,
+} from 'react'
 import type { ReportIdentity, ReportItem } from '../../../engine/types/report'
 import {
   type ItemArt,
@@ -14,15 +20,21 @@ import {
   showItemDetail,
   togglePinItemDetail,
 } from './item-detail-store'
-import { CURSE_BORDER, effectBorderColor } from './item-glow'
+import { itemGlow } from './item-glow'
 import { itemTitle } from './report-text'
 
-/** The 17px journal cell plus 4px padding a side, at this scale. */
+/** Exact anchors, including duplicates with the same name on one floor. */
+export const ItemAnchors = createContext<WeakMap<
+  ReportItem,
+  HTMLButtonElement
+> | null>(null)
+
+/** The art stays pixel aligned inside a touch target at least 44px across. */
 function slotSize(scale: number) {
-  return 17 * scale + 8
+  return Math.max(44, 16 * scale + 12)
 }
 
-/** Recessed slot for a preview sprite or an inspectable identity. */
+/** Leave the sprite free of frames, including when it has a caption. */
 export function SpriteSlot({
   art,
   label,
@@ -40,15 +52,16 @@ export function SpriteSlot({
 }) {
   const ref = useRef<HTMLButtonElement>(null)
   const size = slotSize(scale)
-  const className =
-    'bg-muted inset-shadow-recessed relative inline-grid shrink-0 place-items-center border'
-  const style = { width: size, height: size }
+  const className = 'relative inline-grid shrink-0 place-items-center'
+  const style = identity
+    ? { width: '100%', height: size + 18, paddingBottom: 18 }
+    : { width: size, height: size }
   const contents = (
     <>
       <ItemSprite art={art} size={16 * scale} />
       {children}
       {caption ? (
-        <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-black/60 px-1 py-0.5 text-center text-[11px] leading-none text-white capitalize">
+        <span className="pointer-events-none absolute inset-x-0 bottom-1 truncate text-center text-xs leading-4 text-muted-foreground">
           {caption}
         </span>
       ) : null}
@@ -77,10 +90,13 @@ export function SpriteSlot({
       aria-haspopup="dialog"
       className={cn(
         className,
-        'cursor-pointer p-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring'
+        'cursor-pointer rounded-lg p-0 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring'
       )}
       style={style}
-      onPointerEnter={() => ref.current && showItemDetail(ref.current, subject)}
+      onPointerMove={(event) => {
+        if (event.pointerType !== 'touch')
+          showItemDetail(event.currentTarget, subject)
+      }}
       onPointerLeave={() => ref.current && scheduleHideItemDetail(ref.current)}
       onClick={() => ref.current && togglePinItemDetail(ref.current, subject)}
     >
@@ -89,24 +105,30 @@ export function SpriteSlot({
   )
 }
 
-/**
- * An item from the report in its slot: the upgrade chip, the effect or
- * curse frame, the quantity, and a ring when the query matched it. Hover
- * shows its description; a click pins it.
- */
+/** Hover for details, click to pin. The glow follows only the opaque sprite pixels. */
 export function ItemSlot({
   item,
   ringGems,
   scale = 2,
+  labeled = false,
 }: {
   item: ReportItem
+  /** When a visible name carries the upgrade and status, show them just once. */
+  labeled?: boolean
   ringGems?: RingGems
   scale?: number
 }) {
-  const ref = useRef<HTMLButtonElement>(null)
+  const anchors = useContext(ItemAnchors)
+  const register = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (button) anchors?.set(item, button)
+      else anchors?.delete(item)
+    },
+    [anchors, item]
+  )
+  const art = itemArt(item.spriteIndex, ringGems, item.icon)
+  const subject = { kind: 'item', item, art } as const
   const size = slotSize(scale)
-  const border =
-    effectBorderColor(item.effect) ?? (item.cursed ? CURSE_BORDER : null)
   const quantity = item.ranges?.quantity
   const quantityText = quantity
     ? quantity.min === quantity.max
@@ -126,53 +148,67 @@ export function ItemSlot({
 
   return (
     <button
-      ref={ref}
+      ref={register}
       type="button"
       data-slot="item-box"
       data-matched={item.matched || undefined}
       data-prediction={item.prediction}
       aria-label={label}
-      className={cn(
-        'bg-muted inset-shadow-recessed relative grid shrink-0 cursor-pointer place-items-center border p-0 select-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
-        item.matched &&
-          'ring-primary ring-2 ring-offset-1 ring-offset-background',
-        item.prediction === 'variable' && 'border-dashed'
-      )}
-      style={{
-        width: size,
-        height: size,
-        borderColor: border ?? undefined,
-        borderWidth: border ? 2 : undefined,
+      aria-haspopup="dialog"
+      aria-description={
+        item.prediction === 'variable' ? 'Varies with play' : undefined
+      }
+      className="relative grid shrink-0 cursor-pointer place-items-center rounded-lg p-0 select-none hover:bg-muted/80 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+      style={{ width: size, height: size }}
+      onPointerMove={(event) => {
+        if (event.pointerType !== 'touch')
+          showItemDetail(event.currentTarget, subject)
       }}
-      onPointerEnter={() =>
-        ref.current && showItemDetail(ref.current, { kind: 'item', item })
-      }
-      onPointerLeave={() => ref.current && scheduleHideItemDetail(ref.current)}
-      onClick={() =>
-        ref.current && togglePinItemDetail(ref.current, { kind: 'item', item })
-      }
+      onPointerLeave={(event) => scheduleHideItemDetail(event.currentTarget)}
+      onClick={(event) => togglePinItemDetail(event.currentTarget, subject)}
     >
-      <ItemSprite
-        art={itemArt(item.spriteIndex, ringGems, item.icon)}
-        size={16 * scale}
-      />
-      {item.upgrade !== 0 ? (
-        // `dark` scopes the bright tier colors: labels on art are outlined
-        // in black in both themes, as in the game.
-        <span
-          data-upgrade={item.upgrade}
+      <ItemSprite art={art} size={16 * scale} glow={itemGlow(item.effect)} />
+      {!labeled && item.matched ? (
+        <CheckIcon
+          aria-hidden
+          weight="bold"
+          className="text-primary absolute bottom-0 left-0 size-3.5"
+        />
+      ) : null}
+      {!labeled && item.cursed ? (
+        <SkullIcon
+          aria-hidden
+          weight="fill"
           className={cn(
-            'dark ink-outline font-pixel text-px-1 pointer-events-none absolute -bottom-0.5 right-0.5 leading-[20px]',
-            tierClass(item.upgrade)
+            'text-destructive absolute top-0 size-3.5',
+            item.prediction === 'variable' ? 'right-2.5' : 'right-0'
           )}
+        />
+      ) : null}
+      {!labeled && item.prediction === 'variable' ? (
+        <span
+          aria-hidden
+          className="item-amount pointer-events-none absolute top-0 right-0 text-xs font-semibold text-white"
         >
-          {formatLevel(item.upgrade)}
+          ?
         </span>
       ) : null}
+      {!labeled && item.upgrade !== 0 ? (
+        <span
+          aria-hidden
+          data-upgrade={formatLevel(item.upgrade)}
+          className={cn(
+            'item-amount font-pixel before:content-[attr(data-upgrade)] text-px-1 pointer-events-none absolute -bottom-0.5 right-0.5 leading-[20px]',
+            item.upgrade > 0 ? 'text-[#44ff44]' : 'text-[#ff4444]'
+          )}
+        />
+      ) : null}
       {quantityText ? (
-        <span className="ink-outline font-pixel text-px-1 pointer-events-none absolute -top-0.5 left-0.5 leading-[20px] text-[#f0c040]">
-          {quantityText}
-        </span>
+        <span
+          aria-hidden
+          data-quantity={quantityText}
+          className="item-amount font-pixel text-px-1 pointer-events-none absolute -top-0.5 left-0.5 leading-[20px] text-white before:content-[attr(data-quantity)]"
+        />
       ) : null}
     </button>
   )

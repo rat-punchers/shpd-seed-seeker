@@ -25,6 +25,30 @@ export function readSeedLink(params: URLSearchParams): SeedLink | undefined {
   }
 }
 
+/**
+ * Plain text uses the normal field formatter. A URL is read locally, never
+ * followed. Reject unrelated links before their first letters become a code.
+ */
+export function pastedReplay(text: string): SeedLink | null | undefined {
+  const value = text.trim()
+  if (!/^(?:https?:\/\/|\/|\?scout=)/i.test(value)) return undefined
+  try {
+    const url = new URL(value, CONFIG.siteOrigin)
+    const path = url.pathname.replace(/\/+$/, '') || '/'
+    if (path === CONFIG.routes.analyze) {
+      const replay = readSeedLink(url.searchParams)
+      if (replay) return replay
+    }
+    if (path === CONFIG.routes.home || path === CONFIG.routes.analyze) {
+      const seed = scoutLinkSeed(url.search)
+      if (seed) return { seed }
+    }
+  } catch {
+    // Invalid URL.
+  }
+  return null
+}
+
 /** The same replay settings drive the address bar and share button. */
 export function seedPath(link?: SeedLink): string {
   if (!link) return CONFIG.routes.analyze

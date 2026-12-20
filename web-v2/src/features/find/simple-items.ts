@@ -1,9 +1,6 @@
-import type { RequirementKind } from '../../engine/types'
-import {
-  getItem,
-  kindFamily,
-  wildcardSpriteForKind,
-} from '../../shared/game/catalog'
+import type { ItemCategory, RequirementKind } from '../../engine/types'
+import { getItem, kindFamily } from '../../shared/game/catalog'
+import { matchesSearch } from '../../shared/matches-search'
 import {
   choiceValue,
   type ItemChoice,
@@ -55,9 +52,35 @@ export function upgradeLevels(kind: RequirementKind, item?: string): number[] {
   return Array.from({ length: max }, (_, index) => index + 1)
 }
 
-/** The picker's menu: the shared item list (`features/query/item-list.ts`). */
-export const itemChoiceGroups = (): readonly ItemChoiceGroup[] =>
-  itemList().groups
+export const ITEM_CATEGORIES = [
+  'all',
+  'weapon',
+  'armor',
+  'wand',
+  'ring',
+  'trinket',
+  'artifact',
+] as const satisfies readonly (ItemCategory | 'all')[]
+
+/** Filter the core's picker without disturbing its tier and wildcard groups. */
+export function itemChoiceGroups(category: string = 'all'): ItemChoiceGroup[] {
+  const { groups } = itemList()
+  if (category === 'all') return groups
+  return groups
+    .map(({ value, items }) => ({
+      value,
+      items: items.filter((entry) => kindFamily(entry.kind) === category),
+    }))
+    .filter((group) => group.items.length > 0)
+}
+
+/** Accept e.g. "wealth ring", "tier 3 armor" and "assassins blade". */
+export function matchesItem(entry: ItemChoice, search: string): boolean {
+  const tier = entry.item ? getItem(entry.item)?.tier : undefined
+  const category = kindLabel(entry.kind)
+  const fields = `${entry.label} ${category}${tier ? ` tier ${tier}` : ''}`
+  return matchesSearch(fields, search)
+}
 
 let choices: Map<string, ItemChoice> | undefined
 const choiceMap = (): Map<string, ItemChoice> => {
@@ -80,7 +103,3 @@ export function choiceFor(kind: RequirementKind, item?: string): ItemChoice {
     }
   )
 }
-
-/** The sprite a row shows: its item, or the kind's wildcard. */
-export const rowSprite = (kind: RequirementKind, item?: string): number =>
-  (item ? getItem(item)?.sprite : undefined) ?? wildcardSpriteForKind(kind)

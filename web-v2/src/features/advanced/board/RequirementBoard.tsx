@@ -1,9 +1,14 @@
-import { PlusIcon, XIcon } from '@phosphor-icons/react'
+import {
+  ArrowsOutSimpleIcon,
+  PlusIcon,
+  TrashIcon,
+  XIcon,
+} from '@phosphor-icons/react'
+import { Button } from '@seed-seeker/design/ui/button'
 import { cn } from '@seed-seeker/design/utils'
 import type { ReactNode } from 'react'
 import type { BoardItemView, ResinChipView } from '../../../engine/types'
-import { BoardChip, DROP_STATE_CLASS, DragGhost } from './BoardChip'
-import { CHIP_CLASS, ResinChipBody } from './ChipFace'
+import { BoardChip, DROP_STATE_CLASS, DragGhost, ResinChip } from './BoardChip'
 import { ChipMenu } from './ChipMenu'
 import { ChipPopover } from './ChipPopover'
 import { dropStateOf, movingFace } from './drop'
@@ -24,22 +29,22 @@ function Cluster({ item, board }: { item: BoardItemView; board: Board }) {
       })}
       aria-label={item.label ?? undefined}
       className={cn(
-        'flex min-w-0 max-w-full flex-wrap items-center gap-1 rounded-sm border border-dashed border-input p-1',
+        'border-primary/55 flex w-full min-w-0 flex-col rounded-sm border-l-2 pl-2.5',
         DROP_STATE_CLASS
       )}
     >
       {item.chips.map((chip, position) => (
-        <span key={chip.key} className="flex max-w-full items-center gap-1">
+        <div key={chip.key} className="min-w-0">
           {position > 0 ? (
             <span
-              className="text-muted-foreground font-mono text-xs"
+              className="text-primary block pl-3 text-xs font-semibold"
               aria-hidden
             >
               or
             </span>
           ) : null}
           <BoardChip chip={chip} board={board} />
-        </span>
+        </div>
       ))}
     </fieldset>
   )
@@ -52,7 +57,17 @@ function BoardMenu({ board, hasResin }: { board: Board; hasResin: boolean }) {
   const entry = menu.key !== 'resin' ? board.chips.get(menu.key) : undefined
   // The resin chip's menu has no requirement chip to draw from.
   if (!entry && !(menu.key === 'resin' && hasResin)) return null
-  const close = () => board.setMenu(null)
+  const focus = (key: string | number) =>
+    board.wrapRef.current
+      ?.querySelector<HTMLElement>(`[data-board-control="${key}"]`)
+      ?.focus()
+  const close = (restoreFocus = false) => {
+    board.setMenu(null)
+    if (restoreFocus)
+      board.wrapRef.current
+        ?.querySelector<HTMLElement>(`[data-chip-actions="${menu.key}"]`)
+        ?.focus()
+  }
   return (
     <ChipMenu
       state={menu}
@@ -60,19 +75,23 @@ function BoardMenu({ board, hasResin }: { board: Board; hasResin: boolean }) {
       onClose={close}
       onEdit={() => {
         close()
+        focus(menu.key)
         board.editChip(menu.key)
       }}
       onPick={(key) => {
         close()
         board.setPick({ source: key })
+        focus(entry?.chip.join[0] ?? key)
       }}
       onCount={(key, count) => board.edit({ type: 'set_count', key, count })}
       onTotal={(key) => {
         close()
+        focus(key)
         board.edit({ type: 'toggle_levels', key })
       }}
       onDetach={(key) => {
         close()
+        focus(key)
         board.edit({ type: 'detach', key })
       }}
       onRemove={() => {
@@ -100,7 +119,11 @@ export function RequirementBoard({
   onEdit,
   onAdd,
   resin,
+  blanket = false,
+  search,
 }: {
+  blanket?: boolean
+  search?: ReactNode
   /** This section's entries, as the core drew them. */
   items: BoardItemView[]
   onEdits: BoardHandlers['onEdits']
@@ -118,6 +141,11 @@ export function RequirementBoard({
   const { drag, pick, menu, hovered, hoverAction, chips } = board
   const hoveredChip = hovered ? chips.get(hovered.key)?.chip : undefined
   const pickSource = pick ? chips.get(pick.source)?.chip : undefined
+  const canDetach =
+    drag && drag.source !== 'resin' && chips.get(drag.source)?.chip.can_detach
+  const canJoin = items.some((item) =>
+    item.chips.some((chip) => chip.join.length)
+  )
   // The pick prompt names the item that moves, as its chip now draws it.
   const statusLine =
     hoverAction?.type === 'refuse'
@@ -143,7 +171,7 @@ export function RequirementBoard({
           kind: 'board',
         })}
         className={cn(
-          'flex min-h-11 flex-wrap items-center gap-1.5 rounded-sm bg-muted/50 p-1.5 inset-shadow-recessed',
+          'flex min-w-0 flex-col gap-1.5 rounded-sm',
           DROP_STATE_CLASS
         )}
         onMouseDown={(event) => {
@@ -156,65 +184,89 @@ export function RequirementBoard({
         }}
       >
         {items.map(renderItem)}
-        {resin ? (
-          <button
+        {resin ? <ResinChip chip={resin.chip} board={board} /> : null}
+        {drag ? (
+          <div className="flex min-h-11 gap-2 text-sm font-medium">
+            {canDetach ? (
+              <div className="text-primary border-primary/60 flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-dashed">
+                <ArrowsOutSimpleIcon className="size-4" />
+                On its own
+              </div>
+            ) : null}
+            <div
+              data-slot="delete-zone"
+              data-drop="delete"
+              data-over={drag.over?.kind === 'delete' || undefined}
+              className="text-destructive flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-dashed border-destructive/60 data-[over]:bg-destructive/15"
+            >
+              <TrashIcon className="size-4" />
+              Drop to remove
+            </div>
+          </div>
+        ) : pick ? (
+          <Button
             type="button"
-            data-slot="resin-chip"
-            data-drop="resin"
-            data-dragging={drag?.source === 'resin' || undefined}
-            aria-label="Edit Arcane Resin"
-            title={resin.chip.tooltip ?? undefined}
-            className={cn(
-              CHIP_CLASS,
-              'cursor-grab hover:bg-muted data-[dragging]:opacity-40'
-            )}
-            {...board.gestures('resin')}
-            onClick={(event) => {
-              if (board.takeResinClickSuppression(event.detail > 0)) return
-              resin.onEdit()
-            }}
+            variant="outline"
+            onClick={() => board.setPick(null)}
           >
-            <ResinChipBody chip={resin.chip} />
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className={cn(
-            CHIP_CLASS,
-            'text-muted-foreground cursor-pointer border-dashed bg-transparent inset-shadow-none hover:bg-muted hover:text-foreground'
-          )}
-          onClick={onAdd}
-          title="Add a requirement"
-        >
-          <PlusIcon className="size-3.5" />
-          <span>Add</span>
-        </button>
+            <XIcon />
+            Cancel either/or
+          </Button>
+        ) : (
+          <div className="flex min-w-0 items-center gap-2">
+            {search}
+            <Button
+              type="button"
+              data-board-control="add"
+              aria-haspopup="dialog"
+              variant="secondary"
+              title={
+                blanket ? undefined : 'Set an item, upgrade or enchantment'
+              }
+              aria-label={
+                blanket
+                  ? 'Add blanket requirement'
+                  : search
+                    ? 'Custom item'
+                    : 'Add requirement'
+              }
+              aria-description={
+                blanket ? undefined : 'Choose an item, an upgrade or an effect.'
+              }
+              className={search ? 'h-12 min-w-12 gap-1.5 px-3.5' : 'w-full'}
+              onClick={onAdd}
+            >
+              <PlusIcon className="size-5 shrink-0" weight="bold" />
+              {search ? (
+                <span className="hidden sm:inline">Custom item</span>
+              ) : blanket ? (
+                'Add blanket requirement'
+              ) : (
+                'Add requirement'
+              )}
+            </Button>
+          </div>
+        )}
       </div>
-      {drag ? (
-        <div
-          data-slot="delete-zone"
-          data-drop="delete"
-          data-over={drag.over?.kind === 'delete' || undefined}
-          className="text-destructive flex items-center justify-center gap-1.5 rounded-sm border border-dashed border-destructive/60 p-2 text-xs data-[over]:bg-destructive/15"
-        >
-          <XIcon className="size-3" />
-          <span>drop to remove</span>
-        </div>
-      ) : null}
       {statusLine ? (
         <div
           data-slot="board-status"
-          className="text-muted-foreground font-mono text-xs"
+          className={pick ? 'text-primary text-sm' : 'text-warning text-sm'}
           aria-live="polite"
         >
           {statusLine}
         </div>
+      ) : canJoin && !drag ? (
+        <p className="text-muted-foreground text-xs">
+          Drag one item onto another to match either.
+        </p>
       ) : null}
       {hovered && hoveredChip && !drag && !menu ? (
         <ChipPopover
           chip={hoveredChip}
           moving={pick?.source === hoveredChip.key}
-          style={{ left: hovered.left, top: hovered.top }}
+          left={hovered.left}
+          top={hovered.top}
         />
       ) : null}
       <DragGhost board={board} resin={resin?.chip} />

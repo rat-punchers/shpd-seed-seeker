@@ -1,78 +1,85 @@
-import { CaretRightIcon, InfoIcon } from '@phosphor-icons/react'
+import { CaretRightIcon, FunnelSimpleIcon } from '@phosphor-icons/react'
 import { Badge } from '@seed-seeker/design/ui/badge'
-import { Button } from '@seed-seeker/design/ui/button'
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@seed-seeker/design/ui/collapsible'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@seed-seeker/design/ui/tooltip'
 import { useStore } from '@tanstack/react-store'
-import { useEffect } from 'react'
+import { type ReactNode, useEffect, useRef } from 'react'
 import { $query } from '../../app/store/query'
 import type { BoardResponse } from '../../engine/types'
 import { RequirementBoard } from './board/RequirementBoard'
-import { COLLAPSIBLE_TRIGGER } from './settings/parts'
+import { AdvancedSettings } from './settings/AdvancedSettings'
+import { HelpNote } from './settings/parts'
 import { $savedFocus, applyBoardEdits, openEditor, removeResin } from './store'
 
-function BlanketHelp() {
+function BlanketTrigger({ count }: { count: number }) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          className="text-muted-foreground"
-          aria-label="About blanket requirements"
-        >
-          <InfoIcon />
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent className="flex max-w-80 flex-col gap-2 text-left">
-        <span>
-          Add the items you need under Requirements, then add extra filters
-          here. Each blanket must match at least one item fulfilling your
-          requirements above, including wands contributing Arcane Resin. It does
-          not require another item.
+    <div className="hover:bg-muted/60 -mx-1.5 flex min-h-10 laptop:min-h-9 items-center gap-1 rounded-sm px-1.5 transition-colors pointer-coarse:min-h-11">
+      <CollapsibleTrigger className="focus-visible:ring-ring flex min-h-10 laptop:min-h-9 flex-1 cursor-pointer items-center gap-2 rounded-sm text-left text-sm font-semibold outline-none focus-visible:ring-2 pointer-coarse:min-h-11">
+        <span className="grid size-5 place-items-center" aria-hidden>
+          <FunnelSimpleIcon className="text-muted-foreground size-4" />
         </span>
-        <span>
-          Choose Any item in a category to let any of your required items in
-          that category satisfy the blanket. All filters in one blanket apply to
-          the same item; separate blankets can match the same or different
-          items.
-        </span>
-        <span>
-          For example, require Lightning, Disintegration, and Frost wands at +2
-          or higher. Add an Any wand blanket with exactly +3 and Wandmaker
-          Reward as its source to require one of those three wands to be the
-          Wandmaker’s +3 reward.
-        </span>
-      </TooltipContent>
-    </Tooltip>
+        <span>Blanket Requirements</span>
+        {count > 0 ? (
+          <Badge
+            variant="secondary"
+            className="bg-accent text-accent-foreground h-5 min-w-5 px-1 tabular-nums"
+          >
+            {count}
+          </Badge>
+        ) : null}
+        <CaretRightIcon
+          aria-hidden
+          className="text-muted-foreground ml-auto size-3.5 shrink-0 transition-transform group-data-[state=open]/blanket:rotate-90"
+        />
+      </CollapsibleTrigger>
+      <HelpNote label="About blanket requirements">
+        Looking for three wands, with one at +3 from the Wandmaker? Add all
+        three above. Then add a blanket for Any wand at +3 with Wandmaker reward
+        as its source. One of your three wands must meet both filters.
+      </HelpNote>
+    </div>
   )
 }
 
-/** The Requirements board, and the Blanket Requirements board under it. */
-export function RequirementSections({ board }: { board: BoardResponse }) {
-  const query = useStore($query)
+/** Focus a saved chip after the dialog closes, but never on a later visit. */
+function useSavedFocus() {
   const saved = useStore($savedFocus)
-  const { items, counts, resin: resinChip } = board
-
-  // A save lands on a chip, possibly a new one at the end of a long board.
+  const previous = useRef(saved)
   useEffect(() => {
-    if (saved)
-      document
-        .querySelector(`[data-chip="${saved.key}"]`)
-        ?.scrollIntoView?.({ block: 'nearest' })
+    if (!saved || saved === previous.current) return
+    previous.current = saved
+    const frame = requestAnimationFrame(() => {
+      const chip = document.querySelector<HTMLElement>(
+        `[data-chip="${saved.key}"] [data-slot="chip"]`
+      )
+      chip?.focus({ preventScroll: true })
+      chip?.scrollIntoView?.({ block: 'nearest' })
+    })
+    return () => cancelAnimationFrame(frame)
   }, [saved])
+}
+
+/** Ordinary items and filters on the items that satisfy those requirements. */
+export function RequirementSections({
+  board,
+  search,
+  categories,
+}: {
+  board: BoardResponse
+  search?: ReactNode
+  categories?: ReactNode
+}) {
+  const query = useStore($query)
+  const { items, counts, resin: resinChip } = board
+  useSavedFocus()
 
   const boardFor = (blanket: boolean) => (
     <RequirementBoard
+      blanket={blanket}
+      search={blanket ? undefined : search}
       items={items.filter((item) => item.blanket === blanket)}
       {...(!blanket && query.arcaneResin && resinChip
         ? {
@@ -90,28 +97,31 @@ export function RequirementSections({ board }: { board: BoardResponse }) {
   )
 
   return (
-    <>
-      <section aria-label="Requirements" className="flex flex-col gap-2">
-        <h3 className="text-sm font-semibold">Requirements</h3>
+    <div className="flex min-w-0 flex-col gap-4 short-phone:gap-2">
+      <section aria-label="Requirements" className="space-y-3">
         {boardFor(false)}
+        {counts.ordinary === 0 && !query.arcaneResin ? categories : null}
       </section>
-      <section aria-label="Blanket Requirements">
-        <Collapsible className="group/blanket flex flex-col">
-          <div className="flex items-center gap-1.5">
-            <CollapsibleTrigger className={COLLAPSIBLE_TRIGGER}>
-              <CaretRightIcon className="size-3.5 transition-transform group-data-[state=open]/blanket:rotate-90" />
-              <span>Blanket Requirements</span>
-              {counts.blanket > 0 ? (
-                <Badge variant="secondary">{counts.blanket}</Badge>
-              ) : null}
-            </CollapsibleTrigger>
-            <BlanketHelp />
-          </div>
-          <CollapsibleContent forceMount className="data-[state=closed]:hidden">
-            <div className="pt-2">{boardFor(true)}</div>
-          </CollapsibleContent>
-        </Collapsible>
-      </section>
-    </>
+      <AdvancedSettings blankets={counts.blanket}>
+        <section aria-label="Blanket Requirements">
+          <Collapsible className="group/blanket flex flex-col">
+            <BlanketTrigger count={counts.blanket} />
+            <CollapsibleContent
+              forceMount
+              className="data-[state=closed]:hidden"
+            >
+              <div className="flex flex-col gap-2 pt-1 pb-2">
+                <p className="text-muted-foreground text-sm">
+                  {counts.ordinary === 0
+                    ? 'Add an item above first. A blanket puts extra conditions on an item you already need.'
+                    : 'Each blanket must match at least one required item or a wand that supplies Arcane Resin. The same item can satisfy several blankets.'}
+                </p>
+                {boardFor(true)}
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
+        </section>
+      </AdvancedSettings>
+    </div>
   )
 }

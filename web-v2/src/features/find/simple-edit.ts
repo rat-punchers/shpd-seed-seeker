@@ -1,6 +1,5 @@
 import { $query, setQuery } from '../../app/store/query'
-import type { RequirementKind } from '../../engine/types'
-import { defaultQueryState } from '../query/query'
+import { defaultQueryState, MAX_DEPTH } from '../query/query'
 import { nextKeyHint, noteNextKey } from '../query/requirements/board'
 import { anySearchActive } from '../search/tabs'
 import {
@@ -19,24 +18,25 @@ export const MAX_SIMPLE_ROWS = 32
 export const rowDepth = (simple: SimpleQuery, row: SimpleConstraint): number =>
   row.maxDepth ?? simple.maxDepth
 
-/**
- * Writes each row's floor as Simple shows it: the query's floor limit is the
- * deepest row, and a row keeps a limit of its own only when it stops earlier.
- */
-function withDepths(
-  simple: SimpleQuery,
-  depths: ReadonlyMap<number, number> = new Map()
-): SimpleQuery {
+/** Respect a custom scope from Advanced, otherwise start in the Sewers. */
+export function newRowDepth(simple: SimpleQuery): number {
+  return simple.constraints.length
+    ? Math.max(...simple.constraints.map((row) => rowDepth(simple, row)))
+    : simple.maxDepth === MAX_DEPTH
+      ? DEFAULT_ROW_DEPTH
+      : simple.maxDepth
+}
+
+/** Compress absolute item floors back into a query limit and earlier stops. */
+function withDepths(simple: SimpleQuery): SimpleQuery {
   if (simple.constraints.length === 0) return simple
-  const depthOf = (row: SimpleConstraint) =>
-    depths.get(row.key) ?? rowDepth(simple, row)
-  const maxDepth = Math.max(...simple.constraints.map(depthOf))
+  const maxDepth = newRowDepth(simple)
   return {
     ...simple,
     maxDepth,
     constraints: simple.constraints.map((row) => {
       const { maxDepth: _, ...rest } = row
-      const depth = depthOf(row)
+      const depth = rowDepth(simple, row)
       return depth < maxDepth ? { ...rest, maxDepth: depth } : rest
     }),
   }
@@ -47,90 +47,70 @@ function editSimple(change: (simple: SimpleQuery) => SimpleQuery): void {
   if (anySearchActive()) return
   const simple = toSimple($query.get())
   if (!simple) return
-  setQuery(fromSimple(change(simple)))
+  const next = change(simple)
+  if (next !== simple) setQuery(fromSimple(next))
 }
 
-export function addSimpleRow(): void {
+type Item = Pick<SimpleConstraint, 'kind' | 'item'>
+
+/** Changing the item keeps the chosen upgrade only if it still fits. */
+export function keptUpgrade(
+  { kind, item }: Item,
+  level?: number
+): number | undefined {
+  return level !== undefined && upgradeLevels(kind, item).includes(level)
+    ? level
+    : undefined
+}
+
+/** The dialog commits its choice and both limits together, never a placeholder. */
+export function saveSimpleRow(
+  choice: Item,
+  depth: number,
+  minUpgrade?: number,
+  existingKey?: number
+): void {
   editSimple((simple) => {
-    if (simple.constraints.length >= MAX_SIMPLE_ROWS) return simple
-    const key = Math.max(
-      nextKeyHint(),
-      ...simple.constraints.map((row) => row.key + 1)
+    const rows = simple.constraints
+    const existing = rows.find((row) => row.key === existingKey)
+    if (existingKey !== undefined && !existing) return simple
+    if (!existing && rows.length >= MAX_SIMPLE_ROWS) return simple
+    const { kind, item } = choice
+    const upgrade = keptUpgrade(choice, minUpgrade)
+    if (
+      existing &&
+      existing.kind === kind &&
+      existing.item === item &&
+      existing.minUpgrade === upgrade &&
+      rowDepth(simple, existing) === depth
     )
+      return simple
+
+    const key =
+      existing?.key ??
+      Math.max(nextKeyHint(), ...rows.map((row) => row.key + 1))
     noteNextKey(key + 1)
-    const depth = simple.constraints.length
-      ? Math.max(...simple.constraints.map((row) => rowDepth(simple, row)))
-      : DEFAULT_ROW_DEPTH
-    const row: SimpleConstraint = { key, kind: 'ring', item: 'ring_wealth' }
-    return withDepths(
-      { ...simple, constraints: [...simple.constraints, row] },
-      new Map([[key, depth]])
-    )
+    const saved = {
+      key,
+      kind,
+      ...(item ? { item } : {}),
+      ...(upgrade !== undefined ? { minUpgrade: upgrade } : {}),
+      maxDepth: depth,
+    }
+    const constraints = existing
+      ? rows.map((row) => (row.key === key ? saved : row))
+      : [...rows, saved]
+    return withDepths({ ...simple, constraints })
   })
 }
 
 export function removeSimpleRow(key: number): void {
   editSimple((simple) =>
-    withDepths(
-      {
-        ...simple,
-        constraints: simple.constraints.filter((row) => row.key !== key),
-      },
-      // The removed row may have set the floor limit; the rest keep theirs.
-      new Map(simple.constraints.map((row) => [row.key, rowDepth(simple, row)]))
-    )
+    withDepths({
+      ...simple,
+      constraints: simple.constraints.filter((row) => row.key !== key),
+    })
   )
-}
-
-const keptUpgrade = (
-  kind: RequirementKind,
-  item: string | undefined,
-  minUpgrade: number | undefined
-): number | undefined =>
-  minUpgrade !== undefined && upgradeLevels(kind, item).includes(minUpgrade)
-    ? minUpgrade
-    : undefined
-
-function editRow(
-  key: number,
-  change: (row: SimpleConstraint) => SimpleConstraint
-): void {
-  editSimple((simple) => ({
-    ...simple,
-    constraints: simple.constraints.map((row) =>
-      row.key === key ? change(row) : row
-    ),
-  }))
-}
-
-/** Picks a kind and item together, keeping the upgrade where it still fits. */
-export function setRowChoice(
-  key: number,
-  kind: RequirementKind,
-  item: string | undefined
-): void {
-  editRow(key, ({ item: _, minUpgrade, ...row }) => {
-    const upgrade = keptUpgrade(kind, item, minUpgrade)
-    return {
-      ...row,
-      kind,
-      ...(item ? { item } : {}),
-      ...(upgrade !== undefined ? { minUpgrade: upgrade } : {}),
-    }
-  })
-}
-
-export function setRowUpgrade(
-  key: number,
-  minUpgrade: number | undefined
-): void {
-  editRow(key, ({ minUpgrade: _, ...row }) =>
-    minUpgrade === undefined ? row : { ...row, minUpgrade }
-  )
-}
-
-export function setRowDepth(key: number, depth: number): void {
-  editSimple((simple) => withDepths(simple, new Map([[key, depth]])))
 }
 
 export function setMatchMode(matchMode: MatchMode): void {

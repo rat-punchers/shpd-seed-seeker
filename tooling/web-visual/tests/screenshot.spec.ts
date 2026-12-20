@@ -22,7 +22,7 @@ const seedTabs = (page: Page) =>
   page.getByRole('tablist', { name: 'Open seeds' })
 const seedTitle = (page: Page) => page.locator('[data-seed-title]')
 const dialog = (page: Page) => page.getByRole('dialog')
-const seedSwitch = (page: Page, code: string) =>
+const seedCheckbox = (page: Page, code: string) =>
   page.locator(`[id="screenshot-seed-${code}"]`)
 
 /** A drag-and-drop payload holding `files`, built in the page. */
@@ -51,11 +51,11 @@ test('an opened screenshot lists its seeds and opens the chosen ones as tabs', a
   page,
 }) => {
   const errors = collectBrowserErrors(page)
-  await openApp(page)
+  await openApp(page, { mode: 'analyze' })
   await page.getByLabel('Enter your seed').pressSequentially('aaaaaaaaa')
   await page.getByRole('button', { name: 'Analyze', exact: true }).click()
   await expect(seedTitle(page)).toHaveText('AAA-AAA-AAA')
-
+  await page.getByRole('button', { name: 'New seed' }).click()
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Open screenshot' }).click()
   await (await chooser).setFiles(
@@ -85,13 +85,13 @@ test('an opened screenshot lists its seeds and opens the chosen ones as tabs', a
   // Every seed starts chosen; the action counts the chosen ones.
   const analyzeButton = dialog(page).getByRole('button', { name: /^Analyze/ })
   await expect(analyzeButton).toHaveText('Analyze 3 seeds')
-  await seedSwitch(page, 'BBB-BBB-BBB').click()
-  await seedSwitch(page, 'RZN-LKU-EFS').click()
-  await seedSwitch(page, 'AAA-AAA-AAA').click()
+  await seedCheckbox(page, 'BBB-BBB-BBB').click()
+  await seedCheckbox(page, 'RZN-LKU-EFS').click()
+  await seedCheckbox(page, 'AAA-AAA-AAA').click()
   await expect(analyzeButton).toBeDisabled()
-  await seedSwitch(page, 'RZN-LKU-EFS').click()
+  await seedCheckbox(page, 'RZN-LKU-EFS').click()
   await expect(analyzeButton).toHaveText('Analyze seed')
-  await seedSwitch(page, 'AAA-AAA-AAA').click()
+  await seedCheckbox(page, 'AAA-AAA-AAA').click()
   await expect(analyzeButton).toHaveText('Analyze 2 seeds')
   await analyzeButton.click()
 
@@ -109,7 +109,7 @@ test('an opened screenshot lists its seeds and opens the chosen ones as tabs', a
 
 test('a screenshot dropped or pasted on the page is read', async ({ page }) => {
   const errors = collectBrowserErrors(page)
-  await openApp(page)
+  await openApp(page, { mode: 'analyze' })
   const transfer = await dataTransferWith(page, [
     png('stats.png', ['SEED RZN-LKU-EFS']),
   ])
@@ -128,7 +128,7 @@ test('a screenshot dropped or pasted on the page is read', async ({ page }) => {
   await expect(
     dialog(page).getByRole('heading', { name: 'Seed found' })
   ).toBeVisible()
-  await expect(seedSwitch(page, 'RZN-LKU-EFS')).toBeChecked()
+  await expect(seedCheckbox(page, 'RZN-LKU-EFS')).toBeChecked()
   await dialog(page).getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog(page)).toHaveCount(0)
   await expect(seedTabs(page)).toHaveCount(0)
@@ -147,7 +147,7 @@ test('files without a readable seed explain what went wrong', async ({
   page,
 }) => {
   const errors = collectBrowserErrors(page)
-  await openApp(page)
+  await openApp(page, { mode: 'analyze' })
   const heading = (name: string) => dialog(page).getByRole('heading', { name })
   const tryAnother = async (file: FileSpec) => {
     const chooser = page.waitForEvent('filechooser')
@@ -174,9 +174,54 @@ test('files without a readable seed explain what went wrong', async ({
   })
   await expect(heading('Could not open that image')).toBeVisible()
   await dialog(page)
-    .locator('[data-slot="dialog-footer"]')
-    .getByRole('button', { name: 'Close' })
+    .getByRole('button', { name: 'Enter seed manually' })
     .click()
   await expect(dialog(page)).toHaveCount(0)
+  await expect(page.getByLabel('Enter your seed')).toBeFocused()
+  expectNoBrowserErrors(errors)
+})
+
+test('a phone can correct a misread seed and ignore unselected rows', async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page)
+  await page.setViewportSize({ width: 320, height: 568 })
+  await openApp(page, { mode: 'analyze' })
+  const file = png('stats.png', ['AAA-AAA-AAA', 'BBB-BBB-BBB', 'CCC-CCC-CCC'])
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Open screenshot' }).click()
+  await (await chooser).setFiles(file)
+  const scan = dialog(page)
+  const submit = scan.getByRole('button', { name: /^Analyze/ })
+  const field = scan.getByLabel('Seed code 2')
+  await field.fill('aaaaaaaaa')
+  await expect(submit).toBeDisabled()
+  await expect(
+    scan.getByText('This seed is already selected above.')
+  ).toBeVisible()
+  await scan.getByRole('button', { name: 'Restore BBB-BBB-BBB' }).click()
+  await expect(field).toHaveValue('BBB-BBB-BBB')
+  await field.fill('rzn')
+  await expect(submit).toBeDisabled()
+  await expect(field).toHaveAttribute('aria-invalid', 'true')
+  await field.fill('rznlkuefs')
+  await scan.getByRole('button', { name: 'Clear selection' }).click()
+  await expect(submit).toBeDisabled()
+  await seedCheckbox(page, 'BBB-BBB-BBB').check()
+  await expect(field).toHaveValue('RZN-LKU-EFS')
+
+  // A second drag passing over the page must not reset the player's edits.
+  const transfer = await dataTransferWith(page, [file])
+  await page.dispatchEvent('body', 'dragenter', { dataTransfer: transfer })
+  await page.dispatchEvent('body', 'dragleave', { dataTransfer: transfer })
+  await expect(field).toHaveValue('RZN-LKU-EFS')
+  await expect(scan.getByText('1 of 3 selected')).toBeVisible()
+  expect(
+    await scan.evaluate((node) => node.scrollWidth - node.clientWidth)
+  ).toBe(0)
+  await field.press('Enter')
+  await expect(scan).toHaveCount(0)
+  await expect(seedTabs(page).getByRole('tab')).toHaveText(['RZN-LKU-EFS'])
+  await expect(seedTitle(page)).toHaveText('RZN-LKU-EFS')
   expectNoBrowserErrors(errors)
 })

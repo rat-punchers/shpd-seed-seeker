@@ -220,15 +220,15 @@ it('keeps Auto resin on the ordinary board and preserves blankets through shared
   throughShareAndFile(query)
   const drawn = renderAdvanced(query)
   expect(
-    drawn.querySelectorAll('[aria-label="Edit Arcane Resin"]')
+    drawn.querySelectorAll('[aria-label^="Edit Arcane Resin "]')
   ).toHaveLength(1)
   expect(
     drawn
       .querySelector('section[aria-label="Requirements"]')
-      ?.querySelector('[aria-label="Edit Arcane Resin"]')
+      ?.querySelector('[aria-label^="Edit Arcane Resin "]')
   ).not.toBeNull()
   expect(
-    blanketSection(drawn)?.querySelector('[aria-label="Edit Arcane Resin"]')
+    blanketSection(drawn)?.querySelector('[aria-label^="Edit Arcane Resin "]')
   ).toBeNull()
 })
 

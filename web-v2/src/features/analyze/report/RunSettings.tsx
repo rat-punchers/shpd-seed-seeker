@@ -1,3 +1,4 @@
+import { CheckIcon } from '@phosphor-icons/react'
 import { Sprite } from '@seed-seeker/design/spd/sprite'
 import {
   Alert,
@@ -78,16 +79,16 @@ export function RunSettings({
   choice: RunSettingsChoice
 }) {
   const id = useId()
-  const hasEnabledChallenge = editable.some(({ value }) =>
+  const enabled = editable.filter(({ value }) =>
     challenges.includes(value)
-  )
+  ).length
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4 border-b pb-4">
       <section
         aria-labelledby={`${id}-lore`}
         aria-busy={choice.busy}
-        className="space-y-2"
+        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1"
       >
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <ItemSprite art={{ cell: 496 }} />
@@ -99,7 +100,7 @@ export function RunSettings({
             loot.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           <Switch
             id={`${id}-show`}
             checked={lorePages}
@@ -118,29 +119,33 @@ export function RunSettings({
       <section
         aria-labelledby={`${id}-challenges`}
         aria-busy={choice.busy}
-        className="space-y-3"
+        className="space-y-2"
       >
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Sprite
-            sprite={hasEnabledChallenge ? CHALLENGE_ON_ICON : CHALLENGE_ICON}
-          />
+          <Sprite sprite={enabled > 0 ? CHALLENGE_ON_ICON : CHALLENGE_ICON} />
           <h3 id={`${id}-challenges`} className="font-pixel text-px-1">
             Challenges
           </h3>
+          {enabled > 0 ? (
+            <span
+              className="text-primary text-sm font-semibold"
+              aria-live="polite"
+            >
+              {enabled} active
+            </span>
+          ) : null}
           <p className="text-muted-foreground text-sm">
             Only challenges that affect floor generation are shown.
           </p>
         </div>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2 xl:grid-cols-4">
           {editable.map(({ value, label }) => (
             <Toggle
               key={value}
               variant="outline"
               pressed={challenges.includes(value)}
               disabled={choice.busy}
-              aria-label={label}
-              aria-describedby={`${id}-${value}`}
-              className="h-auto min-h-12 justify-start gap-3 whitespace-normal px-3 py-2 text-left"
+              className="h-auto min-h-12 cursor-pointer justify-start gap-2 whitespace-normal px-2 py-2 text-left"
               onPressedChange={(enabled) =>
                 choice.selectChallenges(
                   enabled
@@ -149,15 +154,19 @@ export function RunSettings({
                 )
               }
             >
-              <span className="grid size-8 shrink-0 place-items-center">
+              <span className="relative grid size-8 shrink-0 place-items-center">
                 <ChallengeArt challenge={value} report={report} />
+                {challenges.includes(value) ? (
+                  <CheckIcon
+                    aria-hidden
+                    weight="bold"
+                    className="bg-primary text-primary-foreground absolute -right-1 -bottom-1 size-4 rounded-sm p-0.5"
+                  />
+                ) : null}
               </span>
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-foreground leading-tight">{label}</span>
-                <span
-                  id={`${id}-${value}`}
-                  className="text-muted-foreground text-xs font-normal leading-tight"
-                >
+                <span className="text-muted-foreground text-xs font-normal leading-tight">
                   {effects[value]}
                 </span>
               </span>

@@ -56,7 +56,7 @@ const ENCHANT_GLOW: Record<string, Glow> = {
   Thorns: glow('#660022'),
 }
 
-const CURSE_GLOW = glow('#000000')
+export const CURSE_GLOW = glow('#000000')
 
 /** The glow of an enchantment or glyph by wire name; undefined for a curse. */
 export const enchantGlow = (name: string): Glow | undefined =>
@@ -71,4 +71,10 @@ export function effectGlows(effect: EffectFilter | undefined): Glow[] {
   if (!effect || effect === ANY_ENCHANTMENT) return []
   const names = typeof effect === 'string' ? [effect] : effect
   return names.map((name) => enchantGlow(name) ?? CURSE_GLOW)
+}
+
+/** Only a single known choice has a definite tint in the editor. */
+export function singleEffectGlow(effect: EffectFilter | undefined) {
+  const glows = effectGlows(effect)
+  return glows.length === 1 ? glows[0] : undefined
 }

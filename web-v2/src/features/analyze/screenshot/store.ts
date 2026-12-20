@@ -28,7 +28,8 @@ let beforeDrop: ScreenshotScan | null = null
 /** A file drag entered the page: show the dialog as a drop target. */
 export function showScreenshotDropTarget(): void {
   const current = $screenshotScan.get()
-  if (current?.status === 'dropping' || current?.status === 'reading') return
+  // Keep corrections and selections intact when a drag leaves without dropping.
+  if (current && current.status !== 'error') return
   beforeDrop = current
   $screenshotScan.set({ status: 'dropping' })
 }
@@ -40,7 +41,7 @@ export function hideScreenshotDropTarget(): void {
   beforeDrop = null
 }
 
-export async function dropScreenshot(files: FileList): Promise<void> {
+export async function readScreenshotFiles(files: FileList): Promise<void> {
   const image = firstImageFile(files)
   if (image) return scanScreenshot(image)
   scanGeneration++
@@ -48,7 +49,7 @@ export async function dropScreenshot(files: FileList): Promise<void> {
   $screenshotScan.set({
     status: 'error',
     title: 'That file is not an image',
-    message: 'Drop a PNG or JPEG screenshot of the game.',
+    message: 'Choose a PNG or JPEG screenshot of the game.',
   })
 }
 
@@ -66,7 +67,7 @@ export async function scanScreenshot(image: Blob): Promise<void> {
             status: 'error',
             title: 'No seed found',
             message:
-              'Use a full-size screenshot that shows the Dungeon Seed in the hero stats window.',
+              'Open hero stats in the game. Take a full-size screenshot with all nine letters of the Dungeon Seed visible.',
           }
   } catch {
     next = {

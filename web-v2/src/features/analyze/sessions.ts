@@ -14,6 +14,7 @@ import {
   type ReportTask,
   requestReport,
 } from './report-client'
+import { $enteringSeed } from './seed-entry'
 import { type SeedLink, seedPath } from './seed-link'
 import {
   contextOf,
@@ -56,8 +57,9 @@ export const $activeSeedId = persistentStore<string | null>(
 
 export const $sessions = new AppStore<SeedSession[]>([])
 
-/** The sidebar's seed field. */
-export const $seedInput = new AppStore('')
+/** Keep the settings of a pasted replay until the user edits its code. */
+export type SeedDraft = string | SeedLink
+export const $seedInput = new AppStore<SeedDraft>('')
 
 let client: ReportClient = requestReport
 const tasks = new Map<string, ReportTask>()
@@ -148,6 +150,7 @@ export async function openSeed(
     challenges: request.challenges ?? request.query?.challenges,
   })
   if (!context.seed) return
+  $enteringSeed.set(false)
   const id = sessionIdFor(context.seed, context.results)
   const existing = findSession(id)
   $activeSeedId.set(id)
@@ -206,6 +209,7 @@ function cancelTask(id: string) {
 }
 
 export function setActiveSeed(id: string): void {
+  $enteringSeed.set(false)
   $activeSeedId.set(id)
 }
 

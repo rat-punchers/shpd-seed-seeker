@@ -7,15 +7,15 @@ import { requirementArt } from '../../../shared/sprites/requirement-art'
 import { ARCANE_RESIN_SPRITE, itemArt } from '../../../shared/sprites/sprites'
 import { ItemSprite } from '../../../shared/ui/ItemSprite'
 
-/** A chip's sprite size: one whole cell. */
-const SPRITE = 16
+/** Two physical CSS pixels per pixel of the game's sprite. */
+const SPRITE = 32
 
 /**
  * A tag's look by its style. The resin a chip counts (`credit`) keeps the
  * plain tag's color and its own slot style, so it can be tinted apart.
  */
 const TAG_CLASS: Record<ChipTag['style'], string> = {
-  plain: 'text-warning',
+  plain: 'text-muted-foreground',
   upgrade: 'text-tier-1',
   credit: 'text-warning',
 }
@@ -59,11 +59,10 @@ function effectRingStyle(glows: Glow[]): CSSProperties {
 
 const DOT = 'inline-block size-2.5 shrink-0 rounded-full border border-border'
 
-/** The effect cue: a named item's single effect glows on its sprite instead. */
+/** Single effects glow on the sprite. Multiple choices share a color wheel. */
 function EffectCue({ face, glows }: { face: ChipFace; glows: Glow[] }) {
   const effect = face.effect
   if (!effect) return null
-  const [glow] = glows
   if (glows.length > 1)
     return (
       <span
@@ -75,15 +74,7 @@ function EffectCue({ face, glows }: { face: ChipFace; glows: Glow[] }) {
         {glows.length}
       </span>
     )
-  if (glow)
-    return face.item ? null : (
-      <span
-        data-slot="chip-effect"
-        className={DOT}
-        style={{ backgroundColor: glow.color }}
-        title={effect.label}
-      />
-    )
+  if (glows.length === 1) return null
   return (
     <span
       data-slot="chip-effect"
@@ -103,11 +94,11 @@ function ChipSprite({ face, glow }: { face: ChipFace; glow: Glow | null }) {
   const art = requirementArt(face)
   if (face.item) return <ItemSprite art={art} size={SPRITE} glow={glow} />
   return (
-    <span className="relative inline-flex shrink-0" aria-hidden>
-      <span className="opacity-45 grayscale">
-        <ItemSprite art={art} size={SPRITE} />
+    <span className="relative mr-1 inline-flex shrink-0" aria-hidden>
+      <span className={glow ? undefined : 'opacity-60 grayscale'}>
+        <ItemSprite art={art} size={SPRITE} glow={glow} />
       </span>
-      <span className="text-tier-1 absolute inset-0 flex items-center justify-center font-pixel text-xs">
+      <span className="item-amount absolute -right-1 -bottom-1 font-pixel text-px-1 text-white">
         ?
       </span>
     </span>
@@ -129,13 +120,25 @@ export function ItemFace({ face }: { face: ChipFace }) {
         face={face}
         glow={glows.length === 1 ? (glows[0] ?? null) : null}
       />
-      <span data-slot="chip-name" className="min-w-0 truncate">
-        {face.name}
+      <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        <span
+          data-slot="chip-name"
+          className="min-w-0 font-pixel text-px-1 [overflow-wrap:anywhere]"
+        >
+          {face.name}
+        </span>
+        <Tags tags={face.tags} />
+        {effect ? (
+          <span className="text-muted-foreground inline-flex min-w-0 items-center gap-1 text-xs">
+            <EffectCue face={face} glows={glows} />
+            <span className="line-clamp-2" title={effect.label}>
+              {effect.label}
+            </span>
+          </span>
+        ) : null}
+        <Tags tags={face.trailing_tags} />
+        {face.uncursed ? <UncursedCheck title="Uncursed" /> : null}
       </span>
-      <Tags tags={face.tags} />
-      <EffectCue face={face} glows={glows} />
-      <Tags tags={face.trailing_tags} />
-      {face.uncursed ? <UncursedCheck title="Uncursed" /> : null}
     </>
   )
 }
@@ -154,17 +157,19 @@ export function ResinChipBody({
   return (
     <>
       <ItemSprite art={itemArt(ARCANE_RESIN_SPRITE)} size={SPRITE} />
-      <span data-slot="chip-name" className="min-w-0 truncate">
-        {chip.name}
+      <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        <span data-slot="chip-name" className="font-pixel text-px-1">
+          {chip.name}
+        </span>
+        <Tags tags={amountOnly ? chip.tags.slice(0, 1) : chip.tags} />
+        {!amountOnly && chip.uncursed ? (
+          <UncursedCheck title="Uncursed wands" />
+        ) : null}
       </span>
-      <Tags tags={amountOnly ? chip.tags.slice(0, 1) : chip.tags} />
-      {!amountOnly && chip.uncursed ? (
-        <UncursedCheck title="Uncursed wands" />
-      ) : null}
     </>
   )
 }
 
-/** The look every chip shares: a raised slab with its face in a row. */
+/** Keep a chip's face, stack controls and menu on one visual surface. */
 export const CHIP_CLASS =
-  'inline-flex max-w-full min-h-8 items-center gap-1.5 rounded-sm border border-border bg-card px-2 py-1 text-sm inset-shadow-raised select-none touch-none outline-none focus-visible:ring-2 focus-visible:ring-ring'
+  'flex min-w-0 max-w-full items-center rounded-lg bg-card px-1 py-1 text-sm select-none outline-none focus-visible:ring-2 focus-visible:ring-ring'

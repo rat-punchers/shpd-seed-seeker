@@ -1,23 +1,29 @@
-import { EyeIcon, SpinnerGapIcon } from '@phosphor-icons/react'
+import { ArrowClockwiseIcon, SpinnerGapIcon } from '@phosphor-icons/react'
 import {
   Alert,
   AlertDescription,
   AlertTitle,
 } from '@seed-seeker/design/ui/alert'
+import { Button } from '@seed-seeker/design/ui/button'
 import { useStore } from '@tanstack/react-store'
-import { type ReactNode, useEffect, useMemo, useRef } from 'react'
-import { WorkspaceEmptyPlaceholder } from '../../../shared/ui/WorkspaceEmptyPlaceholder'
+import { memo, useEffect, useMemo, useRef } from 'react'
+import type { QueryDocument, SeedReport } from '../../../engine/types'
 import {
   ReportMapContext,
   type ReportMapRun,
   reportMapTargets,
 } from '../../analyze/report/FloorMapButton'
+import { prefersReducedMotion } from '../../analyze/report/hooks'
 import { ItemDetailLayer } from '../../analyze/report/ItemDetail'
+import { hideItemDetail } from '../../analyze/report/item-detail-store'
+import { hasSection } from '../../analyze/report/report-text'
 import { searchStore } from '../../search/store'
 import { resultsTabsStore } from '../../search/tabs'
 import { analyzeMatch } from '../run'
+import { PreviewFloorNav } from './PreviewFloorNav'
 import { PreviewFloors } from './PreviewFloors'
 import { PreviewHeader } from './PreviewHeader'
+import { matchedOutcomes, PreviewOutcomes } from './PreviewOutcomes'
 import { previewFloors } from './preview-floors'
 import {
   $previewPicks,
@@ -27,118 +33,125 @@ import {
 } from './selection'
 import { previewRequest, usePreviewReport } from './use-preview-report'
 
-/**
- * The previewed result beside the result list: its header, then the floors
- * holding what the search asked for, in a panel that scrolls on its own.
- */
+/** The running search may update the list many times for this same report. */
+const PreviewDetails = memo(function PreviewDetails({
+  report,
+  query,
+}: {
+  report: SeedReport
+  query?: QueryDocument
+}) {
+  const scroll = useRef<HTMLDivElement>(null)
+  const floors = previewFloors(report, query)
+  const outcomes = matchedOutcomes(report)
+  const ringGems = hasSection(report, 'ringGems') ? report.ringGems : undefined
+  const mapRun: ReportMapRun = {
+    seed: report.seed.code,
+    challenges: query?.challenges ?? [],
+    selectedTrinket: hasSection(report, 'trinketOffers')
+      ? report.trinkets.selected
+      : null,
+    maps: reportMapTargets(report),
+  }
+  useEffect(() => hideItemDetail, [])
+
+  function jump(depth: number) {
+    const panel = scroll.current
+    const target = panel?.querySelector<HTMLElement>(
+      `[data-floor-depth="${depth}"]`
+    )
+    if (!panel || !target) return
+    hideItemDetail()
+    target.focus({ preventScroll: true })
+    // scrollIntoView would also move the results list and the page.
+    const offset =
+      target.getBoundingClientRect().top - panel.getBoundingClientRect().top
+    panel.scrollTo({
+      top: panel.scrollTop + offset,
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+    })
+  }
+
+  return (
+    <ReportMapContext value={mapRun}>
+      <PreviewFloorNav floors={floors} ringGems={ringGems} onJump={jump} />
+      <div
+        ref={scroll}
+        data-seed-preview={report.seed.code}
+        className="min-h-0 flex-1 scroll-pt-12 overflow-y-auto [scrollbar-gutter:stable]"
+      >
+        <PreviewOutcomes outcomes={outcomes} />
+        <PreviewFloors report={report} floors={floors} />
+        {!floors.length && !outcomes.length ? (
+          <p className="text-muted-foreground p-4 text-sm">
+            No floor highlights for this search. Choose Analyze seed to see all
+            floors and maps.
+          </p>
+        ) : null}
+      </div>
+      <ItemDetailLayer />
+    </ReportMapContext>
+  )
+})
+
+/** The chosen result and its highlights, beside the result list. */
 export function SeedPreview() {
   const matches = useStore(searchStore, (search) => search.matches)
   const query = useStore(searchStore, (search) => search.query)
-  const running = useStore(searchStore, (search) => search.state === 'running')
   const tab = useStore(resultsTabsStore, (state) => state.activeId)
   const pick = useStore($previewPicks, (picks) => picks[tab])
   const listed = listedMatches(matches)
   const match = previewedMatch(listed, pick)
-  const preview = usePreviewReport(
-    match ? previewRequest(match.code, query, matchTrinket(match)) : undefined
+  const request = useMemo(
+    () => match && previewRequest(match.code, query, matchTrinket(match)),
+    [match, query]
   )
-  const report = preview.report
-  const floors = useMemo(
-    () => (report ? previewFloors(report, query) : []),
-    [report, query]
-  )
-  const scrollerRef = useRef<HTMLDivElement>(null)
-  const shownCode = report?.seed.code
-
-  // A new seed starts at its first floor.
-  useEffect(() => {
-    if (shownCode) scrollerRef.current?.scrollTo?.({ top: 0 })
-  }, [shownCode])
-
-  const mapRun = useMemo<ReportMapRun | null>(
-    () =>
-      report
-        ? {
-            seed: report.seed.code,
-            challenges: query?.challenges ?? [],
-            selectedTrinket: report.trinkets.selected,
-            maps: reportMapTargets(report),
-          }
-        : null,
-    [report, query]
-  )
-
-  let body: ReactNode
-  if (!match) {
-    body = (
-      <WorkspaceEmptyPlaceholder
-        icon={EyeIcon}
-        title="Nothing to preview"
-        description={
-          running
-            ? 'The first matching seed shows here as soon as it is found.'
-            : 'Matching seeds show here, floor by floor.'
-        }
-      />
-    )
-  } else if (preview.error) {
-    body = (
-      <Alert variant="destructive" className="m-4 w-auto">
-        <AlertTitle>Preview failed</AlertTitle>
-        <AlertDescription>{preview.error}</AlertDescription>
-      </Alert>
-    )
-  } else if (!report) {
-    body = (
-      <div className="flex min-h-48 flex-col items-center justify-center gap-2 py-12">
-        <SpinnerGapIcon className="text-muted-foreground size-6 animate-spin" />
-        <p className="text-muted-foreground text-sm" role="status">
-          Analyzing{' '}
-          <span className="text-foreground font-mono">{match.code}</span>…
-        </p>
-      </div>
-    )
-  } else {
-    body = (
-      <ReportMapContext value={mapRun}>
-        <div
-          className="transition-opacity"
-          data-seed-preview={report.seed.code}
-          aria-busy={preview.loading}
-          style={{ opacity: preview.stale ? 0.55 : 1 }}
-        >
-          <PreviewFloors report={report} floors={floors} />
-        </div>
-        <ItemDetailLayer />
-      </ReportMapContext>
-    )
-  }
+  const { report, error, retry } = usePreviewReport(request)
+  if (!match) return null
 
   return (
     <aside
+      id="seed-preview"
+      tabIndex={-1}
       aria-label="Seed preview"
-      className="bg-background sticky flex min-w-0 flex-col self-start border-l"
+      aria-describedby="preview-seed-code"
+      className="stone bg-card focus-visible:outline-ring sticky flex min-w-0 flex-col self-start border-l outline-none focus-visible:outline-2 focus-visible:-outline-offset-2"
       style={{
         top: 'var(--results-tabs-height, 3rem)',
         height: 'calc(100svh - var(--results-tabs-height, 3rem))',
       }}
     >
-      {match ? (
-        <PreviewHeader
-          code={match.code}
-          index={listed.indexOf(match)}
-          total={listed.length}
-          report={preview.stale ? null : report}
-          loading={preview.loading && report !== null}
-          onAnalyze={() => analyzeMatch(match)}
-        />
-      ) : null}
-      <div
-        ref={scrollerRef}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
-      >
-        {body}
-      </div>
+      <PreviewHeader
+        code={match.code}
+        index={listed.indexOf(match)}
+        total={listed.length}
+        report={report}
+        onAnalyze={() => analyzeMatch(match)}
+      />
+      {report ? (
+        <PreviewDetails key={match.code} report={report} query={query} />
+      ) : error !== null ? (
+        <div className="overflow-y-auto p-4">
+          <Alert variant="destructive">
+            <AlertTitle>Preview failed</AlertTitle>
+            <AlertDescription className="wrap-anywhere">
+              <p>{error}</p>
+              <Button type="button" size="sm" variant="outline" onClick={retry}>
+                <ArrowClockwiseIcon data-icon="inline-start" />
+                Try again
+              </Button>
+            </AlertDescription>
+          </Alert>
+        </div>
+      ) : (
+        <p
+          role="status"
+          className="text-muted-foreground flex items-center justify-center gap-2 px-3 py-10 text-sm"
+        >
+          <SpinnerGapIcon className="size-5 animate-spin" />
+          Reading floors…
+        </p>
+      )}
     </aside>
   )
 }

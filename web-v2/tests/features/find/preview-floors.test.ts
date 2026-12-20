@@ -45,6 +45,37 @@ describe('the Find preview floors', () => {
     expect(depths(fixture, { requirements: [], max_depth: 10 })).toEqual([3, 9])
   })
 
+  it('distinguishes a requested normal floor from an unspecified feeling', () => {
+    const query: QueryDocument = {
+      max_depth: 8,
+      requirements: [],
+      floor_requirements: [
+        { depth: 4, feeling: 'none' },
+        { depth: 8, feeling: 'none' },
+      ],
+    }
+    const floors = previewFloors(fixture, query)
+    expect(floors.map((floor) => floor.depth)).toEqual([3, 8])
+    expect(floors[0]?.feeling).toBeUndefined()
+    expect(floors[1]?.feeling).toBe('none')
+    const partial = {
+      ...fixture,
+      sections: fixture.sections.filter((section) => section !== 'feelings'),
+    }
+    expect(depths(partial, query)).toEqual([3])
+  })
+
+  it('respects omitted report sections in quest highlights', () => {
+    const partial = previewFloors(
+      { ...fixture, sections: ['quests'] },
+      undefined
+    )
+    const smith = partial.find((floor) => floor.depth === 13)?.quests[0]
+    expect(smith?.quest.quest).toBe('blacksmith')
+    expect(smith?.branch).toBeUndefined()
+    expect(smith?.rewards).toEqual([])
+  })
+
   it('lists matched items, leaving quest rewards to their quest', () => {
     const report = withMatch(withMatch(fixture, 4), 3, 'ghost_reward')
     const floors = previewFloors(report, { requirements: [], max_depth: 10 })

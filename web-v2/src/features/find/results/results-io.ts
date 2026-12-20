@@ -1,29 +1,36 @@
-import { setQuery } from '../../../app/store/query'
+import { $query, setQuery } from '../../../app/store/query'
 import { getEngineInfo, initEngine } from '../../../engine/wasm'
 import { AppStore } from '../../../shared/store/persistent'
 import { normalizedQuery } from '../../query/requirements/board'
-import { isSearchActive } from '../../search/coordinator-state'
-import {
-  clearResults,
-  loadImportedResults,
-  searchStore,
-} from '../../search/store'
+import { loadImportedResults, searchStore } from '../../search/store'
+import { activeResultsTabId, anySearchActive } from '../../search/tabs'
+import { showResults, showSearchSetup } from '../navigation'
 import {
   decodeResultsFile,
   encodeResultsFile,
   parsedSeedFromCode,
   RESULTS_FILE_NAME,
 } from './results-file'
+import { clearTab } from './UndoResults'
 
 /** What the last import or export has to tell: a failure, or a caveat. */
-export type ResultsNotice = { kind: 'error' | 'info'; text: string }
+export type ResultsNotice = {
+  kind: 'error' | 'info'
+  text: string
+  tab?: number
+  session?: number
+  manual?: boolean
+}
 
 export const $resultsNotice = new AppStore<ResultsNotice | undefined>(undefined)
 
-const fail = (error: unknown) =>
+const fail = (error: unknown, manual = false) =>
   $resultsNotice.set({
     kind: 'error',
     text: error instanceof Error ? error.message : String(error),
+    tab: activeResultsTabId(),
+    session: searchStore.state.sessionId,
+    manual,
   })
 
 function downloadJson(text: string, filename: string): void {
@@ -77,42 +84,64 @@ export async function exportResults(): Promise<void> {
  * saved query only and leaves the results list to the search that made it.
  */
 export async function importResults(
-  readText: () => Promise<string>
+  readText: () => Promise<string>,
+  manual = false
 ): Promise<void> {
+  const tab = activeResultsTabId()
+  const editor = $query.get()
+  const initial = searchStore.state
   try {
+    // Safari requires the clipboard read to start during the user's click.
+    const text = await readText()
     await initEngine()
-    const decoded = decodeResultsFile(await readText())
-    // A search may have started while the picker or the read were pending.
-    if (isSearchActive(searchStore.state))
+    const decoded = decodeResultsFile(text)
+    const { shpdVersion } = await getEngineInfo()
+    // A read can outlive its tab, a query edit or even an entire scan.
+    if (anySearchActive())
       throw new Error('A search is running. Stop it before importing results.')
+    if (
+      activeResultsTabId() !== tab ||
+      $query.get() !== editor ||
+      searchStore.state.sessionId !== initial.sessionId ||
+      searchStore.state.matches !== initial.matches
+    )
+      throw new Error(
+        'The search or results changed before the import finished. Try importing again.'
+      )
     $resultsNotice.set(undefined)
     if (decoded.bareQuery) {
       setQuery(normalizedQuery(decoded.query))
+      showSearchSetup()
+      $resultsNotice.set({
+        kind: 'info',
+        tab,
+        session: initial.sessionId,
+        text: 'Search loaded. Select Find to run it.',
+      })
       return
     }
+    const matches = decoded.seeds.map((code, index) => {
+      const trinket = decoded.trinkets[index]
+      return {
+        ...parsedSeedFromCode(code),
+        ...(trinket !== undefined ? { selectedTrinket: trinket } : {}),
+      }
+    })
     setQuery(decoded.query)
-    loadImportedResults(
-      decoded.seeds.map((code, index) => {
-        const trinket = decoded.trinkets[index]
-        return {
-          ...parsedSeedFromCode(code),
-          ...(trinket !== undefined ? { selectedTrinket: trinket } : {}),
-        }
-      }),
-      decoded.queryDocument,
-      decoded.dropped
-    )
-    const { shpdVersion } = await getEngineInfo()
+    loadImportedResults(matches, decoded.queryDocument, decoded.dropped)
+    showResults()
     if (
       decoded.shpdVersion !== undefined &&
       decoded.shpdVersion !== shpdVersion
     )
       $resultsNotice.set({
         kind: 'info',
+        tab,
+        session: initial.sessionId,
         text: `This JSON was made for Shattered Pixel Dungeon v${decoded.shpdVersion}; this app targets v${shpdVersion}. The seeds may generate differently.`,
       })
   } catch (error) {
-    fail(error)
+    fail(error, manual)
   }
 }
 
@@ -136,7 +165,7 @@ export function importClipboard(): Promise<void> {
         'The clipboard has no text. Copy results JSON and try again.'
       )
     return text
-  })
+  }, true)
 }
 
 /** Imports a picked file. */
@@ -146,6 +175,6 @@ export function importFile(file: File): Promise<void> {
 
 /** Clear drops the results, the retained pool and any import notice. */
 export function discardResults(): void {
-  clearResults()
+  clearTab()
   $resultsNotice.set(undefined)
 }

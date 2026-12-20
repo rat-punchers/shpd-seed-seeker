@@ -22,24 +22,24 @@ const THEME_META: Record<
 export function ThemeToggle({ className }: { className?: string }) {
   const theme = useStore($theme)
   const { label, next, Icon } = THEME_META[theme]
+  const hint = `Theme: ${label}. Click for ${next}.`
 
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
           type="button"
-          variant="outline"
+          variant="ghost"
           size="icon-sm"
           className={cn('bg-background/90 backdrop-blur', className)}
-          aria-label={`Theme: ${label}. Click for ${next}.`}
+          aria-label={hint}
           onClick={cycleTheme}
         >
           <Icon />
         </Button>
       </TooltipTrigger>
       <TooltipContent side="bottom" className="text-left">
-        Theme: {label}
-        <span className="text-muted-foreground">. Click for {next}.</span>
+        {hint}
       </TooltipContent>
     </Tooltip>
   )

@@ -97,6 +97,8 @@ export interface BoardOutcome {
   /** The requirements after the edit: the query's own list when nothing changed. */
   requirements: RequirementState[]
   changed: boolean
+  /** A chip to return to after a save, including a merge into a stack. */
+  focus: number | null
   /** Why the edit was refused, to say to the user. */
   refused: BoardRefusal | null
   /** Keys the core renumbered, `[old, new]`, for state that holds keys. */
@@ -114,11 +116,17 @@ export function editBoard(
 ): EditorAnswer<BoardOutcome> {
   const answer = ask(query, edits)
   if (!answer.ok) return answer
-  const { changed, refused, rekeyed, rows } = answer.value
+  const { changed, focus, refused, rekeyed, rows } = answer.value
   if (!changed)
     return {
       ok: true,
-      value: { requirements: query.requirements, changed, refused, rekeyed },
+      value: {
+        requirements: query.requirements,
+        changed,
+        focus,
+        refused,
+        rekeyed,
+      },
     }
   let requirements: RequirementState[]
   try {
@@ -131,7 +139,7 @@ export function editBoard(
   }
   // The answer already draws the edited rows, so the next render reuses it.
   drawn = { query: { ...boardFields(query), requirements }, answer }
-  return { ok: true, value: { requirements, changed, refused, rekeyed } }
+  return { ok: true, value: { requirements, changed, focus, refused, rekeyed } }
 }
 
 /**

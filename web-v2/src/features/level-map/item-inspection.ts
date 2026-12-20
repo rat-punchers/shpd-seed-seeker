@@ -70,6 +70,15 @@ export function inspectPoint(
   }
   const cell = row * map.width + column
   const tip = itemAtPoint(map, x, y)
+  return inspectCell(map, tip?.cell ?? cell, tip)
+}
+
+/** A raised sprite belongs to the cell at its feet, even across a tile edge. */
+export function inspectCell(
+  map: InspectableMap,
+  cell: number,
+  tip?: MapItemTooltip
+): MapInspection {
   const contents = map.contents
   // A mimic's tooltip already names it and lists its loot.
   const disguised = (mob: MapMob) =>
@@ -79,7 +88,7 @@ export function inspectPoint(
     ? contents?.mobs.find((mob) => mob.cell === tip.cell && disguised(mob))
     : undefined
   return {
-    cell: tip?.cell ?? cell,
+    cell,
     tip,
     ...(carrier ? { carrier } : {}),
     mobs: (contents?.mobs ?? []).filter(
@@ -90,6 +99,18 @@ export function inspectPoint(
     ),
     plants: (contents?.plants ?? []).filter((plant) => plant.cell === cell),
   }
+}
+
+/** The same bounds guide the highlight, the details panel and map navigation. */
+export function inspectionBounds(
+  inspection: MapInspection,
+  columns: number,
+  tile: number
+): [number, number, number, number] {
+  const { tip, cell } = inspection
+  return tip
+    ? itemBounds(tip, columns, tile)
+    : [(cell % columns) * tile, Math.floor(cell / columns) * tile, tile, tile]
 }
 
 /**

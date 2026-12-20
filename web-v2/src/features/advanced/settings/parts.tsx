@@ -7,55 +7,85 @@ import {
   CollapsibleTrigger,
 } from '@seed-seeker/design/ui/collapsible'
 import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldLabel,
-} from '@seed-seeker/design/ui/field'
-import {
   Popover,
   PopoverContent,
   PopoverDescription,
   PopoverTrigger,
 } from '@seed-seeker/design/ui/popover'
 import { Switch } from '@seed-seeker/design/ui/switch'
-import { type ReactNode, useId } from 'react'
+import { type ReactNode, useId, useRef } from 'react'
 
 /**
- * A collapsed settings section: its title, the number of settings in use,
- * and the body once opened.
+ * Keep the current value visible even when the controls are folded away.
+ * The trigger's hit target extends over the whole row, including the value.
  */
 export function SettingsDetails({
   title,
+  icon,
+  summary,
   count = 0,
   children,
 }: {
   title: string
+  icon: ReactNode
+  summary: string
   count?: number
   children: ReactNode
 }) {
+  const id = useId()
+  const panel = useRef<HTMLElement>(null)
   return (
-    <section aria-label={title}>
-      <Collapsible className="group/settings flex flex-col">
-        <CollapsibleTrigger className={COLLAPSIBLE_TRIGGER}>
-          <CaretRightIcon className="size-3.5 transition-transform group-data-[state=open]/settings:rotate-90" />
-          <span>{title}</span>
-          {count > 0 ? <Badge variant="secondary">{count}</Badge> : null}
-        </CollapsibleTrigger>
-        {/* Mounted while closed, as the settings' summaries read their controls. */}
+    <section aria-label={title} ref={panel}>
+      <Collapsible
+        className="group/settings flex flex-col"
+        onOpenChange={(open) => {
+          if (open)
+            requestAnimationFrame(() =>
+              panel.current?.scrollIntoView?.({ block: 'nearest' })
+            )
+        }}
+      >
+        <div className="hover:bg-muted/60 relative -mx-1.5 flex min-h-10 laptop:min-h-9 items-center gap-2 rounded-sm px-1.5 transition-colors pointer-coarse:min-h-11">
+          <CollapsibleTrigger
+            aria-describedby={id}
+            title={summary}
+            className="focus-visible:after:ring-ring flex shrink-0 cursor-pointer items-center gap-2 text-sm font-semibold outline-none after:absolute after:inset-0 after:rounded-sm focus-visible:after:ring-2"
+          >
+            <span className="grid size-5 place-items-center" aria-hidden>
+              {icon}
+            </span>
+            <span>{title}</span>
+            {count > 0 ? (
+              <Badge
+                variant="secondary"
+                className="bg-accent text-accent-foreground h-5 min-w-5 px-1 tabular-nums"
+              >
+                {count}
+              </Badge>
+            ) : null}
+          </CollapsibleTrigger>
+          <span
+            id={id}
+            className="text-muted-foreground pointer-events-none ml-auto truncate text-xs tabular-nums"
+          >
+            {summary}
+          </span>
+          <CaretRightIcon
+            aria-hidden
+            className="text-muted-foreground pointer-events-none size-3.5 shrink-0 transition-transform group-data-[state=open]/settings:rotate-90"
+          />
+        </div>
         <CollapsibleContent forceMount className="data-[state=closed]:hidden">
-          <div className="flex flex-col gap-3 pt-2">{children}</div>
+          <div className="flex min-w-0 flex-col gap-3 pt-1 pb-3">
+            {children}
+          </div>
         </CollapsibleContent>
       </Collapsible>
     </section>
   )
 }
 
-/** A collapsible section's heading row: caret, title and count. */
-export const COLLAPSIBLE_TRIGGER =
-  'flex w-fit cursor-pointer items-center gap-1.5 rounded-sm text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring/40'
-
-/** A switch with its label beside it and an optional note under the label. */
+/** The switch label also covers the optional description for touch input. */
 export function SettingSwitch({
   label,
   description,
@@ -71,27 +101,33 @@ export function SettingSwitch({
 }) {
   const id = useId()
   return (
-    <Field
-      orientation="horizontal"
-      className="items-start gap-2"
-      data-disabled={disabled ? true : undefined}
-    >
+    <div className="relative flex min-h-9 items-center gap-3 pointer-coarse:min-h-11">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <label
+          htmlFor={id}
+          className={`text-sm font-medium after:absolute after:inset-0 ${disabled ? 'text-muted-foreground' : 'cursor-pointer'}`}
+        >
+          {label}
+        </label>
+        {description ? (
+          <p
+            id={`${id}-detail`}
+            data-slot="caption"
+            className="text-muted-foreground text-xs"
+          >
+            {description}
+          </p>
+        ) : null}
+      </div>
       <Switch
         id={id}
+        aria-describedby={description ? `${id}-detail` : undefined}
         size="sm"
         checked={checked}
         disabled={disabled}
         onCheckedChange={(next) => onChange(next === true)}
       />
-      <FieldContent className="gap-0.5">
-        <FieldLabel htmlFor={id} className="font-normal">
-          {label}
-        </FieldLabel>
-        {description ? (
-          <FieldDescription className="text-xs">{description}</FieldDescription>
-        ) : null}
-      </FieldContent>
-    </Field>
+    </div>
   )
 }
 
@@ -109,7 +145,7 @@ export function HelpNote({
         <Button
           type="button"
           variant="ghost"
-          size="icon-xs"
+          size="icon-sm"
           className="text-muted-foreground"
           aria-label={label}
         >
