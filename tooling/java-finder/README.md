@@ -1,4 +1,4 @@
-# Java baseline seed finder (v4.0.0)
+# Java baseline seed finder (v4.0.4)
 
 The Java side of the benchmark in the top-level `README.md`: a seed finder that
 runs Shattered Pixel Dungeon's own generator on the JVM, so Seed Seeker's
@@ -10,16 +10,16 @@ minute, checks the full Java seed sample against native search, and replays
 returned trinket recipes independently in the JAR.
 
 This finder drives the **unmodified official JAR** headlessly, using the same
-technique as `tooling/oracle-4.0`. Upstream now publishes the full
-[v4.0.0 source](https://github.com/00-Evan/shattered-pixel-dungeon/tree/v4.0.0)
-at commit `2bb34a4e91d29c8785a9363cad6ddfe5122b1d4f`; using the shipped JAR keeps
+technique as `tooling/oracle-4.0`. Upstream publishes the full
+[v4.0.4 source](https://github.com/00-Evan/shattered-pixel-dungeon/tree/v4.0.4)
+at commit `2c0f83b57a248008c7db2c54f41c8f2a39c03475`; using the shipped JAR keeps
 the baseline tied to the released build without maintaining source patches.
 
-The final-release pin follows [PR #118](https://github.com/akhial/shpd-seed-seeker/pull/118):
+The pinned release artifact matches `tooling/oracle-4.0`:
 
-- artifact: `ShatteredPD-v4.0.0-Java.jar` (build 912)
-- URL: `https://github.com/00-Evan/shattered-pixel-dungeon/releases/download/v4.0.0/ShatteredPD-v4.0.0-Java.jar`
-- sha256: `b3e6f9508dea1a7a32a9934e2bc18f20a9a905df5732550404294340d31c87a1`
+- artifact: `ShatteredPD-v4.0.4-Java.jar` (build 937)
+- URL: `https://github.com/00-Evan/shattered-pixel-dungeon/releases/download/v4.0.4/ShatteredPD-v4.0.4-Java.jar`
+- sha256: `1e98d7d7b15034c1853f83a177bb92fb2244810686fbfb259cc2f1197e0a8d7f`
 
 `build.sh` reuses the oracle's download when there is one, verifies the sha256,
 and compiles `src/**/*.java` plus the oracle's `TextureFilm` stand-in into
@@ -111,9 +111,10 @@ and generates to depth 7 only when they contain all four requested trinkets.
 It checks for GRASS on depth 4, then DARK and a special or secret garden on
 depth 7. The
 mode runs with no selected trinket because explicit offer requirements disable
-automatic selection in Seed Seeker. Reproduction on Linux uses
-`tooling/benchmarks/run-four-trinkets-linux.sh`, which builds the native
-benchmark with AVX2 and query-specific PGO before running both sides.
+automatic selection in Seed Seeker. Reproduction uses
+`tooling/benchmarks/run-four-trinkets.sh` on macOS arm64 or
+`tooling/benchmarks/run-four-trinkets-linux.sh` on Linux x86-64, which build
+the native benchmark with query-specific PGO before running both sides.
 
 ## Headless technique
 
