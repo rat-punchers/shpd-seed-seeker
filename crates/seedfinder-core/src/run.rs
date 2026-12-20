@@ -6,7 +6,7 @@
 //! can own an independent copy without touching process-global state.
 
 use crate::challenges::Challenges;
-use crate::rng::RandomStack;
+use crate::rng::{JUMP_32, LCG_MASK, RandomStack, lcg_jump_params};
 
 /// Number of entries in `Generator.Category.values()` in v3.3.8.
 pub const GENERATOR_CATEGORY_COUNT: usize = 23;
@@ -602,11 +602,29 @@ impl RunState {
     /// v3.3.8 challenge mask.
     #[must_use]
     pub fn with_challenges(dungeon_seed: i64, challenges: Challenges) -> Self {
+        Self::init_inner(dungeon_seed, challenges, false)
+    }
+
+    /// Search-only form of [`Self::with_challenges`]. Advances the RNG past
+    /// the 36 item-appearance draws with exact jump-ahead and leaves
+    /// `appearances` unshuffled; callers that emit a matched world fill
+    /// `ring_gems` via [`Self::ring_gems_for_seed`].
+    #[must_use]
+    pub(crate) fn with_challenges_for_search(dungeon_seed: i64, challenges: Challenges) -> Self {
+        Self::init_inner(dungeon_seed, challenges, true)
+    }
+
+    fn init_inner(dungeon_seed: i64, challenges: Challenges, skip_appearances: bool) -> Self {
         let mut random = RandomStack::with_base_seed(0);
         random.push(dungeon_seed.wrapping_add(1));
 
         // Dungeon.init() calls these in this exact order.
-        let appearances = init_appearances(&mut random);
+        let appearances = if skip_appearances {
+            skip_appearances_rng(&mut random);
+            UNSHUFFLED_APPEARANCES
+        } else {
+            init_appearances(&mut random)
+        };
         let special_rooms = init_special_rooms(&mut random);
         let secret_rooms = init_secret_rooms(&mut random);
         let generator = init_generator(&mut random);
@@ -622,6 +640,86 @@ impl RunState {
             secret_rooms,
             generator,
         }
+    }
+
+    /// Computes only the shuffled `RingGems` for a matched seed.
+    #[must_use]
+    pub(crate) fn ring_gems_for_seed(dungeon_seed: i64) -> RingGems {
+        let mut random = RandomStack::with_base_seed(0);
+        random.push(dungeon_seed.wrapping_add(1));
+        if skip_appearance_groups(&mut random, 2) {
+            RingGems(draw_item_status_permutation(&mut random, RingGem::ALL))
+        } else {
+            init_appearances(&mut random).ring_gems
+        }
+    }
+}
+
+const UNSHUFFLED_APPEARANCES: ItemAppearanceState = ItemAppearanceState {
+    scroll_labels: [
+        ScrollLabel::Kaunan,
+        ScrollLabel::Sowilo,
+        ScrollLabel::Laguz,
+        ScrollLabel::Yngvi,
+        ScrollLabel::Gyfu,
+        ScrollLabel::Raido,
+        ScrollLabel::Isaz,
+        ScrollLabel::Mannaz,
+        ScrollLabel::Naudiz,
+        ScrollLabel::Berkanan,
+        ScrollLabel::Odal,
+        ScrollLabel::Tiwaz,
+    ],
+    potion_colors: [
+        PotionColor::Crimson,
+        PotionColor::Amber,
+        PotionColor::Golden,
+        PotionColor::Jade,
+        PotionColor::Turquoise,
+        PotionColor::Azure,
+        PotionColor::Indigo,
+        PotionColor::Magenta,
+        PotionColor::Bistre,
+        PotionColor::Charcoal,
+        PotionColor::Silver,
+        PotionColor::Ivory,
+    ],
+    ring_gems: RingGems::UNSHUFFLED,
+};
+
+/// Minimum Java `nextInt(bound)` rejection threshold across `bound in 1..=12`
+/// (`2^31 - (2^31 % 12) = 2^31 - 8`).
+const APPEARANCE_MIN_LIMIT: u32 = (1_u32 << 31) - 8;
+const JUMP_12: (u64, u64) = lcg_jump_params(12);
+/// 0-indexed offsets into `JUMP_32` for the 8 non-power-of-two bounds
+/// (`12, 11, 10, 9, 7, 6, 5, 3`) within one 12-draw appearance permutation.
+const NON_POW2_OFFSETS: [usize; 8] = [0, 1, 2, 3, 5, 6, 7, 9];
+
+#[allow(clippy::cast_possible_truncation)]
+fn skip_appearance_groups(random: &mut RandomStack, groups: usize) -> bool {
+    let generator = random.current_generator();
+    let mut s = generator.state();
+    let (m12, a12) = JUMP_12;
+    let mut max_b = 0_u32;
+    for _ in 0..groups {
+        for offset in NON_POW2_OFFSETS {
+            let (m, a) = JUMP_32[offset];
+            let b = ((s.wrapping_mul(m).wrapping_add(a) & LCG_MASK) >> 17) as u32;
+            max_b = max_b.max(b);
+        }
+        s = s.wrapping_mul(m12).wrapping_add(a12) & LCG_MASK;
+    }
+    if max_b < APPEARANCE_MIN_LIMIT {
+        generator.set_state(s);
+        true
+    } else {
+        false
+    }
+}
+
+fn skip_appearances_rng(random: &mut RandomStack) {
+    if !skip_appearance_groups(random, 3) {
+        let _ = init_appearances(random);
     }
 }
 
@@ -1049,5 +1147,32 @@ mod tests {
             state.generator.category(GeneratorCategory::Stone).seed,
             Some(-1_826_233_252_457_039_333)
         );
+    }
+
+    #[test]
+    fn search_run_init_matches_full_init_including_appearance_rejections() {
+        use crate::challenges::Challenges;
+        // Craft a seed whose 1st appearance draw (bound 12) hits >= 2^31 - 8
+        // and exercises the exact fallback path.
+        let near_reject = (((1_u64 << 31) - 1) << 17) | 0x5555;
+        let prev =
+            near_reject.wrapping_sub(0xB).wrapping_mul(0xDFE0_5BCB_1365) & ((1_u64 << 48) - 1);
+        let forced_seed =
+            i64::from_ne_bytes((prev ^ 0x0005_DEEC_E66D).to_ne_bytes()).wrapping_sub(1);
+        for seed in [0, 1, 42, ABC_SEED, DIAMOND_HASTE_SEED, forced_seed]
+            .into_iter()
+            .chain(100..350)
+        {
+            let full = RunState::with_challenges(seed, Challenges::NONE);
+            let fast = RunState::with_challenges_for_search(seed, Challenges::NONE);
+            assert_eq!(fast.special_rooms, full.special_rooms, "seed={seed}");
+            assert_eq!(fast.secret_rooms, full.secret_rooms, "seed={seed}");
+            assert_eq!(fast.generator, full.generator, "seed={seed}");
+            assert_eq!(
+                RunState::ring_gems_for_seed(seed),
+                full.appearances.ring_gems,
+                "ring_gems seed={seed}"
+            );
+        }
     }
 }

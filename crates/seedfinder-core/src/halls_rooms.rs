@@ -14,14 +14,14 @@
     clippy::unused_self
 )]
 
-use crate::geometry::{PathFinder, Point, Rect, painter as draw, terrain};
+use crate::geometry::{Point, Rect, painter as draw, terrain};
 use crate::java_math::div_i32;
 use crate::level::{Feeling, HeapKind, Level, TransitionKind, TrapKind, TrapSpec};
 use crate::painter::{
-    PaintError, RegularPainter, RoomPaintDispatch, fill_room, fill_room_margin, generate_patch,
-    merge_rooms, set_shared_door_type, standard_can_merge,
+    PaintError, RegularPainter, RoomPaintDispatch, fill_room, fill_room_margin, merge_rooms,
+    set_shared_door_type, setup_room_patch_bits, standard_can_merge,
 };
-use crate::rng::RandomStack;
+use crate::rng::{FastBound, RandomStack};
 use crate::room::{ConnectionRoomKind, DoorType, Room, RoomId, RoomKind, StandardRoomKind};
 use crate::run::GeneratorCategory;
 use crate::sewer_rooms::{SewerRoomContent, SewerRoomDispatcher};
@@ -65,7 +65,7 @@ pub fn halls_trap_table() -> (Vec<TrapSpec>, Vec<f32>) {
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct HallsRoomPaintState {
-    patch: Option<Vec<bool>>,
+    patch_start: Option<usize>,
 }
 
 /// Exact non-special Halls room dispatcher.
@@ -73,6 +73,7 @@ struct HallsRoomPaintState {
 pub struct HallsRoomDispatcher<C> {
     pub common: SewerRoomDispatcher<C>,
     states: Vec<HallsRoomPaintState>,
+    patch_rows: Vec<u64>,
 }
 
 impl<C> HallsRoomDispatcher<C> {
@@ -81,6 +82,7 @@ impl<C> HallsRoomDispatcher<C> {
         Self {
             common: SewerRoomDispatcher::new(content),
             states: Vec::new(),
+            patch_rows: Vec::new(),
         }
     }
 
@@ -114,11 +116,15 @@ impl<C> HallsRoomDispatcher<C> {
     }
 
     fn patch_at(&self, rooms: &[Room], room: RoomId, point: Point) -> bool {
-        self.states[room]
-            .patch
-            .as_ref()
-            .expect("Halls patch is initialized before use")
-            [patch_coordinate(&rooms[room], point.x, point.y)]
+        let start = self.states[room]
+            .patch_start
+            .expect("Halls patch is initialized before use");
+        let bounds = rooms[room].bounds;
+        let dx = usize::try_from(point.x.wrapping_sub(bounds.left).wrapping_sub(1))
+            .expect("patch x is non-negative");
+        let dy = usize::try_from(point.y.wrapping_sub(bounds.top).wrapping_sub(1))
+            .expect("patch y is non-negative");
+        (self.patch_rows[start + dy] >> dx) & 1 != 0
     }
 
     /// Concrete `Room.canPlaceItem` for every handled Halls room.
@@ -317,55 +323,22 @@ impl<C: SewerRoomContent> HallsRoomDispatcher<C> {
         level: &Level,
         rooms: &mut [Room],
         room: RoomId,
-        mut fill: f32,
+        fill: f32,
         clustering: i32,
         rng: &mut RandomStack,
     ) {
-        let patch_width = rooms[room].width() - 2;
-        let patch_height = rooms[room].height() - 2;
-        let mut attempts = 0_i32;
-        let patch = loop {
-            let mut patch = generate_patch(patch_width, patch_height, fill, clustering, true, rng);
-            // `PatchRoom.setupPatch` evaluates center before walking doors.
-            let center = rooms[room].center(rng);
-            let mut start_point = level.point_to_cell(center);
-            for (_, door) in room_doors(rooms, room) {
-                if door.x == rooms[room].bounds.left {
-                    start_point = patch_coordinate(&rooms[room], door.x + 1, door.y);
-                    patch[patch_coordinate(&rooms[room], door.x + 1, door.y)] = false;
-                    patch[patch_coordinate(&rooms[room], door.x + 2, door.y)] = false;
-                } else if door.x == rooms[room].bounds.right {
-                    start_point = patch_coordinate(&rooms[room], door.x - 1, door.y);
-                    patch[patch_coordinate(&rooms[room], door.x - 1, door.y)] = false;
-                    patch[patch_coordinate(&rooms[room], door.x - 2, door.y)] = false;
-                } else if door.y == rooms[room].bounds.top {
-                    start_point = patch_coordinate(&rooms[room], door.x, door.y + 1);
-                    patch[patch_coordinate(&rooms[room], door.x, door.y + 1)] = false;
-                    patch[patch_coordinate(&rooms[room], door.x, door.y + 2)] = false;
-                } else {
-                    start_point = patch_coordinate(&rooms[room], door.x, door.y - 1);
-                    patch[patch_coordinate(&rooms[room], door.x, door.y - 1)] = false;
-                    patch[patch_coordinate(&rooms[room], door.x, door.y - 2)] = false;
-                }
-            }
-            let valid = PathFinder::all_open_cells_connected(
-                patch_width,
-                patch_height,
-                start_point,
-                |cell| !patch[cell],
-            );
-            attempts = attempts.wrapping_add(1);
-            if attempts > 100 {
-                fill -= 0.01;
-                attempts = 0;
-            }
-            if valid {
-                break patch;
-            }
-        };
-        let mut patch = patch;
-        clean_diagonal_edges(&mut patch, patch_width);
-        self.ensure_state(room).patch = Some(patch);
+        let start = setup_room_patch_bits(
+            level,
+            rooms,
+            room,
+            fill,
+            clustering,
+            true,
+            true,
+            rng,
+            &mut self.patch_rows,
+        );
+        self.ensure_state(room).patch_start = Some(start);
     }
 
     fn paint_ruins(
@@ -690,6 +663,78 @@ impl HallsPainter {
 pub fn decorate_halls(level: &mut Level, rooms: &[Room], order: &[RoomId], rng: &mut RandomStack) {
     let width = usize::try_from(level.width()).expect("level width is positive");
     let width_i32 = level.width();
+    let b80 = FastBound::new(80);
+    let b20 = FastBound::new(20);
+
+    if rng.skip_cosmetics {
+        let mut has_disconnected = false;
+        let mut has_burned_or_minefield = false;
+        for &room in order {
+            let room_bm = matches!(
+                rooms[room].kind,
+                RoomKind::Standard(StandardRoomKind::Burned | StandardRoomKind::Minefield)
+            );
+            for &neighbour in &rooms[room].neighbours {
+                if rooms[room].connection_to(neighbour).is_none() {
+                    has_disconnected = true;
+                    if room_bm
+                        || matches!(
+                            rooms[neighbour].kind,
+                            RoomKind::Standard(
+                                StandardRoomKind::Burned | StandardRoomKind::Minefield
+                            )
+                        )
+                    {
+                        has_burned_or_minefield = true;
+                    }
+                }
+            }
+        }
+        if !has_disconnected {
+            return;
+        }
+        if !has_burned_or_minefield {
+            let generator = rng.current_generator();
+            for cell in width + 1..level.len() - width - 1 {
+                let tile = level.map.cells[cell];
+                if tile == terrain::EMPTY {
+                    let _ = generator.next_i32_fast_bound(&b80);
+                } else if tile == terrain::WALL
+                    && level.map.cells[cell - 1] != terrain::WALL_DECO
+                    && level.map.cells[cell - width] != terrain::WALL_DECO
+                    && generator.next_i32_fast_bound(&b20) == 0
+                {
+                    level.map.cells[cell] = terrain::WALL_DECO;
+                } else if tile == terrain::REGION_DECO {
+                    let _ = generator.next_i32_bound(2);
+                }
+            }
+            let mut dispatch = HallsDecorationMergeDispatch;
+            for &room in order {
+                for &neighbour in &rooms[room].neighbours {
+                    if rooms[room].connection_to(neighbour).is_none() {
+                        let tile = if rng.int_bound(3) == 0 {
+                            terrain::REGION_DECO
+                        } else {
+                            terrain::CHASM
+                        };
+                        merge_rooms(
+                            level,
+                            rooms,
+                            room,
+                            neighbour,
+                            None,
+                            tile,
+                            &mut dispatch,
+                            rng,
+                        );
+                    }
+                }
+            }
+            return;
+        }
+    }
+
     for cell in width + 1..level.len() - width - 1 {
         if level.map.cells[cell] == terrain::EMPTY {
             let cell_i32 = i32::try_from(cell).expect("map exceeds Java int");
@@ -710,13 +755,13 @@ pub fn decorate_halls(level: &mut Level, rooms: &[Room], order: &[RoomId], rng: 
                     count += 1;
                 }
             }
-            if rng.int_bound(80) < count {
+            if rng.current_generator().next_i32_fast_bound(&b80) < count {
                 level.map.cells[cell] = terrain::EMPTY_DECO;
             }
         } else if level.map.cells[cell] == terrain::WALL
             && level.map.cells[cell - 1] != terrain::WALL_DECO
             && level.map.cells[cell - width] != terrain::WALL_DECO
-            && rng.int_bound(20) == 0
+            && rng.current_generator().next_i32_fast_bound(&b20) == 0
         {
             level.map.cells[cell] = terrain::WALL_DECO;
         } else if level.map.cells[cell] == terrain::REGION_DECO && rng.int_bound(2) == 0 {
@@ -882,40 +927,6 @@ fn halls_merge(
 fn halls_patch_fill(room: &Room) -> f32 {
     let scale = room.width().wrapping_mul(room.height()).min(18 * 18);
     0.30 + scale as f32 / 1024.0
-}
-
-fn patch_coordinate(room: &Room, x: i32, y: i32) -> usize {
-    usize::try_from(
-        x.wrapping_sub(room.bounds.left)
-            .wrapping_sub(1)
-            .wrapping_add(
-                y.wrapping_sub(room.bounds.top)
-                    .wrapping_sub(1)
-                    .wrapping_mul(room.width().wrapping_sub(2)),
-            ),
-    )
-    .expect("patch coordinate is negative")
-}
-
-fn clean_diagonal_edges(patch: &mut [bool], width: i32) {
-    let width = usize::try_from(width).expect("patch width is negative");
-    for index in 0..patch.len() - width {
-        if !patch[index] {
-            continue;
-        }
-        if index % width != 0
-            && patch[index - 1 + width]
-            && !(patch[index - 1] || patch[index + width])
-        {
-            patch[index - 1 + width] = false;
-        }
-        if (index + 1) % width != 0
-            && patch[index + 1 + width]
-            && !(patch[index + 1] || patch[index + width])
-        {
-            patch[index + 1 + width] = false;
-        }
-    }
 }
 
 fn clear_neighbours8(level: &mut Level, cell: usize, tile: i32) {

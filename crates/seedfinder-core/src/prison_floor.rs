@@ -266,6 +266,7 @@ fn generate_prison_world_with_roots(
     let mut quests = QuestState::new();
     let mut shop_run = ShopRunState::default();
     let mut random = RandomStack::with_base_seed(0);
+    random.skip_cosmetics = true;
     let mut items = Vec::new();
     let mut feelings = Vec::new();
     let mut floor_rooms = Vec::new();
@@ -381,8 +382,8 @@ pub(crate) fn generate_prison_floor_filtered(
         .exit()
         .expect("painted regular floor has an exit");
     let spatial_rules = PrisonSpatialRules {
-        bridge_spaces: painted.bridge_spaces.clone(),
-        quest_state: painted.quest_paint_state.clone(),
+        bridge_spaces: &painted.bridge_spaces,
+        quest_state: &painted.quest_paint_state,
     };
     let wandmaker_group = painted.remaining_prizes.next_choice_group;
     let mobs = create_prison_mobs(
@@ -400,7 +401,11 @@ pub(crate) fn generate_prison_floor_filtered(
         random,
     )?;
 
-    let mut world_items = painted.world_items.clone();
+    let mut world_items = if random.skip_cosmetics {
+        std::mem::take(&mut painted.world_items)
+    } else {
+        painted.world_items.clone()
+    };
     append_painted_room_items(&painted.level, depth, &mut world_items);
     world_items.extend(mobs.quest_rewards.iter().cloned());
 
@@ -431,6 +436,7 @@ pub(crate) fn generate_prison_floor_filtered(
             &painted.rooms,
             &mut placement_rules,
         );
+        placement.set_record_attempts(!random.skip_cosmetics);
         create_regular_items(
             random,
             &mut run.generator,
@@ -507,7 +513,7 @@ pub(crate) fn paint_prison_floor_filtered(
     let initial_queue =
         level_create_queue(&prepared.queued_generated_items, prepared.mandatory_drops);
     let initial_prizes = initial_queue.into_iter().map(regular_to_special).collect();
-    let generator = RefCell::new(run.generator.clone());
+    let generator = RefCell::new(&mut run.generator);
     let prizes = RefCell::new(PrizePool {
         items_to_spawn: initial_prizes,
         rat_skull_level: random.trinket.level(crate::catalog::ItemId::RatSkull),
@@ -542,6 +548,7 @@ pub(crate) fn paint_prison_floor_filtered(
 
     let mut rooms = built.rooms;
     let mut level = Level::new(depth, prepared.feeling);
+    level.record_paint_events = !random.skip_cosmetics;
     level.journal = run.journal;
     level.plants_enabled = !run
         .challenges
@@ -565,7 +572,6 @@ pub(crate) fn paint_prison_floor_filtered(
     let world_items = std::mem::take(&mut dispatch.world_items);
     drop(dispatch);
 
-    run.generator = generator.into_inner();
     let remaining_prizes = prizes.into_inner();
     Ok(Some(PaintedPrisonFloor {
         prepared,
@@ -601,9 +607,10 @@ fn build_prison_room_graph(
     let initialized = init_regular_rooms(run, limited_drops, quests, depth, feeling, random)?;
     let mut shop_room = ForcedShopRoomState::default();
     let mut attempts = 0_u32;
+    let mut rooms = Vec::with_capacity(initialized.rooms.len());
     loop {
         attempts = attempts.wrapping_add(1);
-        let mut rooms = initialized.rooms.clone();
+        rooms.clone_from(&initialized.rooms);
         for room in &mut rooms {
             room.neighbours.clear();
             room.connected.clear();
@@ -664,9 +671,9 @@ fn reject_unwired_rooms(graph: &BuiltRegularGraph) -> Result<(), PrisonPaintErro
     Ok(())
 }
 
-struct PrisonCompositeDispatcher<'a, 's> {
-    regular: PrisonRoomDispatcher<SharedSewerContent<'a>>,
-    generator: SharedGenerator<'a>,
+struct PrisonCompositeDispatcher<'a, 'g, 's> {
+    regular: PrisonRoomDispatcher<SharedSewerContent<'a, 'g>>,
+    generator: SharedGenerator<'a, 'g>,
     prizes: SharedPrizes<'a>,
     equipment_events: Vec<SpecialPaintEvent>,
     consumable_events: Vec<ConsumablePaintEvent>,
@@ -679,8 +686,12 @@ struct PrisonCompositeDispatcher<'a, 's> {
     world_items: Vec<WorldItem>,
 }
 
-impl RoomPaintDispatch for PrisonCompositeDispatcher<'_, '_> {
+impl RoomPaintDispatch for PrisonCompositeDispatcher<'_, '_, '_> {
     fn can_skip_ineligible_terrain(&self) -> bool {
+        true
+    }
+
+    fn has_room_constant_terrain_predicates(&self) -> bool {
         true
     }
 
@@ -866,13 +877,13 @@ impl RoomPaintDispatch for PrisonCompositeDispatcher<'_, '_> {
     }
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-struct PrisonSpatialRules {
-    bridge_spaces: Vec<(RoomId, Rect)>,
-    quest_state: QuestPaintState,
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct PrisonSpatialRules<'a> {
+    bridge_spaces: &'a [(RoomId, Rect)],
+    quest_state: &'a QuestPaintState,
 }
 
-impl RoomCharacterRules for PrisonSpatialRules {
+impl RoomCharacterRules for PrisonSpatialRules<'_> {
     fn can_place_character(
         &self,
         level: &Level,
@@ -885,7 +896,7 @@ impl RoomCharacterRules for PrisonSpatialRules {
             return false;
         }
         if matches!(selected.kind, RoomKind::Quest(_)) {
-            return quest_can_place_character(level, rooms, room, point, &self.quest_state);
+            return quest_can_place_character(level, rooms, room, point, self.quest_state);
         }
         if !selected.inside(point) {
             return false;

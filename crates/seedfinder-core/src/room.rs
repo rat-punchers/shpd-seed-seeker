@@ -216,6 +216,191 @@ pub enum RoomKind {
     Quest(QuestRoomKind),
 }
 
+const ALL_STANDARD_KINDS: [StandardRoomKind; 44] = [
+    StandardRoomKind::SewerPipe,
+    StandardRoomKind::Ring,
+    StandardRoomKind::WaterBridge,
+    StandardRoomKind::RegionDecoPatch,
+    StandardRoomKind::CircleBasin,
+    StandardRoomKind::RegionDecoLine,
+    StandardRoomKind::Segmented,
+    StandardRoomKind::Pillars,
+    StandardRoomKind::ChasmBridge,
+    StandardRoomKind::CellBlock,
+    StandardRoomKind::Cave,
+    StandardRoomKind::RegionDecoBridge,
+    StandardRoomKind::CavesFissure,
+    StandardRoomKind::CirclePit,
+    StandardRoomKind::CircleWall,
+    StandardRoomKind::Hallway,
+    StandardRoomKind::LibraryHall,
+    StandardRoomKind::LibraryRing,
+    StandardRoomKind::Statues,
+    StandardRoomKind::SegmentedLibrary,
+    StandardRoomKind::Ruins,
+    StandardRoomKind::Chasm,
+    StandardRoomKind::Skulls,
+    StandardRoomKind::Ritual,
+    StandardRoomKind::Plants,
+    StandardRoomKind::Aquarium,
+    StandardRoomKind::Platform,
+    StandardRoomKind::Burned,
+    StandardRoomKind::Fissure,
+    StandardRoomKind::GrassyGrave,
+    StandardRoomKind::Striped,
+    StandardRoomKind::Study,
+    StandardRoomKind::SuspiciousChest,
+    StandardRoomKind::Minefield,
+    StandardRoomKind::MineEntrance,
+    StandardRoomKind::MineSmall,
+    StandardRoomKind::MineLarge,
+    StandardRoomKind::MineGiant,
+    StandardRoomKind::SewerBossEntrance,
+    StandardRoomKind::SewerBossExit,
+    StandardRoomKind::DiamondGoo,
+    StandardRoomKind::WalledGoo,
+    StandardRoomKind::ThinPillarsGoo,
+    StandardRoomKind::ThickPillarsGoo,
+];
+
+const fn max_u8(a: u8, b: u8) -> u8 {
+    if a > b { a } else { b }
+}
+
+const fn compute_standard_min_width(kind: StandardRoomKind, base: u8, endpoint: bool) -> u8 {
+    let mut min_w = match kind {
+        StandardRoomKind::MineLarge => 11,
+        StandardRoomKind::SewerBossEntrance
+        | StandardRoomKind::SewerPipe
+        | StandardRoomKind::Ring
+        | StandardRoomKind::Segmented
+        | StandardRoomKind::Pillars
+        | StandardRoomKind::CavesFissure
+        | StandardRoomKind::Statues
+        | StandardRoomKind::Skulls
+        | StandardRoomKind::LibraryHall
+        | StandardRoomKind::Aquarium
+        | StandardRoomKind::Study
+        | StandardRoomKind::MineEntrance => max_u8(base, 7),
+        StandardRoomKind::RegionDecoPatch
+        | StandardRoomKind::WaterBridge
+        | StandardRoomKind::RegionDecoLine
+        | StandardRoomKind::Cave
+        | StandardRoomKind::RegionDecoBridge
+        | StandardRoomKind::ChasmBridge
+        | StandardRoomKind::Hallway
+        | StandardRoomKind::Chasm
+        | StandardRoomKind::Plants
+        | StandardRoomKind::Fissure
+        | StandardRoomKind::SuspiciousChest
+        | StandardRoomKind::MineGiant => max_u8(base, 5),
+        StandardRoomKind::SewerBossExit | StandardRoomKind::CirclePit => max_u8(base, 8),
+        StandardRoomKind::LibraryRing | StandardRoomKind::Ritual => max_u8(base, 9),
+        StandardRoomKind::Platform | StandardRoomKind::MineSmall => max_u8(base, 6),
+        StandardRoomKind::CircleBasin => base + 1,
+        StandardRoomKind::CellBlock
+        | StandardRoomKind::CircleWall
+        | StandardRoomKind::SegmentedLibrary
+        | StandardRoomKind::Ruins
+        | StandardRoomKind::Burned
+        | StandardRoomKind::GrassyGrave
+        | StandardRoomKind::Striped
+        | StandardRoomKind::Minefield
+        | StandardRoomKind::DiamondGoo
+        | StandardRoomKind::WalledGoo
+        | StandardRoomKind::ThinPillarsGoo
+        | StandardRoomKind::ThickPillarsGoo => base,
+    };
+    if endpoint {
+        min_w = match kind {
+            StandardRoomKind::WaterBridge
+            | StandardRoomKind::RegionDecoPatch
+            | StandardRoomKind::RegionDecoLine
+            | StandardRoomKind::ChasmBridge
+            | StandardRoomKind::Cave
+            | StandardRoomKind::Chasm
+            | StandardRoomKind::Ruins => max_u8(min_w, 7),
+            StandardRoomKind::RegionDecoBridge => max_u8(min_w, 8),
+            StandardRoomKind::CircleWall => max_u8(min_w, 11),
+            StandardRoomKind::LibraryRing => max_u8(min_w, 13),
+            _ => min_w,
+        };
+    }
+    min_w
+}
+
+const fn build_standard_min_table(endpoint: bool) -> [[u8; 3]; 44] {
+    let mut table = [[0_u8; 3]; 44];
+    let bases = [4_u8, 10_u8, 14_u8];
+    let mut i = 0;
+    while i < ALL_STANDARD_KINDS.len() {
+        let kind = ALL_STANDARD_KINDS[i];
+        assert!(kind as usize == i);
+        let mut c = 0;
+        while c < 3 {
+            table[i][c] = compute_standard_min_width(kind, bases[c], endpoint);
+            c += 1;
+        }
+        i += 1;
+    }
+    table
+}
+
+const STANDARD_MIN_WIDTH: [[u8; 3]; 44] = build_standard_min_table(false);
+const ENDPOINT_MIN_WIDTH: [[u8; 3]; 44] = build_standard_min_table(true);
+
+const CONNECTION_MIN_WIDTH: [u8; 7] = {
+    let mut t = [3_u8; 7];
+    t[ConnectionRoomKind::RingTunnel as usize] = 5;
+    t[ConnectionRoomKind::RingBridge as usize] = 5;
+    t
+};
+
+const SPECIAL_MIN_WIDTH: [u8; 23] = {
+    let mut t = [5_u8; 23];
+    t[SpecialRoomKind::Pit as usize] = 6;
+    t[SpecialRoomKind::Pool as usize] = 6;
+    t[SpecialRoomKind::Runestone as usize] = 6;
+    t[SpecialRoomKind::Traps as usize] = 6;
+    t[SpecialRoomKind::Sentry as usize] = 7;
+    t[SpecialRoomKind::CrystalVault as usize] = 7;
+    t[SpecialRoomKind::CrystalChoice as usize] = 7;
+    t[SpecialRoomKind::Sacrifice as usize] = 7;
+    t[SpecialRoomKind::ToxicGas as usize] = 7;
+    t[SpecialRoomKind::MagicalFire as usize] = 7;
+    t[SpecialRoomKind::CrystalPath as usize] = 7;
+    t[SpecialRoomKind::Shop as usize] = 7;
+    t
+};
+
+const SPECIAL_MAX_WIDTH: [u8; 23] = {
+    let mut t = [10_u8; 23];
+    t[SpecialRoomKind::Pit as usize] = 9;
+    t[SpecialRoomKind::CrystalVault as usize] = 7;
+    t[SpecialRoomKind::Traps as usize] = 8;
+    t
+};
+
+const SECRET_MIN_WIDTH: [u8; 14] = {
+    let mut t = [5_u8; 14];
+    t[SecretRoomKind::Library as usize] = 7;
+    t[SecretRoomKind::RatKing as usize] = 7;
+    t[SecretRoomKind::Larder as usize] = 6;
+    t[SecretRoomKind::ChestChasm as usize] = 8;
+    t[SecretRoomKind::Maze as usize] = 14;
+    t
+};
+
+const SECRET_MAX_WIDTH: [u8; 14] = {
+    let mut t = [10_u8; 14];
+    t[SecretRoomKind::Mine as usize] = 7;
+    t[SecretRoomKind::RatKing as usize] = 7;
+    t[SecretRoomKind::ChestChasm as usize] = 9;
+    t[SecretRoomKind::Maze as usize] = 18;
+    t[SecretRoomKind::Summoning as usize] = 8;
+    t
+};
+
 /// `Room.Door.Type` declaration order is also its priority order.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 #[repr(u8)]
@@ -367,16 +552,19 @@ impl Room {
         room
     }
 
+    #[inline]
     #[must_use]
     pub const fn is_entrance(&self) -> bool {
         matches!(self.kind, RoomKind::Entrance(_))
     }
 
+    #[inline]
     #[must_use]
     pub const fn is_exit(&self) -> bool {
         matches!(self.kind, RoomKind::Exit(_))
     }
 
+    #[inline]
     #[must_use]
     pub const fn is_standard(&self) -> bool {
         matches!(
@@ -388,16 +576,19 @@ impl Room {
         )
     }
 
+    #[inline]
     #[must_use]
     pub const fn is_secret(&self) -> bool {
         matches!(self.kind, RoomKind::Secret(_))
     }
 
+    #[inline]
     #[must_use]
     pub const fn is_connection(&self) -> bool {
         matches!(self.kind, RoomKind::Connection(_))
     }
 
+    #[inline]
     #[must_use]
     pub const fn is_shop(&self) -> bool {
         matches!(self.kind, RoomKind::Special(SpecialRoomKind::Shop))
@@ -422,12 +613,14 @@ impl Room {
     }
 
     /// Inclusive room width (`Room.width()`), unlike `Rect.width()`.
+    #[inline]
     #[must_use]
     pub const fn width(&self) -> i32 {
         self.bounds.width().wrapping_add(1)
     }
 
     /// Inclusive room height (`Room.height()`), unlike `Rect.height()`.
+    #[inline]
     #[must_use]
     pub const fn height(&self) -> i32 {
         self.bounds.height().wrapping_add(1)
@@ -636,99 +829,40 @@ impl Room {
         }
     }
 
+    #[inline]
     #[must_use]
     pub fn size_factor(&self) -> i32 {
         self.size_category.map_or(1, SizeCategory::room_value)
     }
 
+    #[inline]
     #[must_use]
     pub fn connection_weight(&self) -> i32 {
         self.size_factor().wrapping_mul(self.size_factor())
     }
 
+    #[inline]
     #[must_use]
     pub fn min_width(&self) -> i32 {
         match self.kind {
-            RoomKind::Entrance(kind) | RoomKind::Exit(kind) | RoomKind::Standard(kind) => {
+            RoomKind::Standard(kind) => {
                 let category = self
                     .size_category
                     .expect("a StandardRoom always has a size category");
-                let base = category.min_dimension();
-                let mut minimum = match kind {
-                    StandardRoomKind::MineLarge => 11,
-                    StandardRoomKind::SewerBossEntrance
-                    | StandardRoomKind::SewerPipe
-                    | StandardRoomKind::Ring
-                    | StandardRoomKind::Segmented
-                    | StandardRoomKind::Pillars
-                    | StandardRoomKind::CavesFissure
-                    | StandardRoomKind::Statues
-                    | StandardRoomKind::Skulls
-                    | StandardRoomKind::LibraryHall
-                    | StandardRoomKind::Aquarium
-                    | StandardRoomKind::Study
-                    | StandardRoomKind::MineEntrance => base.max(7),
-                    StandardRoomKind::RegionDecoPatch
-                    | StandardRoomKind::WaterBridge
-                    | StandardRoomKind::RegionDecoLine
-                    | StandardRoomKind::Cave
-                    | StandardRoomKind::RegionDecoBridge
-                    | StandardRoomKind::ChasmBridge
-                    | StandardRoomKind::Hallway
-                    | StandardRoomKind::Chasm
-                    | StandardRoomKind::Plants
-                    | StandardRoomKind::Fissure
-                    | StandardRoomKind::SuspiciousChest
-                    | StandardRoomKind::MineGiant => base.max(5),
-                    StandardRoomKind::SewerBossExit | StandardRoomKind::CirclePit => base.max(8),
-                    StandardRoomKind::LibraryRing | StandardRoomKind::Ritual => base.max(9),
-                    StandardRoomKind::Platform | StandardRoomKind::MineSmall => base.max(6),
-                    StandardRoomKind::CircleBasin => base.wrapping_add(1),
-                    _ => base,
-                };
-                if matches!(self.kind, RoomKind::Entrance(_) | RoomKind::Exit(_)) {
-                    minimum = match kind {
-                        StandardRoomKind::WaterBridge
-                        | StandardRoomKind::RegionDecoPatch
-                        | StandardRoomKind::RegionDecoLine
-                        | StandardRoomKind::ChasmBridge
-                        | StandardRoomKind::Cave
-                        | StandardRoomKind::Chasm
-                        | StandardRoomKind::Ruins => minimum.max(7),
-                        StandardRoomKind::RegionDecoBridge => minimum.max(8),
-                        StandardRoomKind::CircleWall => minimum.max(11),
-                        StandardRoomKind::LibraryRing => minimum.max(13),
-                        _ => minimum,
-                    };
-                }
-                minimum
+                i32::from(STANDARD_MIN_WIDTH[kind as usize][category as usize])
             }
-            RoomKind::Connection(kind) => match kind {
-                ConnectionRoomKind::RingTunnel | ConnectionRoomKind::RingBridge => 5,
-                _ => 3,
-            },
-            RoomKind::Special(kind) => match kind {
-                SpecialRoomKind::Pit
-                | SpecialRoomKind::Pool
-                | SpecialRoomKind::Runestone
-                | SpecialRoomKind::Traps => 6,
-                SpecialRoomKind::Sentry
-                | SpecialRoomKind::CrystalVault
-                | SpecialRoomKind::CrystalChoice
-                | SpecialRoomKind::Sacrifice
-                | SpecialRoomKind::ToxicGas
-                | SpecialRoomKind::MagicalFire
-                | SpecialRoomKind::CrystalPath => 7,
-                SpecialRoomKind::Shop => self.minimum_dimension_override.unwrap_or(7),
-                _ => 5,
-            },
-            RoomKind::Secret(kind) => match kind {
-                SecretRoomKind::Library | SecretRoomKind::RatKing => 7,
-                SecretRoomKind::Larder => 6,
-                SecretRoomKind::ChestChasm => 8,
-                SecretRoomKind::Maze => 14,
-                _ => 5,
-            },
+            RoomKind::Entrance(kind) | RoomKind::Exit(kind) => {
+                let category = self
+                    .size_category
+                    .expect("a StandardRoom always has a size category");
+                i32::from(ENDPOINT_MIN_WIDTH[kind as usize][category as usize])
+            }
+            RoomKind::Connection(kind) => i32::from(CONNECTION_MIN_WIDTH[kind as usize]),
+            RoomKind::Special(SpecialRoomKind::Shop) => {
+                self.minimum_dimension_override.unwrap_or(7)
+            }
+            RoomKind::Special(kind) => i32::from(SPECIAL_MIN_WIDTH[kind as usize]),
+            RoomKind::Secret(kind) => i32::from(SECRET_MIN_WIDTH[kind as usize]),
             RoomKind::Quest(kind) => match kind {
                 QuestRoomKind::MassGrave => 11,
                 QuestRoomKind::RitualSite => self
@@ -747,6 +881,7 @@ impl Room {
         }
     }
 
+    #[inline]
     #[must_use]
     pub fn max_width(&self) -> i32 {
         match self.kind {
@@ -755,19 +890,8 @@ impl Room {
                 .expect("a StandardRoom always has a size category")
                 .max_dimension(),
             RoomKind::Connection(_) => 10,
-            RoomKind::Special(kind) => match kind {
-                SpecialRoomKind::Pit => 9,
-                SpecialRoomKind::CrystalVault => 7,
-                SpecialRoomKind::Traps => 8,
-                _ => 10,
-            },
-            RoomKind::Secret(kind) => match kind {
-                SecretRoomKind::Mine | SecretRoomKind::RatKing => 7,
-                SecretRoomKind::ChestChasm => 9,
-                SecretRoomKind::Maze => 18,
-                SecretRoomKind::Summoning => 8,
-                _ => 10,
-            },
+            RoomKind::Special(kind) => i32::from(SPECIAL_MAX_WIDTH[kind as usize]),
+            RoomKind::Secret(kind) => i32::from(SECRET_MAX_WIDTH[kind as usize]),
             RoomKind::Quest(kind) => match kind {
                 QuestRoomKind::RitualSite | QuestRoomKind::Blacksmith => self
                     .size_category
@@ -780,6 +904,7 @@ impl Room {
         }
     }
 
+    #[inline]
     #[must_use]
     pub fn min_height(&self) -> i32 {
         // Every graph-relevant override is symmetric except the fixed 11x10
@@ -790,6 +915,7 @@ impl Room {
         }
     }
 
+    #[inline]
     #[must_use]
     pub fn max_height(&self) -> i32 {
         match self.kind {
@@ -798,15 +924,29 @@ impl Room {
         }
     }
 
+    /// Returns `(min_width, max_width, min_height, max_height)` in one dispatch.
+    #[inline]
+    pub(crate) fn size_limits(&self) -> (i32, i32, i32, i32) {
+        let min_w = self.min_width();
+        let max_w = self.max_width();
+        if matches!(self.kind, RoomKind::Quest(QuestRoomKind::MassGrave)) {
+            (min_w, max_w, 10, 10)
+        } else {
+            (min_w, max_w, min_w, max_w)
+        }
+    }
+
     /// `Room.setSize()`.
     pub fn set_size(&mut self, rng: &mut RandomStack) -> bool {
-        self.set_size_in_range(
-            self.min_width(),
-            self.max_width(),
-            self.min_height(),
-            self.max_height(),
-            rng,
-        )
+        let (min_w, max_w, min_h, max_h) = self.size_limits();
+        if min_w > max_w || min_h > max_h {
+            return false;
+        }
+        self.resize(
+            rng.normal_int_range(min_w, max_w).wrapping_sub(1),
+            rng.normal_int_range(min_h, max_h).wrapping_sub(1),
+        );
+        true
     }
 
     pub fn force_size(&mut self, width: i32, height: i32, rng: &mut RandomStack) -> bool {
@@ -815,12 +955,23 @@ impl Room {
 
     /// `Room.setSizeWithLimit`, including its unconditional two size draws
     /// once the minimum-dimension check succeeds.
+    #[inline]
     pub fn set_size_with_limit(&mut self, width: i32, height: i32, rng: &mut RandomStack) -> bool {
-        if width < self.min_width() || height < self.min_height() {
+        let min_w = self.min_width();
+        let is_mass_grave = matches!(self.kind, RoomKind::Quest(QuestRoomKind::MassGrave));
+        let min_h = if is_mass_grave { 10 } else { min_w };
+        if width < min_w || height < min_h {
             return false;
         }
-        let result = self.set_size(rng);
-        debug_assert!(result);
+        let max_w = self.max_width();
+        let max_h = if is_mass_grave { 10 } else { max_w };
+        debug_assert!(min_w <= max_w && min_h <= max_h);
+        if min_w <= max_w && min_h <= max_h {
+            self.resize(
+                rng.normal_int_range(min_w, max_w).wrapping_sub(1),
+                rng.normal_int_range(min_h, max_h).wrapping_sub(1),
+            );
+        }
         if self.width() > width || self.height() > height {
             self.resize(
                 self.width().min(width).wrapping_sub(1),
@@ -854,6 +1005,7 @@ impl Room {
         true
     }
 
+    #[inline]
     #[must_use]
     pub fn min_connections(&self, direction: Direction) -> i32 {
         match self.kind {
@@ -863,6 +1015,7 @@ impl Room {
         }
     }
 
+    #[inline]
     #[must_use]
     pub fn max_connections(&self, direction: Direction) -> i32 {
         match self.kind {
@@ -877,6 +1030,29 @@ impl Room {
             _ if direction == Direction::All => 16,
             _ => 4,
         }
+    }
+
+    /// Returns true when `can_connect_point` consumes RNG (`MassGrave` or `Sentry`).
+    #[inline]
+    pub(crate) const fn connect_point_uses_rng(&self) -> bool {
+        matches!(
+            self.kind,
+            RoomKind::Quest(QuestRoomKind::MassGrave) | RoomKind::Special(SpecialRoomKind::Sentry)
+        )
+    }
+
+    /// Returns true when `can_connect_point` enforces only the base non-corner
+    /// wall-edge rule and consumes no RNG.
+    #[inline]
+    pub(crate) const fn has_ordinary_connect_points(&self) -> bool {
+        !matches!(
+            self.kind,
+            RoomKind::Quest(
+                QuestRoomKind::RitualSite | QuestRoomKind::MassGrave | QuestRoomKind::Blacksmith
+            ) | RoomKind::Standard(StandardRoomKind::SewerPipe)
+                | RoomKind::Secret(SecretRoomKind::Well)
+                | RoomKind::Special(SpecialRoomKind::Sentry | SpecialRoomKind::CrystalPath)
+        )
     }
 
     /// Point-specific connection rules. RNG is intentionally explicit:
@@ -1200,79 +1376,79 @@ pub fn remaining_connections(rooms: &[Room], room: RoomId, direction: Direction)
 /// override that only admits connections through its bottom wall.
 #[must_use]
 pub fn can_connect_direction(rooms: &[Room], room: RoomId, direction: Direction) -> bool {
-    remaining_connections(rooms, room, direction) > 0
-        && (!matches!(rooms[room].kind, RoomKind::Quest(QuestRoomKind::MassGrave))
-            || direction == Direction::Bottom)
-}
-
-/// `Room.canConnect(Room)`, including candidate point iteration and any draws
-/// made by point-specific overrides.
-pub fn can_connect_rooms(
-    rooms: &[Room],
-    first: RoomId,
-    second: RoomId,
-    rng: &mut RandomStack,
-) -> bool {
-    if rooms[first].kind == RoomKind::Secret(SecretRoomKind::RatKing) && rooms[second].is_entrance()
+    if matches!(rooms[room].kind, RoomKind::Quest(QuestRoomKind::MassGrave))
+        && direction != Direction::Bottom
     {
         return false;
+    }
+    let total = i32::try_from(rooms[room].connected.len()).unwrap_or(i32::MAX);
+    let max_all = rooms[room].max_connections(Direction::All);
+    if total >= max_all {
+        return false;
+    }
+    if direction == Direction::All {
+        return true;
+    }
+    let max_dir = rooms[room].max_connections(direction);
+    if total < max_dir {
+        return true;
+    }
+    current_connections(rooms, room, direction) < max_dir
+}
+
+fn pair_disallowed_directed(rooms: &[Room], first: RoomId, second: RoomId) -> bool {
+    if rooms[first].kind == RoomKind::Secret(SecretRoomKind::RatKing) && rooms[second].is_entrance()
+    {
+        return true;
     }
     if matches!(
         rooms[first].kind,
         RoomKind::Quest(QuestRoomKind::Blacksmith)
     ) && rooms[second].is_exit()
     {
-        return false;
+        return true;
     }
     if matches!(
         rooms[first].kind,
         RoomKind::Special(SpecialRoomKind::DemonSpawner)
     ) && rooms[second].is_exit()
     {
-        return false;
+        return true;
     }
     if matches!(rooms[first].kind, RoomKind::Quest(QuestRoomKind::MassGrave)) {
         if rooms[second].is_entrance() {
-            return false;
+            return true;
         }
         // MassGraveRoom requires at least three intervening rooms. Keep the
         // exact nested LinkedHashMap traversal rather than replacing it with
         // a general graph-distance calculation.
         for first_hop in &rooms[second].connected {
             if rooms[first_hop.room].is_entrance() {
-                return false;
+                return true;
             }
             for second_hop in &rooms[first_hop.room].connected {
                 if rooms[second_hop.room].is_entrance() {
-                    return false;
+                    return true;
                 }
                 for third_hop in &rooms[second_hop.room].connected {
                     if rooms[third_hop.room].is_entrance() {
-                        return false;
+                        return true;
                     }
                 }
             }
         }
     }
-    if (rooms[first].is_exit() && rooms[second].is_entrance())
+    (rooms[first].is_exit() && rooms[second].is_entrance())
         || (rooms[first].is_entrance() && rooms[second].is_exit())
-    {
-        return false;
-    }
+}
 
-    let intersection = rooms[first].bounds.intersect(rooms[second].bounds);
-    let mut found_point = false;
-    for point in intersection.points() {
-        if rooms[first].can_connect_point(point, rng) && rooms[second].can_connect_point(point, rng)
-        {
-            found_point = true;
-            break;
-        }
-    }
-    if !found_point {
-        return false;
-    }
-
+#[inline]
+fn direction_allows_connection(
+    rooms: &[Room],
+    first: RoomId,
+    second: RoomId,
+    intersection: Rect,
+) -> bool {
     if intersection.width() == 0 && intersection.left == rooms[first].bounds.left {
         can_connect_direction(rooms, first, Direction::Left)
             && can_connect_direction(rooms, second, Direction::Right)
@@ -1290,6 +1466,47 @@ pub fn can_connect_rooms(
     }
 }
 
+/// `Room.canConnect(Room)`, including candidate point iteration and any draws
+/// made by point-specific overrides.
+pub fn can_connect_rooms(
+    rooms: &[Room],
+    first: RoomId,
+    second: RoomId,
+    rng: &mut RandomStack,
+) -> bool {
+    if pair_disallowed_directed(rooms, first, second) {
+        return false;
+    }
+
+    let intersection = rooms[first].bounds.intersect(rooms[second].bounds);
+    if rooms[first].has_ordinary_connect_points()
+        && rooms[second].has_ordinary_connect_points()
+        && !rooms[first].bounds.is_empty()
+        && !rooms[second].bounds.is_empty()
+    {
+        if !((intersection.width() == 0 && intersection.height() >= 2)
+            || (intersection.height() == 0 && intersection.width() >= 2))
+        {
+            return false;
+        }
+        return direction_allows_connection(rooms, first, second, intersection);
+    }
+
+    let mut found_point = false;
+    for point in intersection.points() {
+        if rooms[first].can_connect_point(point, rng) && rooms[second].can_connect_point(point, rng)
+        {
+            found_point = true;
+            break;
+        }
+    }
+    if !found_point {
+        return false;
+    }
+
+    direction_allows_connection(rooms, first, second, intersection)
+}
+
 /// `Room.connect`, preserving connection insertion order in both rooms.
 pub fn connect_rooms(
     rooms: &mut [Room],
@@ -1299,9 +1516,40 @@ pub fn connect_rooms(
 ) -> bool {
     let neighbours =
         rooms[first].neighbours.contains(&second) || add_neighbour(rooms, first, second);
-    if !neighbours
-        || rooms[first].connection_to(second).is_some()
-        || !can_connect_rooms(rooms, first, second, rng)
+    if !neighbours || rooms[first].connection_to(second).is_some() {
+        return false;
+    }
+    if !rooms[first].connect_point_uses_rng() && !rooms[second].connect_point_uses_rng() {
+        if pair_disallowed_directed(rooms, first, second)
+            || pair_disallowed_directed(rooms, second, first)
+        {
+            return false;
+        }
+        let intersection = rooms[first].bounds.intersect(rooms[second].bounds);
+        if !direction_allows_connection(rooms, first, second, intersection) {
+            return false;
+        }
+        let ordinary_ok = rooms[first].has_ordinary_connect_points()
+            && rooms[second].has_ordinary_connect_points()
+            && !rooms[first].bounds.is_empty()
+            && !rooms[second].bounds.is_empty()
+            && ((intersection.width() == 0 && intersection.height() >= 2)
+                || (intersection.height() == 0 && intersection.width() >= 2));
+        if !ordinary_ok {
+            let mut found_point = false;
+            for point in intersection.points() {
+                if rooms[first].can_connect_point(point, rng)
+                    && rooms[second].can_connect_point(point, rng)
+                {
+                    found_point = true;
+                    break;
+                }
+            }
+            if !found_point {
+                return false;
+            }
+        }
+    } else if !can_connect_rooms(rooms, first, second, rng)
         || !can_connect_rooms(rooms, second, first, rng)
     {
         return false;
@@ -1321,23 +1569,17 @@ pub fn connect_rooms(
 /// `Room.clearConnections`, removing reverse entries without disturbing the
 /// relative order of any surviving entries.
 pub fn clear_connections(rooms: &mut [Room], room: RoomId) {
-    let neighbours = rooms[room].neighbours.clone();
-    for neighbour in neighbours {
+    while let Some(neighbour) = rooms[room].neighbours.pop() {
         rooms[neighbour]
             .neighbours
             .retain(|&candidate| candidate != room);
     }
-    rooms[room].neighbours.clear();
 
-    let connected: Vec<RoomId> = rooms[room]
-        .connected
-        .iter()
-        .map(|entry| entry.room)
-        .collect();
-    for other in connected {
-        rooms[other].connected.retain(|entry| entry.room != room);
+    while let Some(entry) = rooms[room].connected.pop() {
+        rooms[entry.room]
+            .connected
+            .retain(|other| other.room != room);
     }
-    rooms[room].connected.clear();
 }
 
 /// Clears graph links on an initial room list between builder retries.
@@ -1361,42 +1603,74 @@ pub fn place_doors_in_order(
     rng: &mut RandomStack,
 ) -> Result<(), (RoomId, RoomId)> {
     for &room in order {
-        let neighbours: Vec<RoomId> = rooms[room]
-            .connected
-            .iter()
-            .map(|entry| entry.room)
-            .collect();
-        for neighbour in neighbours {
-            if rooms[room]
-                .connection_to(neighbour)
-                .and_then(|entry| entry.door)
-                .is_some()
-            {
+        let count = rooms[room].connected.len();
+        for ci in 0..count {
+            let entry = rooms[room].connected[ci];
+            if entry.door.is_some() {
                 continue;
             }
+            let neighbour = entry.room;
             let intersection = rooms[room].bounds.intersect(rooms[neighbour].bounds);
-            let mut candidates = Vec::new();
-            for point in intersection.points() {
-                if rooms[room].can_connect_point(point, rng)
-                    && rooms[neighbour].can_connect_point(point, rng)
-                {
-                    candidates.push(point);
+            let door_point = if rooms[room].has_ordinary_connect_points()
+                && rooms[neighbour].has_ordinary_connect_points()
+                && !rooms[room].bounds.is_empty()
+                && !rooms[neighbour].bounds.is_empty()
+                && intersection.width() == 0
+                && intersection.height() >= 2
+            {
+                let pick = rng.int_bound(intersection.height().wrapping_sub(1));
+                Point::new(
+                    intersection.left,
+                    intersection.top.wrapping_add(1).wrapping_add(pick),
+                )
+            } else if rooms[room].has_ordinary_connect_points()
+                && rooms[neighbour].has_ordinary_connect_points()
+                && !rooms[room].bounds.is_empty()
+                && !rooms[neighbour].bounds.is_empty()
+                && intersection.height() == 0
+                && intersection.width() >= 2
+            {
+                let pick = rng.int_bound(intersection.width().wrapping_sub(1));
+                Point::new(
+                    intersection.left.wrapping_add(1).wrapping_add(pick),
+                    intersection.top,
+                )
+            } else {
+                let mut stack_candidates = [Point::default(); 32];
+                let mut stack_len = 0_usize;
+                let mut overflow: Vec<Point> = Vec::new();
+                for point in intersection.points() {
+                    if rooms[room].can_connect_point(point, rng)
+                        && rooms[neighbour].can_connect_point(point, rng)
+                    {
+                        if overflow.is_empty() && stack_len < stack_candidates.len() {
+                            stack_candidates[stack_len] = point;
+                            stack_len += 1;
+                        } else {
+                            if overflow.is_empty() {
+                                overflow.extend_from_slice(&stack_candidates[..stack_len]);
+                            }
+                            overflow.push(point);
+                        }
+                    }
                 }
-            }
-            if candidates.is_empty() {
-                return Err((room, neighbour));
-            }
-            let candidate = usize::try_from(rng.int_bound(
-                i32::try_from(candidates.len()).expect("door candidate count exceeds Java int"),
-            ))
-            .expect("Random.Int is non-negative");
-            let door = Door::new(candidates[candidate]);
-            let (first_room, second_room) = two_rooms_mut(rooms, room, neighbour);
-            first_room
-                .connection_to_mut(neighbour)
-                .expect("forward connection disappeared")
-                .door = Some(door);
-            second_room
+                let candidates = if overflow.is_empty() {
+                    &stack_candidates[..stack_len]
+                } else {
+                    overflow.as_slice()
+                };
+                if candidates.is_empty() {
+                    return Err((room, neighbour));
+                }
+                let candidate = usize::try_from(rng.int_bound(
+                    i32::try_from(candidates.len()).expect("door candidate count exceeds Java int"),
+                ))
+                .expect("Random.Int is non-negative");
+                candidates[candidate]
+            };
+            let door = Door::new(door_point);
+            rooms[room].connected[ci].door = Some(door);
+            rooms[neighbour]
                 .connection_to_mut(room)
                 .expect("reverse connection disappeared")
                 .door = Some(door);
@@ -1709,5 +1983,135 @@ mod tests {
         assert!(!can_connect_rooms(&rooms, 4, 3, &mut rng));
         rooms[3].bounds = Rect::new(4, 6, 8, 10);
         assert!(can_connect_rooms(&rooms, 4, 3, &mut rng));
+    }
+
+    #[test]
+    fn ordinary_room_fast_connect_and_doors_match_point_scan() {
+        let mut rng = RandomStack::with_base_seed(0xD004_5CA7);
+        for case in 0..256 {
+            let mut a = Room::connection(ConnectionRoomKind::Tunnel);
+            let mut b = Room::connection(ConnectionRoomKind::Tunnel);
+            let ax = rng.int_range(-10, 10);
+            let ay = rng.int_range(-10, 10);
+            let aw = rng.int_range(3, 12);
+            let ah = rng.int_range(3, 12);
+            a.bounds = Rect::new(ax, ay, ax + aw, ay + ah);
+            let bw = rng.int_range(3, 12);
+            let bh = rng.int_range(3, 12);
+            let (bx, by) = match case % 5 {
+                0 => (ax + aw, ay + rng.int_range(-bh + 1, ah - 1)),
+                1 => (ax - bw, ay + rng.int_range(-bh + 1, ah - 1)),
+                2 => (ax + rng.int_range(-bw + 1, aw - 1), ay + ah),
+                3 => (ax + rng.int_range(-bw + 1, aw - 1), ay - bh),
+                _ => (rng.int_range(-10, 10), rng.int_range(-10, 10)),
+            };
+            b.bounds = Rect::new(bx, by, bx + bw, by + bh);
+            let mut rooms = vec![a, b];
+            let intersection = rooms[0].bounds.intersect(rooms[1].bounds);
+            let mut scan_rng = RandomStack::with_base_seed(i64::from(case));
+            let candidates: Vec<Point> = intersection
+                .points()
+                .filter(|&point| {
+                    rooms[0].can_connect_point(point, &mut scan_rng)
+                        && rooms[1].can_connect_point(point, &mut scan_rng)
+                })
+                .collect();
+            let expected_connect =
+                !candidates.is_empty() && direction_allows_connection(&rooms, 0, 1, intersection);
+            let mut fast_rng = RandomStack::with_base_seed(i64::from(case));
+            assert_eq!(
+                can_connect_rooms(&rooms, 0, 1, &mut fast_rng),
+                expected_connect,
+                "case {case}"
+            );
+            assert_eq!(
+                connect_rooms(&mut rooms, 0, 1, &mut fast_rng),
+                expected_connect,
+                "connect case {case}"
+            );
+            if expected_connect {
+                let seed = rng.long();
+                let mut door_rng = RandomStack::with_base_seed(seed);
+                let mut ref_rng = RandomStack::with_base_seed(seed);
+                place_doors_in_order(&mut rooms, &[0], &mut door_rng).unwrap();
+                let count = i32::try_from(candidates.len()).unwrap();
+                let picked = usize::try_from(ref_rng.int_bound(count)).unwrap();
+                let expected_point = candidates[picked];
+                assert_eq!(rooms[0].connected[0].door.unwrap().point, expected_point);
+                assert_eq!(rooms[1].connected[0].door.unwrap().point, expected_point);
+                assert_eq!(door_rng.current_generator(), ref_rng.current_generator());
+            }
+        }
+    }
+
+    #[test]
+    fn dimension_lookup_tables_match_reference_rules() {
+        for &kind in &ALL_STANDARD_KINDS {
+            for cat in [
+                SizeCategory::Normal,
+                SizeCategory::Large,
+                SizeCategory::Giant,
+            ] {
+                let base = cat.min_dimension();
+                let mut std_min = match kind {
+                    StandardRoomKind::MineLarge => 11,
+                    StandardRoomKind::SewerBossEntrance
+                    | StandardRoomKind::SewerPipe
+                    | StandardRoomKind::Ring
+                    | StandardRoomKind::Segmented
+                    | StandardRoomKind::Pillars
+                    | StandardRoomKind::CavesFissure
+                    | StandardRoomKind::Statues
+                    | StandardRoomKind::Skulls
+                    | StandardRoomKind::LibraryHall
+                    | StandardRoomKind::Aquarium
+                    | StandardRoomKind::Study
+                    | StandardRoomKind::MineEntrance => base.max(7),
+                    StandardRoomKind::RegionDecoPatch
+                    | StandardRoomKind::WaterBridge
+                    | StandardRoomKind::RegionDecoLine
+                    | StandardRoomKind::Cave
+                    | StandardRoomKind::RegionDecoBridge
+                    | StandardRoomKind::ChasmBridge
+                    | StandardRoomKind::Hallway
+                    | StandardRoomKind::Chasm
+                    | StandardRoomKind::Plants
+                    | StandardRoomKind::Fissure
+                    | StandardRoomKind::SuspiciousChest
+                    | StandardRoomKind::MineGiant => base.max(5),
+                    StandardRoomKind::SewerBossExit | StandardRoomKind::CirclePit => base.max(8),
+                    StandardRoomKind::LibraryRing | StandardRoomKind::Ritual => base.max(9),
+                    StandardRoomKind::Platform | StandardRoomKind::MineSmall => base.max(6),
+                    StandardRoomKind::CircleBasin => base + 1,
+                    _ => base,
+                };
+                let std_room = Room::with_category(RoomKind::Standard(kind), Some(cat));
+                assert_eq!(std_room.min_width(), std_min, "{kind:?} {cat:?} std");
+                assert_eq!(std_room.max_width(), cat.max_dimension());
+
+                std_min = match kind {
+                    StandardRoomKind::WaterBridge
+                    | StandardRoomKind::RegionDecoPatch
+                    | StandardRoomKind::RegionDecoLine
+                    | StandardRoomKind::ChasmBridge
+                    | StandardRoomKind::Cave
+                    | StandardRoomKind::Chasm
+                    | StandardRoomKind::Ruins => std_min.max(7),
+                    StandardRoomKind::RegionDecoBridge => std_min.max(8),
+                    StandardRoomKind::CircleWall => std_min.max(11),
+                    StandardRoomKind::LibraryRing => std_min.max(13),
+                    _ => std_min,
+                };
+                for endpoint in [RoomKind::Entrance(kind), RoomKind::Exit(kind)] {
+                    let room = Room::with_category(endpoint, Some(cat));
+                    assert_eq!(room.min_width(), std_min, "{endpoint:?} {cat:?}");
+                    assert_eq!(room.max_width(), cat.max_dimension());
+                }
+            }
+        }
+        let mut shop = Room::special(SpecialRoomKind::Shop);
+        assert_eq!(shop.min_width(), 7);
+        shop.set_shop_minimum_dimension(9);
+        assert_eq!(shop.min_width(), 9);
     }
 }

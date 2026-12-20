@@ -92,7 +92,7 @@ impl TierRequirement {
 }
 
 impl UpgradeRequirement {
-    const fn matches(self, upgrade: u8) -> bool {
+    pub(crate) const fn matches(self, upgrade: u8) -> bool {
         match self {
             Self::Any => true,
             Self::Exact(wanted) => upgrade == wanted,

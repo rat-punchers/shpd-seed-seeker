@@ -65,7 +65,7 @@ use crate::special_forced::{
     ForcedLevelPaintContext, ForcedPaintEvent, ForcedPaintOutcome, ForcedShopRoomState,
     is_forced_special, paint_forced_special,
 };
-use crate::vault_floor::{VaultError, generate_vault_with_trinket};
+use crate::vault_floor::{VaultError, generate_vault_with_options};
 
 /// Fully painted state immediately before `buildFlagMaps()`.
 #[derive(Clone, Debug, PartialEq)]
@@ -298,6 +298,7 @@ fn generate_city_world_with_roots(
     let mut quests = QuestState::new();
     let mut shop_run = ShopRunState::default();
     let mut random = RandomStack::with_base_seed(0);
+    random.skip_cosmetics = true;
     let mut items = Vec::new();
     let mut feelings = Vec::new();
     let mut floor_rooms = Vec::new();
@@ -453,8 +454,41 @@ pub(crate) fn generate_city_floor_filtered(
     random: &mut RandomStack,
     filter: Option<&crate::floor_filters::CompiledFloorRequirement>,
 ) -> Result<Option<GeneratedCityFloor>, CityFloorError> {
-    let Some(mut painted) =
-        paint_city_floor_filtered(run, limited_drops, quests, shop_run, depth, random, filter)?
+    generate_city_floor_gated(
+        run,
+        limited_drops,
+        quests,
+        shop_run,
+        depth,
+        random,
+        filter,
+        None,
+    )
+}
+
+pub(crate) type ImpRollCheck<'a> = &'a dyn Fn(&[crate::quests::ImpRewardOption]) -> bool;
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn generate_city_floor_gated(
+    run: &mut RunState,
+    limited_drops: &mut LimitedDrops,
+    quests: &mut QuestState,
+    shop_run: &mut ShopRunState,
+    depth: u32,
+    random: &mut RandomStack,
+    filter: Option<&crate::floor_filters::CompiledFloorRequirement>,
+    imp_check: Option<ImpRollCheck<'_>>,
+) -> Result<Option<GeneratedCityFloor>, CityFloorError> {
+    let Some(mut painted) = paint_city_floor_gated(
+        run,
+        limited_drops,
+        quests,
+        shop_run,
+        depth,
+        random,
+        filter,
+        imp_check,
+    )?
     else {
         return Ok(None);
     };
@@ -468,7 +502,7 @@ pub(crate) fn generate_city_floor_filtered(
         .exit()
         .expect("painted regular floor has an exit");
     let spatial_rules = CitySpatialRules {
-        quest_state: painted.quest_paint_state.clone(),
+        quest_state: &painted.quest_paint_state,
     };
     let mobs = create_city_mobs(
         &mut painted.level,
@@ -482,7 +516,11 @@ pub(crate) fn generate_city_floor_filtered(
         random,
     );
 
-    let mut world_items = painted.world_items.clone();
+    let mut world_items = if random.skip_cosmetics {
+        std::mem::take(&mut painted.world_items)
+    } else {
+        painted.world_items.clone()
+    };
     append_painted_room_items(&painted.level, depth, &mut world_items);
     let imp_group = painted.remaining_prizes.next_choice_group;
     let mut generated_vault = None;
@@ -494,12 +532,13 @@ pub(crate) fn generate_city_floor_filtered(
         // reward options' choice group, numbered after them.
         if run.generate_vault && quests.imp.room_accessible {
             let depth_u8 = u8::try_from(depth).expect("City depth fits u8");
-            let vault = generate_vault_with_trinket(
+            let vault = generate_vault_with_options(
                 run.dungeon_seed,
                 depth_u8,
                 run.challenges,
                 &random.trinket,
                 random.record_room_order,
+                random.skip_cosmetics,
             )?;
             world_items.extend(vault.world_items(depth_u8, imp_group, VAULT_FIRST_OPTION));
             generated_vault = Some(vault);
@@ -520,6 +559,7 @@ pub(crate) fn generate_city_floor_filtered(
             &painted.rooms,
             &mut placement_rules,
         );
+        placement.set_record_attempts(!random.skip_cosmetics);
         create_regular_items(
             random,
             &mut run.generator,
@@ -570,6 +610,29 @@ pub(crate) fn paint_city_floor_filtered(
     random: &mut RandomStack,
     filter: Option<&crate::floor_filters::CompiledFloorRequirement>,
 ) -> Result<Option<PaintedCityFloor>, CityPaintError> {
+    paint_city_floor_gated(
+        run,
+        limited_drops,
+        quests,
+        shop_run,
+        depth,
+        random,
+        filter,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_city_floor_gated(
+    run: &mut RunState,
+    limited_drops: &mut LimitedDrops,
+    quests: &mut QuestState,
+    shop_run: &mut ShopRunState,
+    depth: u32,
+    random: &mut RandomStack,
+    filter: Option<&crate::floor_filters::CompiledFloorRequirement>,
+    imp_check: Option<ImpRollCheck<'_>>,
+) -> Result<Option<PaintedCityFloor>, CityPaintError> {
     assert!((16..=19).contains(&depth), "City depths are 16..=19");
     let prepared = prepare_regular_floor(run, limited_drops, depth, random)
         .map_err(QuestError::from)
@@ -577,7 +640,7 @@ pub(crate) fn paint_city_floor_filtered(
     if filter.is_some_and(|filter| !filter.matches_feeling(prepared.feeling)) {
         return Ok(None);
     }
-    let (built, shop_room) = build_city_room_graph(
+    let Some((built, shop_room)) = build_city_room_graph(
         run,
         limited_drops,
         quests,
@@ -585,7 +648,11 @@ pub(crate) fn paint_city_floor_filtered(
         depth,
         prepared.feeling,
         random,
-    )?;
+        imp_check,
+    )?
+    else {
+        return Ok(None);
+    };
     if filter.is_some_and(|filter| {
         !filter.matches_rooms(crate::floor_filters::RoomSet::from_rooms(&built.rooms))
     }) {
@@ -600,7 +667,7 @@ pub(crate) fn paint_city_floor_filtered(
     let initial_queue =
         level_create_queue(&prepared.queued_generated_items, prepared.mandatory_drops);
     let initial_prizes = initial_queue.into_iter().map(regular_to_special).collect();
-    let generator = RefCell::new(run.generator.clone());
+    let generator = RefCell::new(&mut run.generator);
     let prizes = RefCell::new(PrizePool {
         items_to_spawn: initial_prizes,
         rat_skull_level: random.trinket.level(crate::catalog::ItemId::RatSkull),
@@ -635,6 +702,7 @@ pub(crate) fn paint_city_floor_filtered(
 
     let mut rooms = built.rooms;
     let mut level = Level::new(depth, prepared.feeling);
+    level.record_paint_events = !random.skip_cosmetics;
     level.journal = run.journal;
     level.plants_enabled = !run
         .challenges
@@ -658,7 +726,6 @@ pub(crate) fn paint_city_floor_filtered(
     let world_items = std::mem::take(&mut dispatch.world_items);
     drop(dispatch);
 
-    run.generator = generator.into_inner();
     let remaining_prizes = prizes.into_inner();
     quests.imp.finish_build_attempt(true);
     Ok(Some(PaintedCityFloor {
@@ -680,6 +747,7 @@ pub(crate) fn paint_city_floor_filtered(
     }))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_city_room_graph(
     run: &mut RunState,
     limited_drops: &mut LimitedDrops,
@@ -688,14 +756,21 @@ fn build_city_room_graph(
     depth: u32,
     feeling: crate::level_prelude::Feeling,
     random: &mut RandomStack,
-) -> Result<(BuiltRegularGraph, ForcedShopRoomState), CityPaintError> {
+    imp_check: Option<ImpRollCheck<'_>>,
+) -> Result<Option<(BuiltRegularGraph, ForcedShopRoomState)>, CityPaintError> {
     let mut builder = RegularLevelBuilder::for_regular_level(random);
     let initialized = init_regular_rooms(run, limited_drops, quests, depth, feeling, random)?;
+    if quests.imp.room_in_current_build()
+        && imp_check.is_some_and(|check| !check(&quests.imp.reward_options))
+    {
+        return Ok(None);
+    }
     let mut shop_room = ForcedShopRoomState::default();
     let mut attempts = 0_u32;
+    let mut rooms = Vec::with_capacity(initialized.rooms.len());
     loop {
         attempts = attempts.wrapping_add(1);
-        let mut rooms = initialized.rooms.clone();
+        rooms.clone_from(&initialized.rooms);
         for room in &mut rooms {
             room.neighbours.clear();
             room.connected.clear();
@@ -720,7 +795,7 @@ fn build_city_room_graph(
                 .iter()
                 .position(Room::is_exit)
                 .expect("regular graph retains exit");
-            return Ok((
+            return Ok(Some((
                 BuiltRegularGraph {
                     rooms,
                     entrance,
@@ -730,7 +805,7 @@ fn build_city_room_graph(
                     builder: builder.kind(),
                 },
                 shop_room,
-            ));
+            )));
         }
     }
 }
@@ -754,9 +829,9 @@ fn reject_unwired_rooms(graph: &BuiltRegularGraph) -> Result<(), CityPaintError>
     Ok(())
 }
 
-struct CityCompositeDispatcher<'a, 's> {
-    regular: CityRoomDispatcher<SharedSewerContent<'a>>,
-    generator: SharedGenerator<'a>,
+struct CityCompositeDispatcher<'a, 'g, 's> {
+    regular: CityRoomDispatcher<SharedSewerContent<'a, 'g>>,
+    generator: SharedGenerator<'a, 'g>,
     prizes: SharedPrizes<'a>,
     equipment_events: Vec<SpecialPaintEvent>,
     consumable_events: Vec<ConsumablePaintEvent>,
@@ -769,8 +844,12 @@ struct CityCompositeDispatcher<'a, 's> {
     world_items: Vec<WorldItem>,
 }
 
-impl RoomPaintDispatch for CityCompositeDispatcher<'_, '_> {
+impl RoomPaintDispatch for CityCompositeDispatcher<'_, '_, '_> {
     fn can_skip_ineligible_terrain(&self) -> bool {
+        true
+    }
+
+    fn has_room_constant_terrain_predicates(&self) -> bool {
         true
     }
 
@@ -956,12 +1035,12 @@ impl RoomPaintDispatch for CityCompositeDispatcher<'_, '_> {
     }
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-struct CitySpatialRules {
-    quest_state: QuestPaintState,
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct CitySpatialRules<'a> {
+    quest_state: &'a QuestPaintState,
 }
 
-impl RoomCharacterRules for CitySpatialRules {
+impl RoomCharacterRules for CitySpatialRules<'_> {
     fn can_place_character(
         &self,
         level: &Level,
@@ -974,7 +1053,7 @@ impl RoomCharacterRules for CitySpatialRules {
             return false;
         }
         if matches!(selected.kind, RoomKind::Quest(_)) {
-            return quest_can_place_character(level, rooms, room, point, &self.quest_state);
+            return quest_can_place_character(level, rooms, room, point, self.quest_state);
         }
         if !selected.inside(point) {
             return false;

@@ -120,6 +120,8 @@ impl LevelFlags {
     pub fn build_for_generation(map: &GridMap) -> Self {
         assert!(map.width >= 3 && map.height >= 3, "level map is too small");
         let length = map.len();
+        let width = usize::try_from(map.width).expect("positive map width");
+        let height = length / width;
         let mut flags = Self {
             passable: vec![false; length],
             los_blocking: vec![false; length],
@@ -133,31 +135,58 @@ impl LevelFlags {
             discoverable: Vec::new(),
         };
 
-        for (((&tile, passable), los_blocking), solid) in map
-            .cells
-            .iter()
-            .zip(&mut flags.passable)
-            .zip(&mut flags.los_blocking)
-            .zip(&mut flags.solid)
-        {
-            let terrain_flags = terrain::flags(tile);
-            *passable = terrain_flags & terrain::PASSABLE != 0;
-            *los_blocking = terrain_flags & terrain::LOS_BLOCKING != 0;
-            *solid = terrain_flags & terrain::SOLID != 0;
+        let use_bits = width <= 64;
+        let (mut stack_clear, mut heap_clear) = ([0_u64; 64], Vec::new());
+        let clear_rows: &mut [u64] = if !use_bits {
+            &mut []
+        } else if height <= 64 {
+            &mut stack_clear[..height]
+        } else {
+            heap_clear.resize(height, 0);
+            &mut heap_clear
+        };
+
+        for y in 0..height {
+            let base = y * width;
+            let row_tiles = &map.cells[base..base + width];
+            let row_passable = &mut flags.passable[base..base + width];
+            let row_los = &mut flags.los_blocking[base..base + width];
+            let row_solid = &mut flags.solid[base..base + width];
+            if y == 0 || y + 1 == height {
+                for &tile in row_tiles {
+                    let _ = terrain::flags(tile);
+                }
+                row_los.fill(true);
+                row_solid.fill(true);
+                continue;
+            }
+            let _ = (
+                terrain::flags(row_tiles[0]),
+                terrain::flags(row_tiles[width - 1]),
+            );
+            (row_los[0], row_solid[0]) = (true, true);
+            (row_los[width - 1], row_solid[width - 1]) = (true, true);
+            let mut clear = 0_u64;
+            for x in 1..width - 1 {
+                let tf = terrain::flags(row_tiles[x]);
+                row_passable[x] = tf & terrain::PASSABLE != 0;
+                row_los[x] = tf & terrain::LOS_BLOCKING != 0;
+                row_solid[x] = tf & terrain::SOLID != 0;
+                if use_bits {
+                    let is_clear = (tf & (terrain::SOLID | terrain::PASSABLE)) != terrain::SOLID;
+                    clear |= u64::from(is_clear) << x;
+                }
+            }
+            if let Some(slot) = clear_rows.get_mut(y) {
+                *slot = clear;
+            }
         }
 
-        let width = usize::try_from(map.width).expect("positive map width");
-        let last_row = length - width;
-        for x in 0..width {
-            force_solid_border(&mut flags, x);
-            force_solid_border(&mut flags, last_row + x);
+        if use_bits {
+            build_open_space_bits(&mut flags.open_space, clear_rows, width, height);
+        } else {
+            build_open_space_scalar(&mut flags, map.width, length);
         }
-        for row_start in (width..last_row).step_by(width) {
-            force_solid_border(&mut flags, row_start);
-            force_solid_border(&mut flags, row_start + width - 1);
-        }
-
-        build_open_space(&mut flags, map.width, length, width);
         flags
     }
 }
@@ -166,42 +195,29 @@ impl LevelFlags {
 /// open/passable (`!solid || passable`) and some `PathFinder.CIRCLE8`
 /// (diagonal, next cardinal, next diagonal) triple — visited in N/E/S/W
 /// order — is entirely open/passable. The early-exit walk over the four
-/// triples reduces to an OR of the four all-clear patterns, which the fast
-/// path evaluates with one bitmask row per map line.
-fn build_open_space(flags: &mut LevelFlags, width_i32: i32, length: usize, width: usize) {
-    let height = length / width;
-    if width <= 64 {
-        let row_mask = if width == 64 {
-            u64::MAX
-        } else {
-            (1_u64 << width) - 1
-        };
-        let mut clear_rows = vec![0_u64; height];
-        for ((solid, passable), clear) in flags
-            .solid
-            .chunks_exact(width)
-            .zip(flags.passable.chunks_exact(width))
-            .zip(&mut clear_rows)
-        {
-            let solid_bits = crate::bit_rows::pack(solid);
-            let passable_bits = crate::bit_rows::pack(passable);
-            *clear = (!solid_bits | passable_bits) & row_mask;
-        }
-        for y in 1..height.saturating_sub(1) {
-            let above = clear_rows[y - 1];
-            let row = clear_rows[y];
-            let below = clear_rows[y + 1];
-            let north = above & (above >> 1) & (row >> 1);
-            let east = (row >> 1) & (below >> 1) & below;
-            let south = below & (below << 1) & (row << 1);
-            let west = (row << 1) & (above << 1) & above;
-            let open = row & (north | east | south | west) & row_mask;
-            let base = y * width;
-            crate::bit_rows::unpack(open, &mut flags.open_space[base..base + width]);
-        }
-        return;
+/// triples reduces to an OR of the four all-clear patterns, evaluated here
+/// directly from the pre-built `clear_rows` bitmasks.
+fn build_open_space_bits(open_space: &mut [bool], clear_rows: &[u64], width: usize, height: usize) {
+    let row_mask = if width == 64 {
+        u64::MAX
+    } else {
+        (1_u64 << width) - 1
+    };
+    for y in 1..height.saturating_sub(1) {
+        let above = clear_rows[y - 1];
+        let row = clear_rows[y];
+        let below = clear_rows[y + 1];
+        let north = above & (above >> 1) & (row >> 1);
+        let east = (row >> 1) & (below >> 1) & below;
+        let south = below & (below << 1) & (row << 1);
+        let west = (row << 1) & (above << 1) & above;
+        let open = row & (north | east | south | west) & row_mask;
+        let base = y * width;
+        crate::bit_rows::unpack(open, &mut open_space[base..base + width]);
     }
+}
 
+fn build_open_space_scalar(flags: &mut LevelFlags, width_i32: i32, length: usize) {
     let circle8_triples = [
         (-width_i32, -width_i32 + 1, 1),
         (1, width_i32 + 1, width_i32),
@@ -231,15 +247,6 @@ fn build_open_space(flags: &mut LevelFlags, width_i32: i32, length: usize, width
 
 fn open_or_passable(flags: &LevelFlags, cell: usize) -> bool {
     !flags.solid[cell] || flags.passable[cell]
-}
-
-// `avoid` is deliberately absent: `build_for_generation` leaves it empty, and
-// `build` recomputes it from terrain and reapplies its own border pass after
-// this one, so writing it here was always overwritten.
-fn force_solid_border(flags: &mut LevelFlags, cell: usize) {
-    flags.passable[cell] = false;
-    flags.los_blocking[cell] = true;
-    flags.solid[cell] = true;
 }
 
 fn offset_index(cell: i32, offset: i32) -> usize {

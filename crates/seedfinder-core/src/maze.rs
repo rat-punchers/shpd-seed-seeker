@@ -7,6 +7,7 @@
 //! draws, and the per-step continuation draw — happens in exactly the
 //! canonical order; only the draw-free wall probes changed representation.
 
+use crate::maze_tail::{skip_active_maze_fails, skip_saturated_maze_tail};
 use crate::rng::{FastBound, JavaRandom, RandomStack};
 
 /// Tallest maze the bit-column representation can hold. Generated rooms are
@@ -25,16 +26,50 @@ pub(crate) fn grow_maze(cols: &mut [u64], width: i32, height: i32, random: &mut 
     let generator = random.current_generator();
     let x_bound = FastBound::new(width);
     let y_bound = FastBound::new(height);
-    let mut directions = vec![[0_u64; 4]; cols.len()];
-    build_directions(cols, height, &mut directions);
+    let mut stack_dirs = [[0_u64; 4]; 65];
+    let mut heap_dirs = Vec::new();
+    let directions: &mut [[u64; 4]] = if cols.len() <= 65 {
+        &mut stack_dirs[..cols.len()]
+    } else {
+        heap_dirs.resize(cols.len(), [0_u64; 4]);
+        &mut heap_dirs
+    };
+    let mut stack_valid = [0_u64; 65];
+    let mut heap_valid = Vec::new();
+    let valid_cols: &mut [u64] = if cols.len() <= 65 {
+        &mut stack_valid[..cols.len()]
+    } else {
+        heap_valid.resize(cols.len(), 0);
+        &mut heap_valid
+    };
+    build_directions(cols, height, directions, valid_cols);
     let mut fails = 0_i32;
+    if !valid_cols.iter().any(|&v| v != 0) {
+        skip_saturated_maze_tail(cols, &x_bound, &y_bound, 2_500, generator);
+        return;
+    }
     while fails < 2_500 {
-        let (mut x, mut y) = loop {
-            let x = generator.next_i32_fast_bound(&x_bound);
-            let y = generator.next_i32_fast_bound(&y_bound);
-            let column = cols[usize::try_from(x).expect("maze pick is in bounds")];
-            if (column >> y) & 1 != 0 {
-                break (x, y);
+        let (mut x, mut y) = if fails >= 8 {
+            let Some((vx, vy, rem)) = skip_active_maze_fails(
+                cols,
+                valid_cols,
+                &x_bound,
+                &y_bound,
+                2_500 - fails,
+                generator,
+            ) else {
+                return;
+            };
+            fails = 2_500 - rem;
+            (vx, vy)
+        } else {
+            loop {
+                let x = generator.next_i32_fast_bound(&x_bound);
+                let y = generator.next_i32_fast_bound(&y_bound);
+                let column = cols[usize::try_from(x).expect("maze pick is in bounds")];
+                if (column >> y) & 1 != 0 {
+                    break (x, y);
+                }
             }
         };
         let Some((dx, dy)) = cached_direction(
@@ -47,10 +82,15 @@ pub(crate) fn grow_maze(cols: &mut [u64], width: i32, height: i32, random: &mut 
         };
         fails = 0;
         let mut moves = 0_i32;
+        let mut min_x = usize::MAX;
+        let mut max_x = 0_usize;
         loop {
             x += dx;
             y += dy;
-            cols[usize::try_from(x).expect("maze carve is in bounds")] |= 1 << y;
+            let ux = usize::try_from(x).expect("maze carve is in bounds");
+            min_x = min_x.min(ux);
+            max_x = max_x.max(ux);
+            cols[ux] |= 1 << y;
             moves += 1;
             if generator.next_i32_bound(moves) != 0
                 || !valid_move(cols, width, height, x, y, dx, dy)
@@ -58,25 +98,56 @@ pub(crate) fn grow_maze(cols: &mut [u64], width: i32, height: i32, random: &mut 
                 break;
             }
         }
-        // Only a successful growth changes the wall map. Failed rounds reuse
-        // the same direction masks while consuming every canonical RNG draw.
-        build_directions(cols, height, &mut directions);
+        // Only columns within +/-2 of carved x can have changed direction masks.
+        let update_start = min_x.saturating_sub(2);
+        let update_end = (max_x + 2).min(cols.len() - 1);
+        update_directions_range(
+            cols,
+            height,
+            directions,
+            valid_cols,
+            update_start,
+            update_end,
+        );
+        if !valid_cols.iter().any(|&v| v != 0) {
+            skip_saturated_maze_tail(cols, &x_bound, &y_bound, 2_500, generator);
+            return;
+        }
     }
 }
 
 /// Valid starting cells for N/E/S/W moves, one bit per row. Each mask tests
 /// both forward cells and their four side neighbours at once. Border starts
 /// are allowed; only the two destination cells must be strictly interior.
-fn build_directions(cols: &[u64], height: i32, directions: &mut [[u64; 4]]) {
+fn build_directions(
+    cols: &[u64],
+    height: i32,
+    directions: &mut [[u64; 4]],
+    valid_cols: &mut [u64],
+) {
+    if !cols.is_empty() {
+        update_directions_range(cols, height, directions, valid_cols, 0, cols.len() - 1);
+    }
+}
+
+fn update_directions_range(
+    cols: &[u64],
+    height: i32,
+    directions: &mut [[u64; 4]],
+    valid_cols: &mut [u64],
+    start_x: usize,
+    end_x: usize,
+) {
     let interior = ((1_u64 << (height - 1)) - 1) & !1;
-    for (x, masks) in directions.iter_mut().enumerate() {
-        *masks = [0; 4];
-        if x > 0 && x + 1 < cols.len() {
+    let len = cols.len();
+    for x in start_x..=end_x {
+        let mut masks = [0_u64; 4];
+        if x > 0 && x + 1 < len {
             let clear = !(cols[x - 1] | cols[x] | cols[x + 1]) & interior;
             masks[0] = (clear << 1) & (clear << 2);
             masks[2] = (clear >> 1) & (clear >> 2);
         }
-        if x + 3 < cols.len() {
+        if x + 3 < len {
             let clear = !(cols[x + 1] | cols[x + 2]);
             masks[1] = clear & (clear << 1) & (clear >> 1) & interior;
         }
@@ -84,6 +155,8 @@ fn build_directions(cols: &[u64], height: i32, directions: &mut [[u64; 4]]) {
             let clear = !(cols[x - 1] | cols[x - 2]);
             masks[3] = clear & (clear << 1) & (clear >> 1) & interior;
         }
+        directions[x] = masks;
+        valid_cols[x] = cols[x] & (masks[0] | masks[1] | masks[2] | masks[3]);
     }
 }
 
@@ -191,31 +264,28 @@ fn valid_move_horizontal(
     ok
 }
 
-/// Bit columns for a `width` x `height` maze with all four borders walled,
-/// ready for the caller to clear doorways. Requires `1 <= height <= 64`.
-pub(crate) fn walled_border_cols(width: i32, height: i32) -> Vec<u64> {
+/// Fills caller-provided bit columns with all four borders walled, ready for
+/// the caller to clear doorways. Requires `1 <= height <= 64` and `cols.len() == width`.
+pub(crate) fn walled_border_cols_into(cols: &mut [u64], width: i32, height: i32) {
     let width = usize::try_from(width).expect("positive maze width");
+    debug_assert_eq!(cols.len(), width);
     let full = if height >= 64 {
         u64::MAX
     } else {
         (1_u64 << height) - 1
     };
     let edges = 1 | (1_u64 << (height - 1));
-    let mut cols = vec![edges; width];
+    cols.fill(edges);
     cols[0] = full;
     cols[width - 1] = full;
-    cols
 }
 
-/// Expands bit columns into the column-major `Vec<bool>` layout the maze
-/// painters consume (`cell = x * height + y`).
-pub(crate) fn cols_to_column_major(cols: &[u64], height: i32) -> Vec<bool> {
-    let height = usize::try_from(height).expect("positive maze height");
-    let mut maze = vec![false; cols.len() * height];
-    for (column, cells) in cols.iter().zip(maze.chunks_exact_mut(height)) {
-        crate::bit_rows::unpack(*column, cells);
-    }
-    maze
+/// Bit columns for a `width` x `height` maze with all four borders walled.
+#[cfg(test)]
+pub(crate) fn walled_border_cols(width: i32, height: i32) -> Vec<u64> {
+    let mut cols = vec![0_u64; usize::try_from(width).expect("positive maze width")];
+    walled_border_cols_into(&mut cols, width, height);
+    cols
 }
 
 #[cfg(test)]
@@ -267,7 +337,8 @@ mod tests {
                         .map(|_| u64::from_ne_bytes(rng.next_i64().to_ne_bytes()))
                         .collect::<Vec<_>>();
                     let mut masks = vec![[0; 4]; cols.len()];
-                    build_directions(&cols, height, &mut masks);
+                    let mut valid_cols = vec![0_u64; cols.len()];
+                    build_directions(&cols, height, &mut masks, &mut valid_cols);
                     for x in 0..width {
                         for y in 0..height {
                             for (index, (dx, dy)) in
@@ -288,7 +359,16 @@ mod tests {
 
     #[test]
     fn cached_growth_preserves_maze_and_rng_stream() {
-        for (width, height) in [(3, 3), (4, 4), (5, 7), (8, 11), (17, 19), (65, 64)] {
+        for (width, height) in [
+            (3, 3),
+            (4, 4),
+            (5, 7),
+            (8, 8),
+            (8, 11),
+            (16, 16),
+            (17, 19),
+            (65, 64),
+        ] {
             for seed in 0..24 {
                 let mut actual = walled_border_cols(width, height);
                 actual[0] &= !(1 << (height / 2));
@@ -304,6 +384,110 @@ mod tests {
                     reference_rng.long(),
                     "RNG after {width}x{height}, seed {seed}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn saturated_tail_matches_scalar_including_rejections() {
+        const INVERSE: u64 = 0xDFE0_5BCB_1365;
+        const ADDEND: u64 = 0xB;
+        const MASK: u64 = (1_u64 << 48) - 1;
+        let step_back = |mut s: u64, steps: usize| {
+            for _ in 0..steps {
+                s = s.wrapping_sub(ADDEND).wrapping_mul(INVERSE) & MASK;
+            }
+            s
+        };
+        let run_scalar = |cols: &[u64],
+                          x_bound: &FastBound,
+                          y_bound: &FastBound,
+                          rounds: i32,
+                          rng: &mut JavaRandom| {
+            for _ in 0..rounds {
+                loop {
+                    let x = rng.next_i32_fast_bound(x_bound);
+                    let y = rng.next_i32_fast_bound(y_bound);
+                    if (cols[usize::try_from(x).unwrap()] >> y) & 1 != 0 {
+                        break;
+                    }
+                }
+                rng.skip_maze_direction_draws();
+            }
+        };
+
+        for (width, height) in [(5, 7), (8, 8), (9, 11), (16, 15)] {
+            let cols = walled_border_cols(width, height);
+            let x_bound = FastBound::new(width);
+            let y_bound = FastBound::new(height);
+            // Force rejection on draw 1 (x), draw 2 (y), and draw 4 (nextInt(3)).
+            for back_steps in [1_usize, 2, 4, 6, 9] {
+                let reject_state = ((0x7FFF_FFFF_u64) << 17) | 0x1234;
+                let init_state = step_back(reject_state, back_steps);
+                let mut actual = JavaRandom::new(0);
+                actual.set_state(init_state);
+                let mut expected = actual.clone();
+                super::skip_saturated_maze_tail(&cols, &x_bound, &y_bound, 40, &mut actual);
+                run_scalar(&cols, &x_bound, &y_bound, 40, &mut expected);
+                assert_eq!(
+                    actual, expected,
+                    "{width}x{height} back={back_steps} rejection parity"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn active_maze_fail_skip_matches_scalar_including_rejections() {
+        const INVERSE: u64 = 0xDFE0_5BCB_1365;
+        const ADDEND: u64 = 0xB;
+        const MASK: u64 = (1_u64 << 48) - 1;
+        let run_scalar = |cols: &[u64],
+                          valid_cols: &[u64],
+                          xb: &FastBound,
+                          yb: &FastBound,
+                          mut rem: i32,
+                          rng: &mut JavaRandom| {
+            while rem > 0 {
+                let (x, y) = loop {
+                    let x = rng.next_i32_fast_bound(xb);
+                    let y = rng.next_i32_fast_bound(yb);
+                    if (cols[usize::try_from(x).unwrap()] >> y) & 1 != 0 {
+                        break (x, y);
+                    }
+                };
+                if (valid_cols[usize::try_from(x).unwrap()] >> y) & 1 != 0 {
+                    return Some((x, y, rem));
+                }
+                rng.skip_maze_direction_draws();
+                rem -= 1;
+            }
+            None
+        };
+        let mut seed_rng = JavaRandom::new(0xA11_7A11);
+        for (w, h) in [(8, 8), (8, 13), (15, 16), (14, 17)] {
+            let cols = walled_border_cols(w, h);
+            let mut valid = vec![0_u64; usize::try_from(w).unwrap()];
+            valid[0] = 1_u64 << (h / 2);
+            let (xb, yb) = (FastBound::new(w), FastBound::new(h));
+            for rem in [1, 3, 25, 400, 2_500] {
+                let mut fast = JavaRandom::new(seed_rng.next_i64());
+                let mut exact = fast.clone();
+                let got = super::skip_active_maze_fails(&cols, &valid, &xb, &yb, rem, &mut fast);
+                let exp = run_scalar(&cols, &valid, &xb, &yb, rem, &mut exact);
+                assert_eq!((got, fast), (exp, exact), "{w}x{h} rem={rem}");
+            }
+            let reject_state = ((0x7FFF_FFFF_u64) << 17) | 0x4321;
+            for back in [1_usize, 4, 9] {
+                let mut s = reject_state;
+                for _ in 0..back {
+                    s = s.wrapping_sub(ADDEND).wrapping_mul(INVERSE) & MASK;
+                }
+                let mut fast = JavaRandom::from_raw_state(s);
+                let mut exact = fast.clone();
+                let got = super::skip_active_maze_fails(&cols, &valid, &xb, &yb, 60, &mut fast);
+                let exp = run_scalar(&cols, &valid, &xb, &yb, 60, &mut exact);
+                assert_eq!((got, fast), (exp, exact), "{w}x{h} reject back={back}");
             }
         }
     }

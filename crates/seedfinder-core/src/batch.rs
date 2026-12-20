@@ -69,17 +69,13 @@ mod aarch64 {
         let multiplier = unsafe { vdupq_n_u64(MULTIPLIER) };
         let addend = unsafe { vdupq_n_u64(ADDEND) };
         let mut state = unsafe { vandq_u64(veorq_u64(scrambled, multiplier), mask) };
-        let pairs = depth
-            .saturating_add(30_u32.saturating_mul(branch))
-            .saturating_add(1);
-        let mut high_state = state;
-        let mut low_state = state;
-        for _ in 0..pairs {
-            state = unsafe { lcg_step(state, multiplier, addend, mask) };
-            high_state = state;
-            state = unsafe { lcg_step(state, multiplier, addend, mask) };
-            low_state = state;
+        let skip_pairs = u64::from(depth).saturating_add(30_u64.saturating_mul(u64::from(branch)));
+        if skip_pairs > 0 {
+            let (jump_m, jump_a) = crate::rng::lcg_jump_params(skip_pairs.wrapping_mul(2));
+            state = unsafe { lcg_step(state, vdupq_n_u64(jump_m), vdupq_n_u64(jump_a), mask) };
         }
+        let high_state = unsafe { lcg_step(state, multiplier, addend, mask) };
+        let low_state = unsafe { lcg_step(high_state, multiplier, addend, mask) };
 
         let mut high = [0_u64; 2];
         let mut low = [0_u64; 2];

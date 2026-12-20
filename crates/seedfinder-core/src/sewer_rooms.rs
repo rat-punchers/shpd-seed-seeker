@@ -17,13 +17,13 @@ use crate::generator::{
     self, GeneratedItem, SeedKind, random_armor, random_category, random_gold, random_missile,
     random_using_defaults, random_weapon,
 };
-use crate::geometry::{PathFinder, Point, Rect, painter as draw, terrain};
+use crate::geometry::{Point, Rect, painter as draw, terrain};
 use crate::java_math::{div_i32, f32_to_i32, f64_to_i32, round_f64};
 use crate::level::{
     HeapKind, Level, PaintItem, PaintMob, PlacedTrap, TransitionKind, TrapKind, TrapSpec,
 };
 use crate::painter::{
-    RoomPaintDispatch, fill_room, fill_room_margin, generate_patch, set_shared_door_type,
+    RoomPaintDispatch, fill_room, fill_room_margin, set_shared_door_type, setup_room_patch_bits,
     standard_can_merge,
 };
 use crate::rng::{FastBound, RandomStack};
@@ -125,7 +125,7 @@ impl SewerRoomContent for GeneratorRoomContent<'_> {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct RoomPaintState {
-    patch: Option<Vec<bool>>,
+    patch_start: Option<usize>,
     bridge_space: Option<Rect>,
     bridge: Option<Rect>,
     ring_connection_space: Option<Rect>,
@@ -138,6 +138,7 @@ pub struct SewerRoomDispatcher<C> {
     /// Canonical no-trinket profile uses zero.
     pub revealed_trap_chance: f32,
     states: Vec<RoomPaintState>,
+    patch_rows: Vec<u64>,
 }
 
 impl<C> SewerRoomDispatcher<C> {
@@ -147,6 +148,7 @@ impl<C> SewerRoomDispatcher<C> {
             content,
             revealed_trap_chance: 0.0,
             states: Vec::new(),
+            patch_rows: Vec::new(),
         }
     }
 
@@ -553,8 +555,13 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
     }
 
     fn patch_at(&self, rooms: &[Room], room: RoomId, point: Point) -> bool {
-        let patch = self.state(room).patch.as_ref().expect("room patch exists");
-        patch[patch_coordinate(&rooms[room], point.x, point.y)]
+        let start = self.state(room).patch_start.expect("room patch exists");
+        let bounds = rooms[room].bounds;
+        let dx = usize::try_from(point.x.wrapping_sub(bounds.left).wrapping_sub(1))
+            .expect("patch x is non-negative");
+        let dy = usize::try_from(point.y.wrapping_sub(bounds.top).wrapping_sub(1))
+            .expect("patch y is non-negative");
+        (self.patch_rows[start + dy] >> dx) & 1 != 0
     }
 
     fn setup_patch(
@@ -562,67 +569,24 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
         level: &mut Level,
         rooms: &mut [Room],
         room: RoomId,
-        mut fill: f32,
+        fill: f32,
         clustering: i32,
         ensure_path: bool,
         clean_edges: bool,
         rng: &mut RandomStack,
     ) {
-        let room_width = rooms[room].width();
-        let room_height = rooms[room].height();
-        let patch_width = room_width - 2;
-        let patch_height = room_height - 2;
-        let mut attempts = 0_i32;
-        let mut patch;
-        if ensure_path {
-            loop {
-                patch = generate_patch(patch_width, patch_height, fill, clustering, true, rng);
-                // Java evaluates this even though every connected room below
-                // overwrites `startPoint`; `center()` may consume two draws.
-                let center = rooms[room].center(rng);
-                let mut start_point = level.point_to_cell(center);
-                let doors = room_doors(rooms, room);
-                for (_, door) in doors {
-                    if door.x == rooms[room].bounds.left {
-                        start_point = patch_coordinate(&rooms[room], door.x + 1, door.y);
-                        patch[patch_coordinate(&rooms[room], door.x + 1, door.y)] = false;
-                        patch[patch_coordinate(&rooms[room], door.x + 2, door.y)] = false;
-                    } else if door.x == rooms[room].bounds.right {
-                        start_point = patch_coordinate(&rooms[room], door.x - 1, door.y);
-                        patch[patch_coordinate(&rooms[room], door.x - 1, door.y)] = false;
-                        patch[patch_coordinate(&rooms[room], door.x - 2, door.y)] = false;
-                    } else if door.y == rooms[room].bounds.top {
-                        start_point = patch_coordinate(&rooms[room], door.x, door.y + 1);
-                        patch[patch_coordinate(&rooms[room], door.x, door.y + 1)] = false;
-                        patch[patch_coordinate(&rooms[room], door.x, door.y + 2)] = false;
-                    } else {
-                        start_point = patch_coordinate(&rooms[room], door.x, door.y - 1);
-                        patch[patch_coordinate(&rooms[room], door.x, door.y - 1)] = false;
-                        patch[patch_coordinate(&rooms[room], door.x, door.y - 2)] = false;
-                    }
-                }
-                let valid = PathFinder::all_open_cells_connected(
-                    patch_width,
-                    patch_height,
-                    start_point,
-                    |cell| !patch[cell],
-                );
-                attempts = attempts.wrapping_add(1);
-                if attempts > 100 {
-                    fill -= 0.01_f32;
-                    attempts = 0;
-                }
-                if valid {
-                    break;
-                }
-            }
-        } else {
-            patch = generate_patch(patch_width, patch_height, fill, clustering, true, rng);
-        }
-        if clean_edges {
-            clean_diagonal_edges(&mut patch, patch_width);
-        }
-        self.ensure_state(room).patch = Some(patch);
+        let start = setup_room_patch_bits(
+            level,
+            rooms,
+            room,
+            fill,
+            clustering,
+            ensure_path,
+            clean_edges,
+            rng,
+            &mut self.patch_rows,
+        );
+        self.ensure_state(room).patch_start = Some(start);
     }
 
     fn fill_patch(&self, level: &mut Level, rooms: &[Room], room: RoomId, tile: i32) {
@@ -2042,18 +2006,6 @@ fn generate_connection_maze(rooms: &[Room], room: RoomId, random: &mut RandomSta
     let selected = &rooms[room];
     let width = selected.width();
     let height = selected.height();
-    if (crate::maze::MIN_BIT_MAZE_SIDE..=crate::maze::MAX_BIT_MAZE_HEIGHT).contains(&height)
-        && width >= crate::maze::MIN_BIT_MAZE_SIDE
-    {
-        let mut cols = crate::maze::walled_border_cols(width, height);
-        for (_, door) in room_doors(rooms, room) {
-            let x = usize::try_from(door.x - selected.bounds.left).expect("door is in the room");
-            let y = door.y - selected.bounds.top;
-            cols[x] &= !(1_u64 << y);
-        }
-        crate::maze::grow_maze(&mut cols, width, height, random);
-        return crate::maze::cols_to_column_major(&cols, height);
-    }
 
     let mut maze = vec![false; usize::try_from(width * height).expect("positive maze size")];
     for x in 0..width {
@@ -2118,16 +2070,55 @@ fn paint_maze_connection(
     fill_room_margin(level, &rooms[room], 1, terrain::EMPTY);
     let width = rooms[room].width();
     let height = rooms[room].height();
+    let bounds = rooms[room].bounds;
+    let small = width >= 5 && height >= 5 && (width <= 7 || height <= 7);
+
+    if (crate::maze::MIN_BIT_MAZE_SIDE..=crate::maze::MAX_BIT_MAZE_HEIGHT).contains(&height)
+        && (crate::maze::MIN_BIT_MAZE_SIDE..=65).contains(&width)
+    {
+        let w = usize::try_from(width).expect("positive maze width");
+        let mut cols = [0_u64; 65];
+        let mid_x = w / 2;
+        let mid_y = height / 2;
+        loop {
+            crate::maze::walled_border_cols_into(&mut cols[..w], width, height);
+            for connection in &rooms[room].connected {
+                let door = connection
+                    .door
+                    .expect("room door is placed before paint")
+                    .point;
+                let x = usize::try_from(door.x - bounds.left).expect("door is in the room");
+                let y = door.y - bounds.top;
+                cols[x] &= !(1_u64 << y);
+            }
+            crate::maze::grow_maze(&mut cols[..w], width, height, random);
+            if !small || ((cols[mid_x] >> mid_y) & 1 != 0) {
+                break;
+            }
+        }
+        fill_room_margin(level, &rooms[room], 1, terrain::EMPTY);
+        for (x, &col) in cols[..w].iter().enumerate() {
+            let world_x = bounds.left + i32::try_from(x).expect("maze x fits i32");
+            let mut bits = col;
+            while bits != 0 {
+                #[allow(clippy::cast_possible_wrap)]
+                let y = bits.trailing_zeros() as i32;
+                bits &= bits - 1;
+                level.map.set(world_x, bounds.top + y, terrain::WALL);
+            }
+        }
+        set_all_doors(rooms, room, DoorType::Hidden);
+        return;
+    }
+
     let maze = loop {
         let candidate = generate_connection_maze(rooms, room, random);
-        let small = width >= 5 && height >= 5 && (width <= 7 || height <= 7);
         if !small || candidate[connection_maze_index(height, width / 2, height / 2)] {
             break candidate;
         }
     };
 
     fill_room_margin(level, &rooms[room], 1, terrain::EMPTY);
-    let bounds = rooms[room].bounds;
     for x in 0..width {
         for y in 0..height {
             if maze[connection_maze_index(height, x, y)] {
@@ -2246,40 +2237,6 @@ fn random_room_point(room: &Room, margin: i32, rng: &mut RandomStack) -> Point {
         rng.int_range(room.bounds.left + margin, room.bounds.right - margin),
         rng.int_range(room.bounds.top + margin, room.bounds.bottom - margin),
     )
-}
-
-fn patch_coordinate(room: &Room, x: i32, y: i32) -> usize {
-    usize::try_from(
-        x.wrapping_sub(room.bounds.left)
-            .wrapping_sub(1)
-            .wrapping_add(
-                y.wrapping_sub(room.bounds.top)
-                    .wrapping_sub(1)
-                    .wrapping_mul(room.width().wrapping_sub(2)),
-            ),
-    )
-    .expect("patch coordinate is negative")
-}
-
-fn clean_diagonal_edges(patch: &mut [bool], width: i32) {
-    let width = usize::try_from(width).expect("patch width is negative");
-    for index in 0..patch.len() - width {
-        if !patch[index] {
-            continue;
-        }
-        if index % width != 0
-            && patch[index - 1 + width]
-            && !(patch[index - 1] || patch[index + width])
-        {
-            patch[index - 1 + width] = false;
-        }
-        if (index + 1) % width != 0
-            && patch[index + 1 + width]
-            && !(patch[index + 1] || patch[index + width])
-        {
-            patch[index + 1 + width] = false;
-        }
-    }
 }
 
 #[cfg(test)]

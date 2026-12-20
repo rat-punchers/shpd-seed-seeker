@@ -300,6 +300,7 @@ fn generate_halls_world_with_roots(
     let mut quests = QuestState::new();
     let mut shop_run = ShopRunState::default();
     let mut random = RandomStack::with_base_seed(0);
+    random.skip_cosmetics = true;
     let mut items = Vec::new();
     let mut feelings = Vec::new();
     let mut floor_rooms = Vec::new();
@@ -505,7 +506,7 @@ pub(crate) fn generate_halls_floor_filtered(
         .exit()
         .expect("painted regular floor has an exit");
     let spatial_rules = HallsSpatialRules {
-        quest_state: painted.quest_paint_state.clone(),
+        quest_state: &painted.quest_paint_state,
     };
     let mobs = create_halls_mobs(
         &mut painted.level,
@@ -519,7 +520,11 @@ pub(crate) fn generate_halls_floor_filtered(
         random,
     );
 
-    let mut world_items = painted.world_items.clone();
+    let mut world_items = if random.skip_cosmetics {
+        std::mem::take(&mut painted.world_items)
+    } else {
+        painted.world_items.clone()
+    };
     append_painted_room_items(&painted.level, depth, &mut world_items);
     let queue = painted
         .remaining_prizes
@@ -536,6 +541,7 @@ pub(crate) fn generate_halls_floor_filtered(
             &painted.rooms,
             &mut placement_rules,
         );
+        placement.set_record_attempts(!random.skip_cosmetics);
         create_regular_items(
             random,
             &mut run.generator,
@@ -611,7 +617,7 @@ pub(crate) fn paint_halls_floor_filtered(
     let trap_count = draw_regular_trap_count(depth, random);
     let initial_queue = halls_level_create_queue(&prepared);
     let initial_prizes = initial_queue.into_iter().map(regular_to_special).collect();
-    let generator = RefCell::new(run.generator.clone());
+    let generator = RefCell::new(&mut run.generator);
     let prizes = RefCell::new(PrizePool {
         items_to_spawn: initial_prizes,
         rat_skull_level: random.trinket.level(crate::catalog::ItemId::RatSkull),
@@ -646,6 +652,7 @@ pub(crate) fn paint_halls_floor_filtered(
 
     let mut rooms = built.rooms;
     let mut level = Level::new(depth, prepared.feeling);
+    level.record_paint_events = !random.skip_cosmetics;
     level.journal = run.journal;
     level.plants_enabled = !run
         .challenges
@@ -666,7 +673,6 @@ pub(crate) fn paint_halls_floor_filtered(
     let world_items = std::mem::take(&mut dispatch.world_items);
     drop(dispatch);
 
-    run.generator = generator.into_inner();
     let remaining_prizes = prizes.into_inner();
     Ok(Some(PaintedHallsFloor {
         prepared,
@@ -715,9 +721,10 @@ fn build_halls_room_graph(
     let initialized = init_regular_rooms(run, limited_drops, quests, depth, feeling, random)?;
     let mut shop_room = ForcedShopRoomState::default();
     let mut attempts = 0_u32;
+    let mut rooms = Vec::with_capacity(initialized.rooms.len());
     loop {
         attempts = attempts.wrapping_add(1);
-        let mut rooms = initialized.rooms.clone();
+        rooms.clone_from(&initialized.rooms);
         for room in &mut rooms {
             room.neighbours.clear();
             room.connected.clear();
@@ -777,9 +784,9 @@ fn reject_unwired_rooms(graph: &BuiltRegularGraph) -> Result<(), HallsPaintError
     Ok(())
 }
 
-struct HallsCompositeDispatcher<'a, 's> {
-    regular: HallsRoomDispatcher<SharedSewerContent<'a>>,
-    generator: SharedGenerator<'a>,
+struct HallsCompositeDispatcher<'a, 'g, 's> {
+    regular: HallsRoomDispatcher<SharedSewerContent<'a, 'g>>,
+    generator: SharedGenerator<'a, 'g>,
     prizes: SharedPrizes<'a>,
     equipment_events: Vec<SpecialPaintEvent>,
     consumable_events: Vec<ConsumablePaintEvent>,
@@ -792,8 +799,12 @@ struct HallsCompositeDispatcher<'a, 's> {
     world_items: Vec<WorldItem>,
 }
 
-impl RoomPaintDispatch for HallsCompositeDispatcher<'_, '_> {
+impl RoomPaintDispatch for HallsCompositeDispatcher<'_, '_, '_> {
     fn can_skip_ineligible_terrain(&self) -> bool {
+        true
+    }
+
+    fn has_room_constant_terrain_predicates(&self) -> bool {
         true
     }
 
@@ -987,12 +998,12 @@ impl RoomPaintDispatch for HallsCompositeDispatcher<'_, '_> {
     }
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-struct HallsSpatialRules {
-    quest_state: QuestPaintState,
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct HallsSpatialRules<'a> {
+    quest_state: &'a QuestPaintState,
 }
 
-impl RoomCharacterRules for HallsSpatialRules {
+impl RoomCharacterRules for HallsSpatialRules<'_> {
     fn can_place_character(
         &self,
         level: &Level,
@@ -1008,7 +1019,7 @@ impl RoomCharacterRules for HallsSpatialRules {
             selected.kind,
             RoomKind::Quest(_) | RoomKind::Special(SpecialRoomKind::DemonSpawner)
         ) {
-            return quest_can_place_character(level, rooms, room, point, &self.quest_state);
+            return quest_can_place_character(level, rooms, room, point, self.quest_state);
         }
         if !selected.inside(point) {
             return false;

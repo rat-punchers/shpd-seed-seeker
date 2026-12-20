@@ -1116,6 +1116,47 @@ pub(crate) fn deck_sequence(
         .collect()
 }
 
+/// Like [`deck_sequence`], but takes a single category's state directly to avoid
+/// cloning the full [`GeneratorState`] during search preflights.
+pub(crate) fn deck_sequence_from_category(
+    initial: &crate::run::GeneratorCategoryState,
+    count: usize,
+) -> Vec<Option<ItemId>> {
+    let mut category_state = *initial;
+    let mut random = RandomStack::with_base_seed(0);
+    let reset_on_empty = category_state.category != GeneratorCategory::Artifact;
+    (0..count)
+        .map(|_| {
+            let index =
+                draw_seeded_index_from_category(&mut random, &mut category_state, reset_on_empty)?;
+            match category_state.category {
+                GeneratorCategory::Artifact => {
+                    ARTIFACT_ITEMS.get(index).and_then(|kind| kind.item_id())
+                }
+                GeneratorCategory::Wand => wand_identity(index).ok(),
+                GeneratorCategory::Ring => ring_identity(index).ok().map(RingKind::item_id),
+                GeneratorCategory::MissileTier1
+                | GeneratorCategory::MissileTier2
+                | GeneratorCategory::MissileTier3
+                | GeneratorCategory::MissileTier4
+                | GeneratorCategory::MissileTier5 => {
+                    missile_identity(category_state.category, index)
+                        .ok()
+                        .and_then(MissileKind::item_id)
+                }
+                GeneratorCategory::WeaponTier1
+                | GeneratorCategory::WeaponTier2
+                | GeneratorCategory::WeaponTier3
+                | GeneratorCategory::WeaponTier4
+                | GeneratorCategory::WeaponTier5 => {
+                    weapon_identity(category_state.category, index).ok()
+                }
+                _ => None,
+            }
+        })
+        .collect()
+}
+
 fn random_weapon_from_tier(
     random: &mut RandomStack,
     generator: &mut GeneratorState,
@@ -1177,10 +1218,10 @@ fn select_seeded_identity_index(
     let dropped = category_state.dropped;
 
     random.push(seed);
-    let mut skipped = 0_i32;
-    while skipped < dropped {
-        random.long();
-        skipped += 1;
+    if dropped > 0 {
+        random
+            .current_generator()
+            .advance(u64::try_from(dropped).unwrap_or(0).wrapping_mul(2));
     }
 
     let selected = {
@@ -1215,10 +1256,10 @@ pub(crate) fn select_artifact_identity_index(
     let dropped = category_state.dropped;
 
     random.push(seed);
-    let mut skipped = 0_i32;
-    while skipped < dropped {
-        random.long();
-        skipped += 1;
+    if dropped > 0 {
+        random
+            .current_generator()
+            .advance(u64::try_from(dropped).unwrap_or(0).wrapping_mul(2));
     }
     let selected = random.chances(generator.category(category).probabilities.as_slice());
     random.pop();
@@ -1229,6 +1270,34 @@ pub(crate) fn select_artifact_identity_index(
         category_state.probabilities.as_mut_slice()[index] -= 1.0;
     }
     Ok(selected)
+}
+
+/// Draws the next identity index from an isolated copy of a single category's
+/// deck state without cloning the entire [`GeneratorState`].
+pub(crate) fn draw_seeded_index_from_category(
+    random: &mut RandomStack,
+    category_state: &mut crate::run::GeneratorCategoryState,
+    reset_on_empty: bool,
+) -> Option<usize> {
+    let seed = category_state.seed?;
+    let dropped = category_state.dropped;
+    random.push(seed);
+    if dropped > 0 {
+        random
+            .current_generator()
+            .advance(u64::try_from(dropped).unwrap_or(0).wrapping_mul(2));
+    }
+    let mut selected = random.chances(category_state.probabilities.as_slice());
+    if selected.is_none() && reset_on_empty {
+        category_state.reset();
+        selected = random.chances(category_state.probabilities.as_slice());
+    }
+    random.pop();
+    category_state.dropped = category_state.dropped.wrapping_add(1);
+    if let Some(index) = selected {
+        category_state.probabilities.as_mut_slice()[index] -= 1.0;
+    }
+    selected
 }
 
 fn randomize_identity(
@@ -1308,7 +1377,7 @@ fn randomize_artifact(random: &mut RandomStack, kind: ArtifactKind) -> Generated
     }
 }
 
-fn random_spellbook_scrolls(random: &mut RandomStack) -> [ScrollKind; 10] {
+pub(crate) fn random_spellbook_scrolls(random: &mut RandomStack) -> [ScrollKind; 10] {
     let source = GeneratorCategory::Scroll
         .default_probabilities_total()
         .expect("scrolls have a combined default deck");

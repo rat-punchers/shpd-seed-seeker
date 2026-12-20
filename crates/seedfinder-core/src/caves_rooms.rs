@@ -22,8 +22,8 @@ use crate::geometry::{PathFinder, Point, Rect, painter as draw, terrain};
 use crate::java_math::{div_i32, f32_to_i32};
 use crate::level::{Feeling, Level, TransitionKind, TrapKind, TrapSpec};
 use crate::painter::{
-    PaintError, RegularPainter, RoomPaintDispatch, fill_room, fill_room_margin, generate_patch,
-    merge_rooms, set_shared_door_type, standard_can_merge,
+    PaintError, RegularPainter, RoomPaintDispatch, fill_room, fill_room_margin, merge_rooms,
+    set_shared_door_type, setup_room_patch_bits, standard_can_merge,
 };
 use crate::rng::RandomStack;
 use crate::room::{
@@ -64,7 +64,7 @@ pub fn caves_trap_table() -> (Vec<TrapSpec>, Vec<f32>) {
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct CavesRoomPaintState {
-    patch: Option<Vec<bool>>,
+    patch_start: Option<usize>,
     bridge_space: Option<Rect>,
     bridge: Option<Rect>,
 }
@@ -77,6 +77,7 @@ struct CavesRoomPaintState {
 pub struct CavesRoomDispatcher<C> {
     pub common: SewerRoomDispatcher<C>,
     states: Vec<CavesRoomPaintState>,
+    patch_rows: Vec<u64>,
 }
 
 impl<C> CavesRoomDispatcher<C> {
@@ -85,6 +86,7 @@ impl<C> CavesRoomDispatcher<C> {
         Self {
             common: SewerRoomDispatcher::new(content),
             states: Vec::new(),
+            patch_rows: Vec::new(),
         }
     }
 
@@ -359,8 +361,13 @@ impl<C: SewerRoomContent> CavesRoomDispatcher<C> {
     }
 
     fn patch_at(&self, rooms: &[Room], room: RoomId, point: Point) -> bool {
-        let patch = self.state(room).patch.as_ref().expect("room patch exists");
-        patch[patch_coordinate(&rooms[room], point.x, point.y)]
+        let start = self.state(room).patch_start.expect("room patch exists");
+        let bounds = rooms[room].bounds;
+        let dx = usize::try_from(point.x.wrapping_sub(bounds.left).wrapping_sub(1))
+            .expect("patch x is non-negative");
+        let dy = usize::try_from(point.y.wrapping_sub(bounds.top).wrapping_sub(1))
+            .expect("patch y is non-negative");
+        (self.patch_rows[start + dy] >> dx) & 1 != 0
     }
 
     fn setup_cave_patch(
@@ -368,55 +375,21 @@ impl<C: SewerRoomContent> CavesRoomDispatcher<C> {
         level: &Level,
         rooms: &mut [Room],
         room: RoomId,
-        mut fill: f32,
+        fill: f32,
         rng: &mut RandomStack,
     ) {
-        let patch_width = rooms[room].width() - 2;
-        let patch_height = rooms[room].height() - 2;
-        let mut attempts = 0_i32;
-        let mut patch;
-        loop {
-            patch = generate_patch(patch_width, patch_height, fill, 3, true, rng);
-            // Java evaluates center() before the connected-door loop even
-            // though every legal painted room overwrites the start point.
-            let center = rooms[room].center(rng);
-            let mut start_point = level.point_to_cell(center);
-            for (_, door) in room_doors(rooms, room) {
-                if door.x == rooms[room].bounds.left {
-                    start_point = patch_coordinate(&rooms[room], door.x + 1, door.y);
-                    patch[patch_coordinate(&rooms[room], door.x + 1, door.y)] = false;
-                    patch[patch_coordinate(&rooms[room], door.x + 2, door.y)] = false;
-                } else if door.x == rooms[room].bounds.right {
-                    start_point = patch_coordinate(&rooms[room], door.x - 1, door.y);
-                    patch[patch_coordinate(&rooms[room], door.x - 1, door.y)] = false;
-                    patch[patch_coordinate(&rooms[room], door.x - 2, door.y)] = false;
-                } else if door.y == rooms[room].bounds.top {
-                    start_point = patch_coordinate(&rooms[room], door.x, door.y + 1);
-                    patch[patch_coordinate(&rooms[room], door.x, door.y + 1)] = false;
-                    patch[patch_coordinate(&rooms[room], door.x, door.y + 2)] = false;
-                } else {
-                    start_point = patch_coordinate(&rooms[room], door.x, door.y - 1);
-                    patch[patch_coordinate(&rooms[room], door.x, door.y - 1)] = false;
-                    patch[patch_coordinate(&rooms[room], door.x, door.y - 2)] = false;
-                }
-            }
-            let valid = PathFinder::all_open_cells_connected(
-                patch_width,
-                patch_height,
-                start_point,
-                |cell| !patch[cell],
-            );
-            attempts = attempts.wrapping_add(1);
-            if attempts > 100 {
-                fill -= 0.01_f32;
-                attempts = 0;
-            }
-            if valid {
-                break;
-            }
-        }
-        clean_diagonal_edges(&mut patch, patch_width);
-        self.ensure_state(room).patch = Some(patch);
+        let start = setup_room_patch_bits(
+            level,
+            rooms,
+            room,
+            fill,
+            3,
+            true,
+            true,
+            rng,
+            &mut self.patch_rows,
+        );
+        self.ensure_state(room).patch_start = Some(start);
     }
 
     fn paint_cave(
@@ -545,11 +518,10 @@ impl<C: SewerRoomContent> CavesRoomDispatcher<C> {
             .size_category
             .expect("CavesFissureRoom is a StandardRoom");
         let line_count = 1 + category.room_value();
-
-        // Loop-invariant scratch: the connectivity check below runs once per
-        // retry over a fixed-size interior grid.
-        let interior = usize::try_from((width - 2) * (height - 2)).unwrap();
-        let mut passable = vec![false; interior];
+        let inner_w = usize::try_from(width - 2).expect("positive fissure interior width");
+        let inner_h = usize::try_from(height - 2).expect("positive fissure interior height");
+        debug_assert!(inner_w <= 64 && inner_h <= 64);
+        let mut open_rows = [0_u64; 64];
         loop {
             fill_room(level, &rooms[room], terrain::WALL);
             fill_room_margin(level, &rooms[room], 1, terrain::EMPTY);
@@ -680,23 +652,32 @@ impl<C: SewerRoomContent> CavesRoomDispatcher<C> {
                 }
             }
 
-            let mut door_point = 0_usize;
+            let mut door_sx = 0_usize;
+            let mut door_sy = 0_usize;
             for (_, door) in doors {
                 draw::draw_inside(&mut level.map, bounds, door, 1, terrain::EMPTY);
                 let inside = rooms[room].point_inside(door, 1);
-                door_point = local_room_cell(&rooms[room], inside);
+                door_sx =
+                    usize::try_from(inside.x - bounds.left - 1).expect("fissure door inside room");
+                door_sy =
+                    usize::try_from(inside.y - bounds.top - 1).expect("fissure door inside room");
             }
 
-            passable.fill(false);
-            for point in bounds.shrink(1).points() {
-                let index = local_room_cell(&rooms[room], point);
-                passable[index] = level.map.cells[level.point_to_cell(point)] != terrain::CHASM;
+            let map_w = usize::try_from(level.width()).expect("level width is positive");
+            let x0 = usize::try_from(bounds.left + 1).expect("fissure interior left");
+            let y0 = usize::try_from(bounds.top + 1).expect("fissure interior top");
+            for (dy, row) in open_rows[..inner_h].iter_mut().enumerate() {
+                let row_base = (y0 + dy) * map_w + x0;
+                let mut bits = 0_u64;
+                for dx in 0..inner_w {
+                    if level.map.cells[row_base + dx] != terrain::CHASM {
+                        bits |= 1_u64 << dx;
+                    }
+                }
+                *row = bits;
             }
-            let pathable =
-                PathFinder::all_open_cells_connected(width - 2, height - 2, door_point, |cell| {
-                    passable[cell]
-                });
-            if pathable {
+            if PathFinder::all_open_rows_connected(&open_rows[..inner_h], inner_w, door_sx, door_sy)
+            {
                 break;
             }
         }
@@ -969,6 +950,9 @@ impl CavesPainter {
 /// merges, standard-room corner erosion, floor speckling, and wall gold.
 pub fn decorate_caves(level: &mut Level, rooms: &[Room], order: &[RoomId], rng: &mut RandomStack) {
     decorate_caves_without_gold(level, rooms, order, rng);
+    if rng.skip_cosmetics {
+        return;
+    }
     let width_usize = usize::try_from(level.width()).expect("positive width");
     let length = level.len();
     for cell in 0..length - width_usize {
@@ -1063,6 +1047,18 @@ pub(crate) fn decorate_caves_without_gold(
                 level.traps.retain(|trap| trap.cell != cell);
             }
         }
+    }
+
+    // In search mode, `EMPTY -> EMPTY_DECO` is only observable inside
+    // `BlacksmithRoom` (`CanonicalRoomPlacementRules::can_place_item` checks
+    // `tile == EMPTY`), and this is the final step before `decorate_caves`'s
+    // cosmetic gold pass inside the isolated painter child RNG.
+    if rng.skip_cosmetics
+        && !rooms
+            .iter()
+            .any(|r| matches!(r.kind, RoomKind::Quest(QuestRoomKind::Blacksmith)))
+    {
+        return;
     }
 
     let length = level.len();
@@ -1296,40 +1292,6 @@ fn random_room_point(room: &Room, margin: i32, rng: &mut RandomStack) -> Point {
     )
 }
 
-fn patch_coordinate(room: &Room, x: i32, y: i32) -> usize {
-    usize::try_from(
-        x.wrapping_sub(room.bounds.left)
-            .wrapping_sub(1)
-            .wrapping_add(
-                y.wrapping_sub(room.bounds.top)
-                    .wrapping_sub(1)
-                    .wrapping_mul(room.width().wrapping_sub(2)),
-            ),
-    )
-    .expect("patch coordinate is non-negative")
-}
-
-fn clean_diagonal_edges(patch: &mut [bool], width: i32) {
-    let width = usize::try_from(width).expect("patch width is positive");
-    for index in 0..patch.len() - width {
-        if !patch[index] {
-            continue;
-        }
-        if index % width != 0
-            && patch[index - 1 + width]
-            && !(patch[index - 1] || patch[index + width])
-        {
-            patch[index - 1 + width] = false;
-        }
-        if (index + 1) % width != 0
-            && patch[index + 1 + width]
-            && !(patch[index + 1] || patch[index + width])
-        {
-            patch[index + 1 + width] = false;
-        }
-    }
-}
-
 fn largest_gap(points: &[Point], x_axis: bool) -> (i32, i32) {
     let mut start = -1_i32;
     let mut end = -1_i32;
@@ -1374,13 +1336,6 @@ fn fissure_vector(angle: f32) -> (f32, f32) {
 fn pointf_cell(x: f32, y: f32, width: i32) -> usize {
     usize::try_from(f32_to_i32(x) + f32_to_i32(y) * width)
         .expect("fissure point lies inside the level")
-}
-
-fn local_room_cell(room: &Room, point: Point) -> usize {
-    usize::try_from(
-        point.x - room.bounds.left - 1 + (point.y - room.bounds.top - 1) * (room.width() - 2),
-    )
-    .expect("point lies in room interior")
 }
 
 fn build_fissure_bridge(

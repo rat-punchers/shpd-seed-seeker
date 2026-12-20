@@ -1,16 +1,17 @@
 //! Conversion between byte-sized boolean cells and bit-parallel terrain rows.
 //!
-//! SSE2 handles sixteen cells at a time on x86-64 without runtime dispatch or
-//! additional CPU requirements. Portable eight-cell groups handle other
-//! architectures; x86-64 retains scalar vector tails.
+//! SSE2 (x86-64) and NEON (aarch64) handle sixteen cells at a time without
+//! runtime dispatch or additional CPU requirements. Portable eight-cell groups
+//! handle other architectures and vector tails.
 
 #![allow(unsafe_code)]
 
 /// Packs at most 64 cells, with the first cell in the least significant bit.
+#[cfg(test)]
 pub(crate) fn pack(cells: &[bool]) -> u64 {
     assert!(cells.len() <= 64);
     let mut bits = 0_u64;
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     let offset = 0;
     #[cfg(target_arch = "x86_64")]
     let offset = {
@@ -28,6 +29,13 @@ pub(crate) fn pack(cells: &[bool]) -> u64 {
         }
         offset
     };
+    #[cfg(target_arch = "aarch64")]
+    let offset = {
+        // SAFETY: NEON is baseline on aarch64.
+        let (packed, offset) = unsafe { pack_neon(cells) };
+        bits |= packed;
+        offset
+    };
     #[cfg(not(target_arch = "x86_64"))]
     {
         bits |= pack_portable(&cells[offset..], offset);
@@ -39,10 +47,29 @@ pub(crate) fn pack(cells: &[bool]) -> u64 {
     bits
 }
 
+#[cfg(all(test, target_arch = "aarch64"))]
+#[target_feature(enable = "neon")]
+unsafe fn pack_neon(cells: &[bool]) -> (u64, usize) {
+    use std::arch::aarch64::{vaddv_u8, vget_high_u8, vget_low_u8, vld1q_u8, vmulq_u8};
+    const WEIGHTS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
+    let weights = unsafe { vld1q_u8(WEIGHTS.as_ptr()) };
+    let mut bits = 0_u64;
+    let mut offset = 0_usize;
+    for chunk in cells.chunks_exact(16) {
+        let v = unsafe { vld1q_u8(chunk.as_ptr().cast()) };
+        let weighted = vmulq_u8(v, weights);
+        let lo = u64::from(vaddv_u8(vget_low_u8(weighted)));
+        let hi = u64::from(vaddv_u8(vget_high_u8(weighted)));
+        bits |= (lo | (hi << 8)) << offset;
+        offset += 16;
+    }
+    (bits, offset)
+}
+
 /// Unpacks the low bits into at most 64 cells.
 pub(crate) fn unpack(bits: u64, cells: &mut [bool]) {
     assert!(cells.len() <= 64);
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     let offset = 0;
     #[cfg(target_arch = "x86_64")]
     let offset = {
@@ -75,6 +102,11 @@ pub(crate) fn unpack(bits: u64, cells: &mut [bool]) {
         }
         offset
     };
+    #[cfg(target_arch = "aarch64")]
+    let offset = {
+        // SAFETY: NEON is baseline on aarch64.
+        unsafe { unpack_neon(bits, cells) }
+    };
     #[cfg(not(target_arch = "x86_64"))]
     unpack_portable(bits, &mut cells[offset..], offset);
     #[cfg(target_arch = "x86_64")]
@@ -83,10 +115,30 @@ pub(crate) fn unpack(bits: u64, cells: &mut [bool]) {
     }
 }
 
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "neon")]
+unsafe fn unpack_neon(bits: u64, cells: &mut [bool]) -> usize {
+    use std::arch::aarch64::{
+        vandq_u8, vcombine_u8, vdup_n_u8, vdupq_n_u8, vld1q_u8, vst1q_u8, vtstq_u8,
+    };
+    const MASKS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
+    let masks = unsafe { vld1q_u8(MASKS.as_ptr()) };
+    let ones = vdupq_n_u8(1);
+    let mut offset = 0_usize;
+    for chunk in cells.chunks_exact_mut(16) {
+        let bytes = (bits >> offset).to_le_bytes();
+        let repeated = vcombine_u8(vdup_n_u8(bytes[0]), vdup_n_u8(bytes[1]));
+        let values = vandq_u8(vtstq_u8(repeated, masks), ones);
+        unsafe { vst1q_u8(chunk.as_mut_ptr().cast(), values) };
+        offset += 16;
+    }
+    offset
+}
+
 // The slice is the remaining cells and offset is their first bit position.
 // Keeping the initial offset inside the loops makes an empty tail at bit 64
 // valid without ever evaluating a shift by 64.
-#[cfg(any(test, not(target_arch = "x86_64")))]
+#[cfg(test)]
 fn pack_portable(cells: &[bool], mut offset: usize) -> u64 {
     debug_assert!(offset <= 64 && cells.len() <= 64 - offset);
     let mut bits = 0;
@@ -116,7 +168,7 @@ fn unpack_portable(bits: u64, cells: &mut [bool], mut offset: usize) {
 
 // Each input byte is 0 or 1. The multiplication gathers the eight bits
 // into its top byte in cell order, with no carries between byte sums.
-#[cfg(any(test, not(target_arch = "x86_64")))]
+#[cfg(test)]
 fn pack_eight(cells: &[bool]) -> u64 {
     let cells: &[bool; 8] = cells.try_into().expect("exact eight-cell chunk");
     let bytes = [

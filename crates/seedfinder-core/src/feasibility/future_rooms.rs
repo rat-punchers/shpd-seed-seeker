@@ -1,11 +1,19 @@
 //! Room and Wandmaker preflight without layouts, painting, or item generation.
 
+#[cfg(test)]
 use crate::builder::RegularLevelBuilder;
-use crate::floor_filters::{CompiledFloorRequirement, RoomSet, RoomType};
+#[cfg(test)]
+use crate::floor_filters::RoomSet;
+use crate::floor_filters::{CompiledFloorRequirement, RoomType};
+#[cfg(test)]
 use crate::level_prelude::{LimitedDrops, roll_feeling};
+#[cfg(test)]
 use crate::quests::{WandmakerQuest, WandmakerQuestType};
+#[cfg(test)]
 use crate::regular_level::init_base_rooms;
-use crate::rng::{RandomStack, seed_for_depth};
+#[cfg(test)]
+use crate::rng::{DepthSeedStream, RandomStack};
+#[cfg(test)]
 use crate::run::{RunState, SecretRoomState, SpecialRoomState};
 
 // Layout adds connections, and regional quest hooks run after base rooms.
@@ -50,52 +58,20 @@ pub(super) fn last_depth(requirements: &[Option<CompiledFloorRequirement>; 25]) 
         .unwrap_or_default()
 }
 
-pub(super) fn possible(
-    requirements: &[Option<CompiledFloorRequirement>; 25],
-    last_room_depth: u8,
-    wandmaker: Option<(WandmakerQuestType, u8)>,
-    run: &RunState,
-) -> bool {
-    let last_depth = last_room_depth.max(wandmaker.map_or(0, |(_, depth)| depth));
-    if last_depth == 0 {
-        return wandmaker.is_none();
-    }
-    let mut preview = RoomPreview::new(run);
-    let mut pending_wandmaker = wandmaker;
-    for depth in (1..=last_depth).filter(|depth| depth % 5 != 0) {
-        let (rooms, scheduled) = preview.floor(depth, pending_wandmaker.is_some());
-        if requirements[usize::from(depth)]
-            .is_some_and(|requirement| !requirement.matches_rooms(rooms))
-        {
-            return false;
-        }
-        if let Some((wanted, deadline)) = pending_wandmaker {
-            match scheduled {
-                Some(actual) if actual != wanted => return false,
-                Some(_) => pending_wandmaker = None,
-                None if depth >= deadline => return false,
-                None => {}
-            }
-        }
-        if pending_wandmaker.is_none() && depth >= last_room_depth {
-            return true;
-        }
-    }
-    true
-}
-
+#[cfg(test)]
 struct RoomPreview {
-    dungeon_seed: i64,
+    depth_seeds: DepthSeedStream,
     special_rooms: SpecialRoomState,
     secret_rooms: SecretRoomState,
     limited: LimitedDrops,
     random: RandomStack,
 }
 
+#[cfg(test)]
 impl RoomPreview {
     fn new(run: &RunState) -> Self {
         Self {
-            dungeon_seed: run.dungeon_seed,
+            depth_seeds: DepthSeedStream::new(run.dungeon_seed),
             special_rooms: run.special_rooms.clone(),
             secret_rooms: run.secret_rooms.clone(),
             limited: LimitedDrops::default(),
@@ -109,7 +85,7 @@ impl RoomPreview {
         predict_wandmaker: bool,
     ) -> (RoomSet, Option<WandmakerQuestType>) {
         self.random
-            .push(seed_for_depth(self.dungeon_seed, u32::from(depth), 0));
+            .push(self.depth_seeds.next_for_depth(u32::from(depth)));
         // Food uses its private category stream. These are the only prelude
         // draws on the floor stream, even with challenges or a Large floor.
         self.limited
@@ -324,6 +300,7 @@ mod tests {
         reference.last_room_depth = 0;
         // Retain the final query predicate while disabling variant pruning.
         reference.wandmaker_deadline = None;
+        reference.preflight_config = crate::feasibility::seed_preview::PreflightConfig::default();
         reference
     }
 

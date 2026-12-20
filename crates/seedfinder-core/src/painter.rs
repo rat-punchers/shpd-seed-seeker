@@ -27,11 +27,18 @@
 use std::collections::VecDeque;
 use std::fmt;
 
-use crate::geometry::{Point, Rect, painter as draw, terrain};
+use crate::geometry::{PathFinder, Point, Rect, painter as draw, terrain};
 use crate::java_math::round_f32;
 use crate::level::{Feeling, Level, PlacedTrap, TrapSpec, sewer_trap_table};
+use crate::patch_fill::correct_fill_bits;
+#[cfg(test)]
+use crate::rng::LCG_MASK;
 use crate::rng::{FastBound, RandomStack};
-use crate::room::{Door, DoorType, Room, RoomId, RoomKind, SizeCategory, place_doors_in_order};
+use crate::room::{
+    Door, DoorType, QuestRoomKind, Room, RoomId, RoomKind, SizeCategory, StandardRoomKind,
+    place_doors_in_order,
+};
+use crate::trap_pool::TrapScratchGuard;
 
 /// A structural painting failure which makes upstream `RegularPainter.paint`
 /// return false (or report an impossible builder invariant).
@@ -68,6 +75,13 @@ pub trait RoomPaintDispatch {
     /// Opt in only when these predicates have no observable side effects and
     /// all room points can be indexed before the predicate is evaluated.
     fn can_skip_ineligible_terrain(&self) -> bool {
+        false
+    }
+
+    /// Opt in only when `can_place_water` and `can_place_grass` are constant
+    /// over a room except for `Standard(Burned)` and `Quest(AmbitiousImp)`, and
+    /// `can_place_trap` is constant over a room except for `Standard(Burned)`.
+    fn has_room_constant_terrain_predicates(&self) -> bool {
         false
     }
 
@@ -245,18 +259,17 @@ fn shared_door(rooms: &[Room], first: RoomId, second: RoomId) -> Door {
 /// Correct room ports should use [`set_shared_door_type`]; this synchronization
 /// is a defensive check around legacy/simple callback implementations.
 pub(crate) fn synchronize_room_doors(rooms: &mut [Room], room: RoomId) {
-    let neighbours: Vec<RoomId> = rooms[room]
-        .connected
-        .iter()
-        .map(|connection| connection.room)
-        .collect();
-    for neighbour in neighbours {
-        let forward = rooms[room]
-            .connection_to(neighbour)
-            .and_then(|connection| connection.door);
+    let count = rooms[room].connected.len();
+    for ci in 0..count {
+        let entry = rooms[room].connected[ci];
+        let neighbour = entry.room;
+        let forward = entry.door;
         let reverse = rooms[neighbour]
             .connection_to(room)
             .and_then(|connection| connection.door);
+        if forward == reverse {
+            continue;
+        }
         let merged = match (forward, reverse) {
             (Some(mut first), Some(second)) => {
                 first.door_type = first.door_type.max(second.door_type);
@@ -315,6 +328,259 @@ pub(crate) fn normalize_rooms_with_padding(level: &mut Level, rooms: &mut [Room]
     level.set_size(right_most.wrapping_add(1), bottom_most.wrapping_add(1));
 }
 
+/// Bit-row fast path for [`generate_patch`] (`2 <= width <= 64`, `height > 0`).
+/// Writes one `u64` per row directly into `rows[..height]` without allocating
+/// a `Vec<bool>` or running a pack/unpack pass.
+pub(crate) fn generate_patch_bits_into(
+    rows: &mut [u64],
+    width: i32,
+    height: i32,
+    mut fill: f32,
+    clustering: i32,
+    force_fill_rate: bool,
+    rng: &mut RandomStack,
+) {
+    let width_usize = usize::try_from(width).expect("patch width is non-negative");
+    let height_usize = usize::try_from(height).expect("patch height is non-negative");
+    debug_assert!((2..=64).contains(&width_usize) && height_usize > 0);
+    debug_assert!(rows.len() >= height_usize);
+    let rows = &mut rows[..height_usize];
+
+    let length_i32 = width.wrapping_mul(height);
+    #[allow(clippy::cast_precision_loss)]
+    let target_fill = round_f32(length_i32 as f32 * fill);
+    let mut fill_difference = target_fill.wrapping_neg();
+
+    if force_fill_rate && clustering > 0 {
+        fill += (0.5_f32 - fill) * 0.5_f32;
+    }
+
+    let generator = rng.current_generator();
+    let needs_correction = force_fill_rate && width.min(height) > 2;
+    if clustering > 0 || !needs_correction {
+        generator.fill_f32_below_bits_uncounted(rows, width_usize, fill);
+    } else {
+        fill_difference =
+            fill_difference.wrapping_add(generator.fill_f32_below_bits(rows, width_usize, fill));
+    }
+
+    if clustering > 0 {
+        if height_usize <= 16 {
+            let mut scratch = [0_u64; 16];
+            let next_rows = &mut scratch[..height_usize];
+            for step in 0..clustering {
+                if step & 1 == 0 {
+                    clustering_pass_bits(rows, next_rows, width_usize, height_usize);
+                } else {
+                    clustering_pass_bits(next_rows, rows, width_usize, height_usize);
+                }
+            }
+            if clustering & 1 == 1 {
+                rows.copy_from_slice(next_rows);
+            }
+        } else if height_usize <= 64 {
+            let mut scratch = [0_u64; 64];
+            let next_rows = &mut scratch[..height_usize];
+            for step in 0..clustering {
+                if step & 1 == 0 {
+                    clustering_pass_bits(rows, next_rows, width_usize, height_usize);
+                } else {
+                    clustering_pass_bits(next_rows, rows, width_usize, height_usize);
+                }
+            }
+            if clustering & 1 == 1 {
+                rows.copy_from_slice(next_rows);
+            }
+        } else {
+            let mut scratch = vec![0_u64; height_usize];
+            for step in 0..clustering {
+                if step & 1 == 0 {
+                    clustering_pass_bits(rows, &mut scratch, width_usize, height_usize);
+                } else {
+                    clustering_pass_bits(&scratch, rows, width_usize, height_usize);
+                }
+            }
+            if clustering & 1 == 1 {
+                rows.copy_from_slice(&scratch);
+            }
+        }
+    }
+
+    if needs_correction {
+        if clustering > 0 {
+            let filled = rows.iter().fold(0_i32, |sum, row| {
+                sum.wrapping_add(i32::try_from(row.count_ones()).expect("at most 64 cells"))
+            });
+            fill_difference = filled.wrapping_sub(target_fill);
+        }
+        correct_fill_bits(rows, width, height, fill_difference, generator);
+    }
+}
+
+/// Bit-row equivalent of `PatchRoom.cleanDiagonalEdges`.
+/// Within each row `y`, modifying `(x +/- 1, y + 1)` requires `(x +/- 1, y) == 0`,
+/// so no earlier column in row `y` can alter a cell tested by a later column's
+/// `curr[c] == 1` branch, making each row transition bit-parallel.
+pub(crate) fn clean_diagonal_edges_bits(rows: &mut [u64], width: usize) {
+    debug_assert!((1..=64).contains(&width));
+    let row_mask = if width == 64 {
+        u64::MAX
+    } else {
+        (1_u64 << width) - 1
+    };
+    for y in 0..rows.len().saturating_sub(1) {
+        let curr = rows[y];
+        let next = rows[y + 1];
+        let active = curr & !next;
+        let clear_left = (active >> 1) & !curr;
+        let clear_right = ((active << 1) & row_mask) & !curr;
+        rows[y + 1] = next & !(clear_left | clear_right);
+    }
+}
+
+/// Shared zero-allocation bitboard implementation of `PatchRoom.setupPatch`
+/// for Sewer, Caves, and Halls patch rooms (`patch_width <= 64`, `patch_height <= 64`).
+/// Appends the `patch_height` resulting `u64` rows into `storage` and returns
+/// the starting index of the slice.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn setup_room_patch_bits(
+    level: &Level,
+    rooms: &[Room],
+    room: RoomId,
+    fill: f32,
+    clustering: i32,
+    ensure_path: bool,
+    clean_edges: bool,
+    rng: &mut RandomStack,
+    storage: &mut Vec<u64>,
+) -> usize {
+    let h = usize::try_from(rooms[room].height() - 2).expect("patch height is positive");
+    if h <= 16 {
+        let mut rows = [0_u64; 16];
+        let mut clear_masks = [0_u64; 16];
+        let mut open_rows = [0_u64; 16];
+        setup_room_patch_bits_with_bufs(
+            level,
+            rooms,
+            room,
+            fill,
+            clustering,
+            ensure_path,
+            clean_edges,
+            rng,
+            storage,
+            &mut rows[..h],
+            &mut clear_masks[..h],
+            &mut open_rows[..h],
+        )
+    } else {
+        let mut rows = [0_u64; 64];
+        let mut clear_masks = [0_u64; 64];
+        let mut open_rows = [0_u64; 64];
+        setup_room_patch_bits_with_bufs(
+            level,
+            rooms,
+            room,
+            fill,
+            clustering,
+            ensure_path,
+            clean_edges,
+            rng,
+            storage,
+            &mut rows[..h],
+            &mut clear_masks[..h],
+            &mut open_rows[..h],
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn setup_room_patch_bits_with_bufs(
+    level: &Level,
+    rooms: &[Room],
+    room: RoomId,
+    mut fill: f32,
+    clustering: i32,
+    ensure_path: bool,
+    clean_edges: bool,
+    rng: &mut RandomStack,
+    storage: &mut Vec<u64>,
+    rows: &mut [u64],
+    clear_masks: &mut [u64],
+    open_rows: &mut [u64],
+) -> usize {
+    let bounds = rooms[room].bounds;
+    let patch_width = rooms[room].width() - 2;
+    let patch_height = rooms[room].height() - 2;
+    let w = usize::try_from(patch_width).expect("patch width is positive");
+    let h = rows.len();
+    debug_assert!((2..=64).contains(&w) && (1..=64).contains(&h));
+
+    let row_mask = if w == 64 { u64::MAX } else { (1_u64 << w) - 1 };
+
+    if ensure_path {
+        let mut last_door_start: Option<(usize, usize)> = None;
+        for connection in &rooms[room].connected {
+            let Some(door) = connection.door else {
+                continue;
+            };
+            let door = door.point;
+            if door.x == bounds.left {
+                let sy = usize::try_from(door.y - bounds.top - 1).expect("door y inside room");
+                clear_masks[sy] |= 0b11_u64;
+                last_door_start = Some((0, sy));
+            } else if door.x == bounds.right {
+                let sy = usize::try_from(door.y - bounds.top - 1).expect("door y inside room");
+                clear_masks[sy] |= 0b11_u64 << (w - 2);
+                last_door_start = Some((w - 1, sy));
+            } else if door.y == bounds.top {
+                let sx = usize::try_from(door.x - bounds.left - 1).expect("door x inside room");
+                clear_masks[0] |= 1_u64 << sx;
+                clear_masks[1] |= 1_u64 << sx;
+                last_door_start = Some((sx, 0));
+            } else {
+                let sx = usize::try_from(door.x - bounds.left - 1).expect("door x inside room");
+                clear_masks[h - 1] |= 1_u64 << sx;
+                clear_masks[h - 2] |= 1_u64 << sx;
+                last_door_start = Some((sx, h - 1));
+            }
+        }
+
+        let mut attempts = 0_i32;
+        loop {
+            generate_patch_bits_into(rows, patch_width, patch_height, fill, clustering, true, rng);
+            // Java evaluates center() before walking doors; center() may draw.
+            let center = rooms[room].center(rng);
+            for y in 0..h {
+                rows[y] &= !clear_masks[y];
+                open_rows[y] = (!rows[y]) & row_mask;
+            }
+            let (sx, sy) = last_door_start.unwrap_or_else(|| {
+                let start = level.point_to_cell(center);
+                (start % w, start / w)
+            });
+            let valid = PathFinder::all_open_rows_connected(open_rows, w, sx, sy);
+            attempts = attempts.wrapping_add(1);
+            if attempts > 100 {
+                fill -= 0.01_f32;
+                attempts = 0;
+            }
+            if valid {
+                break;
+            }
+        }
+    } else {
+        generate_patch_bits_into(rows, patch_width, patch_height, fill, clustering, true, rng);
+    }
+
+    if clean_edges {
+        clean_diagonal_edges_bits(rows, w);
+    }
+    let start = storage.len();
+    storage.extend_from_slice(rows);
+    start
+}
+
 /// Exact v3.3.8 `Patch.generate` cellular patch algorithm.
 #[must_use]
 #[allow(clippy::too_many_lines)] // A direct, auditable port of one Java method.
@@ -328,6 +594,46 @@ pub fn generate_patch(
 ) -> Vec<bool> {
     let length_i32 = width.wrapping_mul(height);
     let length = usize::try_from(length_i32).expect("patch dimensions must be non-negative");
+    let width_usize = usize::try_from(width).expect("patch width is non-negative");
+    let height_usize = usize::try_from(height).expect("patch height is non-negative");
+
+    if length > 0 && (2..=64).contains(&width_usize) {
+        let mut output = vec![false; length];
+        if height_usize <= 64 {
+            let mut rows = [0_u64; 64];
+            generate_patch_bits_into(
+                &mut rows[..height_usize],
+                width,
+                height,
+                fill,
+                clustering,
+                force_fill_rate,
+                rng,
+            );
+            for (bits, cells) in rows[..height_usize]
+                .iter()
+                .zip(output.chunks_exact_mut(width_usize))
+            {
+                crate::bit_rows::unpack(*bits, cells);
+            }
+        } else {
+            let mut rows = vec![0_u64; height_usize];
+            generate_patch_bits_into(
+                &mut rows,
+                width,
+                height,
+                fill,
+                clustering,
+                force_fill_rate,
+                rng,
+            );
+            for (bits, cells) in rows.iter().zip(output.chunks_exact_mut(width_usize)) {
+                crate::bit_rows::unpack(*bits, cells);
+            }
+        }
+        return output;
+    }
+
     let mut output = vec![false; length];
     #[allow(clippy::cast_precision_loss)]
     let target_fill = round_f32(length_i32 as f32 * fill);
@@ -338,47 +644,9 @@ pub fn generate_patch(
     }
 
     let generator = rng.current_generator();
-    if (2..=64).contains(&width) && clustering > 0 {
-        generator.fill_f32_below_uncounted(&mut output, fill);
-    } else {
-        fill_difference = fill_difference.wrapping_add(generator.fill_f32_below(&mut output, fill));
-    }
+    fill_difference = fill_difference.wrapping_add(generator.fill_f32_below(&mut output, fill));
 
-    let width_usize = usize::try_from(width).expect("patch width is non-negative");
     let needs_correction = force_fill_rate && width.min(height) > 2;
-    if length > 0 && (2..=64).contains(&width_usize) && (clustering > 0 || needs_correction) {
-        // Bit-sliced fast path: one u64 row per map line. The board converts
-        // to bit rows once; the smoothing passes evaluate all interior
-        // columns of a row at once and the fill-rate correction toggles each
-        // 3x3 block with bulk mask operations; then it converts back once.
-        let height_usize = usize::try_from(height).expect("patch height is non-negative");
-        let mut rows = vec![0_u64; height_usize];
-        for (bits, cells) in rows.iter_mut().zip(output.chunks_exact(width_usize)) {
-            *bits = crate::bit_rows::pack(cells);
-        }
-        if clustering > 0 {
-            let mut next_rows = vec![0_u64; height_usize];
-            for _ in 0..clustering {
-                clustering_pass_bits(&rows, &mut next_rows, width_usize, height_usize);
-                std::mem::swap(&mut rows, &mut next_rows);
-            }
-        }
-        if needs_correction {
-            // Per-pass gains and losses telescope to the final population
-            // minus the requested fill. Count only once, after smoothing.
-            if clustering > 0 {
-                let filled = rows.iter().fold(0_i32, |sum, row| {
-                    sum.wrapping_add(i32::try_from(row.count_ones()).expect("at most 64 cells"))
-                });
-                fill_difference = filled.wrapping_sub(target_fill);
-            }
-            correct_fill_bits(&mut rows, width, height, fill_difference, generator);
-        }
-        for (bits, cells) in rows.iter().zip(output.chunks_exact_mut(width_usize)) {
-            crate::bit_rows::unpack(*bits, cells);
-        }
-        return output;
-    }
 
     if length > 0 && clustering > 0 {
         let height_usize = usize::try_from(height).expect("patch height is non-negative");
@@ -444,94 +712,26 @@ pub fn generate_patch(
     output
 }
 
-/// [`generate_patch`]'s fill-rate correction loop over u64 bit rows. The
-/// draw sequence is identical to the scalar loop — the pick loop performs the
-/// same `int_between(1, width - 1)` / `int_between(1, height - 1)` pair per
-/// try and the same wall-clock exit after `10 * tries >= length` — while the
-/// draw-free 3x3 neighbour walk collapses into at most three masked row
-/// toggles. Java visits the block row-major and left-to-right within a row,
-/// so when the remaining difference runs out mid-block the partial row takes
-/// its lowest-order candidate bits, exactly the cells the scalar walk would
-/// have flipped before stopping.
-fn correct_fill_bits(
-    rows: &mut [u64],
-    width: i32,
-    height: i32,
-    mut fill_difference: i32,
-    generator: &mut crate::rng::JavaRandom,
-) {
-    let length_i32 = width.wrapping_mul(height);
-    let growing = fill_difference < 0;
-    let x_bound = FastBound::new(width - 2);
-    let y_bound = FastBound::new(height - 2);
-    while fill_difference != 0 {
-        let mut x;
-        let mut y;
-        let mut tries = 0_i32;
-        loop {
-            // Both draws land in 1..=dim-2, so the 3x3 block below stays in
-            // bounds and the mask shift by `x - 1` is non-negative.
-            x = generator.next_i32_fast_bound(&x_bound).wrapping_add(1);
-            y = generator.next_i32_fast_bound(&y_bound).wrapping_add(1);
-            tries = tries.wrapping_add(1);
-            let row = rows[usize::try_from(y).expect("patch correction row is negative")];
-            #[allow(clippy::cast_sign_loss)]
-            let hit = (row >> (x as u32)) & 1 == u64::from(growing);
-            if hit || tries.wrapping_mul(10) >= length_i32 {
-                break;
-            }
-        }
-
-        let mask = 0b111_u64 << (x - 1);
-        let y = usize::try_from(y).expect("patch correction row is negative");
-        for row in &mut rows[y - 1..=y + 1] {
-            if fill_difference == 0 {
-                break;
-            }
-            let mut candidates = if growing { !*row & mask } else { *row & mask };
-            let flips = candidates.count_ones();
-            let budget = fill_difference.unsigned_abs();
-            if flips <= budget {
-                *row ^= candidates;
-                let step = i32::try_from(flips).expect("a 3-bit mask has at most 3 candidates");
-                fill_difference = fill_difference.wrapping_add(if growing { step } else { -step });
-            } else {
-                for _ in 0..budget {
-                    let bit = candidates & candidates.wrapping_neg();
-                    *row ^= bit;
-                    candidates ^= bit;
-                }
-                fill_difference = 0;
-            }
-        }
-    }
-}
-
 /// One smoothing pass of [`generate_patch`]'s cellular automaton over u64
 /// bit rows. Per row, the three column sums (0..=3) are carried as two
-/// bit-sliced planes, the 3-wide window total (0..=9) as four planes, and the
-/// "at least half of the in-bounds 3x3 neighbourhood filled" rule becomes a
-/// per-plane comparison against the row-count-dependent threshold. The two
-/// edge columns see only a 2-wide window, so they are patched in scalar form.
+/// bit-sliced planes, and the interior threshold simplifies directly on
+/// `(majority, ones, carry_low, sum0)` without forming `sum1..sum3`.
 fn clustering_pass_bits(rows: &[u64], next_rows: &mut [u64], width: usize, height: usize) {
-    let row_mask = if width == 64 {
-        u64::MAX
-    } else {
-        (1_u64 << width) - 1
-    };
-    // Bits 1..=width-2: the columns with a full 3-wide window.
-    let interior_mask = row_mask & !1 & !(1 << (width - 1));
-    for y in 0..height {
-        let above = if y > 0 { rows[y - 1] } else { 0 };
-        let mid = rows[y];
-        let below = if y + 1 < height { rows[y + 1] } else { 0 };
-        let row_count = 1 + u32::from(y > 0) + u32::from(y + 1 < height);
+    #[inline]
+    fn edge_pair_sum(col_low: u64, col_high: u64) -> u64 {
+        (col_low & 1) + (col_low >> 1) + ((col_high & 1) << 1) + (col_high & 2)
+    }
 
-        // Column sums as two planes: sum = 2*column_high + column_low.
-        let column_low = above ^ mid ^ below;
-        let column_high = (above & mid) | (below & (above ^ mid));
-
-        // Window total = left + centre + right column sums.
+    #[inline]
+    fn smooth_border_row(
+        mid: u64,
+        other: u64,
+        row_count: u64,
+        interior_mask: u64,
+        width: usize,
+    ) -> u64 {
+        let column_low = mid ^ other;
+        let column_high = mid & other;
         let left_low = column_low << 1;
         let left_high = column_high << 1;
         let right_low = column_low >> 1;
@@ -540,30 +740,70 @@ fn clustering_pass_bits(rows: &[u64], next_rows: &mut [u64], width: usize, heigh
         let carry_low = (left_low & column_low) | (right_low & (left_low ^ column_low));
         let ones = left_high ^ column_high ^ right_high;
         let majority = (left_high & column_high) | (right_high & (left_high ^ column_high));
-        let sum1 = ones ^ carry_low;
-        let carry_mid = ones & carry_low;
-        let sum2 = majority ^ carry_mid;
-        let sum3 = majority & carry_mid;
-
-        // 2*count >= row_count*3 for the 3-wide interior window.
-        let meets_threshold = match row_count {
-            3 => sum3 | (sum2 & (sum1 | sum0)), // count >= 5
-            2 => sum3 | sum2 | (sum1 & sum0),   // count >= 3
-            _ => sum3 | sum2 | sum1,            // count >= 2
+        let meets_threshold = if row_count == 2 {
+            // count >= 3
+            majority | (ones & carry_low) | ((ones | carry_low) & sum0)
+        } else {
+            // row_count == 1: count >= 2
+            majority | ones | carry_low
         };
         let mut new_row = meets_threshold & interior_mask;
+        let r_shift = width - 2;
+        new_row |= u64::from(edge_pair_sum(column_low & 3, column_high & 3) >= row_count);
+        new_row |= u64::from(
+            edge_pair_sum((column_low >> r_shift) & 3, (column_high >> r_shift) & 3) >= row_count,
+        ) << (width - 1);
+        new_row
+    }
 
-        // Edge columns have a 2-wide window: 2*count >= row_count*2.
-        let edge_count = |x: usize| ((above >> x) & 1) + ((mid >> x) & 1) + ((below >> x) & 1);
-        if edge_count(0) + edge_count(1) >= u64::from(row_count) {
-            new_row |= 1;
-        }
-        if edge_count(width - 1) + edge_count(width - 2) >= u64::from(row_count) {
-            new_row |= 1 << (width - 1);
-        }
+    let row_mask = if width == 64 {
+        u64::MAX
+    } else {
+        (1_u64 << width) - 1
+    };
+    let interior_mask = row_mask & !1 & !(1 << (width - 1));
 
+    if height == 0 {
+        return;
+    }
+    if height == 1 {
+        next_rows[0] = smooth_border_row(rows[0], 0, 1, interior_mask, width);
+        return;
+    }
+
+    next_rows[0] = smooth_border_row(rows[0], rows[1], 2, interior_mask, width);
+    let r_shift = width - 2;
+    let last_bit = width - 1;
+    for y in 1..height - 1 {
+        let above = rows[y - 1];
+        let mid = rows[y];
+        let below = rows[y + 1];
+        let axm = above ^ mid;
+        let column_low = axm ^ below;
+        let column_high = (above & mid) | (below & axm);
+
+        let left_low = column_low << 1;
+        let left_high = column_high << 1;
+        let right_low = column_low >> 1;
+        let right_high = column_high >> 1;
+        let lxm_low = left_low ^ column_low;
+        let sum0 = lxm_low ^ right_low;
+        let carry_low = (left_low & column_low) | (right_low & lxm_low);
+        let lxm_high = left_high ^ column_high;
+        let ones = lxm_high ^ right_high;
+        let majority = (left_high & column_high) | (right_high & lxm_high);
+
+        // count = 4*majority + 2*ones + 2*carry_low + sum0 >= 5
+        let meets_threshold = (majority & (ones | carry_low | sum0)) | (ones & carry_low & sum0);
+        let mut new_row = meets_threshold & interior_mask;
+        new_row |= u64::from(edge_pair_sum(column_low & 3, column_high & 3) >= 3);
+        new_row |= u64::from(
+            edge_pair_sum((column_low >> r_shift) & 3, (column_high >> r_shift) & 3) >= 3,
+        ) << last_bit;
         next_rows[y] = new_row;
     }
+    next_rows[height - 1] =
+        smooth_border_row(rows[height - 1], rows[height - 2], 2, interior_mask, width);
 }
 
 /// One smoothing pass of [`generate_patch`]'s cellular automaton, written with
@@ -779,6 +1019,7 @@ impl RegularPainter {
         self.paint_with_decorator(level, rooms, dispatch, rng, |_, _, _, _| {})
     }
 
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn paint_water<D: RoomPaintDispatch>(
         &self,
         level: &mut Level,
@@ -787,15 +1028,107 @@ impl RegularPainter {
         dispatch: &D,
         rng: &mut RandomStack,
     ) {
+        let width = level.width();
+        let height = level.height();
+        let can_skip = dispatch.can_skip_ineligible_terrain();
+        if can_skip && (2..=64).contains(&width) && height > 0 {
+            let height_usize = usize::try_from(height).expect("level height is non-negative");
+            let mut stack_rows = [0_u64; 64];
+            let mut heap_rows = Vec::new();
+            let rows: &mut [u64] = if height_usize <= 64 {
+                &mut stack_rows[..height_usize]
+            } else {
+                heap_rows.resize(height_usize, 0);
+                &mut heap_rows
+            };
+            generate_patch_bits_into(
+                rows,
+                width,
+                height,
+                self.water_fill,
+                self.water_smoothness,
+                true,
+                rng,
+            );
+            let width_usize = usize::try_from(width).expect("level width is non-negative");
+            let room_const = dispatch.has_room_constant_terrain_predicates();
+            for &room in order {
+                let bounds = rooms[room].bounds;
+                if bounds.left > bounds.right || bounds.top > bounds.bottom {
+                    continue;
+                }
+                let point_dep = !room_const
+                    || matches!(
+                        rooms[room].kind,
+                        RoomKind::Standard(StandardRoomKind::Burned)
+                            | RoomKind::Quest(QuestRoomKind::AmbitiousImp)
+                    );
+                if !point_dep
+                    && !dispatch.can_place_water(
+                        level,
+                        rooms,
+                        room,
+                        Point::new(bounds.left, bounds.top),
+                    )
+                {
+                    continue;
+                }
+                let x0 = usize::try_from(bounds.left).expect("room left is non-negative");
+                let x1 = usize::try_from(bounds.right).expect("room right is non-negative");
+                let span = x1 - x0 + 1;
+                let col_mask = if span == 64 {
+                    u64::MAX
+                } else {
+                    ((1_u64 << span) - 1) << x0
+                };
+                if point_dep {
+                    for y in bounds.top..=bounds.bottom {
+                        let y_usize = usize::try_from(y).expect("room y is non-negative");
+                        let row_base = y_usize * width_usize;
+                        let mut bits = rows[y_usize] & col_mask;
+                        while bits != 0 {
+                            let x = bits.trailing_zeros() as usize;
+                            bits &= bits - 1;
+                            let cell = row_base + x;
+                            #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+                            if level.map.cells[cell] == terrain::EMPTY
+                                && dispatch.can_place_water(
+                                    level,
+                                    rooms,
+                                    room,
+                                    Point::new(x as i32, y),
+                                )
+                            {
+                                level.map.cells[cell] = terrain::WATER;
+                            }
+                        }
+                    }
+                } else {
+                    for y in bounds.top..=bounds.bottom {
+                        let y_usize = usize::try_from(y).expect("room y is non-negative");
+                        let row_base = y_usize * width_usize;
+                        let mut bits = rows[y_usize] & col_mask;
+                        while bits != 0 {
+                            let x = bits.trailing_zeros() as usize;
+                            bits &= bits - 1;
+                            let cell = row_base + x;
+                            if level.map.cells[cell] == terrain::EMPTY {
+                                level.map.cells[cell] = terrain::WATER;
+                            }
+                        }
+                    }
+                }
+            }
+            return;
+        }
         let lake = generate_patch(
-            level.width(),
-            level.height(),
+            width,
+            height,
             self.water_fill,
             self.water_smoothness,
             true,
             rng,
         );
-        let can_skip = dispatch.can_skip_ineligible_terrain();
         for &room in order {
             for point in rooms[room].bounds.points() {
                 if !can_skip && !dispatch.can_place_water(level, rooms, room, point) {
@@ -812,6 +1145,7 @@ impl RegularPainter {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn paint_grass<D: RoomPaintDispatch>(
         &self,
         level: &mut Level,
@@ -820,16 +1154,133 @@ impl RegularPainter {
         dispatch: &D,
         rng: &mut RandomStack,
     ) {
+        let width = level.width();
+        let height = level.height();
+        let can_skip = dispatch.can_skip_ineligible_terrain();
+        if can_skip && (2..=64).contains(&width) && height > 0 {
+            let width_usize = usize::try_from(width).expect("level width is non-negative");
+            let height_usize = usize::try_from(height).expect("level height is non-negative");
+            let mut stack_rows = [0_u64; 64];
+            let mut heap_rows = Vec::new();
+            let rows: &mut [u64] = if height_usize <= 64 {
+                &mut stack_rows[..height_usize]
+            } else {
+                heap_rows.resize(height_usize, 0);
+                &mut heap_rows
+            };
+            generate_patch_bits_into(
+                rows,
+                width,
+                height,
+                self.grass_fill,
+                self.grass_smoothness,
+                true,
+                rng,
+            );
+            let room_const = dispatch.has_room_constant_terrain_predicates();
+            GRASS_CELLS_SCRATCH.with(|cell| {
+                let mut grass_cells = cell.borrow_mut();
+                grass_cells.clear();
+                for &room in order {
+                    let bounds = rooms[room].bounds;
+                    if bounds.left > bounds.right || bounds.top > bounds.bottom {
+                        continue;
+                    }
+                    let point_dep = !room_const
+                        || matches!(
+                            rooms[room].kind,
+                            RoomKind::Standard(StandardRoomKind::Burned)
+                                | RoomKind::Quest(QuestRoomKind::AmbitiousImp)
+                        );
+                    if !point_dep
+                        && !dispatch.can_place_grass(
+                            level,
+                            rooms,
+                            room,
+                            Point::new(bounds.left, bounds.top),
+                        )
+                    {
+                        continue;
+                    }
+                    let x0 = usize::try_from(bounds.left).expect("room left is non-negative");
+                    let x1 = usize::try_from(bounds.right).expect("room right is non-negative");
+                    let y0 = usize::try_from(bounds.top).expect("room top is non-negative");
+                    let y1 = usize::try_from(bounds.bottom).expect("room bottom is non-negative");
+                    let span = x1 - x0 + 1;
+                    let col_mask = if span == 64 {
+                        u64::MAX
+                    } else {
+                        ((1_u64 << span) - 1) << x0
+                    };
+                    let mut active_cols = 0_u64;
+                    for &row in &rows[y0..=y1] {
+                        active_cols |= row & col_mask;
+                    }
+                    while active_cols != 0 {
+                        let x = active_cols.trailing_zeros() as usize;
+                        active_cols &= active_cols - 1;
+                        let x_bit = 1_u64 << x;
+                        #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+                        let x_i32 = x as i32;
+                        for (y, &row_bits) in rows.iter().enumerate().take(y1 + 1).skip(y0) {
+                            if row_bits & x_bit != 0 {
+                                let cell = y * width_usize + x;
+                                #[allow(
+                                    clippy::cast_possible_truncation,
+                                    clippy::cast_possible_wrap
+                                )]
+                                if level.map.cells[cell] == terrain::EMPTY
+                                    && (!point_dep
+                                        || dispatch.can_place_grass(
+                                            level,
+                                            rooms,
+                                            room,
+                                            Point::new(x_i32, y as i32),
+                                        ))
+                                {
+                                    grass_cells.push((x as u16, y as u16, cell));
+                                }
+                            }
+                        }
+                    }
+                }
+                for &(x, y, cell) in grass_cells.iter() {
+                    if level.is_occupied_for_grass(cell) {
+                        level.map.cells[cell] = terrain::GRASS;
+                        continue;
+                    }
+                    let x = usize::from(x);
+                    let y = usize::from(y);
+                    assert!(
+                        x > 0 && y > 0 && y + 1 < height_usize,
+                        "grass point lies on an unpadded border"
+                    );
+                    let mask3 = 0b111_u64 << (x - 1);
+                    #[allow(clippy::cast_possible_wrap)]
+                    let count = ((rows[y - 1] & mask3).count_ones()
+                        + (rows[y] & mask3).count_ones()
+                        + (rows[y + 1] & mask3).count_ones())
+                        as i32;
+                    #[allow(clippy::cast_precision_loss)]
+                    let high_grass_chance = count as f32 / 12.0_f32;
+                    level.map.cells[cell] = if rng.float() < high_grass_chance {
+                        terrain::HIGH_GRASS
+                    } else {
+                        terrain::GRASS
+                    };
+                }
+            });
+            return;
+        }
         let grass = generate_patch(
-            level.width(),
-            level.height(),
+            width,
+            height,
             self.grass_fill,
             self.grass_smoothness,
             true,
             rng,
         );
         let mut grass_cells = Vec::new();
-        let can_skip = dispatch.can_skip_ineligible_terrain();
         for &room in order {
             for point in rooms[room].bounds.points() {
                 if !can_skip && !dispatch.can_place_grass(level, rooms, room, point) {
@@ -845,7 +1296,6 @@ impl RegularPainter {
             }
         }
 
-        let width = level.width();
         let neighbours = [
             -width - 1,
             -width,
@@ -880,6 +1330,8 @@ impl RegularPainter {
         }
     }
 
+    #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+    #[allow(clippy::too_many_lines)]
     fn paint_traps<D: RoomPaintDispatch>(
         &mut self,
         level: &mut Level,
@@ -888,41 +1340,90 @@ impl RegularPainter {
         dispatch: &D,
         rng: &mut RandomStack,
     ) {
-        let mut valid_cells = Vec::new();
+        let map_len = level.map.cells.len();
+        let width = level.width();
+        let width_usize = usize::try_from(width).expect("level width is non-negative");
+        let mut scratch = TrapScratchGuard::acquire();
+        let (valid_cells, valid_open_space) = scratch.pools();
+        valid_cells.begin(map_len);
+        valid_open_space.begin(map_len);
+
         let can_skip = dispatch.can_skip_ineligible_terrain();
-        for &room in order {
-            for point in rooms[room].bounds.points() {
-                if !can_skip && !dispatch.can_place_trap(level, rooms, room, point) {
+        if can_skip {
+            let room_const = dispatch.has_room_constant_terrain_predicates();
+            let cells = &level.map.cells;
+            for &room in order {
+                let bounds = rooms[room].bounds;
+                if bounds.left > bounds.right || bounds.top > bounds.bottom {
                     continue;
                 }
-                let cell = level.point_to_cell(point);
-                if level.map.cells[cell] == terrain::EMPTY
-                    && (!can_skip || dispatch.can_place_trap(level, rooms, room, point))
+                let point_dep = !room_const
+                    || matches!(
+                        rooms[room].kind,
+                        RoomKind::Standard(StandardRoomKind::Burned)
+                    );
+                if !point_dep
+                    && !dispatch.can_place_trap(
+                        level,
+                        rooms,
+                        room,
+                        Point::new(bounds.left, bounds.top),
+                    )
                 {
-                    valid_cells.push(cell);
+                    continue;
+                }
+                let x0 = usize::try_from(bounds.left).expect("room left is non-negative");
+                let x1 = usize::try_from(bounds.right).expect("room right is non-negative");
+                let y0 = usize::try_from(bounds.top).expect("room top is non-negative");
+                let y1 = usize::try_from(bounds.bottom).expect("room bottom is non-negative");
+                let y0_base = y0 * width_usize;
+                // Mirrors `Rect::points()`: `x` is the outer loop, `y` is inner.
+                if point_dep {
+                    for x in x0..=x1 {
+                        let x_i32 = x as i32;
+                        let mut cell = y0_base + x;
+                        for y in y0..=y1 {
+                            if cells[cell] == terrain::EMPTY
+                                && dispatch.can_place_trap(
+                                    level,
+                                    rooms,
+                                    room,
+                                    Point::new(x_i32, y as i32),
+                                )
+                            {
+                                valid_cells.push(cell as u32);
+                            }
+                            cell += width_usize;
+                        }
+                    }
+                } else {
+                    let row_end = y1 * width_usize + x1;
+                    let cells = &cells[..=row_end];
+                    for x in x0..=x1 {
+                        let mut cell = y0_base + x;
+                        for _ in y0..=y1 {
+                            if cells[cell] == terrain::EMPTY {
+                                valid_cells.push(cell as u32);
+                            }
+                            cell += width_usize;
+                        }
+                    }
+                }
+            }
+        } else {
+            for &room in order {
+                for point in rooms[room].bounds.points() {
+                    if !dispatch.can_place_trap(level, rooms, room, point) {
+                        continue;
+                    }
+                    let cell = level.point_to_cell(point);
+                    if level.map.cells[cell] == terrain::EMPTY {
+                        valid_cells.push(cell as u32);
+                    }
                 }
             }
         }
-        let cap = i32::try_from(valid_cells.len() / 5).unwrap_or(i32::MAX);
-        self.trap_count = self.trap_count.min(cap);
-
-        for (passable, &tile) in level.passable.iter_mut().zip(&level.map.cells) {
-            *passable = terrain::flags(tile) & terrain::PASSABLE != 0;
-        }
-        let width = level.width();
-        let circle = [-width, 1, width, -1];
-        let mut valid_open_space = Vec::new();
-        for &cell in &valid_cells {
-            let cell = i32::try_from(cell).expect("level map exceeds Java int indexing");
-            let at = |offset: i32| {
-                let index = usize::try_from(cell.wrapping_add(offset))
-                    .expect("trap point lies on an unpadded border");
-                level.passable[index]
-            };
-            if (at(circle[0]) || at(circle[2])) && (at(circle[1]) || at(circle[3])) {
-                valid_open_space.push(usize::try_from(cell).unwrap());
-            }
-        }
+        let cap = i32::try_from(valid_cells.items().len() / 5).unwrap_or(i32::MAX);
         self.trap_count = self.trap_count.min(cap);
 
         let total = if level.feeling == Feeling::Traps {
@@ -930,6 +1431,44 @@ impl RegularPainter {
         } else {
             self.trap_count
         };
+        if rng.skip_cosmetics {
+            if total <= 0 {
+                return;
+            }
+            let cells = &level.map.cells;
+            for &cell_u32 in valid_cells.items() {
+                let cell = cell_u32 as usize;
+                if ((terrain::flags(cells[cell - width_usize])
+                    | terrain::flags(cells[cell + width_usize]))
+                    & terrain::PASSABLE
+                    != 0)
+                    && ((terrain::flags(cells[cell + 1]) | terrain::flags(cells[cell - 1]))
+                        & terrain::PASSABLE
+                        != 0)
+                {
+                    valid_open_space.push(cell_u32);
+                }
+            }
+        } else {
+            for (passable, &tile) in level.passable.iter_mut().zip(&level.map.cells) {
+                *passable = terrain::flags(tile) & terrain::PASSABLE != 0;
+            }
+            if total <= 0 {
+                return;
+            }
+            for &cell_u32 in valid_cells.items() {
+                let cell = cell_u32 as usize;
+                if (level.passable[cell - width_usize] || level.passable[cell + width_usize])
+                    && (level.passable[cell + 1] || level.passable[cell - 1])
+                {
+                    valid_open_space.push(cell_u32);
+                }
+            }
+        }
+        let circle = [-width, 1, width, -1];
+        valid_cells.finalize();
+        valid_open_space.finalize();
+
         let mut reveal_increment = 0.0_f32;
         let mut index = 0_i32;
         while index < total {
@@ -938,18 +1477,24 @@ impl RegularPainter {
                 .expect("positive trap weights are required");
             let spec = self.trap_classes[class];
             let cell = if spec.avoids_closed_spaces && !valid_open_space.is_empty() {
-                random_element(&valid_open_space, rng)
+                let pick = random_index(valid_open_space.len(), rng);
+                let cell = valid_open_space.select(pick) as usize;
+                valid_open_space.remove_first(cell);
+                valid_cells.remove_first(cell);
+                cell
             } else {
-                random_element(&valid_cells, rng)
+                let pick = random_index(valid_cells.len(), rng);
+                let cell = valid_cells.select(pick) as usize;
+                valid_cells.remove_first(cell);
+                valid_open_space.remove_first(cell);
+                cell
             };
-            remove_first(&mut valid_cells, cell);
-            remove_first(&mut valid_open_space, cell);
             // Every placed trap removes its cardinal neighbours from the
             // preferred pool, preserving Java's ordered-list selection.
             for offset in circle {
                 let neighbour = usize::try_from(i32::try_from(cell).unwrap() + offset)
                     .expect("trap cells are interior");
-                remove_first(&mut valid_open_space, neighbour);
+                valid_open_space.remove_first(neighbour);
             }
 
             reveal_increment += self.revealed_trap_chance.max(rng.trinket.reveal_chance());
@@ -976,15 +1521,148 @@ impl RegularPainter {
     }
 }
 
-fn random_element(values: &[usize], rng: &mut RandomStack) -> usize {
-    let bound = i32::try_from(values.len()).expect("Java collection size exceeds int");
-    values[usize::try_from(rng.int_bound(bound)).expect("Random.Int is non-negative")]
+thread_local! {
+    static GRASS_CELLS_SCRATCH: std::cell::RefCell<Vec<(u16, u16, usize)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
-fn remove_first(values: &mut Vec<usize>, value: usize) {
-    if let Some(index) = values.iter().position(|&candidate| candidate == value) {
-        values.remove(index);
+#[inline]
+fn random_index(len: usize, rng: &mut RandomStack) -> usize {
+    let bound = i32::try_from(len).expect("Java collection size exceeds int");
+    usize::try_from(rng.int_bound(bound)).expect("Random.Int is non-negative")
+}
+
+fn is_passable_door(door_type: DoorType) -> bool {
+    matches!(
+        door_type,
+        DoorType::Empty | DoorType::Tunnel | DoorType::Unlocked | DoorType::Regular
+    )
+}
+
+/// Zero-allocation early-exit reachability check across passable doors,
+/// equivalent to `build_room_distance_map(rooms, start); rooms[target].distance != i32::MAX`.
+fn rooms_reachable_passable(rooms: &[Room], start: RoomId, target: RoomId) -> bool {
+    if start == target {
+        return true;
     }
+    if rooms.len() <= 128 {
+        let mut visited = 1_u128 << start;
+        let mut queue = [0_usize; 128];
+        queue[0] = start;
+        let mut head = 0_usize;
+        let mut tail = 1_usize;
+        while head < tail {
+            let room = queue[head];
+            head += 1;
+            for connection in &rooms[room].connected {
+                let Some(door) = connection.door else {
+                    continue;
+                };
+                if !is_passable_door(door.door_type) {
+                    continue;
+                }
+                let edge = connection.room;
+                if edge == target {
+                    return true;
+                }
+                let bit = 1_u128 << edge;
+                if visited & bit == 0 {
+                    visited |= bit;
+                    queue[tail] = edge;
+                    tail += 1;
+                }
+            }
+        }
+        return false;
+    }
+    let mut visited = vec![false; rooms.len()];
+    let mut queue = VecDeque::new();
+    visited[start] = true;
+    queue.push_back(start);
+    while let Some(room) = queue.pop_front() {
+        for connection in &rooms[room].connected {
+            let Some(door) = connection.door else {
+                continue;
+            };
+            if !is_passable_door(door.door_type) {
+                continue;
+            }
+            let edge = connection.room;
+            if edge == target {
+                return true;
+            }
+            if !visited[edge] {
+                visited[edge] = true;
+                queue.push_back(edge);
+            }
+        }
+    }
+    false
+}
+
+/// Zero-allocation early-exit check equivalent to
+/// `build_room_distance_map(rooms, start); non_connection_rooms_in_graph(rooms) >= 2`.
+fn has_two_non_connection_rooms(rooms: &[Room], start: RoomId) -> bool {
+    let mut non_conn = usize::from(!matches!(rooms[start].kind, RoomKind::Connection(_)));
+    if rooms.len() <= 128 {
+        let mut visited = 1_u128 << start;
+        let mut queue = [0_usize; 128];
+        queue[0] = start;
+        let mut head = 0_usize;
+        let mut tail = 1_usize;
+        while head < tail {
+            let room = queue[head];
+            head += 1;
+            for connection in &rooms[room].connected {
+                let Some(door) = connection.door else {
+                    continue;
+                };
+                if !is_passable_door(door.door_type) {
+                    continue;
+                }
+                let edge = connection.room;
+                let bit = 1_u128 << edge;
+                if visited & bit == 0 {
+                    visited |= bit;
+                    if !matches!(rooms[edge].kind, RoomKind::Connection(_)) {
+                        non_conn += 1;
+                        if non_conn >= 2 {
+                            return true;
+                        }
+                    }
+                    queue[tail] = edge;
+                    tail += 1;
+                }
+            }
+        }
+        return false;
+    }
+    let mut visited = vec![false; rooms.len()];
+    let mut queue = VecDeque::new();
+    visited[start] = true;
+    queue.push_back(start);
+    while let Some(room) = queue.pop_front() {
+        for connection in &rooms[room].connected {
+            let Some(door) = connection.door else {
+                continue;
+            };
+            if !is_passable_door(door.door_type) {
+                continue;
+            }
+            let edge = connection.room;
+            if !visited[edge] {
+                visited[edge] = true;
+                if !matches!(rooms[edge].kind, RoomKind::Connection(_)) {
+                    non_conn += 1;
+                    if non_conn >= 2 {
+                        return true;
+                    }
+                }
+                queue.push_back(edge);
+            }
+        }
+    }
+    false
 }
 
 pub(crate) fn build_room_distance_map(rooms: &mut [Room], focus: RoomId) {
@@ -1004,10 +1682,7 @@ pub(crate) fn build_room_distance_map(rooms: &mut [Room], focus: RoomId) {
             let Some(door) = connection.door else {
                 continue;
             };
-            if !matches!(
-                door.door_type,
-                DoorType::Empty | DoorType::Tunnel | DoorType::Unlocked | DoorType::Regular
-            ) {
+            if !is_passable_door(door.door_type) {
                 continue;
             }
             let edge = connection.room;
@@ -1018,16 +1693,6 @@ pub(crate) fn build_room_distance_map(rooms: &mut [Room], focus: RoomId) {
             }
         }
     }
-}
-
-fn non_connection_rooms_in_graph(rooms: &[Room]) -> i32 {
-    rooms.iter().fold(0_i32, |count, room| {
-        if room.distance != i32::MAX && !matches!(room.kind, RoomKind::Connection(_)) {
-            count.wrapping_add(1)
-        } else {
-            count
-        }
-    })
 }
 
 /// `RegularPainter.mergeRooms`, including the otherwise surprising random
@@ -1131,14 +1796,18 @@ fn paint_doors<D: RoomPaintDispatch>(
         hidden_door_chance = (0.5_f32 + hidden_door_chance) / 2.0_f32;
     }
 
-    let mut room_merges = vec![None; rooms.len()];
+    let mut stack_merges = [None; 64];
+    let mut heap_merges = Vec::new();
+    let room_merges: &mut [Option<RoomId>] = if rooms.len() <= 64 {
+        &mut stack_merges[..rooms.len()]
+    } else {
+        heap_merges.resize(rooms.len(), None);
+        &mut heap_merges
+    };
     for &room in order {
-        let neighbours: Vec<RoomId> = rooms[room]
-            .connected
-            .iter()
-            .map(|connection| connection.room)
-            .collect();
-        for neighbour in neighbours {
+        let count = rooms[room].connected.len();
+        for ci in 0..count {
+            let neighbour = rooms[room].connected[ci].room;
             if room_merges[room] == Some(neighbour) || room_merges[neighbour] == Some(room) {
                 continue;
             }
@@ -1167,24 +1836,13 @@ fn paint_doors<D: RoomPaintDispatch>(
             if shared_door(rooms, room, neighbour).door_type == DoorType::Regular {
                 if rng.float() < hidden_door_chance {
                     force_shared_door_type(rooms, room, neighbour, DoorType::Hidden);
-                    if level.feeling == Feeling::Secrets {
-                        build_room_distance_map(rooms, room);
-                        if non_connection_rooms_in_graph(rooms) < 2 {
-                            force_shared_door_type(rooms, room, neighbour, DoorType::Unlocked);
-                        } else {
-                            build_room_distance_map(rooms, neighbour);
-                            if non_connection_rooms_in_graph(rooms) < 2 {
-                                force_shared_door_type(rooms, room, neighbour, DoorType::Unlocked);
-                            }
-                        }
+                    let must_unlock = if level.feeling == Feeling::Secrets {
+                        !has_two_non_connection_rooms(rooms, room)
+                            || !has_two_non_connection_rooms(rooms, neighbour)
                     } else {
-                        build_room_distance_map(rooms, room);
-                        if rooms[neighbour].distance == i32::MAX {
-                            force_shared_door_type(rooms, room, neighbour, DoorType::Unlocked);
-                        }
-                    }
-                    build_room_distance_map(rooms, room);
-                    if level.feeling != Feeling::Secrets && rooms[neighbour].distance == i32::MAX {
+                        !rooms_reachable_passable(rooms, room, neighbour)
+                    };
+                    if must_unlock {
                         force_shared_door_type(rooms, room, neighbour, DoorType::Unlocked);
                     }
                 } else {
@@ -1287,6 +1945,9 @@ pub fn decorate_sewers(
     _order: &[RoomId],
     rng: &mut RandomStack,
 ) {
+    if rng.skip_cosmetics {
+        return;
+    }
     let width = level.width();
     let width_usize = usize::try_from(width).expect("level width is negative");
     let length = level.len();
@@ -1791,5 +2452,163 @@ mod terrain_filter_tests {
             }
         }
         assert_eq!(*dispatch.0.borrow(), expected);
+    }
+
+    #[test]
+    fn clean_diagonal_edges_bits_matches_scalar() {
+        let mut rng = RandomStack::with_base_seed(0xC1EA_ED6E);
+        for case in 0..512 {
+            let width = usize::try_from(rng.int_range(2, 64)).unwrap();
+            let height = usize::try_from(rng.int_range(2, 32)).unwrap();
+            let mut scalar = vec![false; width * height];
+            for cell in &mut scalar {
+                *cell = rng.int_bound(2) == 0;
+            }
+            let mut rows = vec![0_u64; height];
+            for (row, cells) in rows.iter_mut().zip(scalar.chunks_exact(width)) {
+                *row = crate::bit_rows::pack(cells);
+            }
+            super::clean_diagonal_edges_bits(&mut rows, width);
+            for index in 0..scalar.len() - width {
+                if !scalar[index] {
+                    continue;
+                }
+                if index % width != 0
+                    && scalar[index - 1 + width]
+                    && !(scalar[index - 1] || scalar[index + width])
+                {
+                    scalar[index - 1 + width] = false;
+                }
+                if (index + 1) % width != 0
+                    && scalar[index + 1 + width]
+                    && !(scalar[index + 1] || scalar[index + width])
+                {
+                    scalar[index + 1 + width] = false;
+                }
+            }
+            let mut unpacked = vec![false; width * height];
+            for (row, cells) in rows.iter().zip(unpacked.chunks_exact_mut(width)) {
+                crate::bit_rows::unpack(*row, cells);
+            }
+            assert_eq!(unpacked, scalar, "case {case} ({width}x{height})");
+        }
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn correct_fill_bits_matches_scalar_including_rejections() {
+        use crate::rng::{FastBound, JavaRandom};
+
+        // Test all 4 (X_POW2, Y_POW2) combinations including small/edge dims
+        // plus deliberately crafted states that trigger Java nextInt rejection
+        // on try 1 and inside the 4-pair jump-ahead batch.
+        let dims = [
+            (3, 3),
+            (4, 4),
+            (6, 5),
+            (5, 6),
+            (10, 10),
+            (18, 13),
+            (34, 34),
+            (64, 48),
+        ];
+        let mut seed_gen = JavaRandom::new(0xC0FF_EE42);
+        for &(width, height) in &dims {
+            for fill in [0.05_f32, 0.35, 0.5, 0.85] {
+                for clustering in [0_i32, 1, 2] {
+                    let seed = seed_gen.next_i64();
+                    let mut rng_scalar = RandomStack::with_base_seed(seed);
+                    let mut rng_bits = RandomStack::with_base_seed(seed);
+                    let expected = super::generate_patch(
+                        width,
+                        height,
+                        fill,
+                        clustering,
+                        true,
+                        &mut rng_scalar,
+                    );
+                    let mut rows = vec![0_u64; usize::try_from(height).unwrap()];
+                    super::generate_patch_bits_into(
+                        &mut rows,
+                        width,
+                        height,
+                        fill,
+                        clustering,
+                        true,
+                        &mut rng_bits,
+                    );
+                    let mut actual = vec![false; expected.len()];
+                    let w = usize::try_from(width).unwrap();
+                    for (row, cells) in rows.iter().zip(actual.chunks_exact_mut(w)) {
+                        crate::bit_rows::unpack(*row, cells);
+                    }
+                    assert_eq!(
+                        actual, expected,
+                        "{width}x{height} fill={fill} c={clustering}"
+                    );
+                    assert_eq!(
+                        rng_bits.current_generator(),
+                        rng_scalar.current_generator(),
+                        "RNG mismatch {width}x{height} fill={fill} c={clustering}"
+                    );
+                }
+            }
+        }
+
+        // Force exact Java nextInt(bound) rejection states on non-pow2 bounds
+        // (width=5 => bound=3, limit=2_147_483_646) at both step 1 and step 5.
+        let mut rng_a = JavaRandom::new(0);
+        let mut rng_b = JavaRandom::new(0);
+        // State whose next LCG output >> 17 == 2_147_483_647 (rejected for bound 3).
+        let rejected_next_state = (2_147_483_647_u64 << 17) | 0x1_2345;
+        // Invert 1 step of Java LCG: inv(0x5DEECE66D) mod 2^48 = 0xDFE05BCB1365.
+        let inv_mul: u64 = 0xDFE0_5BCB_1365;
+        let pre1 = rejected_next_state.wrapping_sub(0xB).wrapping_mul(inv_mul) & super::LCG_MASK;
+        let mut pre_k = pre1;
+        for step in [0_usize, 1, 2, 3, 4, 5, 6] {
+            if step > 0 {
+                pre_k = pre_k.wrapping_sub(0xB).wrapping_mul(inv_mul) & super::LCG_MASK;
+            }
+            rng_a.set_state(pre_k);
+            rng_b.set_state(pre_k);
+            let mut rows_fast = vec![0_u64; 5];
+            let mut rows_ref = vec![0_u64; 5];
+            // Single center bit set so growing/shrinking forces multiple tries.
+            rows_fast[2] = 1 << 2;
+            rows_ref[2] = 1 << 2;
+            super::correct_fill_bits(&mut rows_fast, 5, 5, -3, &mut rng_a);
+            // Reference scalar loop matching generate_patch's correction.
+            let x_b = FastBound::new(3);
+            let y_b = FastBound::new(3);
+            let mut diff = -3_i32;
+            while diff != 0 {
+                let mut tries = 0_i32;
+                let (x, y) = loop {
+                    let x = rng_b.next_i32_fast_bound(&x_b) + 1;
+                    let y = rng_b.next_i32_fast_bound(&y_b) + 1;
+                    tries += 1;
+                    let x_usize = usize::try_from(x).unwrap();
+                    let y_usize = usize::try_from(y).unwrap();
+                    if ((rows_ref[y_usize] >> x_usize) & 1) == 1 || tries * 10 >= 25 {
+                        break (x_usize, y_usize);
+                    }
+                };
+                let mask = 0b111_u64 << (x - 1);
+                for row in &mut rows_ref[y - 1..=y + 1] {
+                    if diff == 0 {
+                        break;
+                    }
+                    let mut c = !*row & mask;
+                    while c != 0 && diff != 0 {
+                        let bit = c & c.wrapping_neg();
+                        *row ^= bit;
+                        c ^= bit;
+                        diff += 1;
+                    }
+                }
+            }
+            assert_eq!(rows_fast, rows_ref, "rejection at step {step}");
+            assert_eq!(rng_a, rng_b, "RNG after rejection at step {step}");
+        }
     }
 }

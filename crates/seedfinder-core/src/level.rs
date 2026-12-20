@@ -242,6 +242,7 @@ pub fn sewer_trap_table(depth: u32) -> (Vec<TrapSpec>, Vec<f32>) {
 
 /// Data-only subset of v3.3.8 `Level` used during regular-level painting.
 #[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Level {
     pub depth: u32,
     pub feeling: Feeling,
@@ -271,6 +272,8 @@ pub struct Level {
     /// `Challenges.NO_HERBALISM`: terrain is still converted to grass, but no
     /// plant object is registered.
     pub plants_enabled: bool,
+    /// Search mode skips recording `paint_events` when no map observer is attached.
+    pub(crate) record_paint_events: bool,
 }
 
 impl Level {
@@ -294,6 +297,7 @@ impl Level {
             guide_searching_found: true,
             journal: crate::journal::JournalProfile::default(),
             plants_enabled: true,
+            record_paint_events: true,
         }
     }
 
@@ -302,17 +306,35 @@ impl Level {
     /// Generation retries in the game recreate heap, mob, and trap
     /// collections immediately before calling `build`. Clearing those data
     /// here gives one Rust call the same retry boundary.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `width` or `height` is negative or if `width * height`
+    /// overflows `usize`.
     pub fn set_size(&mut self, width: i32, height: i32) {
         let initial = if self.feeling == Feeling::Chasm {
             terrain::CHASM
         } else {
             terrain::WALL
         };
-        self.map = GridMap::new(width, height, initial);
-        let length = self.map.len();
-        self.passable = vec![false; length];
-        self.heap_cells = vec![false; length];
-        self.mob_cells = vec![false; length];
+        assert!(
+            width >= 0 && height >= 0,
+            "grid dimensions must be non-negative"
+        );
+        let length = usize::try_from(width)
+            .expect("non-negative width")
+            .checked_mul(usize::try_from(height).expect("non-negative height"))
+            .expect("grid dimensions overflow usize");
+        self.map.width = width;
+        self.map.height = height;
+        self.map.cells.clear();
+        self.map.cells.resize(length, initial);
+        self.passable.clear();
+        self.passable.resize(length, false);
+        self.heap_cells.clear();
+        self.heap_cells.resize(length, false);
+        self.mob_cells.clear();
+        self.mob_cells.resize(length, false);
         self.traps.clear();
         self.heaps.clear();
         self.mobs.clear();
@@ -382,7 +404,9 @@ impl Level {
         } else {
             self.traps.push(trap);
         }
-        self.paint_events.push(PaintEvent::Trap(trap));
+        if self.record_paint_events {
+            self.paint_events.push(PaintEvent::Trap(trap));
+        }
     }
 
     pub fn drop_item(&mut self, item: PaintItem, cell: usize, kind: HeapKind) {
@@ -401,16 +425,20 @@ impl Level {
             });
             kind
         };
-        self.paint_events.push(PaintEvent::Drop {
-            cell,
-            kind: actual_kind,
-            item,
-        });
+        if self.record_paint_events {
+            self.paint_events.push(PaintEvent::Drop {
+                cell,
+                kind: actual_kind,
+                item,
+            });
+        }
     }
 
     pub fn add_mob(&mut self, mob: PaintMob) {
         self.mark_mob(mob.cell());
-        self.paint_events.push(PaintEvent::Mob(mob.clone()));
+        if self.record_paint_events {
+            self.paint_events.push(PaintEvent::Mob(mob.clone()));
+        }
         self.mobs.push(mob);
     }
 
@@ -434,13 +462,17 @@ impl Level {
         } else {
             self.plants.push(plant);
         }
-        self.paint_events.push(PaintEvent::Plant(plant));
+        if self.record_paint_events {
+            self.paint_events.push(PaintEvent::Plant(plant));
+        }
     }
 
     pub fn add_transition(&mut self, cell: usize, kind: TransitionKind) {
         let transition = PaintTransition { cell, kind };
         self.transitions.push(transition);
-        self.paint_events.push(PaintEvent::Transition(transition));
+        if self.record_paint_events {
+            self.paint_events.push(PaintEvent::Transition(transition));
+        }
     }
 
     #[must_use]

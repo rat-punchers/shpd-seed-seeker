@@ -10,6 +10,9 @@ pub mod batch;
 mod bit_rows;
 mod boss_floor;
 pub mod builder;
+mod builder_simd;
+mod builder_soa;
+mod builder_sort;
 pub mod catalog;
 pub mod caves_floor;
 pub mod caves_mobs;
@@ -23,6 +26,7 @@ pub mod deep_link;
 pub mod editor;
 #[cfg(feature = "json-query")]
 pub mod engine_info;
+mod entrance_guard;
 pub mod equipment;
 pub mod feasibility;
 pub mod floor_filters;
@@ -43,12 +47,15 @@ pub mod level_map;
 pub mod level_prelude;
 pub mod main_world;
 mod maze;
+mod maze_tail;
+mod maze_tail_masks;
 pub mod mining_floor;
 pub mod mobs;
 pub mod model;
 #[cfg(test)]
 mod oracle_fixture_tests;
 pub mod painter;
+mod patch_fill;
 pub mod prison_floor;
 pub mod prison_mobs;
 pub mod prison_rooms;
@@ -80,6 +87,7 @@ pub mod shop;
 pub mod special_consumable;
 pub mod special_equipment;
 pub mod special_forced;
+mod trap_pool;
 pub mod trinkets;
 
 #[cfg(test)]

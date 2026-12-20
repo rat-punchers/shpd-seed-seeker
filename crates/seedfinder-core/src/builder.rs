@@ -20,9 +20,13 @@
     clippy::too_many_lines
 )]
 
+use crate::builder_simd::{
+    CollisionSoa, FILTER_OUT_SLACK, MAX_EXACTLY_ORDERED_SQUARE, filter_and_distance_keys_soa,
+    sort_collision_keys,
+};
 use crate::geometry::{Point, Rect};
 use crate::java_math::{f32_to_i32, round_f32, round_f64};
-use crate::rng::RandomStack;
+use crate::rng::{JUMP_32, LCG_MASK, RandomStack};
 use crate::room::{
     ConnectionRoomKind, Direction, Room, RoomId, add_neighbour, clear_all_connections,
     clear_connections, connect_rooms, create_connection_room,
@@ -93,17 +97,18 @@ impl RegularBuilder {
         self
     }
 
-    fn setup_rooms(
+    fn setup_rooms_into(
         &self,
         rooms: &mut [Room],
         active: &[RoomId],
         rng: &mut RandomStack,
-    ) -> SetupRooms {
+        setup: &mut SetupRooms,
+    ) {
+        setup.clear();
         for &room in active {
             rooms[room].set_empty();
         }
 
-        let mut setup = SetupRooms::default();
         for &room in active {
             if rooms[room].is_entrance() {
                 setup.entrance = Some(room);
@@ -131,8 +136,10 @@ impl RegularBuilder {
         let mut rooms_on_main_path =
             f32_to_i32(multi_count * self.path_length).wrapping_add(jitter);
 
-        while rooms_on_main_path > 0 && !setup.multi_connections.is_empty() {
-            let room = setup.multi_connections.remove(0);
+        let mut taken = 0_usize;
+        while rooms_on_main_path > 0 && taken < setup.multi_connections.len() {
+            let room = setup.multi_connections[taken];
+            taken += 1;
             if rooms[room].is_standard() {
                 rooms_on_main_path = rooms_on_main_path.wrapping_sub(rooms[room].size_factor());
             } else {
@@ -140,7 +147,9 @@ impl RegularBuilder {
             }
             setup.main_path_rooms.push(room);
         }
-        setup
+        if taken > 0 {
+            setup.multi_connections.drain(..taken);
+        }
     }
 }
 
@@ -152,6 +161,79 @@ struct SetupRooms {
     main_path_rooms: Vec<RoomId>,
     multi_connections: Vec<RoomId>,
     single_connections: Vec<RoomId>,
+}
+
+impl SetupRooms {
+    fn clear(&mut self) {
+        self.entrance = None;
+        self.exit = None;
+        self.shop = None;
+        self.main_path_rooms.clear();
+        self.multi_connections.clear();
+        self.single_connections.clear();
+    }
+}
+
+#[derive(Default)]
+struct BuilderScratch {
+    active: Vec<RoomId>,
+    active_soa: CollisionSoa,
+    loop_soa: CollisionSoa,
+    colliding: Vec<u64>,
+    setup: SetupRooms,
+    loop_rooms: Vec<RoomId>,
+    tunnel_deck: Vec<f32>,
+    branchable: Vec<RoomId>,
+    rooms_to_branch: Vec<RoomId>,
+    chance_deck: Vec<f32>,
+    connecting_this_branch: Vec<RoomId>,
+    rooms_to_loop: Vec<RoomId>,
+    first_temp: Vec<RoomId>,
+    second_temp: Vec<RoomId>,
+    remap: Vec<usize>,
+}
+
+struct ScratchGuard(BuilderScratch);
+
+impl ScratchGuard {
+    fn acquire() -> Self {
+        BUILDER_SCRATCH.with(|cell| Self(cell.take()))
+    }
+}
+
+impl Drop for ScratchGuard {
+    fn drop(&mut self) {
+        let scratch = std::mem::take(&mut self.0);
+        BUILDER_SCRATCH.with(|cell| cell.set(scratch));
+    }
+}
+
+thread_local! {
+    static BUILDER_SCRATCH: std::cell::Cell<BuilderScratch> =
+        const { std::cell::Cell::new(BuilderScratch {
+            active: Vec::new(),
+            active_soa: CollisionSoa::new(),
+            loop_soa: CollisionSoa::new(),
+            colliding: Vec::new(),
+            setup: SetupRooms {
+                entrance: None,
+                exit: None,
+                shop: None,
+                main_path_rooms: Vec::new(),
+                multi_connections: Vec::new(),
+                single_connections: Vec::new(),
+            },
+            loop_rooms: Vec::new(),
+            tunnel_deck: Vec::new(),
+            branchable: Vec::new(),
+            rooms_to_branch: Vec::new(),
+            chance_deck: Vec::new(),
+            connecting_this_branch: Vec::new(),
+            rooms_to_loop: Vec::new(),
+            first_temp: Vec::new(),
+            second_temp: Vec::new(),
+            remap: Vec::new(),
+        }) };
 }
 
 /// Common interface for concrete regular builders.
@@ -178,8 +260,20 @@ pub trait Builder {
 /// `Builder.findNeighbours` over an explicit Java room-list order.
 pub fn find_neighbours(rooms: &mut [Room], order: &[RoomId]) {
     for first_index in 0..order.len().saturating_sub(1) {
-        for second_index in first_index + 1..order.len() {
-            add_neighbour(rooms, order[first_index], order[second_index]);
+        let first = order[first_index];
+        let a = rooms[first].bounds;
+        for &second in &order[first_index + 1..] {
+            let b = rooms[second].bounds;
+            if a.left <= b.right && b.left <= a.right && a.top <= b.bottom && b.top <= a.bottom {
+                let il = a.left.max(b.left);
+                let ir = a.right.min(b.right);
+                let it = a.top.max(b.top);
+                let ib = a.bottom.min(b.bottom);
+                if (il == ir && ib.wrapping_sub(it) >= 2) || (it == ib && ir.wrapping_sub(il) >= 2)
+                {
+                    add_neighbour(rooms, first, second);
+                }
+            }
         }
     }
 }
@@ -204,6 +298,7 @@ pub fn find_free_space(
 #[derive(Clone, Copy)]
 enum CollisionBounds<'a> {
     Ids(&'a [RoomId]),
+    #[cfg(test)]
     Rects(&'a [Rect]),
 }
 
@@ -211,6 +306,7 @@ impl CollisionBounds<'_> {
     fn len(self) -> usize {
         match self {
             Self::Ids(ids) => ids.len(),
+            #[cfg(test)]
             Self::Rects(rects) => rects.len(),
         }
     }
@@ -258,6 +354,7 @@ fn find_free_space_inner(
                     &mut colliding,
                 )
             }
+            #[cfg(test)]
             CollisionBounds::Rects(rects) => {
                 filter_collisions::<false>(rects.iter().copied(), space, &mut colliding)
             }
@@ -302,15 +399,128 @@ fn filter_collisions<const SKIP_EMPTY: bool>(
     kept
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 struct Collision {
     bounds: Rect,
     distance: i32,
 }
 
+#[inline]
+fn sort_collisions(colliding: &mut [Collision]) {
+    if colliding.len() <= 32 {
+        for i in 1..colliding.len() {
+            let key = colliding[i];
+            let mut j = i;
+            while j > 0 && colliding[j - 1].distance > key.distance {
+                colliding[j] = colliding[j - 1];
+                j -= 1;
+            }
+            colliding[j] = key;
+        }
+    } else {
+        colliding.sort_by_key(|collision| collision.distance);
+    }
+}
+
 thread_local! {
     static COLLIDING_SCRATCH: std::cell::RefCell<Vec<Collision>> =
         const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn find_free_space_soa(
+    start: Point,
+    soa: &CollisionSoa,
+    max_size: i32,
+    rng: &mut RandomStack,
+    colliding: &mut Vec<u64>,
+) -> Rect {
+    let space = Rect::new(
+        start.x.wrapping_sub(max_size),
+        start.y.wrapping_sub(max_size),
+        start.x.wrapping_add(max_size),
+        start.y.wrapping_add(max_size),
+    );
+    let needed = soa.len() + FILTER_OUT_SLACK;
+    if colliding.len() < needed {
+        colliding.resize(needed, 0);
+    }
+    let buf = &mut colliding[..needed];
+    let Some(kept) = filter_and_distance_keys_soa(soa, start, space, buf) else {
+        return Rect::new(start.x, start.y, start.x, start.y);
+    };
+    clip_free_space_from_keys(start, soa, &mut buf[..kept], space, rng)
+}
+
+#[allow(clippy::cast_possible_truncation)]
+fn clip_free_space_from_keys(
+    start: Point,
+    soa: &CollisionSoa,
+    keys: &mut [u64],
+    mut space: Rect,
+    rng: &mut RandomStack,
+) -> Rect {
+    if keys.is_empty() {
+        return space;
+    }
+    sort_collision_keys(keys);
+    let rects = soa.rects();
+    for &key in keys.iter() {
+        let bounds = rects[(key as usize) & 0xFFFF];
+        if space.left >= bounds.right
+            || space.right <= bounds.left
+            || space.top >= bounds.bottom
+            || space.bottom <= bounds.top
+        {
+            continue;
+        }
+        let mut width_difference = i32::MAX;
+        if bounds.left >= start.x {
+            width_difference = space
+                .right
+                .wrapping_sub(bounds.left)
+                .wrapping_mul(space.height().wrapping_add(1));
+        } else if bounds.right <= start.x {
+            width_difference = bounds
+                .right
+                .wrapping_sub(space.left)
+                .wrapping_mul(space.height().wrapping_add(1));
+        }
+
+        let mut height_difference = i32::MAX;
+        if bounds.top >= start.y {
+            height_difference = space
+                .bottom
+                .wrapping_sub(bounds.top)
+                .wrapping_mul(space.width().wrapping_add(1));
+        } else if bounds.bottom <= start.y {
+            height_difference = bounds
+                .bottom
+                .wrapping_sub(space.top)
+                .wrapping_mul(space.width().wrapping_add(1));
+        }
+
+        let reduce_width = width_difference < height_difference
+            || (width_difference == height_difference && rng.int_bound(2) == 0);
+        if reduce_width {
+            if bounds.left >= start.x && bounds.left < space.right {
+                space.right = bounds.left;
+            }
+            if bounds.right <= start.x && bounds.right > space.left {
+                space.left = bounds.right;
+            }
+        } else {
+            if bounds.top >= start.y && bounds.top < space.bottom {
+                space.bottom = bounds.top;
+            }
+            if bounds.bottom <= start.y && bounds.bottom > space.top {
+                space.top = bounds.bottom;
+            }
+        }
+        if space.left >= space.right || space.top >= space.bottom {
+            break;
+        }
+    }
+    space
 }
 
 fn free_space_from_collisions(
@@ -344,10 +554,22 @@ fn free_space_from_collisions(
             .wrapping_add(start.y.wrapping_sub(bounds.bottom).max(0));
         collision.distance = squared_point_length(x, y);
     }
+    clip_free_space_from_distances(start, colliding, space, rng)
+}
+
+fn clip_free_space_from_distances(
+    start: Point,
+    colliding: &mut [Collision],
+    mut space: Rect,
+    rng: &mut RandomStack,
+) -> Rect {
+    if colliding.is_empty() {
+        return space;
+    }
     // The closest remaining collision is the first still-intersecting one
     // in this stable distance order: neither its distance nor tie order can
     // change as the free space shrinks.
-    colliding.sort_by_key(|collision| collision.distance);
+    sort_collisions(colliding);
     for collision in colliding {
         let bounds = collision.bounds;
         if collision.distance == i32::MAX
@@ -606,9 +828,6 @@ fn squared_point_length(x: i32, y: i32) -> i32 {
     squared
 }
 
-/// Above this square, `f32(sqrt(n))` stops being strictly increasing in `n`.
-const MAX_EXACTLY_ORDERED_SQUARE: i32 = 1 << 22;
-
 /// Exact float/double operation ordering of `Builder.angleBetweenPoints`.
 fn angle_between_points(from: PointF, to: PointF) -> f32 {
     // Java first performs this division as float, then widens it to double.
@@ -639,8 +858,24 @@ pub fn angle_between_rooms(rooms: &[Room], from: RoomId, to: RoomId) -> f32 {
     angle_between_points(from_center, to_center)
 }
 
+#[inline]
 fn gate(minimum: i32, value: i32, maximum: i32) -> i32 {
-    // `GameMath.gate(float,float,float)` followed by `(int)`.
+    // `GameMath.gate(float,float,float)` followed by `(int)`. Every integer in
+    // `[-2^24, 2^24]` is represented exactly in `f32`, so integer comparisons
+    // are bit-identical for all level coordinates without int<->float casts.
+    const EXACT_F32_INT_LIMIT: i32 = 1 << 24;
+    if minimum.unsigned_abs() <= EXACT_F32_INT_LIMIT as u32
+        && value.unsigned_abs() <= EXACT_F32_INT_LIMIT as u32
+        && maximum.unsigned_abs() <= EXACT_F32_INT_LIMIT as u32
+    {
+        return if value < minimum {
+            minimum
+        } else if value > maximum {
+            maximum
+        } else {
+            value
+        };
+    }
     #[allow(clippy::cast_precision_loss)]
     let minimum = minimum as f32;
     #[allow(clippy::cast_precision_loss)]
@@ -682,61 +917,128 @@ pub fn place_room_with_shop_size_hook(
     rng: &mut RandomStack,
     shop_size_hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
 ) -> f32 {
-    place_room_impl(
+    if place_room_core(
         rooms,
-        CollisionBounds::Ids(collision),
         previous,
+        rooms[previous].bounds,
+        room_center_f(rooms[previous].bounds),
         next,
+        rooms[next].max_width().max(rooms[next].max_height()),
+        angle,
+        rng,
+        shop_size_hook,
+        |start, rooms, max_size, rng| {
+            find_free_space_inner(start, rooms, CollisionBounds::Ids(collision), max_size, rng)
+        },
+    ) {
+        angle_between_rooms(rooms, previous, next)
+    } else {
+        -1.0
+    }
+}
+
+#[inline]
+#[allow(clippy::cast_precision_loss)]
+fn room_center_f(bounds: Rect) -> PointF {
+    PointF::new(
+        bounds.left.wrapping_add(bounds.right) as f32 / 2.0,
+        bounds.top.wrapping_add(bounds.bottom) as f32 / 2.0,
+    )
+}
+
+#[inline]
+fn normalize_angle_360(mut angle: f32) -> f32 {
+    if angle >= 0.0 && angle < 360.0 {
+        angle
+    } else if angle >= 360.0 && angle < 720.0 {
+        angle - 360.0
+    } else if angle > -360.0 && angle < 0.0 {
+        angle + 360.0
+    } else if angle >= 720.0 && angle < 1080.0 {
+        angle - 720.0
+    } else {
+        angle %= 360.0;
+        if angle < 0.0 {
+            angle += 360.0;
+        }
+        angle
+    }
+}
+
+#[inline]
+fn place_room_soa_bool(
+    rooms: &mut [Room],
+    soa: &CollisionSoa,
+    colliding: &mut Vec<u64>,
+    previous: RoomId,
+    next: RoomId,
+    angle: f32,
+    rng: &mut RandomStack,
+    shop_size_hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
+) -> bool {
+    let previous_bounds = rooms[previous].bounds;
+    let previous_center = room_center_f(previous_bounds);
+    let max_size = rooms[next].max_width().max(rooms[next].max_height());
+    place_room_prepared_soa(
+        rooms,
+        soa,
+        colliding,
+        previous,
+        previous_bounds,
+        previous_center,
+        next,
+        max_size,
         angle,
         rng,
         shop_size_hook,
     )
 }
 
-/// [`place_room`] against a pre-copied bounds snapshot of the collision
-/// list. Placement retry loops draw fresh angles against an unchanged list —
-/// only the room being placed, which is never on it, mutates between tries —
-/// so the caller snapshots the bounds once and the retries skip re-striding
-/// the room table.
-fn place_room_from_rects(
+#[inline]
+fn place_room_prepared_soa(
     rooms: &mut [Room],
-    collision: &[Rect],
+    soa: &CollisionSoa,
+    colliding: &mut Vec<u64>,
     previous: RoomId,
+    previous_bounds: Rect,
+    previous_center: PointF,
     next: RoomId,
+    max_size: i32,
     angle: f32,
     rng: &mut RandomStack,
-) -> f32 {
-    place_room_impl(
+    shop_size_hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
+) -> bool {
+    place_room_core(
         rooms,
-        CollisionBounds::Rects(collision),
         previous,
+        previous_bounds,
+        previous_center,
         next,
+        max_size,
         angle,
         rng,
-        &mut |_, _| {},
+        shop_size_hook,
+        |start, _rooms, max_size, rng| find_free_space_soa(start, soa, max_size, rng, colliding),
     )
 }
 
-fn place_room_impl(
+#[inline]
+fn place_room_core<F>(
     rooms: &mut [Room],
-    collision: CollisionBounds<'_>,
     previous: RoomId,
+    previous_bounds: Rect,
+    previous_center: PointF,
     next: RoomId,
-    mut angle: f32,
+    max_size: i32,
+    angle: f32,
     rng: &mut RandomStack,
     shop_size_hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
-) -> f32 {
-    angle %= 360.0;
-    if angle < 0.0 {
-        angle += 360.0;
-    }
-
-    let previous_bounds = rooms[previous].bounds;
-    #[allow(clippy::cast_precision_loss)]
-    let previous_center = PointF::new(
-        previous_bounds.left.wrapping_add(previous_bounds.right) as f32 / 2.0,
-        previous_bounds.top.wrapping_add(previous_bounds.bottom) as f32 / 2.0,
-    );
+    find_space: F,
+) -> bool
+where
+    F: FnOnce(Point, &[Room], i32, &mut RandomStack) -> Rect,
+{
+    let angle = normalize_angle_360(angle);
 
     let slope = (f64::from(angle) / ANGLE_FACTOR + std::f64::consts::PI / 2.0).tan();
     let intercept = f64::from(previous_center.y) - slope * f64::from(previous_center.x);
@@ -775,8 +1077,7 @@ fn place_room_impl(
         );
     }
 
-    let max_size = rooms[next].max_width().max(rooms[next].max_height());
-    let space = find_free_space_inner(start, rooms, collision, max_size, rng);
+    let space = find_space(start, rooms, max_size, rng);
     if rooms[next].is_shop() {
         shop_size_hook(&mut rooms[next], rng);
     }
@@ -785,7 +1086,7 @@ fn place_room_impl(
         space.height().wrapping_add(1),
         rng,
     ) {
-        return -1.0;
+        return false;
     }
 
     match direction {
@@ -888,26 +1189,24 @@ fn place_room_impl(
         }
     }
 
-    if connect_rooms(rooms, next, previous, rng) {
-        angle_between_rooms(rooms, previous, next)
-    } else {
-        -1.0
-    }
+    connect_rooms(rooms, next, previous, rng)
 }
 
 fn selected_chance(chances: &mut Vec<f32>, defaults: &[f32], rng: &mut RandomStack) -> usize {
     if let Some(index) = rng.chances(chances) {
         index
     } else {
-        *chances = defaults.to_vec();
+        chances.clear();
+        chances.extend_from_slice(defaults);
         rng.chances(chances)
             .expect("builder chance deck must contain positive weight")
     }
 }
 
 fn weight_rooms(rooms: &[Room], weighted: &mut Vec<RoomId>) {
-    let snapshot = weighted.clone();
-    for room in snapshot {
+    let original_len = weighted.len();
+    for index in 0..original_len {
+        let room = weighted[index];
         if rooms[room].is_standard() {
             for _ in 1..rooms[room].connection_weight() {
                 weighted.push(room);
@@ -917,13 +1216,15 @@ fn weight_rooms(rooms: &[Room], weighted: &mut Vec<RoomId>) {
 }
 
 fn deduplicate_in_place(values: &mut Vec<RoomId>) {
-    let mut unique = Vec::with_capacity(values.len());
-    for &value in values.iter() {
-        if !unique.contains(&value) {
-            unique.push(value);
+    let mut write = 0_usize;
+    for read in 0..values.len() {
+        let value = values[read];
+        if !values[..write].contains(&value) {
+            values[write] = value;
+            write += 1;
         }
     }
-    *values = unique;
+    values.truncate(write);
 }
 
 fn remove_first(values: &mut Vec<RoomId>, value: RoomId) -> bool {
@@ -941,27 +1242,36 @@ fn append_pending(rooms: &mut Vec<Room>, room: Room) -> RoomId {
     id
 }
 
-fn add_if_new(active: &mut Vec<RoomId>, room: RoomId) {
-    if !active.contains(&room) {
-        active.push(room);
-    }
-}
-
-fn compact_to_active_order(rooms: &mut Vec<Room>, active: &[RoomId]) {
-    let mut remap = vec![usize::MAX; rooms.len()];
+fn compact_to_active_order(rooms: &mut Vec<Room>, active: &[RoomId], remap: &mut Vec<usize>) {
+    remap.clear();
+    remap.resize(rooms.len(), usize::MAX);
     for (new, &old) in active.iter().enumerate() {
+        debug_assert_eq!(remap[old], usize::MAX);
         remap[old] = new;
     }
-    let mut compacted: Vec<Room> = active.iter().map(|&room| rooms[room].clone()).collect();
-    for room in &mut compacted {
-        for neighbour in &mut room.neighbours {
+    let mut compacted = Vec::with_capacity(active.len());
+    for &old in active {
+        let src = &mut rooms[old];
+        let mut neighbours = std::mem::take(&mut src.neighbours);
+        for neighbour in &mut neighbours {
             *neighbour = remap[*neighbour];
             debug_assert_ne!(*neighbour, usize::MAX);
         }
-        for connection in &mut room.connected {
+        let mut connected = std::mem::take(&mut src.connected);
+        for connection in &mut connected {
             connection.room = remap[connection.room];
             debug_assert_ne!(connection.room, usize::MAX);
         }
+        compacted.push(Room {
+            bounds: src.bounds,
+            kind: src.kind,
+            size_category: src.size_category,
+            minimum_dimension_override: src.minimum_dimension_override,
+            neighbours,
+            connected,
+            distance: src.distance,
+            price: src.price,
+        });
     }
     *rooms = compacted;
 }
@@ -973,8 +1283,9 @@ fn add_extra_connections(
     rng: &mut RandomStack,
 ) {
     for &room in active {
-        let neighbours = rooms[room].neighbours.clone();
-        for neighbour in neighbours {
+        let neighbour_count = rooms[room].neighbours.len();
+        for ni in 0..neighbour_count {
+            let neighbour = rooms[room].neighbours[ni];
             if rooms[neighbour].connection_to(room).is_none() && rng.float() < chance {
                 connect_rooms(rooms, room, neighbour, rng);
             }
@@ -986,23 +1297,24 @@ fn create_branches<F>(
     regular: &RegularBuilder,
     rooms: &mut Vec<Room>,
     active: &mut Vec<RoomId>,
+    active_soa: &mut CollisionSoa,
+    colliding: &mut Vec<u64>,
     branchable: &mut Vec<RoomId>,
     rooms_to_branch: &[RoomId],
     connection_chances: &[f32],
+    chance_deck: &mut Vec<f32>,
+    connecting_this_branch: &mut Vec<RoomId>,
     depth: u32,
     rng: &mut RandomStack,
-    mut random_branch_angle: F,
+    mut branch_center: F,
 ) -> bool
 where
-    F: FnMut(RoomId, &[Room], &mut RandomStack) -> f32,
+    F: FnMut(RoomId) -> Option<PointF>,
 {
     let mut room_index = 0_usize;
     let mut failed_branch_attempts = 0_i32;
-    let mut chance_deck = connection_chances.to_vec();
-    let mut connecting_this_branch = Vec::new();
-    // Dense bounds snapshot of `active`, rebuilt before each placement retry
-    // loop; see `place_room_from_rects`.
-    let mut active_bounds: Vec<Rect> = Vec::new();
+    chance_deck.clear();
+    chance_deck.extend_from_slice(connection_chances);
 
     while room_index < rooms_to_branch.len() {
         if failed_branch_attempts > 100 {
@@ -1010,8 +1322,9 @@ where
         }
         let room = rooms_to_branch[room_index];
         connecting_this_branch.clear();
+        let saved_active_len = active.len();
 
-        let current = loop {
+        let mut current = loop {
             let index = usize::try_from(rng.int_bound(
                 i32::try_from(branchable.len()).expect("branchable list exceeds Java int"),
             ))
@@ -1021,9 +1334,8 @@ where
                 break candidate;
             }
         };
-        let mut current = current;
 
-        let connecting_rooms = selected_chance(&mut chance_deck, connection_chances, rng);
+        let connecting_rooms = selected_chance(chance_deck, connection_chances, rng);
         chance_deck[connecting_rooms] -= 1.0;
 
         for _ in 0..connecting_rooms {
@@ -1033,29 +1345,44 @@ where
                 create_connection_room(depth, rng)
             };
             let tunnel = append_pending(rooms, connection);
-            active_bounds.clear();
-            active_bounds.extend(active.iter().map(|&room| rooms[room].bounds));
+            let previous_bounds = rooms[current].bounds;
+            let previous_center = room_center_f(previous_bounds);
+            let max_size = rooms[tunnel].max_width().max(rooms[tunnel].max_height());
+            let to_center = angle_toward_center(branch_center(current), previous_center);
             let mut tries = 3;
-            let angle = loop {
-                let target = random_branch_angle(current, rooms, rng);
-                let placed =
-                    place_room_from_rects(rooms, &active_bounds, current, tunnel, target, rng);
+            let placed = loop {
+                let target = random_angle_from_target(to_center, rng);
+                let ok = place_room_prepared_soa(
+                    rooms,
+                    active_soa,
+                    colliding,
+                    current,
+                    previous_bounds,
+                    previous_center,
+                    tunnel,
+                    max_size,
+                    target,
+                    rng,
+                    &mut |_, _| {},
+                );
                 tries -= 1;
-                if placed != -1.0 || tries <= 0 {
-                    break placed;
+                if ok || tries <= 0 {
+                    break ok;
                 }
             };
-            if angle == -1.0 {
+            if !placed {
                 clear_connections(rooms, tunnel);
-                for &connection in &connecting_this_branch {
+                for &connection in connecting_this_branch.iter() {
                     clear_connections(rooms, connection);
-                    remove_first(active, connection);
                 }
+                active.truncate(saved_active_len);
+                active_soa.truncate(saved_active_len);
                 connecting_this_branch.clear();
                 break;
             }
             connecting_this_branch.push(tunnel);
             active.push(tunnel);
+            active_soa.push(rooms[tunnel].bounds);
             current = tunnel;
         }
 
@@ -1064,37 +1391,56 @@ where
             continue;
         }
 
-        active_bounds.clear();
-        active_bounds.extend(active.iter().map(|&room| rooms[room].bounds));
         // Unlike the tunnels above, `room` is itself on the collision list,
         // and a try that fails at the final `connectRooms` has already
         // resized and shifted it — Java's next try observes those bounds
-        // through the shared room table, so the snapshot entry must follow.
-        let room_slot = active.iter().position(|&candidate| candidate == room);
+        // through the shared room table, so the SoA entry must follow.
+        let room_slot = if room < active.len() && active[room] == room {
+            Some(room)
+        } else {
+            active.iter().position(|&candidate| candidate == room)
+        };
+        let previous_bounds = rooms[current].bounds;
+        let previous_center = room_center_f(previous_bounds);
+        let max_size = rooms[room].max_width().max(rooms[room].max_height());
+        let to_center = angle_toward_center(branch_center(current), previous_center);
         let mut tries = 10;
-        let angle = loop {
-            let target = random_branch_angle(current, rooms, rng);
-            let placed = place_room_from_rects(rooms, &active_bounds, current, room, target, rng);
-            tries -= 1;
-            if placed != -1.0 || tries <= 0 {
-                break placed;
-            }
+        let placed = loop {
+            let target = random_angle_from_target(to_center, rng);
+            let ok = place_room_prepared_soa(
+                rooms,
+                active_soa,
+                colliding,
+                current,
+                previous_bounds,
+                previous_center,
+                room,
+                max_size,
+                target,
+                rng,
+                &mut |_, _| {},
+            );
             if let Some(slot) = room_slot {
-                active_bounds[slot] = rooms[room].bounds;
+                active_soa.set(slot, rooms[room].bounds);
+            }
+            tries -= 1;
+            if ok || tries <= 0 {
+                break ok;
             }
         };
-        if angle == -1.0 {
+        if !placed {
             clear_connections(rooms, room);
-            for &connection in &connecting_this_branch {
+            for &connection in connecting_this_branch.iter() {
                 clear_connections(rooms, connection);
-                remove_first(active, connection);
             }
+            active.truncate(saved_active_len);
+            active_soa.truncate(saved_active_len);
             connecting_this_branch.clear();
             failed_branch_attempts = failed_branch_attempts.wrapping_add(1);
             continue;
         }
 
-        for &connection in &connecting_this_branch {
+        for &connection in connecting_this_branch.iter() {
             if rng.int_bound(3) <= 1 {
                 branchable.push(connection);
             }
@@ -1201,13 +1547,18 @@ impl Builder for LoopBuilder {
         rng: &mut RandomStack,
         shop_size_hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
     ) -> bool {
+        let mut guard = ScratchGuard::acquire();
+        let s = &mut guard.0;
         // Tunnel rooms pushed mid-build would otherwise regrow the room list
         // (and memcpy the large `Room` structs) several times per attempt.
         rooms.reserve(64);
         clear_all_connections(rooms);
-        let mut active: Vec<RoomId> = (0..rooms.len()).collect();
-        let mut setup = self.regular.setup_rooms(rooms, &active, rng);
-        let Some(entrance) = setup.entrance else {
+        let initial_len = rooms.len();
+        s.active.clear();
+        s.active.extend(0..initial_len);
+        self.regular
+            .setup_rooms_into(rooms, &s.active, rng, &mut s.setup);
+        let Some(entrance) = s.setup.entrance else {
             return false;
         };
 
@@ -1215,137 +1566,197 @@ impl Builder for LoopBuilder {
         rooms[entrance].set_position(0, 0);
         let start_angle = rng.float_between(0.0, 360.0);
 
-        setup.main_path_rooms.insert(0, entrance);
-        if let Some(exit) = setup.exit {
-            let index = (setup.main_path_rooms.len() + 1) / 2;
-            setup.main_path_rooms.insert(index, exit);
+        s.setup.main_path_rooms.insert(0, entrance);
+        if let Some(exit) = s.setup.exit {
+            let index = (s.setup.main_path_rooms.len() + 1) / 2;
+            s.setup.main_path_rooms.insert(index, exit);
         }
 
-        let mut loop_rooms = Vec::new();
-        let mut tunnel_deck = self.regular.path_tunnel_chances.clone();
-        for room in setup.main_path_rooms.iter().copied() {
-            loop_rooms.push(room);
-            let tunnels = selected_chance(&mut tunnel_deck, &self.regular.path_tunnel_chances, rng);
-            tunnel_deck[tunnels] -= 1.0;
+        s.loop_rooms.clear();
+        s.tunnel_deck.clear();
+        s.tunnel_deck
+            .extend_from_slice(&self.regular.path_tunnel_chances);
+        for idx in 0..s.setup.main_path_rooms.len() {
+            let room = s.setup.main_path_rooms[idx];
+            s.loop_rooms.push(room);
+            let tunnels =
+                selected_chance(&mut s.tunnel_deck, &self.regular.path_tunnel_chances, rng);
+            s.tunnel_deck[tunnels] -= 1.0;
             for _ in 0..tunnels {
                 let tunnel = append_pending(rooms, create_connection_room(depth, rng));
-                loop_rooms.push(tunnel);
+                s.loop_rooms.push(tunnel);
             }
         }
 
+        s.active_soa
+            .fill_from_iter(s.active.iter().map(|&id| rooms[id].bounds));
+
         let mut previous = entrance;
-        for index in 1..loop_rooms.len() {
-            let room = loop_rooms[index];
+        let loop_len = s.loop_rooms.len();
+        for index in 1..loop_len {
+            let room = s.loop_rooms[index];
             #[allow(clippy::cast_precision_loss)]
-            let percent = index as f32 / loop_rooms.len() as f32;
+            let percent = index as f32 / loop_len as f32;
             let target = start_angle + self.target_angle(percent);
-            let placed = place_room(rooms, &active, previous, room, target, rng);
-            if placed == -1.0 {
+            if !place_room_soa_bool(
+                rooms,
+                &s.active_soa,
+                &mut s.colliding,
+                previous,
+                room,
+                target,
+                rng,
+                &mut |_, _| {},
+            ) {
                 return false;
             }
             previous = room;
-            add_if_new(&mut active, previous);
+            if room < initial_len {
+                debug_assert_eq!(s.active[room], room);
+                s.active_soa.set(room, rooms[room].bounds);
+            } else {
+                debug_assert!(!s.active.contains(&room));
+                s.active.push(room);
+                s.active_soa.push(rooms[room].bounds);
+            }
         }
 
+        let mut loop_soa_ready = false;
         while !connect_rooms(rooms, previous, entrance, rng) {
+            if !loop_soa_ready {
+                s.loop_soa
+                    .fill_from_iter(s.loop_rooms.iter().map(|&id| rooms[id].bounds));
+                loop_soa_ready = true;
+            }
             let tunnel = append_pending(rooms, create_connection_room(depth, rng));
             let target = angle_between_rooms(rooms, previous, entrance);
-            if place_room(rooms, &loop_rooms, previous, tunnel, target, rng) == -1.0 {
+            if !place_room_soa_bool(
+                rooms,
+                &s.loop_soa,
+                &mut s.colliding,
+                previous,
+                tunnel,
+                target,
+                rng,
+                &mut |_, _| {},
+            ) {
                 return false;
             }
-            loop_rooms.push(tunnel);
-            active.push(tunnel);
+            s.loop_rooms.push(tunnel);
+            s.active.push(tunnel);
+            let bounds = rooms[tunnel].bounds;
+            s.loop_soa.push(bounds);
+            s.active_soa.push(bounds);
             previous = tunnel;
         }
 
-        if let Some(shop) = setup.shop {
+        if let Some(shop) = s.setup.shop {
+            if !loop_soa_ready {
+                s.loop_soa
+                    .fill_from_iter(s.loop_rooms.iter().map(|&id| rooms[id].bounds));
+            }
+            let entrance_bounds = rooms[entrance].bounds;
+            let entrance_center = room_center_f(entrance_bounds);
+            let max_size = rooms[shop].max_width().max(rooms[shop].max_height());
             let mut tries = 10;
-            let angle = loop {
+            let placed = loop {
                 let target = rng.float_bound(360.0);
-                let placed = place_room_with_shop_size_hook(
+                let ok = place_room_prepared_soa(
                     rooms,
-                    &loop_rooms,
+                    &s.loop_soa,
+                    &mut s.colliding,
                     entrance,
+                    entrance_bounds,
+                    entrance_center,
                     shop,
+                    max_size,
                     target,
                     rng,
                     shop_size_hook,
                 );
                 tries -= 1;
-                if placed != -1.0 || tries < 0 {
-                    break placed;
+                if ok || tries < 0 {
+                    break ok;
                 }
             };
-            if angle == -1.0 {
+            if !placed {
                 return false;
             }
+            debug_assert_eq!(s.active[shop], shop);
+            s.active_soa.set(shop, rooms[shop].bounds);
         }
 
-        let mut center = PointF::default();
-        for &room in &loop_rooms {
-            let bounds = rooms[room].bounds;
-            #[allow(clippy::cast_precision_loss)]
-            {
-                center.x += bounds.left.wrapping_add(bounds.right) as f32 / 2.0;
-                center.y += bounds.top.wrapping_add(bounds.bottom) as f32 / 2.0;
-            }
-        }
-        #[allow(clippy::cast_precision_loss)]
-        {
-            center.x /= loop_rooms.len() as f32;
-            center.y /= loop_rooms.len() as f32;
-        }
-        self.loop_center = Some(center);
+        self.loop_center = Some(loop_center(rooms, &s.loop_rooms));
 
-        let mut branchable = loop_rooms.clone();
-        let mut rooms_to_branch = setup.multi_connections;
-        rooms_to_branch.extend(setup.single_connections);
-        weight_rooms(rooms, &mut branchable);
+        s.branchable.clear();
+        s.branchable.extend_from_slice(&s.loop_rooms);
+        s.rooms_to_branch.clear();
+        s.rooms_to_branch
+            .extend_from_slice(&s.setup.multi_connections);
+        s.rooms_to_branch
+            .extend_from_slice(&s.setup.single_connections);
+        weight_rooms(rooms, &mut s.branchable);
 
         let center = self.loop_center;
         if !create_branches(
             &self.regular,
             rooms,
-            &mut active,
-            &mut branchable,
-            &rooms_to_branch,
+            &mut s.active,
+            &mut s.active_soa,
+            &mut s.colliding,
+            &mut s.branchable,
+            &s.rooms_to_branch,
             &self.regular.branch_tunnel_chances,
+            &mut s.chance_deck,
+            &mut s.connecting_this_branch,
             depth,
             rng,
-            move |room, rooms, rng| random_angle_toward_center(center, room, rooms, rng),
+            move |_room| center,
         ) {
             return false;
         }
 
-        find_neighbours(rooms, &active);
-        add_extra_connections(rooms, &active, self.regular.extra_connection_chance, rng);
-        compact_to_active_order(rooms, &active);
+        find_neighbours(rooms, &s.active);
+        add_extra_connections(rooms, &s.active, self.regular.extra_connection_chance, rng);
+        compact_to_active_order(rooms, &s.active, &mut s.remap);
         true
     }
 }
 
-fn random_angle_toward_center(
-    center: Option<PointF>,
-    room: RoomId,
-    rooms: &[Room],
-    rng: &mut RandomStack,
-) -> f32 {
-    let Some(center) = center else {
-        return rng.float_bound(360.0);
-    };
-    let bounds = rooms[room].bounds;
-    #[allow(clippy::cast_precision_loss)]
-    let room_center = PointF::new(
-        bounds.left.wrapping_add(bounds.right) as f32 / 2.0,
-        bounds.top.wrapping_add(bounds.bottom) as f32 / 2.0,
-    );
+#[inline]
+fn angle_toward_center(center: Option<PointF>, room_center: PointF) -> Option<f32> {
+    let center = center?;
     let mut to_center = angle_between_points(room_center, center);
     if to_center < 0.0 {
         to_center += 360.0;
     }
-    let mut current = rng.float_bound(360.0);
-    for _ in 0..4 {
-        let new_angle = rng.float_bound(360.0);
+    Some(to_center)
+}
+
+#[inline]
+#[allow(clippy::cast_precision_loss)]
+fn random_angle_from_target(to_center: Option<f32>, rng: &mut RandomStack) -> f32 {
+    let Some(to_center) = to_center else {
+        return rng.float_bound(360.0);
+    };
+    let generator = rng.current_generator();
+    let state = generator.state();
+    let (m0, a0) = JUMP_32[0];
+    let (m1, a1) = JUMP_32[1];
+    let (m2, a2) = JUMP_32[2];
+    let (m3, a3) = JUMP_32[3];
+    let (m4, a4) = JUMP_32[4];
+    let s0 = state.wrapping_mul(m0).wrapping_add(a0) & LCG_MASK;
+    let s1 = state.wrapping_mul(m1).wrapping_add(a1) & LCG_MASK;
+    let s2 = state.wrapping_mul(m2).wrapping_add(a2) & LCG_MASK;
+    let s3 = state.wrapping_mul(m3).wrapping_add(a3) & LCG_MASK;
+    let s4 = state.wrapping_mul(m4).wrapping_add(a4) & LCG_MASK;
+    generator.set_state(s4);
+    #[allow(clippy::cast_possible_truncation)]
+    let mut current = ((s0 >> 24) as u32 as f32 / 16_777_216.0_f32) * 360.0;
+    for s in [s1, s2, s3, s4] {
+        #[allow(clippy::cast_possible_truncation)]
+        let new_angle = ((s >> 24) as u32 as f32 / 16_777_216.0_f32) * 360.0;
         if (to_center - new_angle).abs() < (to_center - current).abs() {
             current = new_angle;
         }
@@ -1449,18 +1860,23 @@ impl Builder for FigureEightBuilder {
         rng: &mut RandomStack,
         shop_size_hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
     ) -> bool {
+        let mut guard = ScratchGuard::acquire();
+        let s = &mut guard.0;
         // Tunnel rooms pushed mid-build would otherwise regrow the room list
         // (and memcpy the large `Room` structs) several times per attempt.
         rooms.reserve(64);
         clear_all_connections(rooms);
-        let mut active: Vec<RoomId> = (0..rooms.len()).collect();
-        let mut setup = self.regular.setup_rooms(rooms, &active, rng);
-        let Some(entrance) = setup.entrance else {
+        let initial_len = rooms.len();
+        s.active.clear();
+        s.active.extend(0..initial_len);
+        self.regular
+            .setup_rooms_into(rooms, &s.active, rng, &mut s.setup);
+        let Some(entrance) = s.setup.entrance else {
             return false;
         };
 
         if self.landmark_room.is_none() {
-            for &room in &setup.main_path_rooms {
+            for &room in &s.setup.main_path_rooms {
                 let replace = if let Some(landmark) = self.landmark_room {
                     rooms[landmark]
                         .min_width()
@@ -1475,56 +1891,65 @@ impl Builder for FigureEightBuilder {
                     self.landmark_room = Some(room);
                 }
             }
-            if !setup.multi_connections.is_empty() {
-                setup
+            if !s.setup.multi_connections.is_empty() {
+                s.setup
                     .main_path_rooms
-                    .push(setup.multi_connections.remove(0));
+                    .push(s.setup.multi_connections.remove(0));
             }
         }
         let Some(landmark) = self.landmark_room else {
             return false;
         };
-        remove_first(&mut setup.main_path_rooms, landmark);
-        remove_first(&mut setup.multi_connections, landmark);
+        remove_first(&mut s.setup.main_path_rooms, landmark);
+        remove_first(&mut s.setup.multi_connections, landmark);
 
         let mut start_angle = rng.float_between(0.0, 360.0);
-        let mut rooms_on_first_loop = setup.main_path_rooms.len() / 2;
-        if setup.main_path_rooms.len() % 2 == 1 {
+        let mut rooms_on_first_loop = s.setup.main_path_rooms.len() / 2;
+        if s.setup.main_path_rooms.len() % 2 == 1 {
             rooms_on_first_loop +=
                 usize::try_from(rng.int_bound(2)).expect("Random.Int is non-negative");
         }
 
-        let mut rooms_to_loop = setup.main_path_rooms.clone();
-        let mut first_temp = vec![landmark];
-        for _ in 0..rooms_on_first_loop {
-            first_temp.push(rooms_to_loop.remove(0));
-        }
-        let entrance_index = (first_temp.len() + 1) / 2;
-        first_temp.insert(entrance_index, entrance);
+        s.rooms_to_loop.clear();
+        s.rooms_to_loop.extend_from_slice(&s.setup.main_path_rooms);
+        s.first_temp.clear();
+        s.first_temp.push(landmark);
+        s.first_temp
+            .extend_from_slice(&s.rooms_to_loop[..rooms_on_first_loop]);
+        let entrance_index = (s.first_temp.len() + 1) / 2;
+        s.first_temp.insert(entrance_index, entrance);
 
-        let mut tunnel_deck = self.regular.path_tunnel_chances.clone();
+        s.tunnel_deck.clear();
+        s.tunnel_deck
+            .extend_from_slice(&self.regular.path_tunnel_chances);
         self.first_loop.clear();
-        for room in first_temp {
+        for idx in 0..s.first_temp.len() {
+            let room = s.first_temp[idx];
             self.first_loop.push(room);
-            let tunnels = selected_chance(&mut tunnel_deck, &self.regular.path_tunnel_chances, rng);
-            tunnel_deck[tunnels] -= 1.0;
+            let tunnels =
+                selected_chance(&mut s.tunnel_deck, &self.regular.path_tunnel_chances, rng);
+            s.tunnel_deck[tunnels] -= 1.0;
             for _ in 0..tunnels {
                 let tunnel = append_pending(rooms, create_connection_room(depth, rng));
                 self.first_loop.push(tunnel);
             }
         }
 
-        let mut second_temp = vec![landmark];
-        second_temp.extend(rooms_to_loop);
-        if let Some(exit) = setup.exit {
-            let exit_index = (second_temp.len() + 1) / 2;
-            second_temp.insert(exit_index, exit);
+        s.second_temp.clear();
+        s.second_temp.push(landmark);
+        s.second_temp
+            .extend_from_slice(&s.rooms_to_loop[rooms_on_first_loop..]);
+        if let Some(exit) = s.setup.exit {
+            let exit_index = (s.second_temp.len() + 1) / 2;
+            s.second_temp.insert(exit_index, exit);
         }
         self.second_loop.clear();
-        for room in second_temp {
+        for idx in 0..s.second_temp.len() {
+            let room = s.second_temp[idx];
             self.second_loop.push(room);
-            let tunnels = selected_chance(&mut tunnel_deck, &self.regular.path_tunnel_chances, rng);
-            tunnel_deck[tunnels] -= 1.0;
+            let tunnels =
+                selected_chance(&mut s.tunnel_deck, &self.regular.path_tunnel_chances, rng);
+            s.tunnel_deck[tunnels] -= 1.0;
             for _ in 0..tunnels {
                 let tunnel = append_pending(rooms, create_connection_room(depth, rng));
                 self.second_loop.push(tunnel);
@@ -1533,73 +1958,140 @@ impl Builder for FigureEightBuilder {
 
         rooms[landmark].set_size(rng);
         rooms[landmark].set_position(0, 0);
+        s.active_soa
+            .fill_from_iter(s.active.iter().map(|&id| rooms[id].bounds));
 
         let mut previous = landmark;
-        for index in 1..self.first_loop.len() {
+        let first_len = self.first_loop.len();
+        for index in 1..first_len {
             let room = self.first_loop[index];
             #[allow(clippy::cast_precision_loss)]
-            let percent = index as f32 / self.first_loop.len() as f32;
+            let percent = index as f32 / first_len as f32;
             let target = start_angle + self.target_angle(percent);
-            if place_room(rooms, &active, previous, room, target, rng) == -1.0 {
+            if !place_room_soa_bool(
+                rooms,
+                &s.active_soa,
+                &mut s.colliding,
+                previous,
+                room,
+                target,
+                rng,
+                &mut |_, _| {},
+            ) {
                 return false;
             }
             previous = room;
-            add_if_new(&mut active, previous);
+            if room < initial_len {
+                debug_assert_eq!(s.active[room], room);
+                s.active_soa.set(room, rooms[room].bounds);
+            } else {
+                debug_assert!(!s.active.contains(&room));
+                s.active.push(room);
+                s.active_soa.push(rooms[room].bounds);
+            }
         }
         while !connect_rooms(rooms, previous, landmark, rng) {
             let tunnel = append_pending(rooms, create_connection_room(depth, rng));
             let target = angle_between_rooms(rooms, previous, landmark);
-            if place_room(rooms, &active, previous, tunnel, target, rng) == -1.0 {
+            if !place_room_soa_bool(
+                rooms,
+                &s.active_soa,
+                &mut s.colliding,
+                previous,
+                tunnel,
+                target,
+                rng,
+                &mut |_, _| {},
+            ) {
                 return false;
             }
             self.first_loop.push(tunnel);
-            active.push(tunnel);
+            s.active.push(tunnel);
+            s.active_soa.push(rooms[tunnel].bounds);
             previous = tunnel;
         }
 
         previous = landmark;
         start_angle += 180.0;
-        for index in 1..self.second_loop.len() {
+        let second_len = self.second_loop.len();
+        for index in 1..second_len {
             let room = self.second_loop[index];
             #[allow(clippy::cast_precision_loss)]
-            let percent = index as f32 / self.second_loop.len() as f32;
+            let percent = index as f32 / second_len as f32;
             let target = start_angle + self.target_angle(percent);
-            if place_room(rooms, &active, previous, room, target, rng) == -1.0 {
+            if !place_room_soa_bool(
+                rooms,
+                &s.active_soa,
+                &mut s.colliding,
+                previous,
+                room,
+                target,
+                rng,
+                &mut |_, _| {},
+            ) {
                 return false;
             }
             previous = room;
-            add_if_new(&mut active, previous);
+            if room < initial_len {
+                debug_assert_eq!(s.active[room], room);
+                s.active_soa.set(room, rooms[room].bounds);
+            } else {
+                debug_assert!(!s.active.contains(&room));
+                s.active.push(room);
+                s.active_soa.push(rooms[room].bounds);
+            }
         }
         while !connect_rooms(rooms, previous, landmark, rng) {
             let tunnel = append_pending(rooms, create_connection_room(depth, rng));
             let target = angle_between_rooms(rooms, previous, landmark);
-            if place_room(rooms, &active, previous, tunnel, target, rng) == -1.0 {
+            if !place_room_soa_bool(
+                rooms,
+                &s.active_soa,
+                &mut s.colliding,
+                previous,
+                tunnel,
+                target,
+                rng,
+                &mut |_, _| {},
+            ) {
                 return false;
             }
             self.second_loop.push(tunnel);
-            active.push(tunnel);
+            s.active.push(tunnel);
+            s.active_soa.push(rooms[tunnel].bounds);
             previous = tunnel;
         }
 
-        if let Some(shop) = setup.shop {
+        if let Some(shop) = s.setup.shop {
+            debug_assert_eq!(s.active[shop], shop);
+            let entrance_bounds = rooms[entrance].bounds;
+            let entrance_center = room_center_f(entrance_bounds);
+            let max_size = rooms[shop].max_width().max(rooms[shop].max_height());
             let mut tries = 10;
-            let angle = loop {
+            let placed = loop {
                 let target = rng.float_bound(360.0);
-                let placed = place_room_with_shop_size_hook(
+                let ok = place_room_prepared_soa(
                     rooms,
-                    &active,
+                    &s.active_soa,
+                    &mut s.colliding,
                     entrance,
+                    entrance_bounds,
+                    entrance_center,
                     shop,
+                    max_size,
                     target,
                     rng,
                     shop_size_hook,
                 );
+                // Keep active_soa synced even after a failed try that resized
+                // and shifted the shop before `connect_rooms` failed.
+                s.active_soa.set(shop, rooms[shop].bounds);
                 tries -= 1;
-                if placed != -1.0 || tries < 0 {
-                    break placed;
+                if ok || tries < 0 {
+                    break ok;
                 }
             };
-            if angle == -1.0 {
+            if !placed {
                 return false;
             }
         }
@@ -1607,40 +2099,47 @@ impl Builder for FigureEightBuilder {
         self.first_loop_center = Some(loop_center(rooms, &self.first_loop));
         self.second_loop_center = Some(loop_center(rooms, &self.second_loop));
 
-        let mut branchable = self.first_loop.clone();
-        branchable.extend(self.second_loop.iter().copied());
-        remove_first(&mut branchable, landmark);
-        let mut rooms_to_branch = setup.multi_connections;
-        rooms_to_branch.extend(setup.single_connections);
-        weight_rooms(rooms, &mut branchable);
+        s.branchable.clear();
+        s.branchable.extend_from_slice(&self.first_loop);
+        s.branchable.extend_from_slice(&self.second_loop);
+        remove_first(&mut s.branchable, landmark);
+        s.rooms_to_branch.clear();
+        s.rooms_to_branch
+            .extend_from_slice(&s.setup.multi_connections);
+        s.rooms_to_branch
+            .extend_from_slice(&s.setup.single_connections);
+        weight_rooms(rooms, &mut s.branchable);
 
-        let first_loop = self.first_loop.clone();
+        let first_loop = &self.first_loop;
         let first_center = self.first_loop_center;
         let second_center = self.second_loop_center;
         if !create_branches(
             &self.regular,
             rooms,
-            &mut active,
-            &mut branchable,
-            &rooms_to_branch,
+            &mut s.active,
+            &mut s.active_soa,
+            &mut s.colliding,
+            &mut s.branchable,
+            &s.rooms_to_branch,
             &self.regular.branch_tunnel_chances,
+            &mut s.chance_deck,
+            &mut s.connecting_this_branch,
             depth,
             rng,
-            move |room, rooms, rng| {
-                let center = if first_loop.contains(&room) {
+            move |room| {
+                if first_loop.contains(&room) {
                     first_center
                 } else {
                     second_center
-                };
-                random_angle_toward_center(center, room, rooms, rng)
+                }
             },
         ) {
             return false;
         }
 
-        find_neighbours(rooms, &active);
-        add_extra_connections(rooms, &active, self.regular.extra_connection_chance, rng);
-        compact_to_active_order(rooms, &active);
+        find_neighbours(rooms, &s.active);
+        add_extra_connections(rooms, &s.active, self.regular.extra_connection_chance, rng);
+        compact_to_active_order(rooms, &s.active, &mut s.remap);
         true
     }
 }
@@ -1677,6 +2176,14 @@ impl RegularLevelBuilder {
     #[must_use]
     pub fn for_regular_level(rng: &mut RandomStack) -> Self {
         Self::for_sewer_level(rng)
+    }
+
+    /// Consumes the exact RNG draws of [`Self::for_regular_level`] without
+    /// allocating builder parameter vectors (for `SeedPreview`).
+    #[inline]
+    pub(crate) fn skip_for_regular_level(rng: &mut RandomStack) {
+        let steps = if rng.int_bound(2) == 0 { 2 } else { 1 };
+        rng.current_generator().advance(steps);
     }
 
     /// Backward-compatible name retained for the original Sewer graph slice.
@@ -2110,5 +2617,106 @@ mod tests {
         random.pop();
         let mut untouched = RandomStack::with_base_seed(42);
         assert_eq!(random.current_generator(), untouched.current_generator());
+    }
+
+    #[test]
+    fn soa_simd_free_space_matches_scalar_and_reference() {
+        let mut rng = RandomStack::with_base_seed(0x50A_51D);
+        let mut soa = CollisionSoa::new();
+        let mut simd_buf = Vec::new();
+        let mut scalar_buf = Vec::new();
+        let mut colliding = Vec::new();
+        // 512 randomized cases (<= 1,024 budget) covering unaligned lengths,
+        // empty/padding rects, containment, and tie-break RNG.
+        for case in 0..512 {
+            let count = case % 45;
+            let start = Point::new(rng.int_range(-30, 30), rng.int_range(-30, 30));
+            let max_size = rng.int_range(1, 25);
+            let space = Rect::new(
+                start.x - max_size,
+                start.y - max_size,
+                start.x + max_size,
+                start.y + max_size,
+            );
+            let bounds: Vec<Rect> = (0..count)
+                .map(|idx| {
+                    if idx % 7 == 0 {
+                        Rect::new(0, 0, 0, 0)
+                    } else {
+                        let x = rng.int_range(-40, 40);
+                        let y = rng.int_range(-40, 40);
+                        Rect::new(x, y, x + rng.int_range(0, 18), y + rng.int_range(0, 18))
+                    }
+                })
+                .collect();
+            soa.fill_from_iter(bounds.iter().copied());
+            // Exercise push / set (empty <-> non-empty & swap-remove) / truncate.
+            soa.push(Rect::new(0, 0, 0, 0));
+            soa.push(Rect::new(-100, -100, -90, -90));
+            soa.set(count, Rect::new(100, 100, 110, 110));
+            soa.set(count + 1, Rect::new(0, 0, 0, 0));
+            if count > 0 {
+                let saved = bounds[0];
+                soa.set(0, Rect::new(0, 0, 0, 0));
+                soa.set(0, saved);
+            }
+            soa.truncate(count);
+
+            simd_buf.resize(count + FILTER_OUT_SLACK, 0_u64);
+            scalar_buf.resize(count, 0_u64);
+            let simd = filter_and_distance_keys_soa(&soa, start, space, &mut simd_buf);
+            let scalar = crate::builder_simd::filter_and_distance_keys_scalar(
+                &soa,
+                start,
+                space,
+                &mut scalar_buf,
+            );
+            assert_eq!(simd, scalar, "case {case}");
+            if let Some(kept) = simd {
+                assert_eq!(&simd_buf[..kept], &scalar_buf[..kept], "case {case}");
+            }
+
+            let mut reference = bounds.clone();
+            let seed = rng.long();
+            let mut expected_rng = RandomStack::with_base_seed(seed);
+            let mut actual_rng = RandomStack::with_base_seed(seed);
+            let expected = free_space_from_collisions_reference(
+                start,
+                &mut reference,
+                space,
+                &mut expected_rng,
+            );
+            let actual =
+                find_free_space_soa(start, &soa, max_size, &mut actual_rng, &mut colliding);
+            assert_eq!(actual, expected, "case {case}");
+            assert_eq!(
+                actual_rng.current_generator(),
+                expected_rng.current_generator(),
+                "RNG mismatch on case {case}"
+            );
+        }
+    }
+
+    #[test]
+    fn normalize_angle_matches_mod_360_for_builder_ranges() {
+        let mut rng = RandomStack::with_base_seed(360);
+        for case in 0..512 {
+            let angle = match case {
+                0 => 0.0_f32,
+                1 => -0.0_f32,
+                2 => 360.0_f32,
+                3 => -360.0_f32,
+                4 => 720.0_f32,
+                5 => -180.5_f32,
+                6 => 1080.25_f32,
+                _ => rng.float_between(-1200.0, 1500.0),
+            };
+            let mut expected = angle % 360.0;
+            if expected < 0.0 {
+                expected += 360.0;
+            }
+            let actual = normalize_angle_360(angle);
+            assert_eq!(actual, expected, "angle {angle}");
+        }
     }
 }

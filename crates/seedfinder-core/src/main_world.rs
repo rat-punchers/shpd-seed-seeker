@@ -6,7 +6,6 @@
 
 use std::fmt;
 
-use crate::batch::seed_for_depth_batch4;
 use crate::caves_floor::{CanonicalCavesWorldGenerator, CavesFloorError, generate_caves_world};
 use crate::challenges::Challenges;
 use crate::city_boss_shop::generate_city_boss_shop;
@@ -16,7 +15,7 @@ use crate::level_prelude::LimitedDrops;
 use crate::model::{FloorFeeling, GeneratedWorld};
 use crate::prison_floor::{CanonicalPrisonWorldGenerator, PrisonFloorError, generate_prison_world};
 use crate::quests::QuestState;
-use crate::rng::{RandomStack, seed_for_depth};
+use crate::rng::{DepthSeedStream, RandomStack};
 use crate::run::RunState;
 use crate::search::{FloorGate, WorldGenerator};
 use crate::seed::DungeonSeed;
@@ -125,39 +124,14 @@ impl WorldGenerator for CanonicalMainWorldGenerator {
             "CanonicalMainWorldGenerator accepts depths 1..=24"
         );
         let target = effective_regular_depth(max_depth);
-        let depths = regular_depths(target).collect::<Vec<_>>();
-        let mut output = Vec::with_capacity(seeds.len());
-        let mut chunks = seeds.chunks_exact(4);
-        for chunk in &mut chunks {
-            let dungeon_seeds = std::array::from_fn(|index| {
-                i64::try_from(chunk[index].value()).expect("base-26 seed range fits Java long")
-            });
-            let roots_by_depth = depths
-                .iter()
-                .map(|&depth| seed_for_depth_batch4(dungeon_seeds, depth, 0))
-                .collect::<Vec<_>>();
-            for lane in 0..4 {
-                let roots = roots_by_depth
-                    .iter()
-                    .map(|depth_roots| depth_roots[lane])
-                    .collect::<Vec<_>>();
-                output.push(
-                    generate_gated_world_with_roots(
-                        chunk[lane],
-                        target,
-                        &roots,
-                        Challenges::NONE,
-                        gate,
-                    )
-                    .expect("validated gated batch satisfies canonical invariants"),
-                );
-            }
-        }
-        output.extend(chunks.remainder().iter().copied().map(|seed| {
-            generate_main_world_gated(seed, target, gate)
-                .expect("validated gated batch satisfies canonical invariants")
-        }));
-        output
+        seeds
+            .iter()
+            .copied()
+            .map(|seed| {
+                generate_gated_world(seed, target, Challenges::NONE, gate)
+                    .expect("validated gated batch satisfies canonical invariants")
+            })
+            .collect()
     }
 }
 
@@ -323,11 +297,7 @@ pub fn generate_main_world_gated(
         return Err(MainWorldError::InvalidMaximumDepth(maximum_depth));
     }
     let target = effective_regular_depth(maximum_depth);
-    let dungeon_seed = i64::try_from(seed.value()).expect("base-26 seed range fits Java long");
-    let roots = regular_depths(target)
-        .map(|depth| seed_for_depth(dungeon_seed, depth, 0))
-        .collect::<Vec<_>>();
-    generate_gated_world_with_roots(seed, target, &roots, Challenges::NONE, gate)
+    generate_gated_world(seed, target, Challenges::NONE, gate)
 }
 
 fn generate_main_world_gated_with_challenges(
@@ -340,11 +310,7 @@ fn generate_main_world_gated_with_challenges(
         return Err(MainWorldError::InvalidMaximumDepth(maximum_depth));
     }
     let target = effective_regular_depth(maximum_depth);
-    let dungeon_seed = i64::try_from(seed.value()).expect("base-26 seed range fits Java long");
-    let roots = regular_depths(target)
-        .map(|depth| seed_for_depth(dungeon_seed, depth, 0))
-        .collect::<Vec<_>>();
-    generate_gated_world_with_roots(seed, target, &roots, challenges, gate)
+    generate_gated_world(seed, target, challenges, gate)
 }
 
 pub(crate) struct FloorObservation<'a> {
@@ -412,15 +378,10 @@ pub(crate) fn generate_main_world_observed(
         return Err(MainWorldError::InvalidMaximumDepth(maximum_depth));
     }
     let target = effective_regular_depth(maximum_depth);
-    let dungeon_seed = i64::try_from(seed.value()).expect("base-26 seed range fits Java long");
-    let roots = regular_depths(target)
-        .map(|depth| seed_for_depth(dungeon_seed, depth, 0))
-        .collect::<Vec<_>>();
     // Observers need the vault alongside its parent floor, so replay eagerly.
     generate_gated_world_attempt(
         seed,
         target,
-        &roots,
         challenges,
         gate,
         None,
@@ -432,10 +393,9 @@ pub(crate) fn generate_main_world_observed(
 /// Sequential gated composite over the canonical per-region floor generators.
 /// `target` must already be boss-mapped (never 5, 10, or 15).
 #[allow(clippy::too_many_lines)]
-fn generate_gated_world_with_roots(
+fn generate_gated_world(
     seed: DungeonSeed,
     target: u8,
-    roots: &[i64],
     challenges: Challenges,
     gate: &dyn FloorGate,
 ) -> Result<Option<GeneratedWorld>, MainWorldError> {
@@ -443,7 +403,6 @@ fn generate_gated_world_with_roots(
     let result = generate_gated_world_attempt(
         seed,
         target,
-        roots,
         challenges,
         gate,
         deferred,
@@ -456,7 +415,6 @@ fn generate_gated_world_with_roots(
         return generate_gated_world_attempt(
             seed,
             target,
-            roots,
             challenges,
             gate,
             None,
@@ -478,7 +436,6 @@ struct PendingVault {
 fn generate_gated_world_attempt(
     seed: DungeonSeed,
     target: u8,
-    roots: &[i64],
     challenges: Challenges,
     gate: &dyn FloorGate,
     deferred: Option<&crate::feasibility::QueryPlan>,
@@ -487,27 +444,51 @@ fn generate_gated_world_attempt(
 ) -> Result<Option<GeneratedWorld>, MainWorldError> {
     let acquire_hourglass = profile.is_some_and(|(mode, _)| mode == ObservedProfile::Map);
     let dungeon_seed = i64::try_from(seed.value()).expect("base-26 seed range fits Java long");
-    let mut pending_vault = None;
-    let mut run = RunState::with_challenges(dungeon_seed, challenges);
-    run.journal = profile.map(|(_, journal)| journal).unwrap_or_default();
-    run.generate_vault = gate.wants_vault_treasure();
-    if !gate.continue_after_run_init(&run) {
+    if !gate.continue_before_run_init(dungeon_seed) {
         return Ok(None);
     }
+    let mut pending_vault = None;
+    let mut run = if profile.is_none() {
+        RunState::with_challenges_for_search(dungeon_seed, challenges)
+    } else {
+        RunState::with_challenges(dungeon_seed, challenges)
+    };
+    run.journal = profile.map(|(_, journal)| journal).unwrap_or_default();
+    run.generate_vault = gate.wants_vault_treasure();
+    let selected_trinket = gate.selected_trinket_for_run(seed, &run);
+    let mut preflight = if let Some(plan) = gate.preflight_plan() {
+        let Ok(state) =
+            crate::feasibility::SeedPreflight::init(plan, &run, Some(selected_trinket), false)
+        else {
+            return Ok(None);
+        };
+        state
+    } else {
+        if !gate.continue_after_run_init(&run) {
+            return Ok(None);
+        }
+        None
+    };
     let mut limited_drops = LimitedDrops::default();
     let mut quests = QuestState::new();
     let mut shop_run = ShopRunState::default();
     let mut random = RandomStack::with_base_seed(0);
     random.record_room_order = profile.is_some();
+    random.skip_cosmetics = profile.is_none();
+    let initial_artifact_category = *run
+        .generator
+        .category(crate::run::GeneratorCategory::Artifact);
+    let mut artifact_dropped = [(0_u8, 0_i32); 25];
+    let mut artifact_dropped_len = 1_usize;
     let mut items = Vec::new();
     let mut feelings = Vec::new();
     let mut floor_rooms = Vec::new();
-    let mut artifact_decks = vec![crate::artifacts::ArtifactDeck::capture(0, &run.generator)];
     let mut next_choice_group = 0_u16;
-    let selected_trinket = gate.selected_trinket(seed);
     let mut alchemy_available = false;
+    let mut depth_seeds = DepthSeedStream::new(dungeon_seed);
 
-    for (&root, depth) in roots.iter().zip(regular_depths(target)) {
+    for depth in regular_depths(target) {
+        let root = depth_seeds.next_for_depth(depth);
         random.push(root);
         let completed = u8::try_from(depth).expect("main-path depths fit u8");
         let (mut floor_items, feeling) = match depth {
@@ -524,12 +505,14 @@ fn generate_gated_world_attempt(
                 else {
                     return Ok(None);
                 };
-                alchemy_available |= floor
-                    .painted
-                    .level
-                    .map
-                    .cells
-                    .contains(&crate::geometry::terrain::ALCHEMY);
+                if selected_trinket.is_some() && !alchemy_available {
+                    alchemy_available = floor
+                        .painted
+                        .level
+                        .map
+                        .cells
+                        .contains(&crate::geometry::terrain::ALCHEMY);
+                }
                 floor_rooms.push(crate::floor_filters::FloorRooms {
                     depth: completed,
                     rooms: crate::floor_filters::RoomSet::from_rooms(&floor.painted.rooms),
@@ -611,7 +594,13 @@ fn generate_gated_world_attempt(
                 if deferred.is_some() {
                     run.generate_vault = false;
                 }
-                let floor = crate::city_floor::generate_city_floor_filtered(
+                let quests_before = quests.summary();
+                let imp_check_fn = |options: &[crate::quests::ImpRewardOption]| {
+                    preflight.as_ref().is_none_or(|pf| {
+                        pf.continue_after_imp_roll(completed, options, &items, quests_before)
+                    })
+                };
+                let floor = crate::city_floor::generate_city_floor_gated(
                     &mut run,
                     &mut limited_drops,
                     &mut quests,
@@ -619,6 +608,9 @@ fn generate_gated_world_attempt(
                     depth,
                     &mut random,
                     gate.floor_requirement(completed),
+                    preflight.is_some().then_some(
+                        &imp_check_fn as &dyn Fn(&[crate::quests::ImpRewardOption]) -> bool,
+                    ),
                 );
                 run.generate_vault = wanted_vault;
                 let Some(floor) = floor.map_err(MainWorldError::City)? else {
@@ -738,13 +730,30 @@ fn generate_gated_world_attempt(
             random.trinket = crate::trinkets::TrinketEffects::new(selected_trinket, dungeon_seed);
         }
         next_choice_group = remap_floor_choice_groups(&mut floor_items, next_choice_group);
-        artifact_decks.push(crate::artifacts::ArtifactDeck::capture(
+        artifact_dropped[artifact_dropped_len] = (
             completed,
-            &run.generator,
-        ));
+            run.generator
+                .category(crate::run::GeneratorCategory::Artifact)
+                .dropped,
+        );
+        artifact_dropped_len += 1;
         items.extend(floor_items);
-        if completed < target && !gate.continue_after_floor(completed, &items, &quests.summary()) {
-            return Ok(None);
+        if completed < target {
+            let summary = quests.summary();
+            if !gate.continue_after_floor(completed, &items, &summary) {
+                return Ok(None);
+            }
+            if let Some(pf) = preflight.as_mut()
+                && !pf.continue_after_floor(
+                    completed,
+                    &run,
+                    &items,
+                    summary,
+                    pending_vault.as_ref().map(|v| v.depth),
+                )
+            {
+                return Ok(None);
+            }
         }
     }
     if let Some(pending) = pending_vault {
@@ -754,12 +763,13 @@ fn generate_gated_world_attempt(
         }
         #[cfg(test)]
         deferred_vault_tests::fault(2)?;
-        let vault = crate::vault_floor::generate_vault_with_trinket(
+        let vault = crate::vault_floor::generate_vault_with_options(
             dungeon_seed,
             pending.depth,
             challenges,
             &pending.trinket,
             false,
+            random.skip_cosmetics,
         )
         .map_err(|error| MainWorldError::City(CityFloorError::Vault(error)))?;
         let treasure = vault.world_items(
@@ -770,6 +780,20 @@ fn generate_gated_world_attempt(
         items.splice(pending.insertion_index..pending.insertion_index, treasure);
     }
     observer.quests(&quests);
+    let initial_artifact_order =
+        crate::artifacts::ArtifactDeck::capture_order(&initial_artifact_category);
+    let artifact_decks = artifact_dropped[..artifact_dropped_len]
+        .iter()
+        .map(|&(depth, dropped)| {
+            let start = usize::try_from(dropped.max(0))
+                .unwrap_or(usize::MAX)
+                .min(initial_artifact_order.len());
+            crate::artifacts::ArtifactDeck {
+                depth,
+                order: initial_artifact_order[start..].to_vec(),
+            }
+        })
+        .collect();
     Ok(Some(GeneratedWorld {
         seed,
         items,
@@ -777,7 +801,11 @@ fn generate_gated_world_attempt(
         artifact_decks,
         feelings,
         quests: quests.summary(),
-        ring_gems: run.appearances.ring_gems,
+        ring_gems: if profile.is_none() {
+            RunState::ring_gems_for_seed(dungeon_seed)
+        } else {
+            run.appearances.ring_gems
+        },
     }))
 }
 
@@ -1313,11 +1341,20 @@ mod deferred_vault_tests {
 
     struct EagerGate<'a>(&'a dyn FloorGate);
     impl FloorGate for EagerGate<'_> {
+        fn continue_before_run_init(&self, dungeon_seed: i64) -> bool {
+            self.0.continue_before_run_init(dungeon_seed)
+        }
         fn continue_after_run_init(&self, run: &RunState) -> bool {
             self.0.continue_after_run_init(run)
         }
+        fn preflight_plan(&self) -> Option<&QueryPlan> {
+            self.0.preflight_plan()
+        }
         fn selected_trinket(&self, seed: DungeonSeed) -> Option<ItemId> {
             self.0.selected_trinket(seed)
+        }
+        fn selected_trinket_for_run(&self, seed: DungeonSeed, run: &RunState) -> Option<ItemId> {
+            self.0.selected_trinket_for_run(seed, run)
         }
         fn continue_after_floor(
             &self,
@@ -1779,14 +1816,9 @@ mod deferred_vault_tests {
         };
         assert!(recorder.deferred_vault_plan(24).is_none());
         let seed = DungeonSeed::MIN;
-        let dungeon_seed = i64::try_from(seed.value()).unwrap();
-        let roots: Vec<_> = regular_depths(24)
-            .map(|depth| seed_for_depth(dungeon_seed, depth, 0))
-            .collect();
         let expected = generate_gated_world_attempt(
             seed,
             24,
-            &roots,
             Challenges::NONE,
             &recorder,
             None,
@@ -1892,6 +1924,60 @@ mod deferred_vault_tests {
                 expected,
                 "{requirements}"
             );
+        }
+    }
+
+    #[test]
+    fn skip_cosmetics_matches_full_observed_worlds_exactly() {
+        struct OpenTrinketGate(Option<crate::catalog::ItemId>);
+        impl FloorGate for OpenTrinketGate {
+            fn selected_trinket(&self, _: DungeonSeed) -> Option<crate::catalog::ItemId> {
+                self.0
+            }
+            fn continue_after_floor(
+                &self,
+                _: u8,
+                _: &[crate::model::WorldItem],
+                _: &crate::quests::QuestSummary,
+            ) -> bool {
+                true
+            }
+        }
+
+        let configs = [
+            (Challenges::NONE, None),
+            (
+                Challenges::new(8 | 32 | 64).unwrap(),
+                Some(crate::catalog::ItemId::ParchmentScrap),
+            ),
+            (Challenges::NONE, Some(crate::catalog::ItemId::MimicTooth)),
+        ];
+        for (challenges, trinket) in configs {
+            let gate = OpenTrinketGate(trinket);
+            for index in 0..32_u64 {
+                let seed = DungeonSeed::new(
+                    (961_373 + index * 3_355_211_884_971) % crate::seed::TOTAL_SEEDS,
+                )
+                .unwrap();
+                let fast = generate_main_world_gated_with_challenges(seed, 24, challenges, &gate)
+                    .unwrap()
+                    .unwrap();
+                let full = generate_main_world_observed(
+                    seed,
+                    24,
+                    challenges,
+                    &gate,
+                    ObservedProfile::Scout,
+                    crate::journal::JournalProfile::default(),
+                    &mut NoObserver,
+                )
+                .unwrap()
+                .unwrap();
+                assert_eq!(
+                    fast, full,
+                    "seed {seed}, challenges {challenges:?}, trinket {trinket:?}"
+                );
+            }
         }
     }
 }
