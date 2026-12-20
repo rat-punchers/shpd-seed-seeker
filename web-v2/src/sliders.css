@@ -1,7 +1,9 @@
 /* A narrow, illuminated channel with a stone cap over the current floor. */
 [data-slot="slider-track"] {
   background: #303833;
-  border-radius: 2px;
+  border-radius: 0;
+  /* End the rail under the stone even at the first and last stops. */
+  margin-inline: 4px;
   box-shadow:
     0 0 0 2px #141e19,
     0 3px var(--bevel-light),
@@ -12,61 +14,137 @@
   box-shadow: 0 0 8px #60fa68aa;
 }
 
-[data-slot="slider-thumb"],
-[data-slot="switch-thumb"] {
-  display: grid;
-  place-items: center;
-  border: 1px solid #13201a;
-  border-radius: 4px;
-  background: linear-gradient(#c6cbb8, #757f70);
-  box-shadow:
-    inset 0 2px #f0f2dc,
-    inset 0 -2px #424b41,
-    0 2px 3px #050c0766;
-}
+/* Keep working controls beneath the artwork while it loads. */
 [data-slot="slider-thumb"] {
-  width: 24px;
-  height: 24px;
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 0;
+  padding: 3px;
+  background: var(--primary) content-box;
+  box-shadow: none;
   cursor: grab;
   &:active {
     cursor: grabbing;
   }
-  &:hover,
-  &:active {
-    background: linear-gradient(#e8efcf, #a1ab9b);
-  }
 }
-[data-slot="slider-thumb"]::before,
-[data-slot="switch-thumb"][data-state="checked"]::before {
-  content: "";
-  width: 44%;
-  aspect-ratio: 1;
-  rotate: 45deg;
-  background: linear-gradient(135deg, #e4ffbb, #62ff67 40%, #078648 82%);
-  box-shadow:
-    0 0 0 2px #21492d,
-    0 0 6px 2px #63ff5677;
+.floor-limit [data-slot="slider-thumb"] {
+  width: 32px;
+  height: 32px;
 }
 
 [data-slot="switch"] {
-  border-radius: 5px;
-  background-color: #454f4b;
-  box-shadow:
-    inset 0 0 0 1px #101714,
-    inset 0 2px 3px #0008,
-    0 1px var(--bevel-light);
+  width: 64px;
+  height: 32px;
+  border-radius: 0;
+  background-clip: content-box;
+  box-shadow: none;
+  &[data-size="sm"] {
+    width: 56px;
+    height: 28px;
+  }
+  /* The hit area fits the row even in a dense list of challenges. */
+  &::after {
+    inset: -4px 0;
+  }
+  @media (pointer: coarse) {
+    &::after {
+      inset-block: calc(50% - 22px);
+    }
+  }
 }
-[data-slot="switch"][data-state="checked"] {
-  background-color: #217947;
-  box-shadow:
-    inset 0 0 0 1px #143b23,
-    inset 0 -2px #4abd63,
-    0 1px var(--bevel-light);
+[data-slot="switch-thumb"] {
+  width: 50%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+  &[data-state="checked"] {
+    translate: 100%;
+  }
 }
 
-.floor-limit fieldset button {
-  border-radius: var(--radius);
+/* The Blender renders include the easing. Step through whole frames even
+   when a second click reverses a transition partway through the strip. */
+@property --gem-frame {
+  syntax: "<integer>";
+  initial-value: 0;
+  inherits: false;
 }
+
+[data-slot="switch"]::before,
+[data-slot="slider-thumb"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background-size: 1300% 100%;
+  background-position: calc(var(--gem-frame, 0) * 100% / 12) center;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 1px 1px #070a0770);
+  /* WebKit can interpolate an <integer> through fractional values. */
+  @supports (width: round(1px, 1px)) {
+    background-position-x: calc(
+      round(nearest, var(--gem-frame, 0), 1) *
+      100% /
+      12
+    );
+  }
+}
+[data-slot="switch"]::before {
+  background-image: url("./art/stone-switch.webp");
+}
+[data-slot="switch"][data-state="checked"]::before {
+  --gem-frame: 12;
+}
+[data-slot="slider-thumb"]::before {
+  background-image: url("./art/stone-handle.webp");
+}
+
+@media (hover: hover) {
+  [data-slot="switch"]:enabled:hover,
+  [data-slot="slider-thumb"]:not([data-disabled]):hover {
+    filter: brightness(1.12);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="switch"]::before {
+    transition: --gem-frame 210ms linear;
+  }
+  [data-slot="slider-thumb"]::before {
+    --gem-frame: calc(12 * clamp(0, var(--slider-position, 0), 1));
+  }
+}
+
+/* Even a near-zero duration can leave the previous state up for one paint. */
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="switch"],
+  [data-slot="switch-thumb"],
+  [data-slot="switch"]::before,
+  [data-slot="slider-thumb"]::before {
+    transition-property: none;
+  }
+}
+
+@media (forced-colors: active) {
+  [data-slot="switch"]::before,
+  [data-slot="slider-thumb"]::before {
+    content: none;
+  }
+  [data-slot="switch"],
+  [data-slot="slider-track"] {
+    outline: 1px solid ButtonText;
+  }
+  [data-slot="switch-thumb"],
+  [data-slot="slider-thumb"],
+  [data-slot="slider-range"] {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+}
+
 .floor-limit fieldset button[aria-pressed="true"] {
   color: var(--primary);
   background: color-mix(in srgb, var(--accent), transparent 20%);

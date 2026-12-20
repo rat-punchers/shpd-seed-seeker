@@ -16,6 +16,11 @@
 
 @theme inline {
   --shadow-window: var(--window-shadow);
+  /* Square joinery on the workbench. Region dots keep their circular shape. */
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
 }
 
 /* Keep the game's quantity and level readable over any sprite or theme. */
@@ -84,7 +89,6 @@
   --app-bar: 0px;
   --results-tabs-height: calc(var(--app-bar) + var(--results-tabs-size, 3rem));
   --seed-tabs-height: calc(var(--app-bar) + var(--seed-tabs-size, 3rem));
-  --radius: 4px;
 }
 
 /* Light limestone, with dark green ink on the raised surfaces. */

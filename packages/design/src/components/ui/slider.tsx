@@ -46,12 +46,19 @@ function Slider({
           className="absolute bg-primary data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full"
         />
       </SliderPrimitive.Track>
-      {values.map((_, index) => (
+      {values.map((current, index) => (
         <SliderPrimitive.Thumb
           data-slot="slider-thumb"
           key={index}
           className="block size-5 shrink-0 rounded-full border-[3px] border-primary bg-card shadow-[0_1px_3px_#0003] transition-[color,box-shadow] outline-none hover:ring-4 hover:ring-primary/15 active:ring-4 active:ring-primary/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50"
           {...thumbProps}
+          style={
+            {
+              '--slider-position':
+                value && max > min ? (current - min) / (max - min) : undefined,
+              ...thumbProps?.style,
+            } as React.CSSProperties
+          }
         />
       ))}
     </SliderPrimitive.Root>

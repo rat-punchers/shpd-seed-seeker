@@ -132,3 +132,26 @@ without discarding the query.
 
 Files stay at or under 300 lines. Browser tests and canvas snapshots live in
 [`tooling/web-visual`](../tooling/web-visual/README.md).
+
+## Emerald controls
+
+[The Blender source](../assets/emerald-controls.blend) contains two self-contained
+Cycles scenes. The switch moves the stone setting and lights the gem from
+below. The slider moves the reflection across the facets. Each strip has
+13 frames at three times the largest CSS size. [sliders.css](src/sliders.css)
+selects a frame from the switch state or slider position. Reduced motion
+uses the switch endpoints and keeps the slider highlight still.
+
+To regenerate both strips, run these commands from the repository root
+with Blender 5.3, ImageMagick and libwebp.
+
+```sh
+out="$PWD/.local/emerald"
+mkdir -p "$out"
+blender -b assets/emerald-controls.blend -S '01  •  Emerald switch' -o "$out/switch-##" -a
+blender -b assets/emerald-controls.blend -S '02  •  Slider handle' -o "$out/cap-##" -a
+magick "$out"/switch-??.png -filter Lanczos -resize 192x96 +append -strip "$out/switch.png"
+magick "$out"/cap-??.png -filter Lanczos -resize 96x96 +append -strip "$out/cap.png"
+cwebp -m 6 -q 83 -alpha_q 100 -sharp_yuv "$out/switch.png" -o web-v2/src/art/stone-switch.webp
+cwebp -m 6 -q 83 -alpha_q 100 -sharp_yuv "$out/cap.png" -o web-v2/src/art/stone-handle.webp
+```

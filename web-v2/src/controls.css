@@ -8,7 +8,6 @@
   .picker-field
 ) {
   background-color: var(--field);
-  border-radius: var(--radius);
   --recess:
     inset 0 2px var(--bevel-dark), inset 0 4px 6px #0b140d14,
     0 1px var(--bevel-light);
@@ -138,7 +137,6 @@
 
 :is(.stepper, .segmented, [data-slot="tabs-list"][data-variant="default"]) {
   background: color-mix(in srgb, var(--muted) 90%, black);
-  border-radius: calc(var(--radius) + 1px);
   box-shadow:
     inset 0 2px 2px var(--bevel-dark),
     inset 0 0 0 1px var(--bevel-dark),
@@ -168,7 +166,6 @@
   align-items: center;
   padding: 0.5rem 0.125rem 0.625rem;
   gap: 0.25rem;
-  border-radius: var(--radius);
   font: var(--text-px-1) / var(--text-px-1--line-height) var(--font-pixel);
   color: var(--foreground);
   transition:
@@ -201,7 +198,6 @@
   inset: auto 20% 0;
   height: 3px;
   background: currentColor;
-  border-radius: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {

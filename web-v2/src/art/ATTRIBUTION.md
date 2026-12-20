@@ -12,4 +12,5 @@ the GNU General Public License v3.0 or later.
 - `arches.png` is a cropped, recolored tile from `splashes/title/archs.png`.
 
 The stone bowls, chipped frame, masonry and granite textures were created
-for Seed Seeker.
+for Seed Seeker. The switch and slider handle are original Blender Cycles
+renders of a faceted gem in a stone setting.
