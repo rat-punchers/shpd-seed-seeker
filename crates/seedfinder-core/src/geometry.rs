@@ -1178,11 +1178,6 @@ impl PathFinder {
                 .all(|(&is_open, &distance)| !is_open || distance != i32::MAX);
         }
 
-        let row_mask = if width_usize == 64 {
-            u64::MAX
-        } else {
-            (1_u64 << width_usize) - 1
-        };
         let mut open_rows = [0_u64; MAX_BITBOARD_ROWS];
         for (y, open_row) in open_rows[..height_usize].iter_mut().enumerate() {
             let mut row = 0_u64;
@@ -1192,50 +1187,198 @@ impl PathFinder {
             }
             *open_row = row;
         }
+        Self::all_open_rows_connected(
+            &open_rows[..height_usize],
+            width_usize,
+            start % width_usize,
+            start / width_usize,
+        )
+    }
 
-        let mut reach = [0_u64; MAX_BITBOARD_ROWS];
-        // Seeding outside `open_rows` reproduces the queue search's quirk of
-        // relaxing outward from an impassable start cell.
-        reach[start / width_usize] = 1_u64 << (start % width_usize);
+    /// Bitboard form of [`Self::all_open_cells_connected`] operating directly on
+    /// pre-packed `u64` open-cell rows (`width <= 64`, `rows.len() <= 64`).
+    #[must_use]
+    pub(crate) fn all_open_rows_connected(
+        open_rows: &[u64],
+        width: usize,
+        start_x: usize,
+        start_y: usize,
+    ) -> bool {
+        let height = open_rows.len();
+        debug_assert!((1..=64).contains(&width));
+        debug_assert!((1..=MAX_BITBOARD_ROWS).contains(&height));
+        debug_assert!(start_x < width && start_y < height);
+        if height <= 16 {
+            let mut reach = [0_u64; 16];
+            Self::all_open_rows_connected_buf(
+                open_rows,
+                &mut reach[..height],
+                width,
+                start_x,
+                start_y,
+            )
+        } else {
+            let mut reach = [0_u64; MAX_BITBOARD_ROWS];
+            Self::all_open_rows_connected_buf(
+                open_rows,
+                &mut reach[..height],
+                width,
+                start_x,
+                start_y,
+            )
+        }
+    }
 
-        let spread = |row: u64| (row | row << 1 | row >> 1) & row_mask;
-        loop {
-            let mut changed = false;
-            for y in 0..height_usize {
-                let above = if y > 0 { reach[y - 1] } else { 0 };
-                let below = if y + 1 < height_usize {
-                    reach[y + 1]
-                } else {
-                    0
-                };
-                let grown = reach[y] | (spread(reach[y] | above | below) & open_rows[y]);
-                if grown != reach[y] {
-                    reach[y] = grown;
-                    changed = true;
+    #[allow(clippy::too_many_lines)]
+    fn all_open_rows_connected_buf(
+        open_rows: &[u64],
+        reach: &mut [u64],
+        width: usize,
+        start_x: usize,
+        start_y: usize,
+    ) -> bool {
+        /// Branchless Kogge-Stone horizontal flood of seed bits `r` within
+        /// open runs `open` (`1 <= width <= 64`). Preserves the queue search's
+        /// quirk where an impassable seed bit expands 1 cell left/right into
+        /// `open` and remains set in the result.
+        #[inline]
+        fn flood_row(r: u64, open: u64, width: usize) -> u64 {
+            if (open & !r) == 0 {
+                return r;
+            }
+            let mut x = (r | (((r << 1) | (r >> 1)) & open)) & open;
+            let mut p = open;
+            x |= (x << 1) & p;
+            p &= p << 1;
+            x |= (x << 2) & p;
+            p &= p << 2;
+            x |= (x << 4) & p;
+            if width > 8 {
+                p &= p << 4;
+                x |= (x << 8) & p;
+                if width > 16 {
+                    p &= p << 8;
+                    x |= (x << 16) & p;
+                    p &= p << 16;
+                    x |= (x << 32) & p;
                 }
             }
-            for y in (0..height_usize).rev() {
-                let above = if y > 0 { reach[y - 1] } else { 0 };
-                let below = if y + 1 < height_usize {
-                    reach[y + 1]
-                } else {
-                    0
-                };
-                let grown = reach[y] | (spread(reach[y] | above | below) & open_rows[y]);
-                if grown != reach[y] {
-                    reach[y] = grown;
-                    changed = true;
+            let mut p = open;
+            x |= (x >> 1) & p;
+            p &= p >> 1;
+            x |= (x >> 2) & p;
+            p &= p >> 2;
+            x |= (x >> 4) & p;
+            if width > 8 {
+                p &= p >> 4;
+                x |= (x >> 8) & p;
+                if width > 16 {
+                    p &= p >> 8;
+                    x |= (x >> 16) & p;
+                    p &= p >> 16;
+                    x |= (x >> 32) & p;
                 }
             }
-            if !changed {
-                break;
-            }
+            r | x
         }
 
-        open_rows[..height_usize]
-            .iter()
-            .zip(&reach[..height_usize])
-            .all(|(&open_row, &reached)| open_row & !reached == 0)
+        let height = open_rows.len();
+        let row_mask = if width == 64 {
+            u64::MAX
+        } else {
+            (1_u64 << width) - 1
+        };
+
+        // Seeding outside `open_rows` reproduces the queue search's quirk of
+        // relaxing outward from an impassable start cell.
+        let start_reach = flood_row(1_u64 << start_x, open_rows[start_y] & row_mask, width);
+        reach[start_y] = start_reach;
+        if height == 1 {
+            return (open_rows[0] & row_mask & !start_reach) == 0;
+        }
+
+        // First sweep outward from `start_y`: most connected rooms finish here.
+        let mut prev = start_reach;
+        for y in (start_y + 1)..height {
+            let open = open_rows[y] & row_mask;
+            let seed = (prev | (prev << 1) | (prev >> 1)) & open;
+            if seed == 0 {
+                break;
+            }
+            prev = flood_row(seed, open, width);
+            reach[y] = prev;
+        }
+        let mut next = start_reach;
+        for y in (0..start_y).rev() {
+            let open = open_rows[y] & row_mask;
+            let seed = (next | (next << 1) | (next >> 1)) & open;
+            if seed == 0 {
+                break;
+            }
+            next = flood_row(seed, open, width);
+            reach[y] = next;
+        }
+        let mut missing = 0_u64;
+        for y in 0..height {
+            missing |= (open_rows[y] & row_mask) & !reach[y];
+        }
+        if missing == 0 {
+            return true;
+        }
+
+        loop {
+            let mut changed = false;
+            let mut missing = 0_u64;
+            for y in 0..height {
+                let open = open_rows[y] & row_mask;
+                let cur = reach[y];
+                let above = if y > 0 { reach[y - 1] } else { 0 };
+                let below = if y + 1 < height { reach[y + 1] } else { 0 };
+                let nb = above | below;
+                let seed = ((nb | (nb << 1) | (nb >> 1)) & open) & !cur;
+                let r = if seed != 0 {
+                    let grown = flood_row(cur | seed, open, width);
+                    reach[y] = grown;
+                    changed = true;
+                    grown
+                } else {
+                    cur
+                };
+                missing |= open & !r;
+            }
+            if missing == 0 {
+                return true;
+            }
+            if !changed {
+                return false;
+            }
+
+            let mut changed = false;
+            let mut missing = 0_u64;
+            for y in (0..height).rev() {
+                let open = open_rows[y] & row_mask;
+                let cur = reach[y];
+                let above = if y > 0 { reach[y - 1] } else { 0 };
+                let below = if y + 1 < height { reach[y + 1] } else { 0 };
+                let nb = above | below;
+                let seed = ((nb | (nb << 1) | (nb >> 1)) & open) & !cur;
+                let r = if seed != 0 {
+                    let grown = flood_row(cur | seed, open, width);
+                    reach[y] = grown;
+                    changed = true;
+                    grown
+                } else {
+                    cur
+                };
+                missing |= open & !r;
+            }
+            if missing == 0 {
+                return true;
+            }
+            if !changed {
+                return false;
+            }
+        }
     }
 
     /// Limited form of `buildDistanceMap(to, passable, limit)`.

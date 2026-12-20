@@ -1,12 +1,12 @@
 # Four-trinket search versus Java
 
-Measured on 2026-09-24 on an 8-vCPU AMD EPYC-Genoa Linux host. Seed Seeker used
-an AVX2 release build with fresh query-specific PGO; Java used the pinned
-Shattered Pixel Dungeon v4.0.0 desktop JAR and OpenJDK 21.0.12.1. Each side
-ran eight workers for ten warmed, timed minutes. One mode occupied the CPU at a
-time, with mode order reversed on successive blocks. Timings include batch
-protocol overhead. Both searched dispersed numeric seeds from the benchmark's
-fixed seed formula, starting at index 1,000,000.
+Measured on 2026-12-20 on a 12-core Apple M4 Pro macOS arm64 host. Seed Seeker
+used a macOS arm64 release build with fresh query-specific PGO; Java used the
+pinned Shattered Pixel Dungeon v4.0.4 desktop JAR and OpenJDK 27.0.1.1. Each
+side ran twelve workers for two warmed, timed minutes. One mode occupied the
+CPU at a time, with mode order reversed on successive blocks. Timings include
+batch protocol overhead. Both searched dispersed numeric seeds from the
+benchmark's fixed seed formula, starting at index 1,000,000.
 
 The attached query requires all four initial catalyst offers: Dimensional
 Sundial, Rat Skull, Parchment Scrap, and Petrified Seed. At the user's request,
@@ -18,15 +18,15 @@ automatic trinket selection, and the last required floor is depth 7.
 
 | Engine | Timed seeds | Matches | Seeds/second | Matches/minute |
 | --- | ---: | ---: | ---: | ---: |
-| Java game JAR | 69,365,760 | 21 | 115,609 | 2.10 |
-| Seed Seeker AVX2 | 1,761,816,576 | 584 | 2,936,344 | 58.40 |
+| Java game JAR | 25,857,024 | 8 | 215,455 | 4.00 |
+| Seed Seeker (arm64 PGO) | 1,169,817,600 | 390 | 9,747,782 | 194.99 |
 
-Seed Seeker searched **25.4×** as many seeds per second and observed **27.8×**
+Seed Seeker searched **45.2×** as many seeds per second and observed **48.8×**
 as many matches per minute. The latter ratio is less precise because Java found
-only 21 matches. A simple independent rare-event approximation gives a 95%
-interval of about 18–43× for the observed match-rate ratio; it does not include
+only 8 matches. A simple independent rare-event approximation gives a 95%
+interval of about 25–114× for the observed match-rate ratio; it does not include
 host-load or implementation uncertainty. The two samples' match densities were
-0.303 and 0.331 per million seeds, respectively.
+0.309 and 0.333 per million seeds, respectively.
 
 The Java adapter checks the four initial offers before generating floors, so
 both engines avoid floor generation for seeds whose offers cannot match. It
@@ -39,12 +39,12 @@ Java/native match-set parity.
 Reproduce with:
 
 ```sh
-tooling/benchmarks/run-four-trinkets-linux.sh --minutes 10 --workers 8 \
-  --output target/benchmark/four-trinkets-depth7-20260924
+tooling/benchmarks/run-four-trinkets.sh --minutes 2 --workers 12 \
+  --output target/benchmark/m4-four-trinkets-v404
 ```
 
 The [machine-readable summary](benchmarks/four-trinket-garden/summary.json) is
 committed. The run's raw blocks, environment, source hashes, binary hash, and
-profile hash are under `target/benchmark/four-trinkets-depth7-20260924/`
+profile hash are under `target/benchmark/m4-four-trinkets-v404/`
 (ignored by Git). The official JAR SHA-256 was
-`b3e6f9508dea1a7a32a9934e2bc18f20a9a905df5732550404294340d31c87a1`.
+`1e98d7d7b15034c1853f83a177bb92fb2244810686fbfb259cc2f1197e0a8d7f`.

@@ -216,6 +216,7 @@ pub struct PaintedRegularPlacement<'a, R: RoomPlacementRules> {
     pub heaps: Vec<PlacementHeap>,
     pub mimics: Vec<PlacementMimic>,
     pub attempts: Vec<DropCellAttempt>,
+    record_attempts: bool,
 }
 
 impl<'a, R: RoomPlacementRules> PaintedRegularPlacement<'a, R> {
@@ -239,9 +240,12 @@ impl<'a, R: RoomPlacementRules> PaintedRegularPlacement<'a, R> {
             rooms.len(),
             "room order is incomplete"
         );
-        let mut sorted_order = level.room_order.clone();
-        sorted_order.sort_unstable();
-        assert_eq!(sorted_order, (0..rooms.len()).collect::<Vec<_>>());
+        #[cfg(debug_assertions)]
+        {
+            let mut sorted_order = level.room_order.clone();
+            sorted_order.sort_unstable();
+            assert_eq!(sorted_order, (0..rooms.len()).collect::<Vec<_>>());
+        }
         let entrance = rooms
             .iter()
             .position(Room::is_entrance)
@@ -285,7 +289,12 @@ impl<'a, R: RoomPlacementRules> PaintedRegularPlacement<'a, R> {
             heaps,
             mimics: Vec::new(),
             attempts: Vec::new(),
+            record_attempts: true,
         }
+    }
+
+    pub(crate) fn set_record_attempts(&mut self, record: bool) {
+        self.record_attempts = record;
     }
 
     /// Immutable access to the mutated level, including final room order.
@@ -348,12 +357,16 @@ impl<'a, R: RoomPlacementRules> PaintedRegularPlacement<'a, R> {
     fn random_cell(&mut self, random: &mut RandomStack, kind: DropCellKind) -> i32 {
         for _ in 0..100 {
             let Some(room_id) = self.select_room(random, kind) else {
-                self.attempts.push(DropCellAttempt::NoMatchingRoom { kind });
+                if self.record_attempts {
+                    self.attempts.push(DropCellAttempt::NoMatchingRoom { kind });
+                }
                 return -1;
             };
             if room_id == self.entrance {
-                self.attempts
-                    .push(DropCellAttempt::Entrance { room: room_id });
+                if self.record_attempts {
+                    self.attempts
+                        .push(DropCellAttempt::Entrance { room: room_id });
+                }
                 continue;
             }
 
@@ -365,12 +378,14 @@ impl<'a, R: RoomPlacementRules> PaintedRegularPlacement<'a, R> {
             );
             let cell = self.level.point_to_cell(point);
             let rejection = self.rejection_for(room_id, point, cell);
-            self.attempts.push(DropCellAttempt::Candidate {
-                room: room_id,
-                point,
-                cell,
-                result: rejection.map_or(Ok(()), Err),
-            });
+            if self.record_attempts {
+                self.attempts.push(DropCellAttempt::Candidate {
+                    room: room_id,
+                    point,
+                    cell,
+                    result: rejection.map_or(Ok(()), Err),
+                });
+            }
             if rejection.is_none() {
                 return i32::try_from(cell).expect("generated level cell fits Java int");
             }

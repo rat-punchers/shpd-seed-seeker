@@ -15,14 +15,14 @@ written in Rust — with native apps for Android, iOS, Linux, macOS, and Windows
 **[Try it in your browser →](https://seedseeker.nerdcoder.xyz/)**
 
 <p align="center">
-  <img alt="Matching seeds per minute on an Apple M4 Pro, 12 workers. +2 Runic Blade (Grim, Corrupting, Vampiric or Crystal) and +2 Ring of Might: Seed Seeker (AutoTrinket on) 79.9, Java 10.6. +5 Crossbow: Seed Seeker (AutoTrinket on) 8,429.7, Java 1,772.0. Both queries through floor 19; separate bar scales. Four trinkets with grass on floor 4 and a dark garden on floor 7: seeds per second on AMD EPYC-Genoa, Seed Seeker AVX2 2,936,344, Java 115,609." src="assets/benchmark.svg">
+  <img alt="Matching seeds per minute on an Apple M4 Pro, 12 workers. +2 Runic Blade (Grim, Corrupting, Vampiric or Crystal) and +2 Ring of Might: Seed Seeker (AutoTrinket on) 94.4, Java 4.5. +5 Crossbow: Seed Seeker (AutoTrinket on) 33,641.8, Java 1,170.5. Both queries through floor 19; separate bar scales. Four trinkets with grass on floor 4 and a dark garden on floor 7: seeds per second on Apple M4 Pro, Seed Seeker 9,747,782, Java 215,455." src="assets/benchmark.svg">
 </p>
 
 <p align="center">
-  <i>Matches/minute on AMD EPYC-Genoa (8) @ 2.25 GHz. The four-trinket row uses seeds/second.</i>
+  <i>Matches/minute on an Apple M4 Pro (12 cores). The four-trinket row uses seeds/second.</i>
 </p>
 
-- ⚡️ **4.7–25.4× faster** than Java seed finders on the benchmark queries
+- ⚡️ **21.2–45.2× faster** than Java seed finders on the benchmark queries
 - 🔍 **Rich queries**: multiple requirements across melee and thrown weapons, armor, wands, and rings
 - 🔗 **Share links**: short links to share your search
 - 📅 **Daily scouting**: scout today’s UTC daily run, or choose a past or future date
@@ -114,18 +114,19 @@ First two rows: **matching seeds per minute**, through floor 19. +2 Grim/Vampiri
 
 | Query | Java baseline | AutoTrinket off | AutoTrinket on | AutoTrinket on / Java |
 | --- | ---: | ---: | ---: | ---: |
-| [+2 Runic Blade and +2 Ring of Might](https://seedseeker.nerdcoder.xyz/#q=QyAhKCsAAeAAAuoKAA) | 3.8 | 25.1 | **37.7** | 10× |
-| +5 Crossbow | 779.3 | 3,633.9 | 3,639.5 | 4.7× |
-| [Four trinkets; grass floor 4; dark garden floor 7 (seeds/s)](docs/four-trinket-java-benchmark.md) | 115,608.8 | — | **2,936,344.4** | 25.4× |
+| [+2 Runic Blade and +2 Ring of Might](https://seedseeker.nerdcoder.xyz/#q=QyAhKCsAAeAAAuoKAA) | 4.5 | 65.9 | **94.4** | 21.2× |
+| +5 Crossbow | 1,170.5 | 33,756.2 | 33,641.8 | 28.7× |
+| [Four trinkets; grass floor 4; dark garden floor 7 (seeds/s)](docs/four-trinket-java-benchmark.md) | 215,454.9 | — | **9,747,781.6** | 45.2× |
 
-AutoTrinket improved match throughput by **50.4%**.
+AutoTrinket improved match throughput by **43.2%**.
 
-- **Machine:** AMD EPYC-Genoa (8) @ 2.25 GHz.
+- **Machine:** Apple M4 Pro (12 cores), macOS arm64, Shattered Pixel Dungeon v4.0.4.
 
 Reproduce:
 
 ```sh
-tooling/benchmarks/run-linux.sh --minutes 10 --workers 8 --output /tmp/seed-seeker-benchmark
+tooling/benchmarks/run.sh --minutes 2 --workers 12 --output /tmp/seed-seeker-benchmark
+tooling/benchmarks/run-four-trinkets.sh --minutes 2 --workers 12 --output /tmp/seed-seeker-four-trinkets
 ```
 
 ## Development<a id="development"></a>

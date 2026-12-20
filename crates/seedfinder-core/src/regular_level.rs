@@ -170,9 +170,10 @@ pub fn build_regular_room_graph(
     let mut builder = RegularLevelBuilder::for_regular_level(random);
     let initialized = init_regular_rooms(run, limited_drops, quests, depth, feeling, random)?;
     let mut attempts = 0_u32;
+    let mut rooms = Vec::new();
     loop {
         attempts = attempts.wrapping_add(1);
-        let mut rooms = initialized.rooms.clone();
+        rooms.clone_from(&initialized.rooms);
         for room in &mut rooms {
             room.neighbours.clear();
             room.connected.clear();
@@ -288,12 +289,33 @@ pub(crate) fn init_base_rooms(
     feeling: Feeling,
     random: &mut RandomStack,
 ) -> (Vec<Room>, FloorSpecialDeck) {
+    let mut rooms = Vec::with_capacity(20);
+    let floor_specials = init_base_rooms_into(
+        &mut rooms,
+        special_rooms,
+        secret_rooms,
+        limited_drops,
+        depth,
+        feeling,
+        random,
+    );
+    (rooms, floor_specials)
+}
+
+pub(crate) fn init_base_rooms_into(
+    rooms: &mut Vec<Room>,
+    special_rooms: &mut SpecialRoomState,
+    secret_rooms: &mut SecretRoomState,
+    limited_drops: &mut LimitedDrops,
+    depth: u32,
+    feeling: Feeling,
+    random: &mut RandomStack,
+) -> FloorSpecialDeck {
     let region = MainRegion::for_regular_depth(depth);
     let depth_i32 = i32::try_from(depth).expect("main-path depth fits i32");
-    let mut rooms = vec![
-        create_entrance_room(depth, random),
-        create_exit_room(depth, random),
-    ];
+    rooms.clear();
+    rooms.push(create_entrance_room(depth, random));
+    rooms.push(create_exit_room(depth, random));
 
     let base_standard_count = if feeling == Feeling::Large {
         region.maximum_standard_rooms()
@@ -310,7 +332,7 @@ pub(crate) fn init_base_rooms(
     } else {
         base_standard_count
     };
-    append_standard_rooms(&mut rooms, standards, depth, random);
+    append_standard_rooms(rooms, standards, depth, random);
 
     if matches!(depth, 6 | 11 | 16) {
         rooms.push(Room::special(GraphSpecialRoom::Shop));
@@ -341,7 +363,7 @@ pub(crate) fn init_base_rooms(
         rooms.push(Room::secret(graph_secret_kind(selected)));
     }
 
-    (rooms, floor_specials)
+    floor_specials
 }
 
 impl MainRegion {

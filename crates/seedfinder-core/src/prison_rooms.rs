@@ -953,6 +953,67 @@ pub fn decorate_prison(level: &mut Level, rooms: &[Room], order: &[RoomId], rng:
     let width_usize = usize::try_from(width).expect("level width is negative");
     let length = level.len();
 
+    if rng.skip_cosmetics {
+        // Loop 1 only changes EMPTY -> EMPTY_DECO (search-invisible in Prison)
+        // while drawing exactly 1 rng.float() per EMPTY cell. Loops 3 & 4 only
+        // change WALL -> WALL_DECO (search-invisible). Only Loop 2's
+        // CHASM -> REGION_DECO_ALT affects LevelFlags, so check whether any
+        // non-special room contains vertically adjacent CHASM cells first.
+        let mut has_chasm_pair = false;
+        'scan: for &room in order {
+            if is_java_special_room(rooms[room].kind) {
+                continue;
+            }
+            let bounds = rooms[room].bounds;
+            for y in (bounds.top + 1..bounds.bottom).rev() {
+                let row_start = level.point_to_cell(Point::new(bounds.left + 1, y));
+                let row_end = level.point_to_cell(Point::new(bounds.right, y));
+                for cell in row_start..row_end {
+                    if level.map.cells[cell] == terrain::CHASM
+                        && level.map.cells[cell - width_usize] == terrain::CHASM
+                    {
+                        has_chasm_pair = true;
+                        break 'scan;
+                    }
+                }
+            }
+        }
+        if !has_chasm_pair {
+            return;
+        }
+        let empty_count = level.map.cells[width_usize + 1..length - width_usize - 1]
+            .iter()
+            .filter(|&&tile| tile == terrain::EMPTY)
+            .count() as u64;
+        rng.current_generator().advance(empty_count);
+        for &room in order {
+            if is_java_special_room(rooms[room].kind) {
+                continue;
+            }
+            let chance = match rooms[room].kind {
+                RoomKind::Standard(StandardRoomKind::Fissure) => 3,
+                RoomKind::Standard(StandardRoomKind::ChasmBridge)
+                | RoomKind::Entrance(StandardRoomKind::ChasmBridge)
+                | RoomKind::Exit(StandardRoomKind::ChasmBridge) => 5,
+                _ => 15,
+            };
+            let bounds = rooms[room].bounds;
+            for y in (bounds.top + 1..bounds.bottom).rev() {
+                let row_start = level.point_to_cell(Point::new(bounds.left + 1, y));
+                let row_end = level.point_to_cell(Point::new(bounds.right, y));
+                for cell in row_start..row_end {
+                    if level.map.cells[cell] == terrain::CHASM
+                        && level.map.cells[cell - width_usize] == terrain::CHASM
+                        && rng.int_bound(chance) == 0
+                    {
+                        level.map.cells[cell] = terrain::REGION_DECO_ALT;
+                    }
+                }
+            }
+        }
+        return;
+    }
+
     for cell in width_usize + 1..length - width_usize - 1 {
         if level.map.cells[cell] == terrain::EMPTY {
             let mut chance = 0.05_f32;

@@ -2,7 +2,8 @@
 
 const MULTIPLIER: u64 = 0x0005_DEEC_E66D;
 const ADDEND: u64 = 0xB;
-const MASK: u64 = (1_u64 << 48) - 1;
+pub(crate) const LCG_MASK: u64 = (1_u64 << 48) - 1;
+const MASK: u64 = LCG_MASK;
 const MX3_MULTIPLIER: u64 = 0xBEA2_25F9_EB34_556D;
 
 // Jump-ahead compositions of the LCG: applying `state * Ak + Ck` advances the
@@ -22,6 +23,63 @@ const MULTIPLIER_7: u64 = MULTIPLIER_6.wrapping_mul(MULTIPLIER);
 const ADDEND_7: u64 = MULTIPLIER.wrapping_mul(ADDEND_6).wrapping_add(ADDEND);
 const MULTIPLIER_8: u64 = MULTIPLIER_7.wrapping_mul(MULTIPLIER);
 const ADDEND_8: u64 = MULTIPLIER.wrapping_mul(ADDEND_7).wrapping_add(ADDEND);
+
+const JUMP_POW2: [(u64, u64); 48] = {
+    let mut table = [(0_u64, 0_u64); 48];
+    let mut m = MULTIPLIER;
+    let mut a = ADDEND;
+    let mut i = 0;
+    while i < 48 {
+        table[i] = (m, a);
+        a = m.wrapping_mul(a).wrapping_add(a) & MASK;
+        m = m.wrapping_mul(m) & MASK;
+        i += 1;
+    }
+    table
+};
+
+/// Returns `(multiplier, addend)` for advancing a 48-bit Java LCG by `steps`
+/// transitions in one multiply-add.
+#[must_use]
+pub(crate) const fn lcg_jump_params(mut steps: u64) -> (u64, u64) {
+    steps &= MASK;
+    let mut m = 1_u64;
+    let mut a = 0_u64;
+    let mut bit = 0;
+    while steps != 0 {
+        if steps & 1 != 0 {
+            let (pm, pa) = JUMP_POW2[bit];
+            m = m.wrapping_mul(pm) & MASK;
+            a = a.wrapping_mul(pm).wrapping_add(pa) & MASK;
+        }
+        steps >>= 1;
+        bit += 1;
+    }
+    (m, a)
+}
+
+/// Jump-ahead `(multiplier, addend)` pairs for 1..=32 LCG steps, placed in
+/// read-only static storage so jump-ahead kernels load from `.rodata` instead
+/// of materializing 48-bit immediates inline.
+pub(crate) static JUMP_32: [(u64, u64); 32] = {
+    let mut table = [(0_u64, 0_u64); 32];
+    let mut i = 0;
+    while i < 32 {
+        table[i] = lcg_jump_params((i as u64) + 1);
+        i += 1;
+    }
+    table
+};
+
+const DEPTH_PAIR_JUMP: [(u64, u64); 64] = {
+    let mut table = [(0_u64, 0_u64); 64];
+    let mut i = 0;
+    while i < 64 {
+        table[i] = lcg_jump_params((i as u64) * 2);
+        i += 1;
+    }
+    table
+};
 
 // Native targets use Lemire's exact division-free `x % d` for 32-bit operands: with
 // `magic = floor(2^64 / d) + 1`, the remainder is the high 64 bits of
@@ -49,7 +107,7 @@ const SMALL_BOUND_MAGIC: [u64; 65] = {
 
 #[inline]
 #[allow(clippy::cast_possible_truncation)]
-fn fast_rem_u32(value: u32, divisor: u32, magic: u64) -> u32 {
+pub(crate) fn fast_rem_u32(value: u32, divisor: u32, magic: u64) -> u32 {
     #[cfg(target_arch = "wasm32")]
     {
         wasm_fast_rem_u32(value, divisor, magic)
@@ -58,6 +116,53 @@ fn fast_rem_u32(value: u32, divisor: u32, magic: u64) -> u32 {
     {
         let low = magic.wrapping_mul(u64::from(value));
         ((u128::from(low) * u128::from(divisor)) >> 64) as u32
+    }
+}
+
+/// Exact 32x32->64 Barrett remainder for 31-bit dividends (`0 <= x < 2^31`)
+/// and non-power-of-two divisors (`3 <= d < 2^31`).
+///
+/// With `k = 32 - d.leading_zeros()` (so `2^(k-1) < d < 2^k`) and `shift = 31 + k`,
+/// `recip = ceil(2^shift / d) < 2^32` fits in `u32`, `x * recip < 2^63` never
+/// overflows `u64`, and `(x * recip) >> shift == x / d` holds for every 31-bit `x`.
+/// On ARM64 this lowers to a single `umull` + `lsr` + `msub` (and vectorizes to
+/// 4-wide NEON `vmull_u32`), avoiding 128-bit `umulh`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FastRem31 {
+    pub(crate) divisor: u32,
+    pub(crate) recip: u32,
+    pub(crate) shift: u32,
+}
+
+impl FastRem31 {
+    #[inline]
+    #[allow(clippy::cast_possible_truncation)]
+    pub(crate) const fn new(divisor: u32) -> Self {
+        if divisor.is_power_of_two() || divisor == 0 {
+            return Self {
+                divisor,
+                recip: 0,
+                shift: 31,
+            };
+        }
+        let k = 32 - divisor.leading_zeros();
+        let shift = 31 + k;
+        let d = divisor as u64;
+        let recip = (1_u64 << shift).div_ceil(d) as u32;
+        Self {
+            divisor,
+            recip,
+            shift,
+        }
+    }
+
+    #[inline]
+    #[allow(clippy::cast_possible_truncation)]
+    pub(crate) const fn rem(self, value: u32) -> u32 {
+        debug_assert!(value < (1_u32 << 31));
+        debug_assert!(!self.divisor.is_power_of_two() && self.divisor > 0);
+        let q = ((value as u64 * self.recip as u64) >> self.shift) as u32;
+        value.wrapping_sub(q.wrapping_mul(self.divisor))
     }
 }
 
@@ -105,6 +210,35 @@ impl JavaRandom {
             Ok(value) => value,
             Err(_) => unreachable!(),
         }
+    }
+
+    /// Raw 48-bit LCG state for jump-ahead kernels.
+    #[inline]
+    pub(crate) const fn state(&self) -> u64 {
+        self.state
+    }
+
+    /// Restores the raw 48-bit LCG state after a verified jump-ahead kernel.
+    #[inline]
+    pub(crate) fn set_state(&mut self, state: u64) {
+        self.state = state & MASK;
+    }
+
+    /// Advances the internal 48-bit LCG state by `steps` transitions in O(log steps).
+    #[inline]
+    pub(crate) fn advance(&mut self, mut steps: u64) {
+        steps &= MASK;
+        let mut state = self.state;
+        let mut bit = 0;
+        while steps != 0 {
+            if steps & 1 != 0 {
+                let (m, a) = JUMP_POW2[bit];
+                state = state.wrapping_mul(m).wrapping_add(a) & MASK;
+            }
+            steps >>= 1;
+            bit += 1;
+        }
+        self.state = state;
     }
 
     /// Mirrors Java's unbounded `nextInt()`.
@@ -186,6 +320,7 @@ impl JavaRandom {
 
     /// Fill without reducing the population when the caller will smooth the
     /// cells and count only the final patch. Draws and stored cells are exact.
+    #[cfg(test)]
     pub(crate) fn fill_f32_below_uncounted(&mut self, cells: &mut [bool], fill: f32) {
         self.fill_f32_below_impl::<false>(cells, fill);
     }
@@ -238,6 +373,135 @@ impl JavaRandom {
         filled
     }
 
+    /// Draws one canonical `nextFloat()` per cell directly into bit-packed
+    /// `u64` rows (`width` bits per row, `1..=64`), returning the filled cell
+    /// count. Uses 8-lane jump-ahead across row boundaries with zero temporary
+    /// `Vec<bool>` allocation or pack pass.
+    pub(crate) fn fill_f32_below_bits(&mut self, rows: &mut [u64], width: usize, fill: f32) -> i32 {
+        self.fill_f32_below_bits_impl::<true>(rows, width, fill)
+    }
+
+    /// Uncounted form of [`Self::fill_f32_below_bits`] for smoothed patches.
+    pub(crate) fn fill_f32_below_bits_uncounted(
+        &mut self,
+        rows: &mut [u64],
+        width: usize,
+        fill: f32,
+    ) {
+        self.fill_f32_below_bits_impl::<false>(rows, width, fill);
+    }
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss
+    )]
+    fn fill_f32_below_bits_impl<const COUNT: bool>(
+        &mut self,
+        rows: &mut [u64],
+        width: usize,
+        fill: f32,
+    ) -> i32 {
+        debug_assert!((1..=64).contains(&width));
+        let total = rows
+            .len()
+            .checked_mul(width)
+            .expect("patch cell count overflows usize");
+        if total == 0 {
+            return 0;
+        }
+        let row_mask = if width == 64 {
+            u64::MAX
+        } else {
+            (1_u64 << width) - 1
+        };
+        let threshold = (fill * 16_777_216.0_f32).ceil();
+        let threshold = if threshold <= 0.0_f32 {
+            0_u64
+        } else if threshold >= 16_777_216.0_f32 {
+            1 << 24
+        } else {
+            threshold as u64
+        };
+
+        let mut filled = 0_i32;
+        let mut state = self.state;
+        let mut row_idx = 0_usize;
+        let mut col = 0_usize;
+        let mut cur_row = 0_u64;
+        let chunks = total / 8;
+        let rem = total % 8;
+
+        for _ in 0..chunks {
+            let s0 = state.wrapping_mul(MULTIPLIER).wrapping_add(ADDEND);
+            let s1 = state.wrapping_mul(MULTIPLIER_2).wrapping_add(ADDEND_2);
+            let s2 = state.wrapping_mul(MULTIPLIER_3).wrapping_add(ADDEND_3);
+            let s3 = state.wrapping_mul(MULTIPLIER_4).wrapping_add(ADDEND_4);
+            let s4 = state.wrapping_mul(MULTIPLIER_5).wrapping_add(ADDEND_5);
+            let s5 = state.wrapping_mul(MULTIPLIER_6).wrapping_add(ADDEND_6);
+            let s6 = state.wrapping_mul(MULTIPLIER_7).wrapping_add(ADDEND_7);
+            let s7 = state.wrapping_mul(MULTIPLIER_8).wrapping_add(ADDEND_8);
+            state = s7 & MASK;
+
+            let byte = u64::from(((s0 & MASK) >> 24) < threshold)
+                | (u64::from(((s1 & MASK) >> 24) < threshold) << 1)
+                | (u64::from(((s2 & MASK) >> 24) < threshold) << 2)
+                | (u64::from(((s3 & MASK) >> 24) < threshold) << 3)
+                | (u64::from(((s4 & MASK) >> 24) < threshold) << 4)
+                | (u64::from(((s5 & MASK) >> 24) < threshold) << 5)
+                | (u64::from(((s6 & MASK) >> 24) < threshold) << 6)
+                | (u64::from(((s7 & MASK) >> 24) < threshold) << 7);
+            if COUNT {
+                filled += byte.count_ones() as i32;
+            }
+            if width >= 8 {
+                cur_row |= byte << col;
+                col += 8;
+                if col >= width {
+                    rows[row_idx] = cur_row & row_mask;
+                    row_idx += 1;
+                    col -= width;
+                    cur_row = if col > 0 { byte >> (8 - col) } else { 0 };
+                }
+            } else {
+                let mut pending = byte;
+                let mut pending_bits = 8_usize;
+                while pending_bits > 0 {
+                    let take = (width - col).min(pending_bits);
+                    let take_mask = (1_u64 << take) - 1;
+                    cur_row |= (pending & take_mask) << col;
+                    pending >>= take;
+                    pending_bits -= take;
+                    col += take;
+                    if col == width {
+                        rows[row_idx] = cur_row;
+                        row_idx += 1;
+                        cur_row = 0;
+                        col = 0;
+                    }
+                }
+            }
+        }
+        self.state = state;
+        for _ in 0..rem {
+            let bit = u64::from(self.next_f32() < fill);
+            if COUNT {
+                filled += bit as i32;
+            }
+            cur_row |= bit << col;
+            col += 1;
+            if col == width {
+                rows[row_idx] = cur_row & row_mask;
+                row_idx += 1;
+                cur_row = 0;
+                col = 0;
+            }
+        }
+        debug_assert_eq!(row_idx, rows.len());
+        debug_assert_eq!(col, 0);
+        filled
+    }
+
     /// Mirrors Java's `nextLong()` including sign-extension of its low word.
     pub fn next_i64(&mut self) -> i64 {
         let high = i64::from(self.next_i32()) << 32;
@@ -251,6 +515,16 @@ impl JavaRandom {
         self.next_bits(24) as f32 / 16_777_216.0_f32
     }
 
+    pub(crate) const fn from_raw_state(state: u64) -> Self {
+        Self {
+            state: state & MASK,
+        }
+    }
+
+    pub(crate) const fn raw_state(&self) -> u64 {
+        self.state
+    }
+
     /// Mirrors Java's `nextBoolean()`.
     pub fn next_bool(&mut self) -> bool {
         self.next_bits(1) != 0
@@ -260,8 +534,8 @@ impl JavaRandom {
 /// Precomputed division-free reciprocal for repeated `nextInt(bound)` draws
 /// against one bound. Power-of-two bounds never consult `magic`.
 pub(crate) struct FastBound {
-    bound: i32,
-    magic: u64,
+    pub(crate) bound: i32,
+    pub(crate) magic: u64,
 }
 
 impl FastBound {
@@ -294,16 +568,37 @@ pub const fn scramble_seed(seed: i64) -> i64 {
     i64::from_ne_bytes(value.to_ne_bytes())
 }
 
+const INLINE_RNG_CAP: usize = 8;
+
 /// A deterministic equivalent of `com.watabou.utils.Random`'s generator stack.
 ///
 /// The real game keeps an unseeded base generator. Seed-finding code must never
 /// depend on it, so this type starts with one explicit deterministic base seed.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct RandomStack {
     /// Map scouting retains painter order for spatial hash-table lookups.
     pub(crate) record_room_order: bool,
+    /// Search-only mode skips purely cosmetic decoration and trace allocations
+    /// whose outcomes never affect world items, rooms, feelings, or RNG state.
+    pub(crate) skip_cosmetics: bool,
     pub(crate) trinket: crate::trinkets::TrinketEffects,
-    generators: Vec<JavaRandom>,
+    inline: [JavaRandom; INLINE_RNG_CAP],
+    inline_len: u8,
+    overflow: Vec<JavaRandom>,
+}
+
+impl std::fmt::Debug for RandomStack {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut active: Vec<&JavaRandom> =
+            self.inline[..usize::from(self.inline_len)].iter().collect();
+        active.extend(&self.overflow);
+        f.debug_struct("RandomStack")
+            .field("record_room_order", &self.record_room_order)
+            .field("skip_cosmetics", &self.skip_cosmetics)
+            .field("trinket", &self.trinket)
+            .field("generators", &active)
+            .finish()
+    }
 }
 
 impl RandomStack {
@@ -316,16 +611,44 @@ impl RandomStack {
     /// Creates a stack with a deterministic base generator.
     #[must_use]
     pub fn with_base_seed(base_seed: i64) -> Self {
+        let mut inline = [const { JavaRandom::new(0) }; INLINE_RNG_CAP];
+        inline[0] = JavaRandom::new(base_seed);
         Self {
             record_room_order: false,
-            generators: vec![JavaRandom::new(base_seed)],
+            skip_cosmetics: false,
             trinket: crate::trinkets::TrinketEffects::default(),
+            inline,
+            inline_len: 1,
+            overflow: Vec::new(),
         }
     }
 
+    pub(crate) fn top_raw_state(&self) -> u64 {
+        if let Some(last) = self.overflow.last() {
+            last.raw_state()
+        } else {
+            self.inline[usize::from(self.inline_len) - 1].raw_state()
+        }
+    }
+
+    pub(crate) fn with_top_raw_state(state: u64) -> Self {
+        let mut stack = Self::with_base_seed(0);
+        stack.inline[1] = JavaRandom::from_raw_state(state);
+        stack.inline_len = 2;
+        stack
+    }
+
     /// Pushes the same generator as Shattered's `Random.pushGenerator(seed)`.
+    #[inline]
     pub fn push(&mut self, seed: i64) {
-        self.generators.push(JavaRandom::new(scramble_seed(seed)));
+        let generator = JavaRandom::new(scramble_seed(seed));
+        let len = usize::from(self.inline_len);
+        if self.overflow.is_empty() && len < INLINE_RNG_CAP {
+            self.inline[len] = generator;
+            self.inline_len += 1;
+        } else {
+            self.overflow.push(generator);
+        }
     }
 
     /// Removes the current seeded generator.
@@ -334,20 +657,31 @@ impl RandomStack {
     ///
     /// Panics when asked to remove the last/base generator. The game reports a
     /// runtime exception for the same programming error.
+    #[inline]
     pub fn pop(&mut self) {
-        assert!(self.generators.len() > 1, "cannot pop the base RNG");
-        self.generators.pop();
+        if self.overflow.is_empty() {
+            assert!(self.inline_len > 1, "cannot pop the base RNG");
+            self.inline_len -= 1;
+        } else {
+            self.overflow.pop();
+        }
     }
 
+    #[inline]
     fn current(&mut self) -> &mut JavaRandom {
-        self.generators
-            .last_mut()
-            .expect("RNG stack always has a base")
+        if self.overflow.is_empty() {
+            &mut self.inline[usize::from(self.inline_len) - 1]
+        } else {
+            self.overflow
+                .last_mut()
+                .expect("RNG overflow stack is non-empty")
+        }
     }
 
     /// Direct access to the active generator so tight draw loops can skip the
     /// per-draw stack lookup. The mutable borrow freezes the stack while it
     /// lives, so push/pop discipline cannot be violated mid-loop.
+    #[inline]
     pub(crate) fn current_generator(&mut self) -> &mut JavaRandom {
         self.current()
     }
@@ -486,12 +820,48 @@ impl RandomStack {
 /// Returns the deterministic per-depth RNG seed used by the game.
 #[must_use]
 pub fn seed_for_depth(dungeon_seed: i64, depth: u32, branch: u32) -> i64 {
-    let look_ahead = depth + 30 * branch;
+    let look_ahead = u64::from(depth) + 30 * u64::from(branch);
     let mut random = JavaRandom::new(scramble_seed(dungeon_seed));
-    for _ in 0..look_ahead {
-        random.next_i64();
+    if let Ok(index) = usize::try_from(look_ahead) {
+        if let Some(&(m, a)) = DEPTH_PAIR_JUMP.get(index) {
+            random.state = random.state.wrapping_mul(m).wrapping_add(a) & MASK;
+            return random.next_i64();
+        }
     }
+    random.advance(look_ahead.wrapping_mul(2));
     random.next_i64()
+}
+
+/// Incremental branch-0 per-depth seed stream that computes each requested
+/// increasing depth in O(1) LCG steps without recomputing from depth 0.
+#[derive(Clone, Debug)]
+pub(crate) struct DepthSeedStream {
+    rng: JavaRandom,
+    next_depth: u32,
+}
+
+impl DepthSeedStream {
+    #[must_use]
+    pub(crate) fn new(dungeon_seed: i64) -> Self {
+        Self {
+            rng: JavaRandom::new(scramble_seed(dungeon_seed)),
+            next_depth: 0,
+        }
+    }
+
+    pub(crate) fn next_for_depth(&mut self, depth: u32) -> i64 {
+        debug_assert!(depth >= self.next_depth);
+        let skip = depth - self.next_depth;
+        if skip > 0 {
+            if let Some(&(m, a)) = DEPTH_PAIR_JUMP.get(skip as usize) {
+                self.rng.state = self.rng.state.wrapping_mul(m).wrapping_add(a) & MASK;
+            } else {
+                self.rng.advance(u64::from(skip) * 2);
+            }
+        }
+        self.next_depth = depth + 1;
+        self.rng.next_i64()
+    }
 }
 
 #[cfg(test)]
@@ -539,6 +909,22 @@ mod tests {
 
         let mut nested_reference = JavaRandom::new(scramble_seed(99));
         assert_eq!(nested, nested_reference.next_i64());
+
+        // Exercise transitions across the inline-to-overflow boundary.
+        let mut deep = RandomStack::with_base_seed(7);
+        for level in 1_i64..=12 {
+            deep.push(level * 17);
+            let mut expected = JavaRandom::new(scramble_seed(level * 17));
+            assert_eq!(deep.int(), expected.next_i32());
+        }
+        for level in (1_i64..=12).rev() {
+            let mut expected = JavaRandom::new(scramble_seed(level * 17));
+            let _ = expected.next_i32();
+            assert_eq!(deep.int(), expected.next_i32());
+            deep.pop();
+        }
+        let mut base = JavaRandom::new(7);
+        assert_eq!(deep.int(), base.next_i32());
     }
 
     #[test]
@@ -575,6 +961,32 @@ mod tests {
         let mut array = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
         array_stack.shuffle_array(&mut array);
         assert_eq!(array, expected_array);
+    }
+
+    #[test]
+    fn advance_and_depth_seed_stream_match_step_by_step_lcg() {
+        for seed in [0_i64, 1, -1, 42, 0x1234_5678_9ABC_DEF0] {
+            for steps in [0_u64, 1, 2, 3, 7, 15, 31, 64, 127, 255, 1024] {
+                let mut jumped = JavaRandom::new(seed);
+                jumped.advance(steps);
+                let mut stepped = JavaRandom::new(seed);
+                for _ in 0..steps {
+                    stepped.next_bits(1);
+                }
+                assert_eq!(jumped, stepped, "seed {seed}, steps {steps}");
+            }
+
+            let mut stream = super::DepthSeedStream::new(seed);
+            for depth in [
+                1_u32, 2, 3, 4, 6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 24,
+            ] {
+                assert_eq!(
+                    stream.next_for_depth(depth),
+                    seed_for_depth(seed, depth, 0),
+                    "seed {seed}, depth {depth}"
+                );
+            }
+        }
     }
 }
 
@@ -860,6 +1272,75 @@ mod remainder_differential_tests {
                 };
                 assert_eq!(actual.int_range(min, max), min.wrapping_add(offset));
                 assert_eq!(actual.current_generator(), &expected);
+            }
+        }
+    }
+
+    #[test]
+    fn fill_f32_below_bits_matches_scalar() {
+        let fills = [-0.25_f32, 0.0, 0.15, 0.5, 0.999_999_9, 1.0, 1.5];
+        for width in [1_usize, 2, 3, 5, 7, 8, 9, 15, 16, 17, 31, 32, 41, 63, 64] {
+            for height in [1_usize, 3, 7, 16] {
+                let fill = fills[(width + height) % fills.len()];
+                let seed = i64::try_from(width * 997 + height * 31).unwrap();
+                let mut expected_rng = JavaRandom::new(seed);
+                let mut cells = vec![false; width * height];
+                let expected_count = expected_rng.fill_f32_below(&mut cells, fill);
+
+                let mut actual_rng = JavaRandom::new(seed);
+                let mut rows = vec![0_u64; height];
+                let actual_count = actual_rng.fill_f32_below_bits(&mut rows, width, fill);
+                assert_eq!(actual_count, expected_count, "{width}x{height} fill={fill}");
+                assert_eq!(actual_rng, expected_rng, "{width}x{height} rng state");
+                for (y, &row) in rows.iter().enumerate() {
+                    let mut unpacked = vec![false; width];
+                    crate::bit_rows::unpack(row, &mut unpacked);
+                    assert_eq!(
+                        unpacked,
+                        cells[y * width..(y + 1) * width],
+                        "{width}x{height} row={y}"
+                    );
+                }
+
+                let mut uncounted_rng = JavaRandom::new(seed);
+                let mut rows2 = vec![0_u64; height];
+                uncounted_rng.fill_f32_below_bits_uncounted(&mut rows2, width, fill);
+                assert_eq!(rows2, rows, "{width}x{height} uncounted rows");
+                assert_eq!(
+                    uncounted_rng, expected_rng,
+                    "{width}x{height} uncounted rng"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn fast_rem31_matches_u32_rem_across_bounds() {
+        let mut rng = JavaRandom::new(0x1234_5678);
+        let divisors: Vec<u32> = (3..=65_u32)
+            .chain([99, 127, 255, 1000, 65535, (1 << 30) + 1, (1 << 31) - 1])
+            .filter(|d| !d.is_power_of_two())
+            .collect();
+        let max_val = (1_u32 << 31) - 1;
+        for d in divisors {
+            let fast = super::FastRem31::new(d);
+            for v in [
+                0,
+                1,
+                d - 1,
+                d,
+                (d + 1).min(max_val),
+                max_val - 2,
+                max_val - 1,
+                max_val,
+                (max_val / d) * d,
+                (max_val / d) * d - 1,
+            ] {
+                assert_eq!(fast.rem(v), v % d, "v={v} d={d}");
+            }
+            for _ in 0..128 {
+                let v = rng.next_bits(31);
+                assert_eq!(fast.rem(v), v % d, "v={v} d={d}");
             }
         }
     }

@@ -37,14 +37,37 @@ pub trait FloorGate: Sync {
         None
     }
 
+    /// Check seed-only facts before allocating or initializing [`RunState`].
+    /// Returning false must prove the query cannot match this seed.
+    fn continue_before_run_init(&self, _dungeon_seed: i64) -> bool {
+        true
+    }
+
     /// Check seed-specific facts fixed by run initialization before generating
     /// a floor. Returning false must prove the query cannot match this seed.
     fn continue_after_run_init(&self, _run: &crate::run::RunState) -> bool {
         true
     }
 
+    /// Internal opt-in to per-seed quest/deck/vault preflight state.
+    #[doc(hidden)]
+    fn preflight_plan(&self) -> Option<&QueryPlan> {
+        None
+    }
+
     fn selected_trinket(&self, _seed: DungeonSeed) -> Option<crate::catalog::ItemId> {
         None
+    }
+
+    /// Resolve the selected trinket using an already-initialized [`RunState`]
+    /// to avoid re-running run initialization when the gate reads the trinket
+    /// deck. Custom gates fall back to [`Self::selected_trinket`].
+    fn selected_trinket_for_run(
+        &self,
+        seed: DungeonSeed,
+        _run: &crate::run::RunState,
+    ) -> Option<crate::catalog::ItemId> {
+        self.selected_trinket(seed)
     }
 
     fn continue_after_floor(

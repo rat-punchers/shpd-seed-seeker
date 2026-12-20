@@ -893,6 +893,10 @@ impl ImpQuest {
         self.room_in_current_build = false;
     }
 
+    pub(crate) const fn room_in_current_build(&self) -> bool {
+        self.room_in_current_build
+    }
+
     pub const fn give(&mut self) {
         self.given = true;
         self.completed = false;
@@ -1169,7 +1173,7 @@ fn imp_thrown(
 
 /// `Weapon.enchant()`: `Enchantment.random(currentEnchantmentClass)`, where
 /// the current enchantment may be the curse rolled by `random()`.
-fn imp_reenchant(random: &mut RandomStack, current: Option<Effect>) -> WeaponEffect {
+pub(crate) fn imp_reenchant(random: &mut RandomStack, current: Option<Effect>) -> WeaponEffect {
     let current = match current {
         Some(Effect::Weapon(effect)) => Some(effect),
         _ => None,
@@ -1177,7 +1181,7 @@ fn imp_reenchant(random: &mut RandomStack, current: Option<Effect>) -> WeaponEff
     random_weapon_enchantment_ignoring(random, current)
 }
 
-fn imp_level(random: &mut RandomStack, low: i32, high: i32) -> u8 {
+pub(crate) fn imp_level(random: &mut RandomStack, low: i32, high: i32) -> u8 {
     u8::try_from(random.int_range(low, high)).expect("Imp levels are 2..=5")
 }
 

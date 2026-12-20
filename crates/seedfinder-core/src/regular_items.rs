@@ -300,7 +300,7 @@ pub fn create_regular_items<P: RegularItemPlacement>(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn place_generated_item<P: RegularItemPlacement>(
     random: &mut RandomStack,
     generator: &mut GeneratorState,
@@ -383,16 +383,19 @@ fn place_generated_item<P: RegularItemPlacement>(
                 RegularHeapKind::LockedChest,
                 item,
                 depth,
+                !random.skip_cosmetics,
                 records,
                 world_items,
             );
         } else {
-            records.push(RegularItemPlacementRecord {
-                cell,
-                destination: RegularItemDestination::NonPrimaryDrop,
-                phantom: false,
-                items: vec![item],
-            });
+            if !random.skip_cosmetics {
+                records.push(RegularItemPlacementRecord {
+                    cell,
+                    destination: RegularItemDestination::NonPrimaryDrop,
+                    phantom: false,
+                    items: vec![item],
+                });
+            }
             append_world_item(item, depth, ItemSource::Heap, world_items);
         }
     } else {
@@ -401,7 +404,15 @@ fn place_generated_item<P: RegularItemPlacement>(
         if heap_kind == RegularHeapKind::Skeleton {
             placement.set_haunted_if_cursed(&heap);
         }
-        record_heap(cell, heap_kind, item, depth, records, world_items);
+        record_heap(
+            cell,
+            heap_kind,
+            item,
+            depth,
+            !random.skip_cosmetics,
+            records,
+            world_items,
+        );
     }
     Ok(())
 }
@@ -414,6 +425,7 @@ fn place_queued_item<P: RegularItemPlacement>(
     records: &mut Vec<RegularItemPlacementRecord>,
     world_items: &mut Vec<WorldItem>,
 ) {
+    let record = !random.skip_cosmetics;
     let cell = placement.random_drop_cell(random, DropCellKind::StandardRoom);
     if item == RegularItem::Queued(QueuedItemKind::TrinketCatalyst) {
         let heap = placement.drop_item(cell, item);
@@ -423,6 +435,7 @@ fn place_queued_item<P: RegularItemPlacement>(
             RegularHeapKind::LockedChest,
             item,
             depth,
+            record,
             records,
             world_items,
         );
@@ -436,6 +449,7 @@ fn place_queued_item<P: RegularItemPlacement>(
             RegularHeapKind::Heap,
             key,
             depth,
+            record,
             records,
             world_items,
         );
@@ -448,6 +462,7 @@ fn place_queued_item<P: RegularItemPlacement>(
             RegularHeapKind::Heap,
             item,
             depth,
+            record,
             records,
             world_items,
         );
@@ -513,6 +528,7 @@ fn spawn_regular_mimic<P: RegularItemPlacement>(
         RegularMimicKind::Mimic,
         items,
         depth,
+        !random.skip_cosmetics,
         records,
         world_items,
     );
@@ -548,6 +564,7 @@ fn spawn_golden_mimic<P: RegularItemPlacement>(
         RegularMimicKind::GoldenMimic,
         items,
         depth,
+        !random.skip_cosmetics,
         records,
         world_items,
     );
@@ -664,15 +681,18 @@ fn record_heap(
     kind: RegularHeapKind,
     item: RegularItem,
     depth: u8,
+    record: bool,
     records: &mut Vec<RegularItemPlacementRecord>,
     world_items: &mut Vec<WorldItem>,
 ) {
-    records.push(RegularItemPlacementRecord {
-        cell,
-        destination: RegularItemDestination::Heap(kind),
-        phantom: false,
-        items: vec![item],
-    });
+    if record {
+        records.push(RegularItemPlacementRecord {
+            cell,
+            destination: RegularItemDestination::Heap(kind),
+            phantom: false,
+            items: vec![item],
+        });
+    }
     let source = match kind {
         RegularHeapKind::Heap => ItemSource::Heap,
         RegularHeapKind::Skeleton => ItemSource::Skeleton,
@@ -687,6 +707,7 @@ fn record_mimic(
     kind: RegularMimicKind,
     items: Vec<RegularItem>,
     depth: u8,
+    record: bool,
     records: &mut Vec<RegularItemPlacementRecord>,
     world_items: &mut Vec<WorldItem>,
 ) {
@@ -697,12 +718,14 @@ fn record_mimic(
     for item in &items {
         append_world_item(*item, depth, source, world_items);
     }
-    records.push(RegularItemPlacementRecord {
-        cell,
-        destination: RegularItemDestination::Mimic(kind),
-        phantom: false,
-        items,
-    });
+    if record {
+        records.push(RegularItemPlacementRecord {
+            cell,
+            destination: RegularItemDestination::Mimic(kind),
+            phantom: false,
+            items,
+        });
+    }
 }
 
 fn append_world_item(
@@ -756,9 +779,34 @@ fn consume_isolated_streams<P: RegularItemPlacement>(
         IsolatedItemStreamKind::CrackedSpyglass,
         IsolatedItemStreamKind::ExoticCrystals,
     ];
+    let record = !random.skip_cosmetics;
     std::array::from_fn(|index| {
         let kind = KINDS[index];
         let seed = random.long();
+        if random.skip_cosmetics {
+            let active = match kind {
+                IsolatedItemStreamKind::DarknessTorches => {
+                    challenges.contains(Challenges::DARKNESS)
+                }
+                IsolatedItemStreamKind::EbonyMimic => {
+                    random.trinket.is(crate::catalog::ItemId::MimicTooth)
+                }
+                IsolatedItemStreamKind::GuidePages => placement.fresh_journal(),
+                IsolatedItemStreamKind::LorePages => depth == 24 && !placement.fresh_journal(),
+                IsolatedItemStreamKind::CrackedSpyglass => {
+                    random.trinket.is(crate::catalog::ItemId::CrackedSpyglass)
+                }
+                IsolatedItemStreamKind::ExoticCrystals => {
+                    random.trinket.is(crate::catalog::ItemId::ExoticCrystals)
+                }
+                IsolatedItemStreamKind::Bones
+                | IsolatedItemStreamKind::DriedRosePetals
+                | IsolatedItemStreamKind::CachedRations => false,
+            };
+            if !active {
+                return IsolatedItemStream { kind, seed };
+            }
+        }
         random.push(seed);
         match kind {
             IsolatedItemStreamKind::DarknessTorches
@@ -829,6 +877,7 @@ fn consume_isolated_streams<P: RegularItemPlacement>(
                         RegularMimicKind::EbonyMimic,
                         items,
                         depth,
+                        record,
                         records,
                         world_items,
                     );
@@ -879,12 +928,14 @@ fn consume_isolated_streams<P: RegularItemPlacement>(
                         .expect("valid default deck"),
                     );
                     placement.drop_item(cell, item);
-                    records.push(RegularItemPlacementRecord {
-                        cell,
-                        destination: RegularItemDestination::Heap(RegularHeapKind::Heap),
-                        phantom: true,
-                        items: vec![item],
-                    });
+                    if record {
+                        records.push(RegularItemPlacementRecord {
+                            cell,
+                            destination: RegularItemDestination::Heap(RegularHeapKind::Heap),
+                            phantom: true,
+                            items: vec![item],
+                        });
+                    }
                     append_world_item(item, depth, ItemSource::Heap, world_items);
                 }
             }
@@ -903,12 +954,14 @@ fn consume_isolated_streams<P: RegularItemPlacement>(
                             .expect("valid consumable deck"),
                     );
                     placement.drop_item(cell, item);
-                    records.push(RegularItemPlacementRecord {
-                        cell,
-                        destination: RegularItemDestination::Heap(RegularHeapKind::Heap),
-                        phantom: false,
-                        items: vec![item],
-                    });
+                    if record {
+                        records.push(RegularItemPlacementRecord {
+                            cell,
+                            destination: RegularItemDestination::Heap(RegularHeapKind::Heap),
+                            phantom: false,
+                            items: vec![item],
+                        });
+                    }
                     append_world_item(item, depth, ItemSource::Heap, world_items);
                 }
             }

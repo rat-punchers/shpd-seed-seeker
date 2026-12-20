@@ -14,8 +14,8 @@ import subprocess
 import time
 
 BINARY = Path('target/benchmark/aarch64-apple-darwin/release/examples/match_benchmark')
-JAR = Path('tooling/java-finder/.work/ShatteredPD-v4.0.0-Java.jar')
-JAR_SHA256 = 'b3e6f9508dea1a7a32a9934e2bc18f20a9a905df5732550404294340d31c87a1'
+JAR = Path('tooling/java-finder/.work/ShatteredPD-v4.0.4-Java.jar')
+JAR_SHA256 = '1e98d7d7b15034c1853f83a177bb92fb2244810686fbfb259cc2f1197e0a8d7f'
 MODES = ('java', 'native_off', 'native_auto')
 CASES = {
     'blade_might': ('RunicBlade,RingOfMight', {

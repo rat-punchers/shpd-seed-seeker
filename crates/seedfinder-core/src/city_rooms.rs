@@ -773,6 +773,9 @@ impl CityPainter {
 
 /// Exact v3.3.8 `CityPainter.decorate` map mutation and draw conditions.
 pub fn decorate_city(level: &mut Level, _rooms: &[Room], _order: &[RoomId], rng: &mut RandomStack) {
+    if rng.skip_cosmetics {
+        return;
+    }
     let width = usize::try_from(level.width()).expect("level width is positive");
     let depth = i32::try_from(level.depth).expect("depth fits Java int");
     for cell in 0..level.len() - width {

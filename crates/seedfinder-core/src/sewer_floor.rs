@@ -214,6 +214,7 @@ fn generate_sewer_world_with_roots(
     let mut limited_drops = LimitedDrops::default();
     let mut quests = QuestState::new();
     let mut random = RandomStack::with_base_seed(0);
+    random.skip_cosmetics = true;
     let mut items = Vec::new();
     let mut feelings = Vec::new();
     let mut floor_rooms = Vec::new();
@@ -349,7 +350,7 @@ pub(crate) fn generate_sewer_floor_filtered(
     };
     let mut flags = LevelFlags::build_for_generation(&painted.level.map);
     let spatial_rules = SewerSpatialRules {
-        bridge_spaces: painted.bridge_spaces.clone(),
+        bridge_spaces: &painted.bridge_spaces,
     };
     let entrance_cell = painted
         .level
@@ -373,7 +374,11 @@ pub(crate) fn generate_sewer_floor_filtered(
         random,
     )?;
 
-    let mut world_items = painted.world_items.clone();
+    let mut world_items = if random.skip_cosmetics {
+        std::mem::take(&mut painted.world_items)
+    } else {
+        painted.world_items.clone()
+    };
     append_painted_room_items(&painted.level, depth, &mut world_items);
     let ghost_group = painted.remaining_prizes.next_choice_group;
     quests.ghost.append_world_items(
@@ -400,6 +405,7 @@ pub(crate) fn generate_sewer_floor_filtered(
             &painted.rooms,
             &mut placement_rules,
         );
+        placement.set_record_attempts(!random.skip_cosmetics);
         create_regular_items(
             random,
             &mut run.generator,
@@ -470,7 +476,7 @@ pub(crate) fn paint_sewer_floor_filtered(
         level_create_queue(&prepared.queued_generated_items, prepared.mandatory_drops);
     let initial_prizes = initial_queue.into_iter().map(regular_to_special).collect();
 
-    let generator = RefCell::new(run.generator.clone());
+    let generator = RefCell::new(&mut run.generator);
     let prizes = RefCell::new(PrizePool {
         items_to_spawn: initial_prizes,
         rat_skull_level: random.trinket.level(crate::catalog::ItemId::RatSkull),
@@ -488,9 +494,6 @@ pub(crate) fn paint_sewer_floor_filtered(
     };
     let regular =
         SewerRoomDispatcher::new(content).set_revealed_trap_chance(random.trinket.reveal_chance());
-    let forced_shop_rooms = (0..built.rooms.len())
-        .map(|_| ForcedShopRoomState::default())
-        .collect();
     let mut dispatch = SewerCompositeDispatcher {
         regular,
         generator: shared_generator,
@@ -499,13 +502,14 @@ pub(crate) fn paint_sewer_floor_filtered(
         consumable_events: Vec::new(),
         forced_events: Vec::new(),
         secret_events: Vec::new(),
-        forced_shop_rooms,
+        shop_room: ForcedShopRoomState::default(),
         shop_run: ShopRunState::default(),
         world_items: Vec::new(),
     };
 
     let mut rooms = built.rooms;
     let mut level = Level::new(depth, prepared.feeling);
+    level.record_paint_events = !random.skip_cosmetics;
     level.journal = run.journal;
     level.guide_searching_found = !run.journal.is_fresh();
     level.plants_enabled = !run
@@ -528,8 +532,6 @@ pub(crate) fn paint_sewer_floor_filtered(
     let world_items = std::mem::take(&mut dispatch.world_items);
     drop(dispatch);
 
-    // No wrapper retains a borrow after the composite is dropped.
-    run.generator = generator.into_inner();
     let remaining_prizes = prizes.into_inner();
 
     Ok(Some(PaintedSewerFloor {
@@ -753,12 +755,12 @@ fn append_paint_world_item(
     }
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-struct SewerSpatialRules {
-    bridge_spaces: Vec<(RoomId, Rect)>,
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct SewerSpatialRules<'a> {
+    bridge_spaces: &'a [(RoomId, Rect)],
 }
 
-impl RoomCharacterRules for SewerSpatialRules {
+impl RoomCharacterRules for SewerSpatialRules<'_> {
     fn can_place_character(
         &self,
         level: &Level,
@@ -804,38 +806,38 @@ impl RoomCharacterRules for SewerSpatialRules {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct SharedGenerator<'a>(pub(crate) &'a RefCell<GeneratorState>);
+pub(crate) struct SharedGenerator<'a, 'g>(pub(crate) &'a RefCell<&'g mut GeneratorState>);
 
-impl SpecialGeneratorContext for SharedGenerator<'_> {
+impl SpecialGeneratorContext for SharedGenerator<'_, '_> {
     fn generate(
         &mut self,
         request: SpecialGeneratorRequest,
         depth: i32,
         random: &mut RandomStack,
     ) -> Result<GeneratedItem, GeneratorError> {
-        SpecialGeneratorContext::generate(&mut *self.0.borrow_mut(), request, depth, random)
+        SpecialGeneratorContext::generate(&mut **self.0.borrow_mut(), request, depth, random)
     }
 }
 
-impl SecretGeneratorContext for SharedGenerator<'_> {
+impl SecretGeneratorContext for SharedGenerator<'_, '_> {
     fn generate_secret(
         &mut self,
         request: SecretGeneratorRequest,
         depth: i32,
         random: &mut RandomStack,
     ) -> Result<GeneratedItem, GeneratorError> {
-        SecretGeneratorContext::generate_secret(&mut *self.0.borrow_mut(), request, depth, random)
+        SecretGeneratorContext::generate_secret(&mut **self.0.borrow_mut(), request, depth, random)
     }
 }
 
-impl QuestGeneratorContext for SharedGenerator<'_> {
+impl QuestGeneratorContext for SharedGenerator<'_, '_> {
     fn generate(
         &mut self,
         request: QuestGeneratorRequest,
         depth: i32,
         random: &mut RandomStack,
     ) -> Result<GeneratedItem, GeneratorError> {
-        QuestGeneratorContext::generate(&mut *self.0.borrow_mut(), request, depth, random)
+        QuestGeneratorContext::generate(&mut **self.0.borrow_mut(), request, depth, random)
     }
 }
 
@@ -944,13 +946,13 @@ impl QuestPrizeContext for SharedPrizes<'_> {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct SharedSewerContent<'a> {
+pub(crate) struct SharedSewerContent<'a, 'g> {
     pub(crate) depth: i32,
-    pub(crate) generator: SharedGenerator<'a>,
+    pub(crate) generator: SharedGenerator<'a, 'g>,
     pub(crate) prizes: SharedPrizes<'a>,
 }
 
-impl SewerRoomContent for SharedSewerContent<'_> {
+impl SewerRoomContent for SharedSewerContent<'_, '_> {
     fn random_default_item(&mut self, rng: &mut RandomStack) -> PaintItem {
         crate::generator::random_using_defaults_overall(
             rng,
@@ -1039,21 +1041,25 @@ impl SewerRoomContent for SharedSewerContent<'_> {
     }
 }
 
-struct SewerCompositeDispatcher<'a> {
-    regular: SewerRoomDispatcher<SharedSewerContent<'a>>,
-    generator: SharedGenerator<'a>,
+struct SewerCompositeDispatcher<'a, 'g> {
+    regular: SewerRoomDispatcher<SharedSewerContent<'a, 'g>>,
+    generator: SharedGenerator<'a, 'g>,
     prizes: SharedPrizes<'a>,
     equipment_events: Vec<SpecialPaintEvent>,
     consumable_events: Vec<ConsumablePaintEvent>,
     forced_events: Vec<ForcedPaintEvent>,
     secret_events: Vec<SecretPaintEvent>,
-    forced_shop_rooms: Vec<ForcedShopRoomState>,
+    shop_room: ForcedShopRoomState,
     shop_run: ShopRunState,
     world_items: Vec<WorldItem>,
 }
 
-impl RoomPaintDispatch for SewerCompositeDispatcher<'_> {
+impl RoomPaintDispatch for SewerCompositeDispatcher<'_, '_> {
     fn can_skip_ineligible_terrain(&self) -> bool {
+        true
+    }
+
+    fn has_room_constant_terrain_predicates(&self) -> bool {
         true
     }
 
@@ -1138,7 +1144,7 @@ impl RoomPaintDispatch for SewerCompositeDispatcher<'_> {
                 room,
                 &mut generator,
                 &mut self.prizes,
-                &mut self.forced_shop_rooms[room],
+                &mut self.shop_room,
                 &mut self.shop_run,
                 random,
             )

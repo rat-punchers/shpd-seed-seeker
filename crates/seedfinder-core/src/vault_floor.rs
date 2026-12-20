@@ -23,7 +23,7 @@ use crate::level::Level;
 use crate::level_flags::LevelFlags;
 use crate::level_prelude::Feeling;
 use crate::model::{Accessibility, ItemSource, WorldItem};
-use crate::painter::generate_patch;
+use crate::painter::{generate_patch, generate_patch_bits_into};
 use crate::rng::{RandomStack, seed_for_depth};
 use crate::room::Room;
 use crate::vault_loot::{
@@ -357,12 +357,31 @@ pub(crate) fn generate_vault_with_trinket(
     trinket: &crate::trinkets::TrinketEffects,
     record_visuals: bool,
 ) -> Result<GeneratedVault, VaultError> {
+    generate_vault_with_options(
+        dungeon_seed,
+        depth,
+        challenges,
+        trinket,
+        record_visuals,
+        false,
+    )
+}
+
+pub(crate) fn generate_vault_with_options(
+    dungeon_seed: i64,
+    depth: u8,
+    challenges: Challenges,
+    trinket: &crate::trinkets::TrinketEffects,
+    record_visuals: bool,
+    skip_cosmetics: bool,
+) -> Result<GeneratedVault, VaultError> {
     if !(17..=19).contains(&depth) {
         return Err(VaultError::InvalidDepth(depth));
     }
     let mut random = RandomStack::with_base_seed(0);
     random.trinket = trinket.clone();
     random.record_room_order = record_visuals;
+    random.skip_cosmetics = skip_cosmetics && !record_visuals;
     random.push(seed_for_depth(dungeon_seed, u32::from(depth), 1));
     let result = generate_vault_with_generator(u32::from(depth), challenges, &mut random);
     random.pop();
@@ -380,6 +399,7 @@ pub fn generate_vault_with_generator(
     random: &mut RandomStack,
 ) -> Result<GeneratedVault, VaultError> {
     let mut state = VaultLevelState::new(depth, challenges);
+    state.level.record_paint_events = !random.skip_cosmetics;
     state.flame_cycles = random.record_room_order.then(Vec::new);
     state.sentries = random.record_room_order.then(Vec::new);
     let (rooms, attempts) = build(&mut state, random)?;
@@ -403,11 +423,76 @@ pub fn generate_vault_with_generator(
     })
 }
 
+/// Exact vault equipment preflight: runs `VaultLevel.build()` only through
+/// room painting (skipping door painting, water/grass/decoration, `LevelFlags`,
+/// and `create_items`), because every `VaultTreasure` equipment item is created
+/// either in the initial tier-0 queue or inside `paint_room`.
+pub(crate) fn vault_equipment_preflight(
+    dungeon_seed: i64,
+    depth: u8,
+    challenges: Challenges,
+    trinket: &crate::trinkets::TrinketEffects,
+) -> Result<Vec<crate::vault_loot::VaultEquipment>, VaultError> {
+    if !(17..=19).contains(&depth) {
+        return Err(VaultError::InvalidDepth(depth));
+    }
+    let mut random = RandomStack::with_base_seed(0);
+    random.trinket = trinket.clone();
+    random.skip_cosmetics = true;
+    random.push(seed_for_depth(dungeon_seed, u32::from(depth), 1));
+    let mut state = VaultLevelState::new(u32::from(depth), challenges);
+    state.level.record_paint_events = false;
+    let result = build_through_paint_rooms(&mut state, &mut random);
+    random.pop();
+    let (rooms, _order, _attempts) = result?;
+    let mut equipment = Vec::with_capacity(16);
+    for item in &state.queue.items {
+        if let Some(eq) = item.equipment() {
+            equipment.push(eq);
+        }
+    }
+    for heap in &state.heaps {
+        let point = state.level.map.cell_to_point(heap.cell);
+        if rooms
+            .iter()
+            .position(|room| room.inside(point))
+            .is_some_and(|room| rooms[room].kind == VaultRoomKind::Final)
+        {
+            continue;
+        }
+        for item in &heap.items {
+            if let Some(eq) = item.equipment() {
+                equipment.push(eq);
+            }
+        }
+    }
+    Ok(equipment)
+}
+
 /// `VaultLevel.build()` followed by `RegularLevel.build()`.
 fn build(
     state: &mut VaultLevelState,
     random: &mut RandomStack,
 ) -> Result<(Vec<VaultRoom>, u32), VaultError> {
+    let (mut rooms, order, attempts) = build_through_paint_rooms(state, random)?;
+    paint_doors(state, &mut rooms, &order, random);
+
+    let child_seed = random.long();
+    if !random.skip_cosmetics {
+        random.push(child_seed);
+        paint_water(state, &rooms, &order, random);
+        paint_grass(state, &rooms, &order, random);
+        let no_rooms: &[Room] = &[];
+        decorate_city(&mut state.level, no_rooms, &[], random);
+        random.pop();
+    }
+    Ok((rooms, attempts))
+}
+
+fn build_through_paint_rooms(
+    state: &mut VaultLevelState,
+    random: &mut RandomStack,
+) -> Result<(Vec<VaultRoom>, Vec<usize>, u32), VaultError> {
     state.queue.items.clear();
     for _ in 0..4 {
         let item = state.equipment.create_equipment(0, random);
@@ -447,8 +532,17 @@ fn build(
         // the long rooms' `wide` fields persist through the clone.
         std::mem::swap(&mut init_rooms, &mut candidate);
     };
-    paint(state, &mut rooms, random)?;
-    Ok((rooms, attempts))
+    normalize_rooms(state, &mut rooms);
+
+    let mut order: Vec<usize> = (0..rooms.len()).collect();
+    random.shuffle_list(&mut order);
+    state.level.room_order.clone_from(&order);
+
+    for &room in &order {
+        place_doors(&mut rooms, room, random)?;
+        paint_room(state, &mut rooms, room, random);
+    }
+    Ok((rooms, order, attempts))
 }
 
 /// `VaultLevel.initRooms()`.
@@ -472,36 +566,6 @@ fn init_rooms(random: &mut RandomStack) -> Vec<VaultRoom> {
     }
     rooms.push(VaultRoom::final_room());
     rooms
-}
-
-/// `CityPainter` with `hiddenDoorChance` 0, water 0.15/12, grass 0.3/3 and
-/// no traps: `RegularPainter.paint`.
-fn paint(
-    state: &mut VaultLevelState,
-    rooms: &mut [VaultRoom],
-    random: &mut RandomStack,
-) -> Result<(), VaultError> {
-    normalize_rooms(state, rooms);
-
-    let mut order: Vec<usize> = (0..rooms.len()).collect();
-    random.shuffle_list(&mut order);
-    state.level.room_order.clone_from(&order);
-
-    for &room in &order {
-        place_doors(rooms, room, random)?;
-        paint_room(state, rooms, room, random);
-    }
-
-    paint_doors(state, rooms, &order, random);
-
-    let child_seed = random.long();
-    random.push(child_seed);
-    paint_water(state, rooms, &order, random);
-    paint_grass(state, rooms, &order, random);
-    let no_rooms: &[Room] = &[];
-    decorate_city(&mut state.level, no_rooms, &[], random);
-    random.pop();
-    Ok(())
 }
 
 fn normalize_rooms(state: &mut VaultLevelState, rooms: &mut [VaultRoom]) {
@@ -615,14 +679,53 @@ fn paint_water(
     order: &[usize],
     random: &mut RandomStack,
 ) {
-    let lake = generate_patch(
-        state.level.width(),
-        state.level.height(),
-        0.15,
-        12,
-        true,
-        random,
-    );
+    let width = state.level.width();
+    let height = state.level.height();
+    if (2..=64).contains(&width) && height > 0 {
+        let width_usize = usize::try_from(width).expect("vault width is non-negative");
+        let height_usize = usize::try_from(height).expect("vault height is non-negative");
+        let mut stack_rows = [0_u64; 64];
+        let mut heap_rows = Vec::new();
+        let rows: &mut [u64] = if height_usize <= 64 {
+            &mut stack_rows[..height_usize]
+        } else {
+            heap_rows.resize(height_usize, 0);
+            &mut heap_rows
+        };
+        generate_patch_bits_into(rows, width, height, 0.15, 12, true, random);
+        for &room in order {
+            if !rooms[room].kind.can_place_water() {
+                continue;
+            }
+            let bounds = rooms[room].bounds;
+            if bounds.left > bounds.right || bounds.top > bounds.bottom {
+                continue;
+            }
+            let x0 = usize::try_from(bounds.left).expect("room left is non-negative");
+            let x1 = usize::try_from(bounds.right).expect("room right is non-negative");
+            let span = x1 - x0 + 1;
+            let col_mask = if span == 64 {
+                u64::MAX
+            } else {
+                ((1_u64 << span) - 1) << x0
+            };
+            for y in bounds.top..=bounds.bottom {
+                let y_usize = usize::try_from(y).expect("room y is non-negative");
+                let row_base = y_usize * width_usize;
+                let mut bits = rows[y_usize] & col_mask;
+                while bits != 0 {
+                    let x = bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    let cell = row_base + x;
+                    if state.level.map.cells[cell] == terrain::EMPTY {
+                        state.level.map.cells[cell] = terrain::WATER;
+                    }
+                }
+            }
+        }
+        return;
+    }
+    let lake = generate_patch(width, height, 0.15, 12, true, random);
     for &room in order {
         if !rooms[room].kind.can_place_water() {
             continue;
@@ -636,20 +739,87 @@ fn paint_water(
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn paint_grass(
     state: &mut VaultLevelState,
     rooms: &[VaultRoom],
     order: &[usize],
     random: &mut RandomStack,
 ) {
-    let grass = generate_patch(
-        state.level.width(),
-        state.level.height(),
-        0.3,
-        3,
-        true,
-        random,
-    );
+    let width = state.level.width();
+    let height = state.level.height();
+    if (2..=64).contains(&width) && height > 0 {
+        let width_usize = usize::try_from(width).expect("vault width is non-negative");
+        let height_usize = usize::try_from(height).expect("vault height is non-negative");
+        let mut stack_rows = [0_u64; 64];
+        let mut heap_rows = Vec::new();
+        let rows: &mut [u64] = if height_usize <= 64 {
+            &mut stack_rows[..height_usize]
+        } else {
+            heap_rows.resize(height_usize, 0);
+            &mut heap_rows
+        };
+        generate_patch_bits_into(rows, width, height, 0.3, 3, true, random);
+        let mut grass_cells: Vec<(u16, u16, usize)> = Vec::new();
+        for &room in order {
+            if !rooms[room].kind.can_place_grass() {
+                continue;
+            }
+            let bounds = rooms[room].bounds;
+            if bounds.left > bounds.right || bounds.top > bounds.bottom {
+                continue;
+            }
+            let x0 = usize::try_from(bounds.left).expect("room left is non-negative");
+            let x1 = usize::try_from(bounds.right).expect("room right is non-negative");
+            let y0 = usize::try_from(bounds.top).expect("room top is non-negative");
+            let y1 = usize::try_from(bounds.bottom).expect("room bottom is non-negative");
+            let span = x1 - x0 + 1;
+            let col_mask = if span == 64 {
+                u64::MAX
+            } else {
+                ((1_u64 << span) - 1) << x0
+            };
+            let mut active_cols = 0_u64;
+            for &row in &rows[y0..=y1] {
+                active_cols |= row & col_mask;
+            }
+            while active_cols != 0 {
+                let x = active_cols.trailing_zeros() as usize;
+                active_cols &= active_cols - 1;
+                let x_bit = 1_u64 << x;
+                for (y, &row_bits) in rows.iter().enumerate().take(y1 + 1).skip(y0) {
+                    if row_bits & x_bit != 0 {
+                        let cell = y * width_usize + x;
+                        if state.level.map.cells[cell] == terrain::EMPTY {
+                            #[allow(clippy::cast_possible_truncation)]
+                            grass_cells.push((x as u16, y as u16, cell));
+                        }
+                    }
+                }
+            }
+        }
+        for (x, y, cell) in grass_cells {
+            if state.heap_at(cell).is_some() || state.find_mob(cell) {
+                state.level.map.cells[cell] = terrain::GRASS;
+                continue;
+            }
+            let x = usize::from(x);
+            let y = usize::from(y);
+            let mask3 = 0b111_u64 << (x - 1);
+            let count = (rows[y - 1] & mask3).count_ones()
+                + (rows[y] & mask3).count_ones()
+                + (rows[y + 1] & mask3).count_ones();
+            #[allow(clippy::cast_precision_loss)]
+            let high_grass_chance = count as f32 / 12.0_f32;
+            state.level.map.cells[cell] = if random.float() < high_grass_chance {
+                terrain::HIGH_GRASS
+            } else {
+                terrain::GRASS
+            };
+        }
+        return;
+    }
+    let grass = generate_patch(width, height, 0.3, 3, true, random);
     let mut grass_cells = Vec::new();
     for &room in order {
         if !rooms[room].kind.can_place_grass() {
@@ -662,7 +832,6 @@ fn paint_grass(
             }
         }
     }
-    let width = state.level.width();
     let neighbours = [
         -width - 1,
         -width,

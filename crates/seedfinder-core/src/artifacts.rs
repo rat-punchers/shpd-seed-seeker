@@ -2,10 +2,10 @@
 //! Reading never consumes world RNG.
 use crate::{
     catalog::{ItemId, ItemKind, item},
-    generator::{ARTIFACT_ITEMS, select_artifact_identity_index},
+    generator::{ARTIFACT_ITEMS, draw_seeded_index_from_category},
     model::GeneratedWorld,
     rng::RandomStack,
-    run::GeneratorState,
+    run::{GeneratorCategory, GeneratorState},
 };
 
 pub const TRANSMUTATION_COUNT: u8 = 10;
@@ -18,16 +18,26 @@ pub struct ArtifactDeck {
 }
 
 impl ArtifactDeck {
-    pub(crate) fn capture(depth: u8, generator: &GeneratorState) -> Self {
-        let mut generator = generator.clone();
+    pub(crate) fn capture_order(
+        initial_category: &crate::run::GeneratorCategoryState,
+    ) -> Vec<ItemId> {
+        let mut category_state = *initial_category;
         let mut random = RandomStack::with_base_seed(0);
-        let mut order = Vec::new();
-        while let Some(index) = select_artifact_identity_index(&mut random, &mut generator)
-            .expect("initialized artifact deck")
+        let mut order = Vec::with_capacity(ARTIFACT_ITEMS.len());
+        while let Some(index) =
+            draw_seeded_index_from_category(&mut random, &mut category_state, false)
         {
             order.push(ARTIFACT_ITEMS[index].item_id().expect("spawnable artifact"));
         }
-        Self { depth, order }
+        order
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn capture(depth: u8, generator: &GeneratorState) -> Self {
+        Self {
+            depth,
+            order: Self::capture_order(generator.category(GeneratorCategory::Artifact)),
+        }
     }
 }
 

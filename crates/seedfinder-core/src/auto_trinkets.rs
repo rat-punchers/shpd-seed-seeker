@@ -90,12 +90,27 @@ impl FloorGate for RecipeGate<'_> {
         self.plan.deferred_vault_plan(target)
     }
 
+    fn continue_before_run_init(&self, dungeon_seed: i64) -> bool {
+        self.plan.continue_before_run_init(dungeon_seed)
+    }
+
     fn continue_after_run_init(&self, run: &crate::run::RunState) -> bool {
         self.plan.continue_after_run_init(run)
     }
 
+    fn preflight_plan(&self) -> Option<&QueryPlan> {
+        self.plan.preflight_plan()
+    }
+
     fn selected_trinket(&self, seed: DungeonSeed) -> Option<ItemId> {
         self.choices.get(&seed.value()).copied().flatten()
+    }
+    fn selected_trinket_for_run(
+        &self,
+        seed: DungeonSeed,
+        _run: &crate::run::RunState,
+    ) -> Option<ItemId> {
+        self.selected_trinket(seed)
     }
     fn continue_after_floor(&self, depth: u8, items: &[WorldItem], quests: &QuestSummary) -> bool {
         self.plan.continue_after_floor(depth, items, quests)
@@ -373,6 +388,16 @@ impl AutoTrinketPolicy {
             return None;
         }
         self.choose(&initial_offers(seed))
+    }
+
+    pub(crate) fn selected_trinket_from_generator(
+        &self,
+        generator: &crate::run::GeneratorState,
+    ) -> Option<ItemId> {
+        if self.preferred.is_empty() {
+            return None;
+        }
+        self.choose(&crate::trinkets::initial_offers_from_generator(generator))
     }
 
     pub(crate) fn choose(&self, offers: &[ItemId]) -> Option<ItemId> {

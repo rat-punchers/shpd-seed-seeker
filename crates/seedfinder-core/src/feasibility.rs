@@ -50,8 +50,18 @@ use crate::query::{
 use crate::quests::{QuestSummary, WandmakerQuestType};
 use crate::search::FloorGate;
 
+mod deck_bounds;
+mod deck_reachability;
 mod future_rooms;
+mod imp_matching;
+#[cfg(test)]
+mod preflight_tests;
+mod quest_preflight;
+mod quest_preview;
 mod reasons;
+mod seed_preview;
+
+pub(crate) use quest_preflight::SeedPreflight;
 
 /// The four one-per-run reward quests, each offering a mutually exclusive
 /// choice, so each can satisfy at most one requirement.
@@ -86,7 +96,7 @@ impl Quest {
         }
     }
 
-    const fn bit(self) -> u8 {
+    pub(crate) const fn bit(self) -> u8 {
         1 << (self as u8)
     }
 }
@@ -450,16 +460,17 @@ const SHOP_DEPTHS: [u8; 5] = [6, 11, 16, 20, 21];
 
 /// One requirement's satisfiability horizon.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-struct RequirementPlan {
-    requirement: Requirement,
-    max_depth: u8,
+pub(crate) struct RequirementPlan {
+    pub(crate) requirement: Requirement,
+    pub(crate) max_depth: u8,
     /// Bit set of quests (see [`Quest::bit`]) whose reward could satisfy the
     /// requirement inside the query's depth limit.
-    quests: u8,
-    vault: bool,
+    pub(crate) quests: u8,
+    pub(crate) imp_reward: bool,
+    pub(crate) vault: bool,
     /// Latest depth at which a non-quest source could still first produce a
     /// matching item, or `None` when only quests can satisfy it.
-    open_deadline: Option<u8>,
+    pub(crate) open_deadline: Option<u8>,
 }
 
 /// Optimistic fixed Resin supply once all eligible donor sources have closed.
@@ -506,10 +517,11 @@ impl ClosedResinSupply {
 /// `false` answer sound and merely forgoes some early exits.
 #[derive(Clone, Debug)]
 pub struct QueryPlan {
-    floor_requirements: [Option<crate::floor_filters::CompiledFloorRequirement>; 25],
+    pub(crate) floor_requirements: [Option<crate::floor_filters::CompiledFloorRequirement>; 25],
     /// Deepest required regular-floor feeling, or zero for no preflight.
     last_feeling_depth: u8,
     /// Deepest room constraint that can reject before spatial generation.
+    #[cfg_attr(not(test), allow(dead_code))]
     last_room_depth: u8,
     auto_trinket: Option<crate::auto_trinkets::AutoTrinketPolicy>,
     selected_slots: Vec<Vec<Requirement>>,
@@ -519,7 +531,7 @@ pub struct QueryPlan {
     required_trinket_slots: Vec<Vec<Requirement>>,
     /// One entry per query slot: a plain requirement alone, or every member
     /// of an alternative group, any one of which satisfies the slot.
-    slots: Vec<Vec<RequirementPlan>>,
+    pub(crate) slots: Vec<Vec<RequirementPlan>>,
     /// Per slot, whether it is a member stack's copy, waived when another
     /// member fills its alternative group. Such a slot still extends
     /// generation, but no pruning or impossibility counts it as needed.
@@ -531,13 +543,14 @@ pub struct QueryPlan {
     closed_resin_supply: Option<ClosedResinSupply>,
     generation_depth: u8,
     /// Latest depth by which a required Blacksmith must have appeared.
-    blacksmith_deadline: Option<u8>,
+    pub(crate) blacksmith_deadline: Option<u8>,
     /// Required Wandmaker variant paired with the latest depth by which its
     /// quest must have appeared.
-    wandmaker_deadline: Option<(WandmakerQuestType, u8)>,
+    pub(crate) wandmaker_deadline: Option<(WandmakerQuestType, u8)>,
     /// Whether some requirement could be satisfied by vault treasure, so the
     /// Imp's sub-level must be generated for a seed to be judged.
     needs_vault_treasure: bool,
+    pub(crate) preflight_config: seed_preview::PreflightConfig,
     unsatisfiable_reason: Option<String>,
 }
 
@@ -909,6 +922,7 @@ impl QueryPlan {
                         max_depth
                     });
                 let mut quests = 0_u8;
+                let mut imp_reward = false;
                 let mut vault = false;
                 let mut open_deadline = None;
                 for source in ALL_SOURCES {
@@ -929,7 +943,9 @@ impl QueryPlan {
                             // The vault only exists inside the Imp's window,
                             // so a requirement that stops short of it never
                             // needs the sub-level generated.
-                            if source == ItemSource::VaultTreasure {
+                            if source == ItemSource::ImpReward {
+                                imp_reward = true;
+                            } else if source == ItemSource::VaultTreasure {
                                 needs_vault_treasure = true;
                                 vault = true;
                             }
@@ -954,6 +970,7 @@ impl QueryPlan {
                     requirement,
                     max_depth: requirement_max_depth,
                     quests,
+                    imp_reward,
                     vault,
                     open_deadline,
                 });
@@ -1051,6 +1068,14 @@ impl QueryPlan {
                 );
             }
         }
+        let preflight_config = imp_matching::compute_config(
+            last_room_depth,
+            wandmaker_deadline,
+            blacksmith_deadline,
+            &slots,
+            &waivable,
+            generation_depth,
+        );
         let mut plan = Self {
             floor_requirements,
             last_feeling_depth,
@@ -1066,6 +1091,7 @@ impl QueryPlan {
             blacksmith_deadline,
             wandmaker_deadline,
             needs_vault_treasure,
+            preflight_config,
             unsatisfiable_reason: None,
         };
         plan.unsatisfiable_reason = plan.impossibility_reason(query, &profile, &deadline);
@@ -1077,19 +1103,20 @@ impl QueryPlan {
     /// every override outcome possible when the ordinary roll is None.
     fn feelings_possible(&self, dungeon_seed: i64) -> bool {
         use crate::level_prelude::{Feeling, LimitedDrops, roll_feeling};
-        use crate::rng::{RandomStack, seed_for_depth};
+        use crate::rng::{DepthSeedStream, RandomStack};
 
         if self.last_feeling_depth == 0 {
             return true;
         }
         let mut limited = LimitedDrops::default();
         let mut random = RandomStack::with_base_seed(0);
+        let mut depth_seeds = DepthSeedStream::new(dungeon_seed);
         for depth in 1..=self.last_feeling_depth {
             // Depth 20 generates a shop but has no ordinary prelude/feeling.
             if depth % 5 == 0 {
                 continue;
             }
-            random.push(seed_for_depth(dungeon_seed, u32::from(depth), 0));
+            random.push(depth_seeds.next_for_depth(u32::from(depth)));
             // Mandatory food uses its private category stream and leaves this
             // floor RNG unchanged. Only these counters precede the feeling.
             limited.roll_for_floor(i32::from(depth), &mut random);
@@ -1121,8 +1148,48 @@ impl QueryPlan {
 
     /// Whether the slot at `index` is a member stack's copy, which another
     /// member filling its alternative group waives.
-    fn waivable(&self, index: usize) -> bool {
+    pub(crate) fn waivable(&self, index: usize) -> bool {
         self.waivable.get(index).copied().unwrap_or(false)
+    }
+
+    pub(crate) fn continue_after_run_init_trinkets_and_feelings(
+        &self,
+        run: &crate::run::RunState,
+        check_feelings: bool,
+    ) -> bool {
+        if self.is_unsatisfiable() {
+            return false;
+        }
+        if !self.required_trinket_slots.is_empty() {
+            if self
+                .required_trinket_slots
+                .iter()
+                .flatten()
+                .all(|r| r.trinket_transmutations == 0)
+            {
+                let offers = crate::trinkets::initial_offers_from_generator(&run.generator);
+                if !(self.required_trinket_slots.iter().all(|slot| {
+                    slot.iter()
+                        .any(|r| r.item.is_some_and(|id| offers.contains(&id)))
+                }) && trinket_slots_fit(&self.required_trinket_slots, &offers))
+                {
+                    return false;
+                }
+            } else {
+                let order = crate::trinkets::order_from_generator(&run.generator);
+                if !(self.required_trinket_slots.iter().all(|slot| {
+                    slot.iter().any(|r| {
+                        r.item.is_some_and(|id| {
+                            order[..4 + usize::from(r.trinket_transmutations)].contains(&id)
+                        })
+                    })
+                }) && trinket_slots_fit(&self.required_trinket_slots, &order))
+                {
+                    return false;
+                }
+            }
+        }
+        !check_feelings || self.feelings_possible(run.dungeon_seed)
     }
 
     /// Whether no seed can ever match the query (for example a +4 ring with a
@@ -1369,54 +1436,16 @@ impl FloorGate for QueryPlan {
         .then_some(self)
     }
 
+    fn continue_before_run_init(&self, dungeon_seed: i64) -> bool {
+        !self.is_unsatisfiable() && self.feelings_possible(dungeon_seed)
+    }
+
     fn continue_after_run_init(&self, run: &crate::run::RunState) -> bool {
-        if self.is_unsatisfiable() {
-            return false;
-        }
-        if self.required_trinket_slots.is_empty() {
-            return self.feelings_possible(run.dungeon_seed)
-                && future_rooms::possible(
-                    &self.floor_requirements,
-                    self.last_room_depth,
-                    self.wandmaker_deadline,
-                    run,
-                );
-        }
-        // Preserve the cheap four-card prefix for ordinary offer searches.
-        if self
-            .required_trinket_slots
-            .iter()
-            .flatten()
-            .all(|r| r.trinket_transmutations == 0)
-        {
-            let offers = crate::trinkets::initial_offers_from_generator(&run.generator);
-            return self.required_trinket_slots.iter().all(|slot| {
-                slot.iter()
-                    .any(|r| r.item.is_some_and(|id| offers.contains(&id)))
-            }) && trinket_slots_fit(&self.required_trinket_slots, &offers)
-                && self.feelings_possible(run.dungeon_seed)
-                && future_rooms::possible(
-                    &self.floor_requirements,
-                    self.last_room_depth,
-                    self.wandmaker_deadline,
-                    run,
-                );
-        }
-        let order = crate::trinkets::order_from_generator(&run.generator);
-        self.required_trinket_slots.iter().all(|slot| {
-            slot.iter().any(|r| {
-                r.item.is_some_and(|id| {
-                    order[..4 + usize::from(r.trinket_transmutations)].contains(&id)
-                })
-            })
-        }) && trinket_slots_fit(&self.required_trinket_slots, &order)
-            && self.feelings_possible(run.dungeon_seed)
-            && future_rooms::possible(
-                &self.floor_requirements,
-                self.last_room_depth,
-                self.wandmaker_deadline,
-                run,
-            )
+        SeedPreflight::init(self, run, None, true).is_ok()
+    }
+
+    fn preflight_plan(&self) -> Option<&Self> {
+        Some(self)
     }
 
     fn selected_trinket(&self, seed: crate::seed::DungeonSeed) -> Option<crate::catalog::ItemId> {
@@ -1424,6 +1453,17 @@ impl FloorGate for QueryPlan {
             return policy.selected_trinket(seed);
         }
         crate::trinkets::resolve_selection(seed, &self.selected_slots)
+    }
+
+    fn selected_trinket_for_run(
+        &self,
+        _seed: crate::seed::DungeonSeed,
+        run: &crate::run::RunState,
+    ) -> Option<crate::catalog::ItemId> {
+        if let Some(policy) = &self.auto_trinket {
+            return policy.selected_trinket_from_generator(&run.generator);
+        }
+        crate::trinkets::resolve_selection_from_generator(&run.generator, &self.selected_slots)
     }
 
     fn continue_after_floor(
@@ -5559,6 +5599,7 @@ mod closed_multiplicity_grouping_tests {
             },
             max_depth: 4,
             quests: 0,
+            imp_reward: false,
             vault: false,
             open_deadline: Some(4),
         }

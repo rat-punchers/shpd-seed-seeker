@@ -11,7 +11,8 @@
 //! of ordinary mobs requested, but does block placement and participates in
 //! the final high-grass cleanup.
 
-use crate::geometry::{PathFinder, Point, cast_shadow, terrain};
+use crate::entrance_guard::EntranceExclusion;
+use crate::geometry::{Point, terrain};
 use crate::level::Level;
 use crate::level_flags::LevelFlags;
 use crate::rng::RandomStack;
@@ -206,28 +207,13 @@ pub fn create_halls_mobs<R: RoomCharacterRules>(
     );
     random.shuffle_list(&mut standard_rooms);
 
-    let entrance_point = cell_to_point(entrance_cell, level.width());
-    let mut entrance_fov = vec![false; level.len()];
-    cast_shadow(
-        entrance_point.x,
-        entrance_point.y,
+    let entrance_exclusion = EntranceExclusion::build(
         level.width(),
-        &mut entrance_fov,
-        &flags.los_blocking,
-        8,
+        level.height(),
+        entrance_cell,
+        rooms[entrance_room].bounds,
+        flags,
     );
-    let mut entrance_walkable: Vec<bool> = flags.solid.iter().map(|solid| !solid).collect();
-    let entrance_bounds = rooms[entrance_room].bounds;
-    for y in entrance_bounds.top + 1..entrance_bounds.bottom {
-        for x in entrance_bounds.left + 1..entrance_bounds.right {
-            let cell = level.point_to_cell(Point::new(x, y));
-            if flags.passable[cell] {
-                entrance_walkable[cell] = true;
-            }
-        }
-    }
-    let mut finder = PathFinder::new(level.width(), level.height());
-    finder.build_distance_map_limited(entrance_cell, &entrance_walkable, 8);
 
     let mut queue = HallsMobQueue::default();
     let requested = usize::try_from(requested_count).unwrap_or_default();
@@ -253,8 +239,7 @@ pub fn create_halls_mobs<R: RoomCharacterRules>(
             exit_cell,
             rules,
             mob,
-            &entrance_fov,
-            &finder.distance,
+            &entrance_exclusion,
             &occupied,
             random,
         ) {
@@ -273,8 +258,7 @@ pub fn create_halls_mobs<R: RoomCharacterRules>(
                     exit_cell,
                     rules,
                     second,
-                    &entrance_fov,
-                    &finder.distance,
+                    &entrance_exclusion,
                     &occupied,
                     random,
                 ) {
@@ -320,8 +304,7 @@ fn try_place_mob<R: RoomCharacterRules>(
     exit_cell: usize,
     rules: &R,
     mob: ConstructedHallsMob,
-    entrance_fov: &[bool],
-    entrance_distance: &[i32],
+    entrance_exclusion: &EntranceExclusion,
     occupied: &[bool],
     random: &mut RandomStack,
 ) -> Option<usize> {
@@ -331,8 +314,7 @@ fn try_place_mob<R: RoomCharacterRules>(
         let cell = level.point_to_cell(point);
         tries -= 1;
         let invalid = occupied[cell]
-            || entrance_fov[cell]
-            || entrance_distance[cell] != i32::MAX
+            || entrance_exclusion.is_blocked(point, cell)
             || !flags.passable[cell]
             || flags.solid[cell]
             || !rules.can_place_character(level, rooms, room, point)
@@ -357,11 +339,6 @@ fn random_room_point(room: &Room, margin: i32, random: &mut RandomStack) -> Poin
         random.int_range(room.bounds.left + margin, room.bounds.right - margin),
         random.int_range(room.bounds.top + margin, room.bounds.bottom - margin),
     )
-}
-
-fn cell_to_point(cell: usize, width: i32) -> Point {
-    let cell = i32::try_from(cell).expect("generated level cell fits Java int");
-    Point::new(cell % width, cell / width)
 }
 
 #[cfg(test)]

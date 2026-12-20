@@ -1345,15 +1345,6 @@ fn maze_direction(
 fn generate_maze(bounds: Rect, entrance: Point, random: &mut RandomStack) -> Vec<bool> {
     let width = inclusive_width(bounds);
     let height = inclusive_height(bounds);
-    if (crate::maze::MIN_BIT_MAZE_SIDE..=crate::maze::MAX_BIT_MAZE_HEIGHT).contains(&height)
-        && width >= crate::maze::MIN_BIT_MAZE_SIDE
-    {
-        let mut cols = crate::maze::walled_border_cols(width, height);
-        let x = usize::try_from(entrance.x - bounds.left).expect("entrance is in the room");
-        cols[x] &= !(1_u64 << (entrance.y - bounds.top));
-        crate::maze::grow_maze(&mut cols, width, height, random);
-        return crate::maze::cols_to_column_major(&cols, height);
-    }
 
     let mut maze = vec![false; usize::try_from(width * height).expect("positive maze size")];
     for x in 0..width {
@@ -1412,22 +1403,52 @@ where
     fill_room_margin(inputs.level, inputs.bounds, 1, terrain::EMPTY);
     let width = inclusive_width(inputs.bounds);
     let height = inclusive_height(inputs.bounds);
-    let maze = generate_maze(inputs.bounds, inputs.entrance.point, inputs.random);
-    fill_room_margin(inputs.level, inputs.bounds, 1, terrain::EMPTY);
     let mut passable = vec![false; usize::try_from(width * height).expect("positive maze size")];
-    for x in 0..width {
-        for y in 0..height {
-            let filled = maze[maze_index(height, x, y)];
-            if filled {
-                draw::set_xy(
-                    inputs.level.map_mut(),
-                    x + inputs.bounds.left,
-                    y + inputs.bounds.top,
-                    terrain::WALL,
-                );
+    if (crate::maze::MIN_BIT_MAZE_SIDE..=crate::maze::MAX_BIT_MAZE_HEIGHT).contains(&height)
+        && (crate::maze::MIN_BIT_MAZE_SIDE..=65).contains(&width)
+    {
+        let w = usize::try_from(width).expect("positive maze width");
+        let h = usize::try_from(height).expect("positive maze height");
+        let mut cols = [0_u64; 65];
+        crate::maze::walled_border_cols_into(&mut cols[..w], width, height);
+        let ex = usize::try_from(inputs.entrance.point.x - inputs.bounds.left)
+            .expect("entrance is in the room");
+        cols[ex] &= !(1_u64 << (inputs.entrance.point.y - inputs.bounds.top));
+        crate::maze::grow_maze(&mut cols[..w], width, height, inputs.random);
+        fill_room_margin(inputs.level, inputs.bounds, 1, terrain::EMPTY);
+        for (x, &col) in cols[..w].iter().enumerate() {
+            let world_x = inputs.bounds.left + i32::try_from(x).expect("maze x fits i32");
+            for y in 0..h {
+                let filled = (col >> y) & 1 != 0;
+                if filled {
+                    draw::set_xy(
+                        inputs.level.map_mut(),
+                        world_x,
+                        i32::try_from(y).expect("maze y fits i32") + inputs.bounds.top,
+                        terrain::WALL,
+                    );
+                }
+                passable[x + w * y] = !filled;
             }
-            passable[usize::try_from(x + width * y).expect("maze path index is non-negative")] =
-                !filled;
+        }
+    } else {
+        let maze = generate_maze(inputs.bounds, inputs.entrance.point, inputs.random);
+        fill_room_margin(inputs.level, inputs.bounds, 1, terrain::EMPTY);
+        for x in 0..width {
+            for y in 0..height {
+                let filled = maze[maze_index(height, x, y)];
+                if filled {
+                    draw::set_xy(
+                        inputs.level.map_mut(),
+                        x + inputs.bounds.left,
+                        y + inputs.bounds.top,
+                        terrain::WALL,
+                    );
+                }
+                passable
+                    [usize::try_from(x + width * y).expect("maze path index is non-negative")] =
+                    !filled;
+            }
         }
     }
     let entrance = (inputs.entrance.point.x - inputs.bounds.left)

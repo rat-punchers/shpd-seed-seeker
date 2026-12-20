@@ -1,6 +1,5 @@
 //! Catalyst offers and the first transmutation deck. Reading never mutates the world RNG.
 use crate::catalog::ItemId;
-use crate::generator::{GeneratedItem, TrinketKind, random_category};
 use crate::model::WorldItem;
 use crate::rng::RandomStack;
 use crate::run::{GeneratorCategory, GeneratorState, RunState};
@@ -52,7 +51,23 @@ pub fn resolve_selection(
     if slots.is_empty() {
         return None;
     }
-    let offers = initial_offers(seed);
+    resolve_selection_from_offers(initial_offers(seed), slots)
+}
+
+pub(crate) fn resolve_selection_from_generator(
+    generator: &GeneratorState,
+    slots: &[Vec<crate::query::Requirement>],
+) -> Option<ItemId> {
+    if slots.is_empty() {
+        return None;
+    }
+    resolve_selection_from_offers(initial_offers_from_generator(generator), slots)
+}
+
+fn resolve_selection_from_offers(
+    offers: [ItemId; INITIAL_OFFER_COUNT],
+    slots: &[Vec<crate::query::Requirement>],
+) -> Option<ItemId> {
     let mut matches = offers.iter().copied().filter(|id| {
         slots.iter().any(|slot| {
             slot.iter()
@@ -229,34 +244,35 @@ pub(crate) fn initial_offers_from_generator(
 }
 
 fn draw_order_from_generator<const N: usize>(generator: &GeneratorState) -> [ItemId; N] {
-    let mut generator = generator.clone();
+    const TRINKET_IDS: [ItemId; 17] = [
+        ItemId::RatSkull,
+        ItemId::ParchmentScrap,
+        ItemId::PetrifiedSeed,
+        ItemId::ExoticCrystals,
+        ItemId::MossyClump,
+        ItemId::DimensionalSundial,
+        ItemId::ThirteenLeafClover,
+        ItemId::TrapMechanism,
+        ItemId::MimicTooth,
+        ItemId::WondrousResin,
+        ItemId::EyeOfNewt,
+        ItemId::SaltCube,
+        ItemId::VialOfBlood,
+        ItemId::ShardOfOblivion,
+        ItemId::ChaoticCenser,
+        ItemId::FerretTuft,
+        ItemId::CrackedSpyglass,
+    ];
+    let mut category_state = *generator.category(GeneratorCategory::Trinket);
     let mut random = RandomStack::with_base_seed(0);
     std::array::from_fn(|_| {
-        let GeneratedItem::Trinket(kind) =
-            random_category(&mut random, &mut generator, GeneratorCategory::Trinket, 1)
-                .expect("valid trinket deck")
-        else {
-            unreachable!()
-        };
-        match kind {
-            TrinketKind::RatSkull => ItemId::RatSkull,
-            TrinketKind::ParchmentScrap => ItemId::ParchmentScrap,
-            TrinketKind::PetrifiedSeed => ItemId::PetrifiedSeed,
-            TrinketKind::ExoticCrystals => ItemId::ExoticCrystals,
-            TrinketKind::MossyClump => ItemId::MossyClump,
-            TrinketKind::DimensionalSundial => ItemId::DimensionalSundial,
-            TrinketKind::ThirteenLeafClover => ItemId::ThirteenLeafClover,
-            TrinketKind::TrapMechanism => ItemId::TrapMechanism,
-            TrinketKind::MimicTooth => ItemId::MimicTooth,
-            TrinketKind::WondrousResin => ItemId::WondrousResin,
-            TrinketKind::EyeOfNewt => ItemId::EyeOfNewt,
-            TrinketKind::SaltCube => ItemId::SaltCube,
-            TrinketKind::VialOfBlood => ItemId::VialOfBlood,
-            TrinketKind::ShardOfOblivion => ItemId::ShardOfOblivion,
-            TrinketKind::ChaoticCenser => ItemId::ChaoticCenser,
-            TrinketKind::FerretTuft => ItemId::FerretTuft,
-            TrinketKind::CrackedSpyglass => ItemId::CrackedSpyglass,
-        }
+        let index = crate::generator::draw_seeded_index_from_category(
+            &mut random,
+            &mut category_state,
+            true,
+        )
+        .expect("valid trinket deck");
+        TRINKET_IDS[index]
     })
 }
 
@@ -432,6 +448,7 @@ mod tests {
 #[cfg(test)]
 mod prefix_tests {
     use super::*;
+    use crate::generator::random_category;
 
     #[test]
     fn initial_offers_are_the_complete_orders_prefix() {

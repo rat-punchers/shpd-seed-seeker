@@ -50,13 +50,13 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * A seed finder for Shattered Pixel Dungeon v4.0.0, driven headlessly
+ * A seed finder for Shattered Pixel Dungeon v4.0.4, driven headlessly
  * against the unmodified official desktop JAR.
  *
  * <p>It exists so that Seed Seeker's throughput can be compared with what the
  * game's own generator achieves on the JVM at the version Seed Seeker targets.
  * The startup technique is the one {@code tooling/oracle-4.0} documents:
- * the final v4.0.0 source is published, but this baseline runs the shipped JAR
+ * the final v4.0.4 source is published, but this baseline runs the shipped JAR
  * without recompiling the game. Only the headless {@code TextureFilm} and
  * {@code ItemSprite} stand-ins precede it on the classpath.
  *
@@ -71,8 +71,8 @@ import java.util.Map;
  */
 public final class JarSeedFinder {
 
-	private static final String GAME_VERSION = "4.0.0";
-	private static final int GAME_VERSION_CODE = 912;
+	private static final String GAME_VERSION = "4.0.4";
+	private static final int GAME_VERSION_CODE = 937;
 	/** {@code DeviceCompat.isDebug()} is {@code Game.version.contains("INDEV")}; see the oracle's README. */
 	private static final String EFFECTIVE_GAME_VERSION = GAME_VERSION + "-INDEV";
 
