@@ -49,7 +49,7 @@ export const findButton = (element: HTMLElement) =>
 export function resetAdvancedRender(): void {
   afterEach(() => {
     setQuery(defaultQueryState())
-    setFindView('simple')
+    setFindView('advanced')
     $analysis.set(undefined)
     resetResultsTabs()
     localStorage.clear()

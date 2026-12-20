@@ -44,14 +44,21 @@ describe('the seed field', () => {
     expect(isCompleteSeedInput('abc-def-ghi')).toBe(false)
   })
 
-  it('validates complete daily dates with the engine as the user types', async () => {
-    await loadSeedFormatter()
-    expect(invalidDailyDate('2026-02-2')).toBe(false)
-    expect(invalidDailyDate('2026-02-29')).toBe(true)
-    expect(invalidDailyDate('2028-02-29')).toBe(false)
-    expect(invalidDailyDate('1969-12-31')).toBe(true)
-    expect(invalidDailyDate('1970-01-01')).toBe(false)
-    expect(invalidDailyDate('AAA-AAA-AAA')).toBe(false)
+  it('validates complete daily dates with the engine as the user types', () => {
+    // The engine is loaded in beforeAll. Leave the one-time formatter load
+    // to the test that exercises the draft typed before it resolves.
+    const ready = $seedFormatterReady.get()
+    $seedFormatterReady.set(true)
+    try {
+      expect(invalidDailyDate('2026-02-2')).toBe(false)
+      expect(invalidDailyDate('2026-02-29')).toBe(true)
+      expect(invalidDailyDate('2028-02-29')).toBe(false)
+      expect(invalidDailyDate('1969-12-31')).toBe(true)
+      expect(invalidDailyDate('1970-01-01')).toBe(false)
+      expect(invalidDailyDate('AAA-AAA-AAA')).toBe(false)
+    } finally {
+      $seedFormatterReady.set(ready)
+    }
   })
 
   it('counts missing letters and digits without counting the dashes', () => {

@@ -40,7 +40,7 @@ afterEach(() => {
   searchStore.setState(() => initialCoordinatorState())
   setQuery(defaultQueryState())
   $analysis.set(undefined)
-  setFindView('simple')
+  setFindView('advanced')
   localStorage.clear()
 })
 

@@ -12,9 +12,11 @@ import { join } from 'node:path'
 import { TooltipProvider } from '@seed-seeker/design/ui/tooltip'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { setFindView } from '../../../src/app/store/find-view'
 import { $query, setQuery } from '../../../src/app/store/query'
 import { encode_query_document } from '../../../src/engine/pkg/seedfinder.js'
 import { FindWorkspace } from '../../../src/features/find'
+import { $editingResults } from '../../../src/features/find/navigation'
 import {
   decodeResultsFile,
   RESULTS_FILE_NAME,
@@ -54,6 +56,7 @@ beforeEach(async () => {
   })
   readText.mockReset()
   readText.mockResolvedValue(fixture)
+  setFindView('advanced')
   setQuery(defaultQueryState())
   searchStore.setState(() => initialCoordinatorState())
   host = document.createElement('div')
@@ -74,6 +77,7 @@ afterEach(async () => {
   Reflect.deleteProperty(navigator, 'clipboard')
   setQuery(defaultQueryState())
   searchStore.setState(() => initialCoordinatorState())
+  $editingResults.set(undefined)
   $resultsNotice.set(undefined)
   localStorage.clear()
 })
@@ -103,7 +107,7 @@ it('reads only on demand and imports the query, seeds and trinkets', async () =>
   expect(
     host.querySelector('[data-testid="results-notice"]')?.textContent
   ).toContain('Shattered Pixel Dungeon v3.3.8; this app targets v4.0.4')
-  expect(host.querySelector('[role="alert"]')).toBeNull()
+  expect(alertText()).toBeUndefined()
   expect(host.textContent).toContain('2 seeds loaded from a file.')
 })
 
@@ -135,7 +139,7 @@ it('loads a copied search into the query and keeps the results list', async () =
   )
   readText.mockResolvedValueOnce(copied)
   await paste()
-  expect(host.querySelector('[role="alert"]')).toBeNull()
+  expect(alertText()).toBeUndefined()
   expect(toQueryDocument($query.get())).toEqual(
     decodeResultsFile(copied).queryDocument
   )
