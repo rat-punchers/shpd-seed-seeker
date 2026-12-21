@@ -173,6 +173,22 @@
     outline-offset: 2px;
   }
 }
+/* Keep selected states, button bevels and text-field focus intact. */
+:root[data-touch]
+  :is(
+    button,
+    a[href],
+    summary,
+    [role="button"],
+    [role="tab"],
+    [role="switch"],
+    [role="slider"]
+  ):focus-visible {
+  outline: none;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
 @media (pointer: coarse) {
   input,
   select,

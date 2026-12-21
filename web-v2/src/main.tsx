@@ -12,6 +12,24 @@ import { showSearchSetup } from './features/find/navigation'
 import { initFind } from './features/find/run'
 import './index.css'
 
+// A tap can leave :focus-visible on a tab after the workspace changes.
+// Track actual input so a keyboard on the same phone still gets focus rings.
+document.addEventListener(
+  'pointerdown',
+  (event) => {
+    document.documentElement.toggleAttribute(
+      'data-touch',
+      event.pointerType === 'touch'
+    )
+  },
+  true
+)
+document.addEventListener(
+  'keydown',
+  () => document.documentElement.removeAttribute('data-touch'),
+  true
+)
+
 initTheme()
 const initialUrl = new URL(window.location.href)
 const initialRoute = readInitialRoute(initialUrl)
