@@ -3,7 +3,6 @@ import {
   GithubLogoIcon,
   MagnifyingGlassIcon,
   SpinnerGapIcon,
-  StarIcon,
 } from '@phosphor-icons/react'
 import { Button } from '@seed-seeker/design/ui/button'
 import { TabsList, TabsTrigger } from '@seed-seeker/design/ui/tabs'
@@ -28,7 +27,7 @@ export function AppHeader() {
             alt=""
             width={40}
             height={40}
-            className="pixelated size-8 shrink-0 sm:size-10"
+            className="masthead-logo pixelated size-8 shrink-0 sm:size-10"
           />
           <div>
             <h1 className="font-pixel text-px-1">{CONFIG.appName}</h1>
@@ -85,10 +84,13 @@ export function AppHeader() {
               title="Star Seed Seeker on GitHub"
             >
               <GithubLogoIcon aria-hidden className="size-5 lg:hidden" />
-              <StarIcon
-                aria-hidden
-                weight="fill"
-                className="absolute right-0.5 top-1 size-3 text-amber-300 lg:static lg:size-5"
+              <img
+                src={`${CONFIG.base}github-star.png`}
+                srcSet={`${CONFIG.base}github-star@2x.png 2x`}
+                alt=""
+                width={20}
+                height={20}
+                className="pointer-events-none absolute right-0.5 top-1 size-3 shrink-0 max-lg:drop-shadow-[0_1px_1px_#070c08] lg:static lg:size-5"
               />
               <span className="hidden lg:inline">Star on GitHub</span>
             </a>

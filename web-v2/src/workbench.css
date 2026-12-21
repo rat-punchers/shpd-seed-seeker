@@ -52,7 +52,7 @@
     0 2px 10px #060c0880;
 }
 
-.masthead img {
+.masthead-logo {
   filter: hue-rotate(-86deg) saturate(0.76);
 }
 .masthead h1 {
