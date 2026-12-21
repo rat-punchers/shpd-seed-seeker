@@ -14,5 +14,8 @@ the GNU General Public License v3.0 or later.
 The stone bowls, chipped frame, masonry and granite textures were created
 for Seed Seeker. The switch and slider handle are original Blender Cycles
 renders of a faceted gem in a stone setting.
-The gold star in `github-star.png` and `github-star@2x.png` is an original
-Blender Cycles render inspired by the Amulet of Yendor's four gemstones.
+
+The low-poly gold star is an original Blender Cycles model inspired by the
+Amulet of Yendor's four gemstones. The `github-star` WebPs contain rendered
+reflections from moving lights and a pulse from lights inside the stones.
+The PNGs use the resting frame for reduced motion.

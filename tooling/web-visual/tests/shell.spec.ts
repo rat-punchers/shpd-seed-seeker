@@ -234,10 +234,12 @@ test('the header invites users to star the project without leaving their search'
   )
   await expect(link).toHaveAttribute('target', '_blank')
   await expect(link.getByText('Star on GitHub')).toBeVisible()
-  const star = link.locator('img')
-  await star.evaluate((image: HTMLImageElement) => image.decode())
+  const star = link.locator('picture')
+  await star
+    .locator('img')
+    .evaluate((image: HTMLImageElement) => image.decode())
   await expect(star).toHaveCSS('width', '20px')
-  await expect(star).not.toHaveCSS('filter', /hue-rotate/)
+  await expect(star.locator('img')).not.toHaveCSS('filter', /hue-rotate/)
   await page.setViewportSize({ width: 320, height: 640 })
   await expect(link).toBeInViewport()
   await expect(star).toHaveCSS('width', '12px')
@@ -245,55 +247,34 @@ test('the header invites users to star the project without leaving their search'
   await expect(link.getByText('Star on GitHub')).toBeHidden()
 })
 
-test('the GitHub star glints and pulses in place only with motion enabled', async ({
+test('the GitHub star switches between rendered motion and a still in place', async ({
   page,
 }) => {
   await openApp(page)
   const link = page.getByRole('link', { name: 'Star Seed Seeker on GitHub' })
-  const star = link.locator('.github-star')
-  await expect(star).toBeVisible()
+  const star = link.locator('img')
+  await expect(page.getByLabel('Search all items')).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
-  const animationCount = () =>
-    star.evaluate((element) => element.getAnimations({ subtree: true }).length)
-
-  // Seek the CSS animations together so even a slow runner sees the release.
-  const frame = (time: number) =>
-    star.evaluate((element, ms) => {
-      for (const animation of element.getAnimations({ subtree: true })) {
-        animation.pause()
-        animation.currentTime = ms
-      }
-      const image = element.querySelector('img')
-      if (!image) throw new Error('Missing star artwork')
-      return {
-        width: image.getBoundingClientRect().width,
-        glints: [...element.querySelectorAll('.star-glint')].map(
-          (glint) => Number(getComputedStyle(glint).opacity) > 0.5
-        ),
-        wave: Number(getComputedStyle(element, '::after').opacity),
-      }
-    }, time)
+  const source = () =>
+    star.evaluate((image: HTMLImageElement) => image.currentSrc)
 
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 844 })
-    await expect.poll(animationCount).toBe(0)
+    // Wait for the resized header to settle before measuring motion changes.
+    await link.click({ trial: true })
     const box = await link.boundingBox()
-    await page.emulateMedia({ reducedMotion: 'no-preference' })
-    const rest = await frame(0)
-    expect(rest.glints).toEqual([false, false, false])
-    expect(rest.wave).toBe(0)
-    expect((await frame(950)).glints).toEqual([true, false, false])
-    expect((await frame(1350)).glints).toEqual([false, true, false])
-    expect((await frame(4400)).width).toBeLessThan(rest.width)
-    const burst = await frame(4600)
-    expect(burst.width).toBeGreaterThan(rest.width)
-    expect(burst.glints).toEqual([false, false, true])
-    expect(burst.wave).toBeGreaterThan(0.5)
-    expect(await link.boundingBox()).toEqual(box)
-    expect(await frame(7000)).toEqual(rest)
-    await page.emulateMedia({ reducedMotion: 'reduce' })
-    await expect.poll(animationCount).toBe(0)
-    await expect(star.locator('.star-glint:visible')).toHaveCount(0)
-    await expect(star.locator('img')).toHaveCSS('transform', 'none')
+    for (const motion of ['no-preference', 'reduce'] as const) {
+      await page.emulateMedia({ reducedMotion: motion })
+      await expect
+        .poll(source)
+        .toMatch(
+          motion === 'reduce'
+            ? /github-star(@2x)?\.png$/
+            : /github-star(@2x)?\.webp$/
+        )
+      await star.evaluate((image: HTMLImageElement) => image.decode())
+      await expect(star).toHaveCSS('width', width === 390 ? '18px' : '30px')
+      expect(await link.boundingBox()).toEqual(box)
+    }
   }
 })

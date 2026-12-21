@@ -84,22 +84,25 @@ export function AppHeader() {
               title="Star Seed Seeker on GitHub"
             >
               <GithubLogoIcon aria-hidden className="size-5 lg:hidden" />
-              <span
+              <picture
                 aria-hidden
-                className="github-star pointer-events-none relative size-3 shrink-0 max-lg:absolute max-lg:right-0.5 max-lg:top-1 max-lg:drop-shadow-[0_1px_1px_#070c08] lg:size-5"
+                className="pointer-events-none relative size-3 shrink-0 max-lg:absolute max-lg:right-0.5 max-lg:top-1 max-lg:drop-shadow-[0_1px_1px_#070c08] lg:size-5"
               >
+                <source
+                  media="(prefers-reduced-motion: no-preference)"
+                  type="image/webp"
+                  srcSet={`${CONFIG.base}github-star.webp 1x, ${CONFIG.base}github-star@2x.webp 2x`}
+                />
+                {/* The transparent margin leaves room for the rendered light. */}
                 <img
                   src={`${CONFIG.base}github-star.png`}
                   srcSet={`${CONFIG.base}github-star@2x.png 2x`}
                   alt=""
-                  width={20}
-                  height={20}
-                  className="size-full"
+                  width={30}
+                  height={30}
+                  className="absolute -inset-1/4 size-[150%] max-w-none"
                 />
-                <span className="star-glint star-turquoise" />
-                <span className="star-glint star-ruby" />
-                <span className="star-glint star-crown" />
-              </span>
+              </picture>
               <span className="hidden lg:inline">Star on GitHub</span>
             </a>
           </Button>
