@@ -31,10 +31,33 @@
 
 /* Painting the fill last leaves a 1.25px outline outside each glyph. */
 .match-title,
+.chip-wildcard,
+.chip-enchantment,
+.chip-tier,
 [data-slot="chip-name"],
 [data-slot="chip-tag"][data-style="upgrade"] {
   -webkit-text-stroke: 2.5px #000;
   paint-order: stroke fill;
+}
+
+[data-slot="chip-name"],
+.match-title {
+  color: #f2f4e9;
+}
+
+.chip-tier {
+  color: #ffdc78;
+}
+
+.chip-enchantment {
+  color: var(--color-info);
+}
+
+.chip-enchantment,
+.match-title {
+  --effect-text-l: 0.78;
+  --color-info: #b6dcff;
+  --color-destructive: #ff9a90;
 }
 
 .match-title [data-item-upgrade],

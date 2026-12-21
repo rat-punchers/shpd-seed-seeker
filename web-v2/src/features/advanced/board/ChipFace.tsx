@@ -1,10 +1,10 @@
 import { CheckIcon } from '@phosphor-icons/react'
 import { cn } from '@seed-seeker/design/utils'
-import type { CSSProperties } from 'react'
 import type { ChipFace, ChipTag, ResinChipView } from '../../../engine/types'
 import {
-  effectGlows,
-  type Glow,
+  CURSE_GLOW,
+  enchantGlow,
+  glowTextColor,
   singleEffectGlow,
 } from '../../../shared/sprites/glow'
 import { requirementArt } from '../../../shared/sprites/requirement-art'
@@ -20,7 +20,7 @@ const SPRITE = 32
  */
 const TAG_CLASS: Record<ChipTag['style'], string> = {
   plain: 'font-mono text-xs font-semibold text-muted-foreground',
-  upgrade: 'font-pixel text-px-1',
+  upgrade: 'order-first font-pixel text-px-1',
   credit: 'font-mono text-xs font-semibold text-warning',
 }
 
@@ -30,7 +30,12 @@ function Tags({ tags }: { tags: ChipTag[] }) {
       key={tag.text}
       data-slot="chip-tag"
       data-style={tag.style}
-      className={cn('whitespace-nowrap', TAG_CLASS[tag.style])}
+      className={cn(
+        'whitespace-nowrap',
+        /^T≤?\d/.test(tag.text)
+          ? 'chip-tier font-pixel text-px-1'
+          : TAG_CLASS[tag.style]
+      )}
       title={tag.tooltip ?? undefined}
     >
       {tag.style === 'upgrade' && tag.text.endsWith('↑')
@@ -52,62 +57,52 @@ function UncursedCheck({ title }: { title: string }) {
   )
 }
 
-/** Evenly spaced effect colors around a ring, for a chip of several effects. */
-function effectRingStyle(glows: Glow[]): CSSProperties {
-  const band = 360 / glows.length
-  const stops = glows.map((glow, index) => `${glow.color} ${index * band}deg`)
-  stops.push(`${glows[0]?.color ?? 'transparent'} 360deg`)
-  return { backgroundImage: `conic-gradient(${stops.join(', ')})` }
-}
-
-const DOT = 'inline-block size-2.5 shrink-0 rounded-full border border-border'
-
-/** Single effects glow on the sprite. Multiple choices share a color wheel. */
-function EffectCue({ face, glows }: { face: ChipFace; glows: Glow[] }) {
-  const effect = face.effect
-  if (!effect) return null
-  if (glows.length > 1)
+/** Keep each alternative together when the row wraps. */
+function ChipEffects({ effect }: { effect: NonNullable<ChipFace['effect']> }) {
+  if (effect.any_enchantment) {
     return (
-      <span
-        data-slot="chip-effect"
-        className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[9px] font-bold text-white [text-shadow:0_0_2px_#000]"
-        style={effectRingStyle(glows)}
-        title={effect.label}
-      >
-        {glows.length}
+      <span className="chip-enchantment font-pixel text-px-1 first-letter:uppercase">
+        {effect.label}
       </span>
     )
-  if (glows.length === 1) return null
+  }
+  const visible = effect.effects.slice(0, 3)
+  const more = effect.effects.length - visible.length
   return (
-    <span
-      data-slot="chip-effect"
-      className={cn(
-        DOT,
-        effect.any_enchantment
-          ? 'bg-[conic-gradient(#ff4400,#ffff00,#00ff00,#00ffff,#0000ff,#ff00ff,#ff4400)]'
-          : 'bg-degraded'
-      )}
-      title={effect.label}
-    />
+    <>
+      {visible.map((name, index) => (
+        <span key={name} className="inline-flex min-w-0 items-center gap-1.5">
+          {index > 0 ? (
+            <span className="text-muted-foreground text-xs">or</span>
+          ) : null}
+          <span
+            className="chip-enchantment font-pixel text-px-1 [overflow-wrap:anywhere]"
+            style={{ color: glowTextColor(enchantGlow(name) ?? CURSE_GLOW) }}
+          >
+            {name}
+          </span>
+        </span>
+      ))}
+      {more > 0 ? (
+        <span className="text-muted-foreground whitespace-nowrap text-sm">
+          +{more} more
+        </span>
+      ) : null}
+    </>
   )
 }
 
-/** A chip's sprite; a wildcard draws its kind's silhouette with a mark. */
-export function ChipSprite({
-  face,
-  glow = singleEffectGlow(face.effect?.effects) ?? null,
-}: {
-  face: ChipFace
-  glow?: Glow | null
-}) {
+/** Keep the wildcard mark within the same sprite box as a named item. */
+export function ChipSprite({ face }: { face: ChipFace }) {
+  const glow = singleEffectGlow(face.effect?.effects)
   const art = requirementArt(face)
   if (face.item) return <ItemSprite art={art} size={SPRITE} glow={glow} />
   return (
-    <span className="relative mr-1 inline-flex shrink-0" aria-hidden>
-      <span className={glow ? undefined : 'opacity-60 grayscale'}>
+    <span className="relative inline-flex shrink-0" aria-hidden>
+      <span className={cn('inline-flex', !glow && 'opacity-85 grayscale')}>
         <ItemSprite art={art} size={SPRITE} glow={glow} />
       </span>
-      <span className="item-amount absolute -right-1 -bottom-1 font-pixel text-px-1 text-white">
+      <span className="chip-wildcard absolute right-0 -bottom-0.5 font-pixel text-px-1 text-white">
         ?
       </span>
     </span>
@@ -120,31 +115,18 @@ export function ChipSprite({
  * ghost draw a face the same way.
  */
 export function ItemFace({ face }: { face: ChipFace }) {
-  const effect = face.effect
-  const glows =
-    effect && !effect.any_enchantment ? effectGlows(effect.effects) : []
   return (
     <>
-      <ChipSprite
-        face={face}
-        glow={glows.length === 1 ? (glows[0] ?? null) : null}
-      />
-      <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+      <ChipSprite face={face} />
+      <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 max-[360px]:gap-x-1">
         <span
           data-slot="chip-name"
-          className="min-w-0 font-pixel text-px-1 [overflow-wrap:anywhere]"
+          className="order-first min-w-0 font-pixel text-px-1 [overflow-wrap:anywhere]"
         >
           {face.name}
         </span>
         <Tags tags={face.tags} />
-        {effect ? (
-          <span className="text-muted-foreground inline-flex min-w-0 items-center gap-1 text-xs">
-            <EffectCue face={face} glows={glows} />
-            <span className="line-clamp-2" title={effect.label}>
-              {effect.label}
-            </span>
-          </span>
-        ) : null}
+        {face.effect ? <ChipEffects effect={face.effect} /> : null}
         <Tags tags={face.trailing_tags} />
         {face.uncursed ? <UncursedCheck title="Uncursed" /> : null}
       </span>
@@ -166,7 +148,7 @@ export function ResinChipBody({
   return (
     <>
       <ItemSprite art={itemArt(ARCANE_RESIN_SPRITE)} size={SPRITE} />
-      <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+      <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 max-[360px]:gap-x-1">
         <span data-slot="chip-name" className="font-pixel text-px-1">
           {chip.name}
         </span>

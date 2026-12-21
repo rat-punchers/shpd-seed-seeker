@@ -33,6 +33,14 @@ export function ChipPopover({
 }) {
   const ref = useOverlay(left, top)
   const face = moving ? movingFace(chip) : chip
+  const { effect } = face
+  const details = face.details.map((detail) =>
+    effect && !effect.any_enchantment && detail === effect.label
+      ? new Intl.ListFormat('en', { type: 'disjunction' }).format(
+          effect.effects
+        )
+      : detail
+  )
   const own = face === chip
   const relations = own ? chip.relations : []
   // Only the core's relation text distinguishes mixed floor limits.
@@ -57,12 +65,12 @@ export function ChipPopover({
           </span>
         ) : null}
       </div>
-      {face.details.length || relations.length || (own && chip.problem) ? (
+      {details.length || relations.length || (own && chip.problem) ? (
         <div className="space-y-1.5 border-t px-3 py-2">
-          {face.details.length || copies ? (
+          {details.length || copies ? (
             <Detail
               label={copies ? '×1' : undefined}
-              text={face.details.join(' · ') || 'Any'}
+              text={details.join(' · ') || 'Any'}
             />
           ) : null}
           {relations.map(({ glyph, text }) => (

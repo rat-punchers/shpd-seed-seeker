@@ -34,7 +34,7 @@ function EditButton({
       aria-label={label}
       aria-description={description}
       aria-keyshortcuts="Delete Backspace Shift+F10 ."
-      className="focus-visible:ring-ring flex min-h-11 min-w-0 grow basis-40 cursor-pointer items-center gap-1.5 rounded-sm pr-1 text-left outline-none focus-visible:ring-2"
+      className="focus-visible:ring-ring flex min-h-11 min-w-0 grow basis-40 cursor-pointer items-center gap-1.5 rounded-sm pr-1 max-[360px]:gap-1 max-[360px]:pr-0 text-left outline-none focus-visible:ring-2"
       onClick={(event) => board.activate(id, event)}
       onPointerMove={(event) => {
         if (
