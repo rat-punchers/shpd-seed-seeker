@@ -1,0 +1,67 @@
+name: Build web preview
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Open pull request number
+        type: number
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: build-web-preview-${{ github.event.number || inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.id == github.event.repository.id
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PR: ${{ github.event.number || inputs.pr }}
+      REPO: ${{ github.event.repository.name }}
+    steps:
+      - name: Validate manual rebuild
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo, pull_number: Number(process.env.PR)
+            })
+            if (pr.state !== 'open' || pr.head.repo?.id !== context.payload.repository.id) {
+              core.setFailed('Expected an open pull request from this repository')
+            }
+
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/pull/${{ env.PR }}/merge
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: web
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run build:wasm
+      - run: bash scripts/build-web-preview.sh "$REPO" "$PR"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-preview-${{ env.PR }}
+          path: web-v2/dist-preview
+          if-no-files-found: error

@@ -190,9 +190,8 @@ test('Share copies a link to this app that opens the same query in Advanced', as
     .getByRole('button', { name: 'Copy a shareable link to this search' })
     .click()
   const link = await page.evaluate(() => navigator.clipboard.readText())
-  expect(link).toMatch(
-    /^http:\/\/127\.0\.0\.1:46001\/find\/advanced\?share=1#q=/
-  )
+  expect(new URL(link).origin).toBe(new URL(page.url()).origin)
+  expect(link).toMatch(/\/find\/advanced\?share=1#q=/)
 
   // A fresh visitor opens the link with nothing saved.
   await page.evaluate(() => localStorage.clear())

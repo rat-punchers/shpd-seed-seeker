@@ -1,7 +1,8 @@
 import type { CSSProperties } from 'react'
+import { CONFIG } from '../../config'
 import spriteBounds from '../../generated/sprite-bounds.json'
 
-const SHEET_URL = '/third_party/shattered-pixel-dungeon/items.png'
+const SHEET_URL = `${CONFIG.base}third_party/shattered-pixel-dungeon/items.png`
 const SHEET_COLUMNS = 16
 const CELL = 16
 
@@ -9,7 +10,7 @@ const bounds: Record<string, number[]> = spriteBounds
 
 // Rings all share the same gemmed base sprite and are told apart by a small
 // type glyph drawn over it. The glyphs live in a separate 8×8-cell atlas.
-const ICON_SHEET_URL = '/third_party/shattered-pixel-dungeon/item_icons.png'
+const ICON_SHEET_URL = `${CONFIG.base}third_party/shattered-pixel-dungeon/item_icons.png`
 const ICON_COLUMNS = 16
 const ICON_CELL = 8
 

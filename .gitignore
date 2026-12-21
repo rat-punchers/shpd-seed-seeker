@@ -53,6 +53,7 @@ pgo/*.profraw
 node_modules/
 *.tsbuildinfo
 /web-v2/dist/
+/web-v2/dist-preview/
 /web-v2/.wrangler/
 /web-v2/.env
 /web-v2/src/engine/pkg/

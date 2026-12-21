@@ -1,0 +1,117 @@
+name: Web previews
+
+on:
+  workflow_run:
+    workflows: [Build web preview]
+    types: [completed]
+  pull_request_target:
+    types: [closed]
+  workflow_dispatch:
+
+permissions: {}
+
+# Pages replaces the entire site. Reconcile all open PRs on every deployment.
+concurrency:
+  group: web-preview-pages
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  assemble:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request_target' &&
+       github.event.pull_request.head.repo.id == github.event.repository.id) ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.id == github.event.repository.id)
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      pull-requests: read
+      contents: read
+    outputs:
+      previews: ${{ steps.collect.outputs.previews }}
+    steps:
+      # Never check out or run PR code in this workflow.
+      - id: collect
+        uses: actions/github-script@v8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          script: |
+            const fs = require('node:fs')
+            fs.mkdirSync('site')
+            fs.writeFileSync('site/index.html', '<!doctype html><title>Seed Seeker previews</title>' +
+              '<p>Open the preview link in a pull request to try that version of Seed Seeker.</p>')
+            fs.writeFileSync('site/robots.txt', 'User-agent: *\nDisallow: /\n')
+            const pulls = await github.paginate(github.rest.pulls.list, {
+              ...context.repo, state: 'open', per_page: 100
+            })
+            const previews = {}
+            for (const pr of pulls) {
+              if (pr.head.repo?.id !== context.payload.repository.id) continue
+              const name = 'web-preview-' + pr.number
+              const { data } = await github.rest.actions.listArtifactsForRepo({
+                ...context.repo, name, per_page: 100
+              })
+              // Keep the previous build available while a new one is running.
+              const artifact = data.artifacts
+                .filter(a => !a.expired && a.workflow_run?.head_repository_id === pr.head.repo.id &&
+                  (a.workflow_run.head_branch === pr.head.ref ||
+                   a.workflow_run.head_branch === context.payload.repository.default_branch))
+                .sort((a, b) => b.workflow_run.id - a.workflow_run.id)[0]
+              previews[pr.number] = Boolean(artifact)
+              if (!artifact) continue
+              const dir = 'site/pr-' + pr.number
+              await exec.exec('gh', ['run', 'download', String(artifact.workflow_run.id),
+                '--repo', process.env.GITHUB_REPOSITORY, '--name', name, '--dir', dir])
+              fs.accessSync(dir + '/index.html')
+            }
+            if (context.eventName === 'pull_request_target') {
+              previews[context.payload.number] ??= false
+            }
+            core.setOutput('previews', JSON.stringify(previews))
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  publish:
+    needs: assemble
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    outputs:
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+  links:
+    needs: [assemble, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@v8
+        env:
+          PREVIEWS: ${{ needs.assemble.outputs.previews }}
+          SITE: ${{ needs.publish.outputs.url }}
+        with:
+          script: |
+            const root = process.env.SITE.replace(/\/$/, '')
+            const marker = '<!-- seed-seeker-preview -->'
+            for (const [number, available] of Object.entries(JSON.parse(process.env.PREVIEWS))) {
+              const params = { ...context.repo, pull_number: Number(number) }
+              const { data: pr } = await github.rest.pulls.get(params)
+              const original = pr.body ?? ''
+              const rest = original.replace(/^\[Preview web app\]\([^\r\n]*\) <!-- seed-seeker-preview -->(?:\r?\n){0,2}/m, '')
+              const body = available && pr.state === 'open'
+                ? '[Preview web app](' + root + '/pr-' + number + '/) ' + marker + '\n\n' + rest
+                : rest
+              if (body !== original) await github.rest.pulls.update({ ...params, body })
+            }
