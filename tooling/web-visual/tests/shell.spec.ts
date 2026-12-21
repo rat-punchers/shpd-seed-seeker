@@ -244,3 +244,56 @@ test('the header invites users to star the project without leaving their search'
   await expect(star).toBeInViewport()
   await expect(link.getByText('Star on GitHub')).toBeHidden()
 })
+
+test('the GitHub star glints and pulses in place only with motion enabled', async ({
+  page,
+}) => {
+  await openApp(page)
+  const link = page.getByRole('link', { name: 'Star Seed Seeker on GitHub' })
+  const star = link.locator('.github-star')
+  await expect(star).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  const animationCount = () =>
+    star.evaluate((element) => element.getAnimations({ subtree: true }).length)
+
+  // Seek the CSS animations together so even a slow runner sees the release.
+  const frame = (time: number) =>
+    star.evaluate((element, ms) => {
+      for (const animation of element.getAnimations({ subtree: true })) {
+        animation.pause()
+        animation.currentTime = ms
+      }
+      const image = element.querySelector('img')
+      if (!image) throw new Error('Missing star artwork')
+      return {
+        width: image.getBoundingClientRect().width,
+        glints: [...element.querySelectorAll('.star-glint')].map(
+          (glint) => Number(getComputedStyle(glint).opacity) > 0.5
+        ),
+        wave: Number(getComputedStyle(element, '::after').opacity),
+      }
+    }, time)
+
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect.poll(animationCount).toBe(0)
+    const box = await link.boundingBox()
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    const rest = await frame(0)
+    expect(rest.glints).toEqual([false, false, false])
+    expect(rest.wave).toBe(0)
+    expect((await frame(950)).glints).toEqual([true, false, false])
+    expect((await frame(1350)).glints).toEqual([false, true, false])
+    expect((await frame(4400)).width).toBeLessThan(rest.width)
+    const burst = await frame(4600)
+    expect(burst.width).toBeGreaterThan(rest.width)
+    expect(burst.glints).toEqual([false, false, true])
+    expect(burst.wave).toBeGreaterThan(0.5)
+    expect(await link.boundingBox()).toEqual(box)
+    expect(await frame(7000)).toEqual(rest)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect.poll(animationCount).toBe(0)
+    await expect(star.locator('.star-glint:visible')).toHaveCount(0)
+    await expect(star.locator('img')).toHaveCSS('transform', 'none')
+  }
+})

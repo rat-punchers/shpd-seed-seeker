@@ -6,6 +6,7 @@
 @import "./sliders.css";
 @import "./workbench.css";
 @import "./braziers.css";
+@import "./github-star.css";
 
 /* Keep short laptop windows usable without shrinking touch targets. */
 @custom-variant laptop (
