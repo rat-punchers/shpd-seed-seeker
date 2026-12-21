@@ -44,7 +44,7 @@ function MatchLabel({
   ].filter(Boolean)
   return (
     <div className="min-w-0">
-      <p className="font-pixel text-px-1 [overflow-wrap:anywhere]">
+      <p className="match-title text-foreground font-pixel text-px-1 [overflow-wrap:anywhere]">
         <ItemName item={item} />
         {item.cursed ? (
           <span className="text-destructive ml-1 text-xs">Cursed</span>

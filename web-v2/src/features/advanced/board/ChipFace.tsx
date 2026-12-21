@@ -20,7 +20,7 @@ const SPRITE = 32
  */
 const TAG_CLASS: Record<ChipTag['style'], string> = {
   plain: 'font-mono text-xs font-semibold text-muted-foreground',
-  upgrade: 'font-pixel text-px-1 text-[#44ff44]',
+  upgrade: 'font-pixel text-px-1',
   credit: 'font-mono text-xs font-semibold text-warning',
 }
 

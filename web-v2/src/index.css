@@ -30,10 +30,20 @@
 }
 
 /* Painting the fill last leaves a 1.25px outline outside each glyph. */
+.match-title,
 [data-slot="chip-name"],
 [data-slot="chip-tag"][data-style="upgrade"] {
   -webkit-text-stroke: 2.5px #000;
   paint-order: stroke fill;
+}
+
+.match-title [data-item-upgrade],
+[data-slot="chip-tag"][data-style="upgrade"] {
+  color: #44ff44;
+}
+
+.match-title [data-item-upgrade].text-destructive {
+  color: #ff4444;
 }
 
 /* Lightness of enchantment names in item titles (`effectTextColor`). */
