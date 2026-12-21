@@ -1,8 +1,10 @@
 import {
   BinocularsIcon,
+  GithubLogoIcon,
   MagnifyingGlassIcon,
   SpinnerGapIcon,
 } from '@phosphor-icons/react'
+import { Button } from '@seed-seeker/design/ui/button'
 import { TabsList, TabsTrigger } from '@seed-seeker/design/ui/tabs'
 import { CONFIG } from '../config'
 import { SHPD_VERSION } from '../engine/constants'
@@ -69,6 +71,22 @@ export function AppHeader() {
         </TabsList>
         <div className="flex items-center justify-end gap-1 sm:gap-3">
           <Guide />
+          <Button
+            asChild
+            variant="ghost"
+            className="h-10 gap-2 px-2 hover:bg-white/10 hover:text-white lg:px-3"
+          >
+            <a
+              href={CONFIG.links.github}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Seed Seeker on GitHub"
+              title="Seed Seeker on GitHub"
+            >
+              <GithubLogoIcon aria-hidden className="size-5" />
+              <span className="hidden lg:inline">GitHub</span>
+            </a>
+          </Button>
           <ThemeToggle className="size-10 border-transparent bg-transparent hover:bg-white/10" />
         </div>
       </div>

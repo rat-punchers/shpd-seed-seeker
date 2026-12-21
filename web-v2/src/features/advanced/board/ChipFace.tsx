@@ -2,7 +2,11 @@ import { CheckIcon } from '@phosphor-icons/react'
 import { cn } from '@seed-seeker/design/utils'
 import type { CSSProperties } from 'react'
 import type { ChipFace, ChipTag, ResinChipView } from '../../../engine/types'
-import { effectGlows, type Glow } from '../../../shared/sprites/glow'
+import {
+  effectGlows,
+  type Glow,
+  singleEffectGlow,
+} from '../../../shared/sprites/glow'
 import { requirementArt } from '../../../shared/sprites/requirement-art'
 import { ARCANE_RESIN_SPRITE, itemArt } from '../../../shared/sprites/sprites'
 import { ItemSprite } from '../../../shared/ui/ItemSprite'
@@ -15,9 +19,9 @@ const SPRITE = 32
  * plain tag's color and its own slot style, so it can be tinted apart.
  */
 const TAG_CLASS: Record<ChipTag['style'], string> = {
-  plain: 'text-muted-foreground',
-  upgrade: 'text-tier-1',
-  credit: 'text-warning',
+  plain: 'font-mono text-xs font-semibold text-muted-foreground',
+  upgrade: 'font-pixel text-px-1 text-[#44ff44]',
+  credit: 'font-mono text-xs font-semibold text-warning',
 }
 
 function Tags({ tags }: { tags: ChipTag[] }) {
@@ -26,13 +30,12 @@ function Tags({ tags }: { tags: ChipTag[] }) {
       key={tag.text}
       data-slot="chip-tag"
       data-style={tag.style}
-      className={cn(
-        'font-mono text-xs font-semibold whitespace-nowrap',
-        TAG_CLASS[tag.style]
-      )}
+      className={cn('whitespace-nowrap', TAG_CLASS[tag.style])}
       title={tag.tooltip ?? undefined}
     >
-      {tag.text}
+      {tag.style === 'upgrade' && tag.text.endsWith('↑')
+        ? `≥${tag.text.slice(0, -1)}`
+        : tag.text}
     </span>
   ))
 }
@@ -90,7 +93,13 @@ function EffectCue({ face, glows }: { face: ChipFace; glows: Glow[] }) {
 }
 
 /** A chip's sprite; a wildcard draws its kind's silhouette with a mark. */
-function ChipSprite({ face, glow }: { face: ChipFace; glow: Glow | null }) {
+export function ChipSprite({
+  face,
+  glow = singleEffectGlow(face.effect?.effects) ?? null,
+}: {
+  face: ChipFace
+  glow?: Glow | null
+}) {
   const art = requirementArt(face)
   if (face.item) return <ItemSprite art={art} size={SPRITE} glow={glow} />
   return (

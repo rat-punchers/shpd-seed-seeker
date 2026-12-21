@@ -5,7 +5,7 @@ import type { BoardEdit, ChipBadges, ChipView } from '../../../engine/types'
 import type { StepperState } from './use-board'
 
 const BADGE =
-  'inline-flex h-7 min-w-7 items-center justify-center rounded-sm bg-muted px-1.5 font-mono text-xs font-semibold whitespace-nowrap pointer-coarse:h-9 pointer-coarse:min-w-9'
+  'inline-flex h-7 min-w-7 items-center justify-center rounded-sm bg-black/15 px-1.5 font-mono text-sm dark:bg-black/45 font-semibold whitespace-nowrap pointer-coarse:h-9 pointer-coarse:min-w-9'
 const STEP =
   'inline-flex size-8 cursor-pointer items-center justify-center rounded-sm hover:bg-muted outline-none focus-visible:ring-ring focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-40 pointer-coarse:size-9'
 
@@ -125,7 +125,7 @@ function BadgeButton({
       aria-description={title ?? label}
       className={cn(
         BADGE,
-        'cursor-pointer hover:bg-accent outline-none focus-visible:ring-ring focus-visible:ring-2'
+        'cursor-pointer hover:bg-accent dark:hover:bg-accent outline-none focus-visible:ring-ring focus-visible:ring-2'
       )}
       title={title}
       onPointerDown={(event) => event.stopPropagation()}

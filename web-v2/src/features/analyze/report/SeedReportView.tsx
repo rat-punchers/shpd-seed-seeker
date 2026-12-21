@@ -1,4 +1,8 @@
-import { CaretDownIcon, SlidersHorizontalIcon } from '@phosphor-icons/react'
+import {
+  CaretDownIcon,
+  SlidersHorizontalIcon,
+  SpinnerGapIcon,
+} from '@phosphor-icons/react'
 import { Sprite } from '@seed-seeker/design/spd/sprite'
 import { Button } from '@seed-seeker/design/ui/button'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -117,13 +121,22 @@ export function SeedReportView({
                   aria-controls={`${id}-settings`}
                   onClick={() => show('settings')}
                 >
-                  <SlidersHorizontalIcon aria-hidden />
+                  {runSettings.busy ? (
+                    <SpinnerGapIcon aria-hidden className="animate-spin" />
+                  ) : (
+                    <SlidersHorizontalIcon aria-hidden />
+                  )}
                   Run settings
                   <CaretDownIcon
                     aria-hidden
                     className={panel === 'settings' ? 'rotate-180' : ''}
                   />
                 </Button>
+              ) : null}
+              {runSettings?.busy && panel !== 'settings' ? (
+                <span role="status" className="sr-only">
+                  Regenerating floors…
+                </span>
               ) : null}
               {settings ? (
                 <span className="text-primary px-2 text-xs">{settings}</span>
@@ -140,16 +153,10 @@ export function SeedReportView({
               />
             </div>
           ) : null}
-          {runSettings && panel !== 'settings' ? (
-            runSettings.error ? (
-              <p role="alert" className="text-destructive text-sm">
-                {runSettings.error}
-              </p>
-            ) : runSettings.busy ? (
-              <p role="status" className="text-muted-foreground text-sm">
-                Regenerating floors…
-              </p>
-            ) : null
+          {runSettings?.error && panel !== 'settings' ? (
+            <p role="alert" className="text-destructive text-sm">
+              {runSettings.error}
+            </p>
           ) : null}
           {hasSection(report, 'identities') ? (
             <div id={`${id}-identities`} hidden={panel !== 'identities'}>

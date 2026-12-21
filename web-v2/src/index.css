@@ -29,6 +29,13 @@
   paint-order: stroke fill;
 }
 
+/* Painting the fill last leaves a 1.25px outline outside each glyph. */
+[data-slot="chip-name"],
+[data-slot="chip-tag"][data-style="upgrade"] {
+  -webkit-text-stroke: 2.5px #000;
+  paint-order: stroke fill;
+}
+
 /* Lightness of enchantment names in item titles (`effectTextColor`). */
 :root {
   --effect-text-l: 0.5;
@@ -140,6 +147,7 @@
   --muted-foreground: #bdc7be;
   --secondary: #464e4a;
   --destructive: #ff9a90;
+  --warning: #ffd080;
   --field: #1b211f;
   --track: #7e8a83;
   --bevel-light: rgb(241 255 224 / 14%);

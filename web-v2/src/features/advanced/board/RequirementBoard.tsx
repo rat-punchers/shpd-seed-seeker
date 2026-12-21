@@ -186,7 +186,12 @@ export function RequirementBoard({
         {items.map(renderItem)}
         {resin ? <ResinChip chip={resin.chip} board={board} /> : null}
         {drag ? (
-          <div className="flex min-h-11 gap-2 text-sm font-medium">
+          <div
+            className={cn(
+              'flex gap-2 text-sm font-medium',
+              search ? 'min-h-12' : 'min-h-10'
+            )}
+          >
             {canDetach ? (
               <div className="text-primary border-primary/60 flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-dashed">
                 <ArrowsOutSimpleIcon className="size-4" />
@@ -256,8 +261,8 @@ export function RequirementBoard({
         >
           {statusLine}
         </div>
-      ) : canJoin && !drag ? (
-        <p className="text-muted-foreground text-xs">
+      ) : canJoin ? (
+        <p className={cn('text-muted-foreground text-xs', drag && 'invisible')}>
           Drag one item onto another to match either.
         </p>
       ) : null}

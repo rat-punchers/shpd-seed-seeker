@@ -35,6 +35,7 @@ export function appConfig(base = '/') {
     links: Object.freeze({
       license: `${base}licenses/COPYING.txt`,
       attribution: `${base}third_party/shattered-pixel-dungeon/ATTRIBUTION.md`,
+      github: 'https://github.com/rat-punchers/shpd-seed-seeker',
       shpd: 'https://github.com/00-Evan/shattered-pixel-dungeon',
     }),
   })
