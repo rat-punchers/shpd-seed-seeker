@@ -222,3 +222,19 @@ test('a long Advanced query scrolls with the page and keeps the run action visib
   ).toBeInViewport()
   expectNoBrowserErrors(errors)
 })
+
+test('the header invites users to star the project without leaving their search', async ({
+  page,
+}) => {
+  await openApp(page)
+  const link = page.getByRole('link', { name: 'Star Seed Seeker on GitHub' })
+  await expect(link).toHaveAttribute(
+    'href',
+    'https://github.com/rat-punchers/shpd-seed-seeker'
+  )
+  await expect(link).toHaveAttribute('target', '_blank')
+  await expect(link.getByText('Star on GitHub')).toBeVisible()
+  await page.setViewportSize({ width: 320, height: 640 })
+  await expect(link).toBeInViewport()
+  await expect(link.getByText('Star on GitHub')).toBeHidden()
+})

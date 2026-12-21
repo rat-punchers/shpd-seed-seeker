@@ -3,6 +3,7 @@ import {
   GithubLogoIcon,
   MagnifyingGlassIcon,
   SpinnerGapIcon,
+  StarIcon,
 } from '@phosphor-icons/react'
 import { Button } from '@seed-seeker/design/ui/button'
 import { TabsList, TabsTrigger } from '@seed-seeker/design/ui/tabs'
@@ -74,17 +75,22 @@ export function AppHeader() {
           <Button
             asChild
             variant="ghost"
-            className="h-10 gap-2 px-2 hover:bg-white/10 hover:text-white lg:px-3"
+            className="relative h-10 gap-2 px-2 hover:bg-white/10 hover:text-white lg:px-3"
           >
             <a
               href={CONFIG.links.github}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Seed Seeker on GitHub"
-              title="Seed Seeker on GitHub"
+              aria-label="Star Seed Seeker on GitHub"
+              title="Star Seed Seeker on GitHub"
             >
-              <GithubLogoIcon aria-hidden className="size-5" />
-              <span className="hidden lg:inline">GitHub</span>
+              <GithubLogoIcon aria-hidden className="size-5 lg:hidden" />
+              <StarIcon
+                aria-hidden
+                weight="fill"
+                className="absolute right-0.5 top-1 size-3 text-amber-300 lg:static lg:size-5"
+              />
+              <span className="hidden lg:inline">Star on GitHub</span>
             </a>
           </Button>
           <ThemeToggle className="size-10 border-transparent bg-transparent hover:bg-white/10" />
