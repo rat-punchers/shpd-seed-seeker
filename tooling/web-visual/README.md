@@ -1,7 +1,8 @@
 # web-v2 browser tests
 
 Playwright tests for `web-v2`, run in Chromium against the production build
-served by `vite preview` on `127.0.0.1:46001`. The run is pinned for
+served by a fresh `vite preview` process. It starts at `127.0.0.1:46001` and
+uses the next available port if another checkout occupies it. The run is pinned for
 reproducible pixels: UTC, `en-US`, light color scheme, reduced motion, a
 1440×1200 viewport at device scale 1.
 

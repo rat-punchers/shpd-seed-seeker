@@ -2,7 +2,6 @@ import { defineConfig } from '@playwright/test'
 
 // web-v2's preview port, from the repository's block (see AGENTS.md).
 const PORT = 46001
-const BASE_URL = `http://127.0.0.1:${PORT}`
 
 export default defineConfig({
   testDir: './tests',
@@ -29,7 +28,7 @@ export default defineConfig({
     },
   },
   use: {
-    baseURL: BASE_URL,
+    baseURL: process.env.SEED_PREVIEW_URL,
     browserName: 'chromium',
     colorScheme: 'light',
     deviceScaleFactor: 1,
@@ -43,10 +42,10 @@ export default defineConfig({
   // Serves the production build in web-v2/dist; build it first
   // (`bun run test:visual` does).
   webServer: {
-    command: `bun run preview --host 127.0.0.1 --port ${PORT} --strictPort`,
+    command: `bun run preview --host 127.0.0.1 --port ${PORT} --no-strictPort`,
     cwd: '../../web-v2',
-    url: BASE_URL,
-    reuseExistingServer: !process.env.CI,
+    // Each worker uses the URL printed by this checkout's Vite process.
+    wait: { stdout: /(?<seed_preview_url>http:\/\/127\.0\.0\.1:\d+)/ },
     timeout: 30_000,
   },
 })
