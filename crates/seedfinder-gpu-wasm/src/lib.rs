@@ -114,7 +114,10 @@ mod wasm_api {
             };
 
             let cache_key = prepared.cache_key();
-            if let Some(decision) = self.state.borrow().decisions.get(&cache_key).copied() {
+            // Bound first: as the `if let` scrutinee, the borrow would last through
+            // the block, where `apply_cached_decision` borrows mutably and panics.
+            let cached = self.state.borrow().decisions.get(&cache_key).copied();
+            if let Some(decision) = cached {
                 return Ok(self.apply_cached_decision(decision, &prepared));
             }
             self.state.borrow_mut().active_query = None;
