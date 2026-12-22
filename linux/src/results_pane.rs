@@ -21,6 +21,8 @@ use shpd_seedfinder_session::{
 };
 
 use crate::format::{duration, group_digits, search_statistics};
+use crate::gpu::{GpuIndicator, SearchReport};
+use crate::rate::RateMeter;
 use crate::result_navigation;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -40,10 +42,8 @@ struct ActiveSearch {
     /// How this run relates to the session's Target, fixed at start; the
     /// conclusion folds the run into the Target accordingly.
     matches: u64,
-    last_tested: u64,
-    last_tick: Instant,
     started: Instant,
-    seeds_per_second: f64,
+    rate: RateMeter,
     /// Every seed already listed, so a resumed traversal's small re-scan
     /// overlap never produces a duplicate row.
     seen: HashSet<String>,
@@ -115,6 +115,8 @@ pub struct ResultsPane {
     /// clamps whatever it is given to the host's parallelism.
     workers: Cell<Option<NonZeroUsize>>,
     toasts: adw::ToastOverlay,
+    /// What the running or last search says about the GPU.
+    pub gpu: GpuIndicator,
     on_select: RefCell<Option<SelectHandler>>,
     on_finished: RefCell<Option<Box<dyn Fn()>>>,
     on_results_changed: RefCell<Option<Box<dyn Fn()>>>,
@@ -137,6 +139,13 @@ impl ResultsPane {
 
         let stats_line = caption_label();
         let progress_line = caption_label();
+        // The statistics wrap in a narrow pane, which leaves the tag beside
+        // their first line.
+        let gpu = GpuIndicator::new(toasts);
+        stats_line.set_hexpand(true);
+        let stats_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        stats_row.append(&stats_line);
+        stats_row.append(&gpu.tag);
         let status_area = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(3)
@@ -145,7 +154,7 @@ impl ResultsPane {
             .margin_start(12)
             .margin_end(12)
             .build();
-        status_area.append(&stats_line);
+        status_area.append(&stats_row);
         status_area.append(&progress_line);
 
         let list = gtk::ListBox::builder()
@@ -228,6 +237,7 @@ impl ResultsPane {
             target: RefCell::new(None),
             workers: Cell::new(None),
             toasts: toasts.clone(),
+            gpu,
             on_select: RefCell::new(None),
             on_finished: RefCell::new(None),
             on_results_changed: RefCell::new(None),
@@ -262,6 +272,12 @@ impl ResultsPane {
     /// by streamed matches), so dependent views can refresh positions.
     pub fn connect_results_changed(&self, handler: impl Fn() + 'static) {
         self.on_results_changed.replace(Some(Box::new(handler)));
+    }
+
+    /// Runs when the running or last search has something new to say about
+    /// the GPU, with `None` once a new search starts or the results go.
+    pub fn connect_gpu_status(&self, handler: impl Fn(Option<SearchReport>) + 'static) {
+        self.gpu.connect_report(handler);
     }
 
     fn notify_results_changed(&self) {
@@ -300,6 +316,7 @@ impl ResultsPane {
     /// scratch. This is the only action that discards the Target. Callers
     /// must ensure no search is running.
     pub fn clear(&self) {
+        self.gpu.reset();
         self.base.replace(None);
         self.target.replace(None);
         self.seeds.borrow_mut().clear();
@@ -361,6 +378,7 @@ impl ResultsPane {
     /// Replaces the list with seeds restored from an imported results file.
     /// Entries join the persistent pool. Callers must ensure no search is running.
     pub fn load_imported(&self, imported: &[String], query: &SearchQuery, recipes: &[SeedRecipe]) {
+        self.gpu.reset();
         self.recipes.borrow_mut().clear();
         for recipe in recipes {
             self.recipes
@@ -432,6 +450,7 @@ impl ResultsPane {
             self.show_message("action-unavailable-symbolic", "Impossible Query", reason);
             return;
         }
+        self.gpu.begin_search();
         let seeds = self.target.borrow().as_ref().map(|pool| pool.seeds.clone());
         if let Some(seeds) = seeds {
             let window = self
@@ -491,10 +510,8 @@ impl ResultsPane {
             session,
             query,
             matches: 0,
-            last_tested: 0,
-            last_tick: now,
             started: now,
-            seeds_per_second: 0.0,
+            rate: RateMeter::new(now),
             seen: HashSet::new(),
             refined: None,
         }));
@@ -642,16 +659,13 @@ impl ResultsPane {
         self.stats_line.set_label("Measuring search speed…");
         self.progress_line.set_label("Resuming…");
         self.progress_line.set_visible(true);
-        let now = Instant::now();
         self.active.replace(Some(ActiveSearch {
             replay_failed: false,
             session,
             query: pending.query,
             matches: kept,
-            last_tested: 0,
-            last_tick: now,
             started: pending.started,
-            seeds_per_second: 0.0,
+            rate: RateMeter::new(Instant::now()),
             seen,
             refined: Some((kept, pending.previous_matches)),
         }));
@@ -716,6 +730,8 @@ impl ResultsPane {
 
         Self::drain_matches(self, active);
 
+        self.gpu
+            .poll(active.session.gpu_status(), self.results_in_view());
         let status = active.session.status();
         let search_state = if active.replay_failed {
             STATE_FAILED
@@ -725,18 +741,7 @@ impl ResultsPane {
         let tested = status[1].max(0).unsigned_abs();
         let probability = f64::from_bits(u64::from_ne_bytes(status[4].to_ne_bytes()));
 
-        let now = Instant::now();
-        let elapsed = now.duration_since(active.last_tick).as_secs_f64();
-        if elapsed > 0.0 && tested >= active.last_tested {
-            let instantaneous = precise(tested - active.last_tested) / elapsed;
-            active.seeds_per_second = if active.seeds_per_second > 0.0 {
-                0.7 * active.seeds_per_second + 0.3 * instantaneous
-            } else {
-                instantaneous
-            };
-        }
-        active.last_tested = tested;
-        active.last_tick = now;
+        let seeds_per_second = active.rate.observe(tested, Instant::now());
 
         self.title.set_subtitle(&match active.matches {
             0 => "Searching…".to_owned(),
@@ -750,7 +755,7 @@ impl ResultsPane {
                 active.session.cancel();
             }
             self.stats_line
-                .set_label(&search_statistics(probability, active.seeds_per_second));
+                .set_label(&search_statistics(probability, seeds_per_second));
             self.progress_line.set_label(&format!(
                 "Tested {} · elapsed {}",
                 group_digits(tested),
@@ -781,7 +786,8 @@ impl ResultsPane {
             match next {
                 Ok(session) => {
                     active.session = Rc::new(session);
-                    active.last_tested = 0;
+                    active.rate.restart_count();
+                    self.gpu.reopen_search();
                     return glib::ControlFlow::Continue;
                 }
                 Err(error) => {
@@ -898,7 +904,21 @@ impl ResultsPane {
         self.stack.set_visible_child_name("message");
     }
 
+    /// Whether the user can see the results right now: listed, on the page a
+    /// narrow window shows, in the active window, and under no dialog.
+    fn results_in_view(&self) -> bool {
+        self.stack.is_mapped()
+            && self.stack.visible_child_name().as_deref() == Some("results")
+            && self
+                .stack
+                .root()
+                .and_downcast::<adw::ApplicationWindow>()
+                .is_some_and(|window| window.is_active() && window.visible_dialog().is_none())
+    }
+
+    /// Every search ends here, however it went.
     fn finish(&self) {
+        self.gpu.end_search();
         if let Some(handler) = self.on_finished.borrow().as_ref() {
             handler();
         }
@@ -1053,13 +1073,6 @@ fn caption_label() -> gtk::Label {
         .wrap_mode(gtk::pango::WrapMode::WordChar)
         .xalign(0.0)
         .build()
-}
-
-// Seed counts stay far below 2^53, so the f64 progress math is exact enough
-// for display purposes.
-#[allow(clippy::cast_precision_loss)]
-const fn precise(value: u64) -> f64 {
-    value as f64
 }
 
 #[cfg(test)]

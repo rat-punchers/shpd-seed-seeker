@@ -111,14 +111,17 @@ pub fn estimate_duration(seconds: Option<f64>) -> String {
     format!("{value:.1} {unit}{suffix}")
 }
 
-/// Formats a seeds-per-second rate compactly, e.g. `1.4M`.
+/// Formats a seeds-per-second rate compactly, e.g. `1.4M`. A rate that would
+/// round to 1000 of one unit is one of the next.
 pub fn seed_rate(value: f64) -> String {
     if value <= 0.0 || !value.is_finite() {
         return "\u{2014}".to_owned();
     }
-    if value >= 1e6 {
+    if value >= 999.95e6 {
+        format!("{:.1}B", value / 1e9)
+    } else if value >= 999.95e3 {
         format!("{:.1}M", value / 1e6)
-    } else if value >= 1e3 {
+    } else if value >= 999.5 {
         format!("{:.1}k", value / 1e3)
     } else {
         format!("{value:.0}")
@@ -180,5 +183,19 @@ mod tests {
         assert_eq!(seed_rate(950.0), "950");
         assert_eq!(seed_rate(1_400.0), "1.4k");
         assert_eq!(seed_rate(2_500_000.0), "2.5M");
+        assert_eq!(seed_rate(291_000_000.0), "291.0M");
+        assert_eq!(seed_rate(1_200_000_000.0), "1.2B");
+        assert_eq!(seed_rate(45_670_000_000.0), "45.7B");
+    }
+
+    #[test]
+    fn seed_rates_never_round_up_to_a_thousand_of_a_unit() {
+        assert_eq!(seed_rate(999.4), "999");
+        assert_eq!(seed_rate(999.6), "1.0k");
+        assert_eq!(seed_rate(999_940.0), "999.9k");
+        assert_eq!(seed_rate(999_960.0), "1.0M");
+        assert_eq!(seed_rate(999_940_000.0), "999.9M");
+        assert_eq!(seed_rate(999_960_000.0), "1.0B");
+        assert!(super::search_statistics(1e-12, 1.2e9).contains("1.2B seeds/s"));
     }
 }
