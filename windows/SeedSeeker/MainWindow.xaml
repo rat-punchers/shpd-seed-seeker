@@ -164,20 +164,34 @@
                 </Border>
               </Grid>
 
-              <!-- The worker slider is the whole cell, so a single-core machine
-                   has nothing to show here: LoadWorkerPreference collapses it. -->
+              <!-- A single-core machine has no workers to choose and an engine
+                   without GPU support no switch to offer: RenderGpu collapses
+                   whichever half is missing, and the cell when both are. -->
               <Grid x:Name="PerformanceCell" Grid.Row="1" Grid.Column="1">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
                 <TextBlock Text="Performance" Style="{StaticResource SectionHeader}"/>
                 <Border Grid.Row="1" Style="{StaticResource SettingsCard}">
                   <StackPanel>
-                    <Grid ColumnSpacing="8">
-                      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                      <TextBlock Text="Workers" VerticalAlignment="Center"/>
-                      <TextBlock Grid.Column="1" x:Name="WorkerLabel" Style="{StaticResource Caption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                    </Grid>
-                    <Slider x:Name="WorkerSlider" StepFrequency="1" Minimum="1" ValueChanged="WorkerSlider_ValueChanged" HorizontalAlignment="Stretch" Margin="0,2,0,-4"/>
-                    <TextBlock Text="Number of search threads to spawn." Style="{StaticResource Caption}"/>
+                    <StackPanel x:Name="WorkerControls">
+                      <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <TextBlock Text="Workers" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="1" x:Name="WorkerLabel" Style="{StaticResource Caption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                      </Grid>
+                      <Slider x:Name="WorkerSlider" StepFrequency="1" Minimum="1" ValueChanged="WorkerSlider_ValueChanged" HorizontalAlignment="Stretch" Margin="0,2,0,-4"/>
+                      <TextBlock Text="Number of search threads to spawn." Style="{StaticResource Caption}"/>
+                    </StackPanel>
+                    <Rectangle x:Name="PerformanceDivider" Height="1" Margin="0,10" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+                    <StackPanel x:Name="GpuControls">
+                      <Grid ColumnSpacing="14">
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <TextBlock Text="GPU acceleration" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        <ToggleSwitch Grid.Column="1" x:Name="GpuToggle" Style="{StaticResource CompactToggle}" Toggled="GpuToggle_Toggled" AutomationProperties.Name="GPU acceleration"/>
+                      </Grid>
+                      <TextBlock x:Name="GpuHelp" Text="Speeds up searches your graphics chip can help with. Results stay the same." Style="{StaticResource Caption}" Margin="0,4,0,0"/>
+                      <TextBlock x:Name="GpuStatusLine" Style="{StaticResource Caption}" Margin="0,4,0,0" Visibility="Collapsed"/>
+                      <HyperlinkButton x:Name="GpuRetryButton" Content="Try Again" Click="GpuRetry_Click" FontSize="12" Padding="6,2" Margin="-6,2,0,0" Visibility="Collapsed"/>
+                    </StackPanel>
                   </StackPanel>
                 </Border>
               </Grid>
@@ -309,7 +323,21 @@
               </Button>
             </StackPanel>
           </Grid>
-          <TextBlock x:Name="SearchStatus" Grid.Row="1" Text="Add requirements, then press Start Search." Style="{StaticResource Caption}" MinHeight="32" Margin="0,10,0,10"/>
+          <StackPanel Grid.Row="1">
+            <Grid MinHeight="32" Margin="0,10,0,10">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <TextBlock x:Name="SearchStatus" Text="Add requirements, then press Start Search." Style="{StaticResource Caption}"/>
+              <!-- Level with the first line, which ends in the rate. -->
+              <Border Grid.Column="1" x:Name="GpuTag" Style="{StaticResource Tag}" VerticalAlignment="Top" Margin="8,0,0,0" Visibility="Collapsed"
+                      Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                <TextBlock x:Name="GpuTagText" Text="GPU" Style="{StaticResource TagText}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+              </Border>
+            </Grid>
+            <!-- Collapsed as well as closed: a closed InfoBar keeps its margin. -->
+            <InfoBar x:Name="GpuNote" Severity="Informational" IsClosable="True" IsOpen="False" Visibility="Collapsed" Margin="0,0,0,10"
+                     Title="Sped up by your GPU" Message="Results stay the same. You can turn this off under Performance."
+                     CloseButtonClick="GpuNote_CloseButtonClick"/>
+          </StackPanel>
           <Grid Grid.Row="2" Padding="12,0,12,8" BorderThickness="0,0,0,1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
             <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition/></Grid.ColumnDefinitions>
             <TextBlock Text="#" Style="{StaticResource Caption}"/>

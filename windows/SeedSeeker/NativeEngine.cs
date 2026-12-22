@@ -31,6 +31,11 @@ internal static partial class Native
     [LibraryImport(Library)] internal static partial int seedfinder_engine_info(out nint packet, out nuint outputLength);
     [LibraryImport(Library)] internal static partial int seedfinder_requirement_board(byte[] request, nuint length, out nint packet, out nuint outputLength);
     [LibraryImport(Library)] internal static partial int seedfinder_requirement_editor(byte[] request, nuint length, out nint packet, out nuint outputLength);
+    [LibraryImport(Library)] internal static partial int seedfinder_gpu_configure(byte[]? stateDirectory, nuint length, int mode);
+    [LibraryImport(Library)] internal static partial int seedfinder_gpu_set_mode(int mode);
+    [LibraryImport(Library)] internal static partial int seedfinder_gpu_info(out nint packet, out nuint outputLength);
+    [LibraryImport(Library)] internal static partial int seedfinder_gpu_retry();
+    [LibraryImport(Library)] internal static partial int seedfinder_gpu_status(long handle, [Out] long[] status);
     [LibraryImport(Library)] internal static partial void seedfinder_buffer_free(nint packet, nuint length);
 }
 
@@ -542,6 +547,13 @@ public sealed class NativeSearch : IDisposable
     {
         var raw = new long[5]; var code = Native.seedfinder_status(handle, raw); if (code != 0) throw new InvalidOperationException($"Native status failed ({code}).");
         return new((SearchState)raw[0], raw[1], raw[2], raw[3], BitConverter.Int64BitsToDouble(raw[4]));
+    }
+    /// <summary>What the GPU is doing for this search, or null when that cannot be read: GPU trouble never fails a search.</summary>
+    public GpuStatus? ReadGpuStatus()
+    {
+        var raw = new long[4];
+        try { return Native.seedfinder_gpu_status(handle, raw) == 0 ? GpuStatus.FromRaw(raw) : null; }
+        catch (EntryPointNotFoundException) { return null; }
     }
     public (long ResumeFrom, long Remaining) ResumeHint()
     {

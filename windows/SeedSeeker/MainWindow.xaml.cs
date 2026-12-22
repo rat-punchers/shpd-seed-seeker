@@ -92,6 +92,11 @@ public sealed partial class MainWindow : Window
     private static readonly string WorkersPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Seed Seeker", "workers.json");
     /// <summary>Search threads every start passes to the engine; see <see cref="WorkerPreference"/>.</summary>
     private int workers = WorkerPreference.Ceiling;
+    /// <summary>The GPU switch is as local as the worker count; see <see cref="GpuPreference"/>.</summary>
+    private static readonly string GpuPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Seed Seeker", "gpu.json");
+    private readonly GpuController gpu;
+    /// <summary>Whether this is the active window: the GPU note waits until someone can read it.</summary>
+    private bool windowActive;
     private bool updateCheckStarted;
 
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
@@ -148,7 +153,10 @@ public sealed partial class MainWindow : Window
         FloorSlider.ThumbToolTipValueConverter = new FloorLimitIndexConverter();
         FloorSlider.Minimum = 0; FloorSlider.Maximum = FloorLimits.Options.Length - 1; FloorSlider.Value = 0;
         results.CollectionChanged += (_, _) => UpdateTransferButtons();
-        LoadWorkerPreference();
+        gpu = new(new NativeGpuEngine(), GpuPath);
+        gpu.Changed += RenderGpu;
+        Activated += (_, e) => windowActive = e.WindowActivationState != WindowActivationState.Deactivated;
+        LoadWorkerPreference(); RenderGpu();
         LoadSettings(); LoadPresets(); RefreshPresets(); RefreshQuery(); UpdateTransferButtons();
         Closed += (_, _) => { search?.Cancel(); search?.Dispose(); };
         // ContentDialog needs a live XamlRoot, which only exists once the root
@@ -254,12 +262,12 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// Restores the device-local worker count and sizes its slider to the
     /// engine's ceiling. A machine with one logical processor has nothing to
-    /// choose, so the whole Performance cell goes away there.
+    /// choose, so <see cref="RenderGpu"/> leaves its controls out there.
     /// </summary>
     private void LoadWorkerPreference()
     {
         var ceiling = WorkerPreference.Ceiling;
-        if (ceiling <= 1) { workers = 1; PerformanceCell.Visibility = Visibility.Collapsed; return; }
+        if (ceiling <= 1) { workers = 1; return; }
         restoring = true;
         workers = WorkerPreference.Load(WorkersPath, ceiling);
         WorkerSlider.Maximum = ceiling; WorkerSlider.Value = workers;
@@ -276,6 +284,43 @@ public sealed partial class MainWindow : Window
         // writes the query.
         WorkerPreference.Save(WorkersPath, workers, ceiling);
     }
+    /// <summary>
+    /// Draws the GPU switch, its status line, the live tag and the first-use
+    /// note. The Performance cell stays while it has workers or a switch to show.
+    /// </summary>
+    private void RenderGpu()
+    {
+        static Visibility Shown(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
+        var view = gpu.Presentation;
+        var hasWorkers = WorkerPreference.Ceiling > 1;
+        WorkerControls.Visibility = Shown(hasWorkers);
+        GpuControls.Visibility = Shown(view.RowVisible);
+        PerformanceDivider.Visibility = Shown(hasWorkers && view.RowVisible);
+        PerformanceCell.Visibility = Shown(hasWorkers || view.RowVisible);
+        // Toggled fires for changes made here too, and showing an unavailable
+        // GPU as off must not become the saved choice.
+        var wasRestoring = restoring;
+        restoring = true;
+        GpuToggle.IsEnabled = view.SwitchEnabled; GpuToggle.IsOn = view.SwitchOn;
+        restoring = wasRestoring;
+        GpuStatusLine.Text = view.StatusLine ?? "";
+        GpuStatusLine.Visibility = Shown(view.StatusLine is not null);
+        GpuRetryButton.Visibility = Shown(view.CanRetry);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(GpuToggle, $"{GpuHelp.Text} {view.StatusLine}".TrimEnd());
+        GpuTag.Visibility = Shown(view.TagVisible);
+        ToolTipService.SetToolTip(GpuTag, view.TagLabel);
+        // The text carries the name: a Border is invisible to screen readers.
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(GpuTagText, view.TagLabel);
+        GpuNote.Visibility = Shown(gpu.NoteVisible); GpuNote.IsOpen = gpu.NoteVisible;
+    }
+    private void GpuToggle_Toggled(object sender, RoutedEventArgs e) { if (!restoring) _ = gpu.SetEnabled(GpuToggle.IsOn); }
+    private void GpuRetry_Click(object sender, RoutedEventArgs e)
+    {
+        // The button goes away until the answer is in, so the focus moves on first.
+        GpuToggle.Focus(FocusState.Programmatic);
+        _ = gpu.Retry();
+    }
+    private void GpuNote_CloseButtonClick(InfoBar sender, object args) => gpu.DismissNote();
     private void LoadPresets()
     {
         try
@@ -1639,6 +1684,7 @@ public sealed partial class MainWindow : Window
     private async Task SearchPool()
     {
         busy = true;
+        _ = gpu.SearchStarted();
         var snapshot = query.Clone();
         var previous = baseRun is { } last && ResultsExport.EncodeQueryDocument(last.Query) == ResultsExport.EncodeQueryDocument(snapshot) ? last : null;
         var pool = target;
@@ -1667,7 +1713,7 @@ public sealed partial class MainWindow : Window
             await CaptureBaseRun(snapshot, search!);
         }
         catch (Exception ex) { SearchStatus.Text = $"Search failed: {ex.Message}"; baseRun = null; }
-        finally { busy = false; search?.Dispose(); search = null; SetStartButton(running: false); StartButton.IsEnabled = query.HasRequirements; }
+        finally { busy = false; gpu.ScanEnded(); search?.Dispose(); search = null; SetStartButton(running: false); StartButton.IsEnabled = query.HasRequirements; }
     }
 
     /// <summary>
@@ -1744,7 +1790,7 @@ public sealed partial class MainWindow : Window
         if (busy || search is not null) return;
         results.Clear(); collected.Clear(); collectedSet.Clear(); collectedRecipes.Clear();
         baseRun = null; target = null; searchedQuery = null;
-        SearchStatus.Text = "Add requirements, then press Start Search."; SetStatusBar(null);
+        SearchStatus.Text = "Add requirements, then press Start Search."; SetStatusBar(null); gpu.Reset();
         UpdateTransferButtons();
     }
 
@@ -1841,7 +1887,7 @@ public sealed partial class MainWindow : Window
             // search's record — and the seeds collected as its filter input —
             // no longer describe the listed seeds.
             baseRun = null;
-            results.Clear(); collected.Clear(); collectedSet.Clear(); collectedRecipes.Clear(); SetStatusBar(null);
+            results.Clear(); collected.Clear(); collectedSet.Clear(); collectedRecipes.Clear(); SetStatusBar(null); gpu.Reset();
             // The engine already deduplicated and capped the imported seeds.
             Collect(imported.Seeds.Select((seed, index) => new SeedResult(seed, index + 1, imported.Trinkets?.ElementAtOrDefault(index))));
             var dropped = imported.Dropped;
@@ -1935,13 +1981,16 @@ public sealed partial class MainWindow : Window
     private async Task RunSearch(NativeSearch active, QuerySettings ranQuery, string? summary = null)
     {
         var goal = collected.Count >= ResultCap ? collected.Count + ResultCap : ResultCap;
-        var timer = Stopwatch.StartNew(); long lastScanned = 0; var lastTime = 0d;
+        var timer = Stopwatch.StartNew(); var rate = new SearchRate();
+        gpu.ScanStarted();
         while (true)
         {
             await Task.Delay(150); var batch = await Task.Run(() => active.PollRecipes(128)); Collect(batch);
-            var status = await Task.Run(active.Status); var seconds = timer.Elapsed.TotalSeconds; var rate = seconds > lastTime ? (status.Scanned - lastScanned) / (seconds - lastTime) : 0; lastScanned = status.Scanned; lastTime = seconds;
+            var (status, gpuStatus) = await Task.Run(() => (active.Status(), active.ReadGpuStatus()));
+            var elapsed = timer.Elapsed; var seconds = elapsed.TotalSeconds; rate.Observe(status.Scanned, seconds);
+            gpu.Observe(gpuStatus, elapsed, windowActive);
             if (status.State == SearchState.Cancelled && collected.Count >= goal) status = status with { State = SearchState.Completed };
-            var probability = status.ProbabilityDescription; var tts = status.ProbabilityUnavailable ? "unavailable" : status.Probability > 0 && rate > 0 ? FormatDuration(1 / status.Probability / rate) : "calculating";
+            var probability = status.ProbabilityDescription; var tts = status.ProbabilityUnavailable ? "unavailable" : status.Probability > 0 && rate.PerSecond > 0 ? FormatDuration(1 / status.Probability / rate.PerSecond) : "calculating";
             // A concluded run keeps its counter, except where nothing was
             // scanned: an impossible query is proven before the first seed and
             // "0 seeds searched" would read as a malfunction rather than as
@@ -1949,7 +1998,7 @@ public sealed partial class MainWindow : Window
             var searched = status.Scanned > 0 ? $" · {status.Scanned:N0} seeds searched" : "";
             SearchStatus.Text = status.IsImpossibleQuery && results.Count == 0
                 ? $"Impossible query. {NativeEngine.ImpossibilityReason(ranQuery)}"
-                : status.State == SearchState.Running ? $"Seed match probability: {probability} · TTS @ {rate:N0} seeds/s: {tts}\nTime elapsed: {FormatDuration(seconds)} · Seeds searched: {status.Scanned:N0}" : status.State switch { SearchState.Completed => $"Completed{searched}", SearchState.Cancelled => $"Cancelled{searched}", _ => $"Failed (error {status.ErrorCode})" };
+                : status.State == SearchState.Running ? $"Seed match probability: {probability} · TTS @ {SearchRate.Format(rate.PerSecond)} seeds/s: {tts}\nTime elapsed: {FormatDuration(seconds)} · Seeds searched: {status.Scanned:N0}" : status.State switch { SearchState.Completed => $"Completed{searched}", SearchState.Cancelled => $"Cancelled{searched}", _ => $"Failed (error {status.ErrorCode})" };
             // The engine reports a terminal state only once every queued match
             // has been drained, so breaking here never leaves seeds behind —
             // including a session that stopped itself at its accept cap.
@@ -1961,7 +2010,7 @@ public sealed partial class MainWindow : Window
                 {
                     active.Dispose();
                     search = active = await Task.Run(() => engine.StartResumed(ranQuery, window.ResumeFrom, window.Remaining, workers));
-                    lastScanned = 0;
+                    rate.Reopen(timer.Elapsed.TotalSeconds); gpu.ScanReopened();
                     continue;
                 }
                 break;

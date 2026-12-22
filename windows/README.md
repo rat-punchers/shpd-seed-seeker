@@ -14,6 +14,14 @@ The app is unpackaged and framework-dependent. The Windows App SDK 1.8 runtime m
 
 On first launch the app registers the `seedseeker://` link scheme for the current user (per-user `HKCU` entries, refreshed on every launch), so shared query links open in the app — in the already-running instance when there is one.
 
+## GPU acceleration
+
+**GPU acceleration**, under Performance, lets the engine use the graphics chip for searches it can speed up. It is on by default, works during a search and never changes which seeds are found. The line below it names the device and says whether it helped; a small **GPU** tag beside the live rate shows while it is screening seeds.
+
+The switch belongs to this PC: it is saved in `%LocalAppData%\Seed Seeker\gpu.json`, never in queries, presets, links or results files. The engine keeps its crash marker in the same folder.
+
+`GpuController.cs` holds the logic, `GpuPresentation.cs` the wording and `GpuEngine.cs` the C ABI types, all tested off-Windows against a scripted engine. The controller configures the engine at launch without touching the GPU; the first search, or first use of the switch, probes it off the UI thread. An engine library without the GPU calls hides the row.
+
 ## Item artwork
 
 Scouted items and requirements render the real Shattered Pixel Dungeon sprites, pulsing with the game's enchantment and curse glow colours. The atlas geometry and the glow table mirror `web-v2/src/shared/sprites/sprites.ts` and `web-v2/src/shared/sprites/glow.ts`.
