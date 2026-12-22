@@ -82,3 +82,54 @@ fn batched_correct_fill_matches_scalar_including_max_tries_and_rejections() {
         }
     }
 }
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+#[allow(clippy::cast_sign_loss, clippy::cast_possible_wrap)]
+fn avx512_and_avx2_multi_flip_match_scalar() {
+    use crate::patch_fill_avx2::correct_fill_avx2;
+    use crate::patch_fill_x86::{PatchFillParams, correct_fill_avx512};
+
+    let mut seed_rng = JavaRandom::new(0x51D_3301);
+    for (w, h) in [(3, 3), (6, 6), (10, 10), (10, 13), (15, 18), (34, 28)] {
+        let mask = (1_u64 << w) - 1;
+        let total = w * h;
+        let params = PatchFillParams::new(w, h);
+
+        for raw_diff in [-45, -7, -1, 1, 8, 50] {
+            let init: Vec<u64> = (0..h as usize)
+                .map(|_| (seed_rng.next_i64() as u64) & mask)
+                .collect();
+            let filled: i32 = init.iter().map(|r| r.count_ones() as i32).sum();
+            let diff = if raw_diff < 0 {
+                raw_diff.max(-(total - filled))
+            } else {
+                raw_diff.min(filled)
+            };
+            if diff == 0 {
+                continue;
+            }
+            let seed = seed_rng.next_i64();
+            let mut ref_rows = init.clone();
+            let mut ref_rng = JavaRandom::new(seed);
+            scalar_ref(&mut ref_rows, w, h, diff, &mut ref_rng);
+
+            if is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512dq") {
+                let mut rows = init.clone();
+                let mut rng = JavaRandom::new(seed);
+                unsafe { correct_fill_avx512(&mut rows, params, diff, &mut rng) };
+                assert_eq!(
+                    (rows, rng),
+                    (ref_rows.clone(), ref_rng.clone()),
+                    "avx512 {w}x{h} diff={diff}"
+                );
+            }
+            if is_x86_feature_detected!("avx2") {
+                let mut rows = init.clone();
+                let mut rng = JavaRandom::new(seed);
+                unsafe { correct_fill_avx2(&mut rows, params, diff, &mut rng) };
+                assert_eq!((rows, rng), (ref_rows, ref_rng), "avx2 {w}x{h} diff={diff}");
+            }
+        }
+    }
+}

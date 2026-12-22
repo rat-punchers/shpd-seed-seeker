@@ -13,7 +13,9 @@ use crate::run::RunState;
 use crate::search::FloorGate;
 use crate::seed::DungeonSeed;
 use crate::trinkets::TrinketEffects;
-use crate::vault_floor::{generate_vault_with_options, vault_equipment_preflight};
+use crate::vault_floor::{
+    generate_vault_with_options, vault_equipment_preflight, vault_equipment_superset_preflight,
+};
 
 fn disable_preflight(plan: &QueryPlan) -> QueryPlan {
     let mut reference = plan.clone();
@@ -266,5 +268,159 @@ fn step6_preflights_preserve_exact_matches_worlds_and_recipes() {
     assert!(
         total_matches >= 25,
         "expected ample positive coverage, got {total_matches}"
+    );
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn vault_superset_preflight_has_zero_false_negatives_across_1024_seeds() {
+    use crate::catalog::{ArmorEffect, Effect, WeaponCategory, WeaponEffect};
+    use crate::model::{Accessibility, WorldItem};
+    use crate::query::{EffectRequirement, Requirement, TierRequirement, UpgradeRequirement};
+
+    let reqs: Vec<Requirement> = vec![
+        // Excluded ring (100% fast-reject).
+        Requirement {
+            item: Some(ItemId::RingWealth),
+            upgrade: UpgradeRequirement::AtLeast(2),
+            source: Some(ItemSource::VaultTreasure),
+            ..Requirement::any(ItemKind::Ring)
+        },
+        // Non-excluded ring at T3 upgrade (+3).
+        Requirement {
+            item: Some(ItemId::RingHaste),
+            upgrade: UpgradeRequirement::AtLeast(3),
+            source: Some(ItemSource::VaultTreasure),
+            ..Requirement::any(ItemKind::Ring)
+        },
+        // Specific wand at T2 upgrade (+2).
+        Requirement {
+            item: Some(ItemId::WandFireblast),
+            upgrade: UpgradeRequirement::Exact(2),
+            source: Some(ItemSource::VaultTreasure),
+            ..Requirement::any(ItemKind::Wand)
+        },
+        // Plate Armor +3 with specific glyph (can refill on T3).
+        Requirement {
+            item: Some(ItemId::PlateArmor),
+            upgrade: UpgradeRequirement::Exact(3),
+            effect: EffectRequirement::exactly(Effect::Armor(ArmorEffect::Thorns)),
+            source: Some(ItemSource::VaultTreasure),
+            ..Requirement::any(ItemKind::Armor)
+        },
+        // Scale Armor +2 (cannot refill unless T2 refills).
+        Requirement {
+            item: Some(ItemId::ScaleArmor),
+            upgrade: UpgradeRequirement::Exact(2),
+            source: Some(ItemSource::VaultTreasure),
+            ..Requirement::any(ItemKind::Armor)
+        },
+        // T4 weapon +4 (first_weapon of T3) with Grim.
+        Requirement {
+            tier: TierRequirement::Exact(4),
+            weapon_category: Some(WeaponCategory::Melee),
+            upgrade: UpgradeRequirement::AtLeast(4),
+            effect: EffectRequirement::exactly(Effect::Weapon(WeaponEffect::Grim)),
+            source: Some(ItemSource::VaultTreasure),
+            ..Requirement::any(ItemKind::Weapon)
+        },
+        // T5 weapon +3 (second_weapon of T3).
+        Requirement {
+            item: Some(ItemId::Greataxe),
+            upgrade: UpgradeRequirement::Exact(3),
+            source: Some(ItemSource::VaultTreasure),
+            ..Requirement::any(ItemKind::Weapon)
+        },
+        // Thrown weapon +3.
+        Requirement {
+            weapon_category: Some(WeaponCategory::Thrown),
+            upgrade: UpgradeRequirement::AtLeast(3),
+            source: Some(ItemSource::VaultTreasure),
+            ..Requirement::any(ItemKind::Weapon)
+        },
+    ];
+
+    let mut zero_refill_count = 0_usize;
+    let mut t3_refill_count = 0_usize;
+    let mut fast_rejects = 0_usize;
+    let mut exact_matches = 0_usize;
+
+    for idx in 0..1024_u64 {
+        let seed = seed_at(idx);
+        let raw = i64::try_from(seed.value()).unwrap();
+        let depth = 17 + u8::try_from(idx % 3).unwrap();
+        let challenges = if idx % 5 == 0 {
+            Challenges::LEVEL_GENERATION
+        } else {
+            Challenges::NONE
+        };
+        let selected = match idx % 4 {
+            0 => None,
+            1 => Some(ItemId::ParchmentScrap),
+            2 => Some(ItemId::MimicTooth),
+            _ => Some(ItemId::WondrousResin),
+        };
+        let trinket = TrinketEffects::new(selected, raw);
+
+        let superset = vault_equipment_superset_preflight(raw, depth, &trinket).unwrap();
+        let exact = vault_equipment_preflight(raw, depth, challenges, &trinket).unwrap();
+
+        if superset.refillable_tier_mask == 0 {
+            zero_refill_count += 1;
+            for eq in &exact {
+                assert!(
+                    superset.items.contains(eq),
+                    "superset missed exact item {eq:?} on seed={seed} depth={depth}"
+                );
+            }
+        } else if (superset.refillable_tier_mask & (1 << 3)) != 0 {
+            t3_refill_count += 1;
+        }
+
+        for req in &reqs {
+            let exact_hit = exact.iter().any(|eq| {
+                req.matches(&WorldItem {
+                    item: eq.item,
+                    upgrade: eq.upgrade,
+                    effect: eq.effect,
+                    cursed: false,
+                    depth,
+                    source: ItemSource::VaultTreasure,
+                    accessibility: Accessibility::Choice {
+                        group: 0,
+                        option: 0,
+                    },
+                    secret: false,
+                })
+            });
+            let superset_hit = superset.maybe_matches(req, depth);
+            if exact_hit {
+                exact_matches += 1;
+                assert!(
+                    superset_hit,
+                    "FALSE NEGATIVE on seed={seed} depth={depth} req={req:?} mask={:#x}",
+                    superset.refillable_tier_mask
+                );
+            } else if !superset_hit {
+                fast_rejects += 1;
+            }
+        }
+    }
+
+    assert!(
+        zero_refill_count > 500,
+        "expected most vaults zero-refill, got {zero_refill_count}"
+    );
+    assert!(
+        t3_refill_count > 100,
+        "expected T3-refillable coverage, got {t3_refill_count}"
+    );
+    assert!(
+        exact_matches > 200,
+        "expected positive match coverage, got {exact_matches}"
+    );
+    assert!(
+        fast_rejects > 4_000,
+        "expected high fast-reject rate, got {fast_rejects}"
     );
 }

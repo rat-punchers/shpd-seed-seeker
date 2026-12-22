@@ -16,7 +16,8 @@ const fn is_non_empty(rect: Rect) -> bool {
 }
 
 /// Compact structure-of-arrays buffer storing only non-empty rectangles,
-/// padded to a multiple of 4 lanes.
+/// padded to a multiple of 16 lanes (matching AVX-512 width; also a multiple
+/// of 8 for AVX2 and 4 for NEON).
 #[derive(Default)]
 pub(crate) struct CollisionSoa {
     pub(crate) left: Vec<i32>,
@@ -78,7 +79,7 @@ impl CollisionSoa {
                 self.slot_of.push(EMPTY_SLOT);
             }
         }
-        let padded = (self.rects.len() + 3) & !3;
+        let padded = (self.rects.len() + 15) & !15;
         self.left.resize(padded, i32::MAX);
         self.top.resize(padded, i32::MAX);
         self.right.resize(padded, i32::MIN);
@@ -97,15 +98,15 @@ impl CollisionSoa {
             (self.right[pos], self.bottom[pos]) = (rect.right, rect.bottom);
             self.key_lo[pos] = key_lo;
         } else {
-            self.left
-                .extend_from_slice(&[rect.left, i32::MAX, i32::MAX, i32::MAX]);
-            self.top
-                .extend_from_slice(&[rect.top, i32::MAX, i32::MAX, i32::MAX]);
-            self.right
-                .extend_from_slice(&[rect.right, i32::MIN, i32::MIN, i32::MIN]);
-            self.bottom
-                .extend_from_slice(&[rect.bottom, i32::MIN, i32::MIN, i32::MIN]);
-            self.key_lo.extend_from_slice(&[key_lo, 0, 0, 0]);
+            let new_len = pos + 16;
+            self.left.resize(new_len, i32::MAX);
+            self.top.resize(new_len, i32::MAX);
+            self.right.resize(new_len, i32::MIN);
+            self.bottom.resize(new_len, i32::MIN);
+            self.key_lo.resize(new_len, 0);
+            (self.left[pos], self.top[pos]) = (rect.left, rect.top);
+            (self.right[pos], self.bottom[pos]) = (rect.right, rect.bottom);
+            self.key_lo[pos] = key_lo;
         }
     }
 
@@ -127,7 +128,7 @@ impl CollisionSoa {
         (self.left[last], self.top[last]) = (i32::MAX, i32::MAX);
         (self.right[last], self.bottom[last]) = (i32::MIN, i32::MIN);
         self.key_lo[last] = 0;
-        let new_padded = (self.rects.len() + 3) & !3;
+        let new_padded = (self.rects.len() + 15) & !15;
         if self.left.len() > new_padded {
             self.left.truncate(new_padded);
             self.top.truncate(new_padded);

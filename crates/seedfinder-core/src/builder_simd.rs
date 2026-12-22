@@ -16,9 +16,10 @@ use crate::geometry::{Point, Rect};
 /// Above this square, `f32(sqrt(n))` stops being strictly increasing in `n`.
 pub(crate) const MAX_EXACTLY_ORDERED_SQUARE: i32 = 1 << 22;
 
-/// Extra slack slots required in `out` so branchless 16-byte NEON compress
-/// stores can write two `u64` lanes unconditionally past `kept`.
-pub(crate) const FILTER_OUT_SLACK: usize = 3;
+/// Extra slack slots required in `out` so branchless SIMD compress
+/// stores (up to 8 `u64` lanes in AVX-512, 4 in AVX2, 2 in NEON) can write
+/// unconditionally past `kept`.
+pub(crate) const FILTER_OUT_SLACK: usize = 15;
 
 /// Fused filter + containment check + packed
 /// `(distance << 32) | (active_idx << 16) | soa_pos` keys. Returns `None` if
@@ -34,13 +35,48 @@ pub(crate) fn filter_and_distance_keys_soa(
         return Some(0);
     }
     #[cfg(target_arch = "aarch64")]
-    // SAFETY: NEON is baseline on aarch64; SoA arrays are 4-lane padded and
-    // `out.len() >= soa.rects.len() + 3` keeps the 32-byte stores in bounds.
+    // SAFETY: NEON is baseline on aarch64; SoA arrays are 16-lane padded and
+    // `out.len() >= soa.rects.len() + FILTER_OUT_SLACK` keeps stores in bounds.
     unsafe {
         filter_and_distance_keys_neon(soa, start, space, out)
     }
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(target_arch = "x86_64")]
+    {
+        crate::builder_simd_x86::filter_and_distance_keys_x86(soa, start, space, out)
+    }
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
     filter_and_distance_keys_scalar(soa, start, space, out)
+}
+
+/// Fused filter + half-space pre-clipping for `place_room_core`.
+/// When a unique `dist == 0` rectangle strictly straddles `start` along the
+/// axis perpendicular to `dir`, returns `Some((kept, half_space))` containing
+/// only rectangles still intersecting `half_space`. Otherwise falls back to
+/// `Some((kept, space))`. Returns `None` if any intersecting rectangle in
+/// `space` strictly contains `start`.
+#[inline]
+pub(crate) fn filter_and_distance_keys_half_space_soa(
+    soa: &CollisionSoa,
+    start: Point,
+    space: Rect,
+    dir: crate::room::Direction,
+    out: &mut [u64],
+) -> Option<(usize, Rect)> {
+    assert!(out.len() >= soa.rects.len() + FILTER_OUT_SLACK);
+    if space.is_empty() || soa.rects.is_empty() {
+        return Some((0, space));
+    }
+    #[cfg(target_arch = "x86_64")]
+    {
+        crate::builder_simd_x86::filter_and_distance_keys_half_space_x86(
+            soa, start, space, dir, out,
+        )
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        let _ = dir;
+        filter_and_distance_keys_soa(soa, start, space, out).map(|kept| (kept, space))
+    }
 }
 
 #[cfg(target_arch = "aarch64")]
@@ -136,7 +172,13 @@ unsafe fn filter_and_distance_keys_neon(
     Some(kept)
 }
 
-#[cfg(any(test, not(target_arch = "aarch64")))]
+#[cfg(any(
+    test,
+    not(any(
+        target_arch = "aarch64",
+        all(target_arch = "x86_64", target_feature = "avx512f")
+    ))
+))]
 #[allow(clippy::cast_sign_loss, clippy::many_single_char_names)]
 pub(crate) fn filter_and_distance_keys_scalar(
     soa: &CollisionSoa,

@@ -166,6 +166,58 @@ impl FastRem31 {
     }
 }
 
+/// Division-free precomputed metadata for 31-bit Java `nextInt(d)` bounds,
+/// looked up from a 65-entry `.rodata` table for `d <= 64` (zero `div`s).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SmallBound31 {
+    pub(crate) rem: FastRem31,
+    pub(crate) limit: u32,
+    pub(crate) pow2_shift: u32,
+}
+
+impl SmallBound31 {
+    #[inline]
+    pub(crate) const fn compute(divisor: u32) -> Self {
+        let pow2_shift = if divisor == 0 {
+            31
+        } else {
+            31 - divisor.trailing_zeros()
+        };
+        let limit = if divisor.is_power_of_two() || divisor == 0 {
+            u32::MAX
+        } else {
+            (1_u32 << 31) - ((1_u32 << 31) % divisor)
+        };
+        Self {
+            rem: FastRem31::new(divisor),
+            limit,
+            pow2_shift,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn new(divisor: u32) -> Self {
+        if divisor <= 64 {
+            SMALL_BOUND31_LUT[divisor as usize]
+        } else {
+            Self::compute(divisor)
+        }
+    }
+}
+
+static SMALL_BOUND31_LUT: [SmallBound31; 65] = {
+    let mut table = [SmallBound31::compute(0); 65];
+    let mut d = 1_usize;
+    while d <= 64 {
+        #[allow(clippy::cast_possible_truncation)]
+        {
+            table[d] = SmallBound31::compute(d as u32);
+        }
+        d += 1;
+    }
+    table
+};
+
 // WASM lowers the native formulation's 128-bit product to a costly helper.
 // With m = ceil(2^32 / d), floor(x*m / 2^32) is the quotient or one
 // larger. For positive Java bounds the unwrapped remainder is in
@@ -203,7 +255,8 @@ impl JavaRandom {
         }
     }
 
-    fn next_bits(&mut self, bits: u32) -> u32 {
+    #[inline]
+    pub(crate) fn next_bits(&mut self, bits: u32) -> u32 {
         debug_assert!((1..=32).contains(&bits));
         self.state = self.state.wrapping_mul(MULTIPLIER).wrapping_add(ADDEND) & MASK;
         match u32::try_from(self.state >> (48 - bits)) {
@@ -394,7 +447,8 @@ impl JavaRandom {
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_possible_wrap,
-        clippy::cast_sign_loss
+        clippy::cast_sign_loss,
+        clippy::too_many_lines
     )]
     fn fill_f32_below_bits_impl<const COUNT: bool>(
         &mut self,
@@ -423,6 +477,16 @@ impl JavaRandom {
         } else {
             threshold as u64
         };
+
+        #[cfg(target_arch = "x86_64")]
+        if let Some(filled) = crate::patch_simd::try_fill_f32_below_bits_x86::<COUNT>(
+            &mut self.state,
+            rows,
+            width,
+            threshold,
+        ) {
+            return filled;
+        }
 
         let mut filled = 0_i32;
         let mut state = self.state;
@@ -542,13 +606,14 @@ impl FastBound {
     /// # Panics
     ///
     /// Panics if `bound <= 0`, matching `nextInt(bound)`.
+    #[inline]
     pub(crate) fn new(bound: i32) -> Self {
         assert!(bound > 0, "bound must be positive");
         #[allow(clippy::cast_sign_loss)]
-        let magic = if bound >= 2 {
-            bound_magic(u64::from(bound.unsigned_abs()))
+        let magic = if bound <= 64 {
+            SMALL_BOUND_MAGIC[bound as usize]
         } else {
-            0
+            bound_magic(u64::from(bound.unsigned_abs()))
         };
         Self { bound, magic }
     }
@@ -574,24 +639,30 @@ const INLINE_RNG_CAP: usize = 8;
 ///
 /// The real game keeps an unseeded base generator. Seed-finding code must never
 /// depend on it, so this type starts with one explicit deterministic base seed.
+///
+/// The active generator lives directly in field 0 (`active`) so every RNG draw
+/// accesses it with zero branching or stack indexing; `push`/`pop` spill
+/// suspended parent generators into `saved`/`overflow`.
 #[derive(Clone)]
 pub struct RandomStack {
+    active: JavaRandom,
     /// Map scouting retains painter order for spatial hash-table lookups.
     pub(crate) record_room_order: bool,
     /// Search-only mode skips purely cosmetic decoration and trace allocations
     /// whose outcomes never affect world items, rooms, feelings, or RNG state.
     pub(crate) skip_cosmetics: bool,
     pub(crate) trinket: crate::trinkets::TrinketEffects,
-    inline: [JavaRandom; INLINE_RNG_CAP],
-    inline_len: u8,
+    saved: [JavaRandom; INLINE_RNG_CAP],
+    saved_len: u8,
     overflow: Vec<JavaRandom>,
 }
 
 impl std::fmt::Debug for RandomStack {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut active: Vec<&JavaRandom> =
-            self.inline[..usize::from(self.inline_len)].iter().collect();
+            self.saved[..usize::from(self.saved_len)].iter().collect();
         active.extend(&self.overflow);
+        active.push(&self.active);
         f.debug_struct("RandomStack")
             .field("record_room_order", &self.record_room_order)
             .field("skip_cosmetics", &self.skip_cosmetics)
@@ -611,43 +682,40 @@ impl RandomStack {
     /// Creates a stack with a deterministic base generator.
     #[must_use]
     pub fn with_base_seed(base_seed: i64) -> Self {
-        let mut inline = [const { JavaRandom::new(0) }; INLINE_RNG_CAP];
-        inline[0] = JavaRandom::new(base_seed);
         Self {
+            active: JavaRandom::new(base_seed),
             record_room_order: false,
             skip_cosmetics: false,
             trinket: crate::trinkets::TrinketEffects::default(),
-            inline,
-            inline_len: 1,
+            saved: [const { JavaRandom::new(0) }; INLINE_RNG_CAP],
+            saved_len: 0,
             overflow: Vec::new(),
         }
     }
 
+    #[inline]
     pub(crate) fn top_raw_state(&self) -> u64 {
-        if let Some(last) = self.overflow.last() {
-            last.raw_state()
-        } else {
-            self.inline[usize::from(self.inline_len) - 1].raw_state()
-        }
+        self.active.raw_state()
     }
 
     pub(crate) fn with_top_raw_state(state: u64) -> Self {
         let mut stack = Self::with_base_seed(0);
-        stack.inline[1] = JavaRandom::from_raw_state(state);
-        stack.inline_len = 2;
+        stack.saved[0] = stack.active.clone();
+        stack.saved_len = 1;
+        stack.active = JavaRandom::from_raw_state(state);
         stack
     }
 
     /// Pushes the same generator as Shattered's `Random.pushGenerator(seed)`.
     #[inline]
     pub fn push(&mut self, seed: i64) {
-        let generator = JavaRandom::new(scramble_seed(seed));
-        let len = usize::from(self.inline_len);
+        let prev = std::mem::replace(&mut self.active, JavaRandom::new(scramble_seed(seed)));
+        let len = usize::from(self.saved_len);
         if self.overflow.is_empty() && len < INLINE_RNG_CAP {
-            self.inline[len] = generator;
-            self.inline_len += 1;
+            self.saved[len] = prev;
+            self.saved_len += 1;
         } else {
-            self.overflow.push(generator);
+            self.overflow.push(prev);
         }
     }
 
@@ -659,22 +727,12 @@ impl RandomStack {
     /// runtime exception for the same programming error.
     #[inline]
     pub fn pop(&mut self) {
-        if self.overflow.is_empty() {
-            assert!(self.inline_len > 1, "cannot pop the base RNG");
-            self.inline_len -= 1;
+        if let Some(prev) = self.overflow.pop() {
+            self.active = prev;
         } else {
-            self.overflow.pop();
-        }
-    }
-
-    #[inline]
-    fn current(&mut self) -> &mut JavaRandom {
-        if self.overflow.is_empty() {
-            &mut self.inline[usize::from(self.inline_len) - 1]
-        } else {
-            self.overflow
-                .last_mut()
-                .expect("RNG overflow stack is non-empty")
+            assert!(self.saved_len > 0, "cannot pop the base RNG");
+            self.saved_len -= 1;
+            self.active = self.saved[usize::from(self.saved_len)].clone();
         }
     }
 
@@ -683,39 +741,45 @@ impl RandomStack {
     /// lives, so push/pop discipline cannot be violated mid-loop.
     #[inline]
     pub(crate) fn current_generator(&mut self) -> &mut JavaRandom {
-        self.current()
+        &mut self.active
     }
 
     /// Mirrors Shattered's `Random.Int()`.
+    #[inline]
     pub fn int(&mut self) -> i32 {
-        self.current().next_i32()
+        self.active.next_i32()
     }
 
     /// Mirrors Shattered's forgiving `Random.Int(max)` behavior.
+    #[inline]
     pub fn int_bound(&mut self, max: i32) -> i32 {
         if max <= 0 {
             0
         } else {
-            self.current().next_i32_bound(max)
+            self.active.next_i32_bound(max)
         }
     }
 
     /// Mirrors Shattered's `Random.Int(min, max)` behavior.
+    #[inline]
     pub fn int_between(&mut self, min: i32, max: i32) -> i32 {
         min.wrapping_add(self.int_bound(max.wrapping_sub(min)))
     }
 
     /// Mirrors Shattered's inclusive `Random.IntRange(min, max)` behavior.
+    #[inline]
     pub fn int_range(&mut self, min: i32, max: i32) -> i32 {
         min.wrapping_add(self.int_bound(max.wrapping_sub(min).wrapping_add(1)))
     }
 
     /// Mirrors Shattered's `Random.Long()`.
+    #[inline]
     pub fn long(&mut self) -> i64 {
-        self.current().next_i64()
+        self.active.next_i64()
     }
 
     /// Mirrors Shattered's intentionally modulo-biased `Random.Long(max)`.
+    #[inline]
     pub fn long_bound(&mut self, max: i64) -> i64 {
         let mut result = self.long();
         if result < 0 {
@@ -725,21 +789,31 @@ impl RandomStack {
     }
 
     /// Mirrors Shattered's `Random.Float()`.
+    #[inline]
     pub fn float(&mut self) -> f32 {
-        self.current().next_f32()
+        self.active.next_f32()
+    }
+
+    /// Raw 24-bit integer draw behind `Random.Float()` (`0..16_777_216`).
+    #[inline]
+    pub(crate) fn next_f32_bits(&mut self) -> u32 {
+        self.active.next_bits(24)
     }
 
     /// Mirrors Shattered's `Random.Float(max)`.
+    #[inline]
     pub fn float_bound(&mut self, max: f32) -> f32 {
         self.float() * max
     }
 
     /// Mirrors Shattered's `Random.Float(min, max)`.
+    #[inline]
     pub fn float_between(&mut self, min: f32, max: f32) -> f32 {
         min + self.float_bound(max - min)
     }
 
     /// Mirrors Shattered's triangular `Random.NormalFloat(min, max)`.
+    #[inline]
     #[allow(clippy::manual_midpoint)] // Preserve Java's exact operation order.
     pub fn normal_float(&mut self, min: f32, max: f32) -> f32 {
         let range = max - min;
@@ -749,10 +823,19 @@ impl RandomStack {
     }
 
     /// Mirrors Shattered's triangular inclusive integer distribution.
+    #[inline]
     #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)] // Java casts both ways.
     pub fn normal_int_range(&mut self, min: i32, max: i32) -> i32 {
+        let s = self.active.state;
+        let (m0, a0) = JUMP_32[0];
+        let (m1, a1) = JUMP_32[1];
+        let s0 = s.wrapping_mul(m0).wrapping_add(a0) & MASK;
+        let s1 = s.wrapping_mul(m1).wrapping_add(a1) & MASK;
+        self.active.state = s1;
+        let f0 = ((s0 >> 24) as u32 as f32) * (1.0_f32 / 16_777_216.0_f32);
+        let f1 = ((s1 >> 24) as u32 as f32) * (1.0_f32 / 16_777_216.0_f32);
         let width = max.wrapping_sub(min).wrapping_add(1) as f32;
-        let result = (self.float() + self.float()) * width / 2.0;
+        let result = (f0 + f1) * width / 2.0;
         min.wrapping_add(result as i32)
     }
 
@@ -771,7 +854,27 @@ impl RandomStack {
     }
 
     /// Selects an index using Shattered's ordered `Random.chances(float[])`.
+    #[inline]
     pub fn chances(&mut self, weights: &[f32]) -> Option<usize> {
+        let n = weights.len();
+        if n <= 16 {
+            let mut prefix = [0.0_f32; 16];
+            let mut sum = 0.0_f32;
+            for (slot, &weight) in prefix.iter_mut().zip(weights.iter()) {
+                sum += weight.max(0.0);
+                *slot = sum;
+            }
+            if sum <= 0.0 {
+                return None;
+            }
+            let value = self.float() * sum;
+            for (index, &p) in prefix[..n].iter().enumerate() {
+                if value < p {
+                    return Some(index);
+                }
+            }
+            return None;
+        }
         let mut sum = 0.0_f32;
         for weight in weights {
             sum += weight.max(0.0);

@@ -8,12 +8,82 @@
 
 #![allow(unsafe_code)]
 
-use crate::rng::{FastBound, FastRem31, JUMP_32, JavaRandom, LCG_MASK};
+use crate::rng::{FastBound, FastRem31, JUMP_32, JavaRandom, LCG_MASK, SmallBound31};
 
 #[inline]
 #[allow(clippy::cast_possible_truncation)]
 const fn lcg_bits31(state: u64) -> u32 {
     ((state >> 17) as u32) & 0x7FFF_FFFF
+}
+
+#[cold]
+#[inline(never)]
+#[allow(clippy::cast_sign_loss, clippy::too_many_arguments)]
+pub(crate) fn pick_cell_slow_bounds(
+    rows: &[u64],
+    x_span: i32,
+    y_span: i32,
+    target_bit: u64,
+    tries: i32,
+    max_tries: i32,
+    state: u64,
+    generator: &mut JavaRandom,
+) -> (usize, usize, u64) {
+    let x_bound = FastBound::new(x_span);
+    let y_bound = FastBound::new(y_span);
+    pick_cell_slow(
+        rows, &x_bound, &y_bound, target_bit, tries, max_tries, state, generator,
+    )
+}
+
+#[inline]
+#[allow(clippy::cast_possible_wrap)]
+pub(crate) fn apply_flip_3x3(
+    rows: &mut [u64],
+    x: usize,
+    y: usize,
+    mut fill_difference: i32,
+    growing: bool,
+) -> i32 {
+    let shift = x - 1;
+    let mask = 0b111_u64 << shift;
+    if fill_difference.unsigned_abs() >= 9 {
+        let (r0, r1, r2) = (rows[y - 1], rows[y], rows[y + 1]);
+        let (c0, c1, c2) = if growing {
+            (!r0 & mask, !r1 & mask, !r2 & mask)
+        } else {
+            (r0 & mask, r1 & mask, r2 & mask)
+        };
+        (rows[y - 1], rows[y], rows[y + 1]) = (r0 ^ c0, r1 ^ c1, r2 ^ c2);
+        #[allow(clippy::cast_possible_truncation)]
+        let step = (((c0 >> shift) | ((c1 >> shift) << 3) | ((c2 >> shift) << 6)) as u32)
+            .count_ones() as i32;
+        fill_difference.wrapping_add(if growing { step } else { -step })
+    } else {
+        for row in &mut rows[y - 1..=y + 1] {
+            if fill_difference == 0 {
+                break;
+            }
+            let mut candidates = if growing { !*row & mask } else { *row & mask };
+            let (flips, rem) = (candidates.count_ones(), fill_difference.unsigned_abs());
+            if flips <= rem {
+                *row ^= candidates;
+                fill_difference = fill_difference.wrapping_add(if growing {
+                    flips as i32
+                } else {
+                    -(flips as i32)
+                });
+            } else {
+                for _ in 0..rem {
+                    let bit = candidates & candidates.wrapping_neg();
+                    *row ^= bit;
+                    candidates ^= bit;
+                }
+                fill_difference = 0;
+            }
+        }
+        fill_difference
+    }
 }
 
 #[cold]
@@ -103,25 +173,25 @@ pub(crate) fn correct_fill_bits(
         return;
     }
     assert!(width > 2 && height > 2 && rows.len() == height as usize);
-    let x_bound = FastBound::new(width - 2);
-    let y_bound = FastBound::new(height - 2);
-    let xp = (x_bound.bound as u32).is_power_of_two();
-    let yp = (y_bound.bound as u32).is_power_of_two();
+    let (w, h) = ((width - 2) as u32, (height - 2) as u32);
+    let xp = w.is_power_of_two();
+    let yp = h.is_power_of_two();
+    #[cfg(target_arch = "x86_64")]
+    if crate::patch_fill_x86::try_correct_fill_x86(
+        rows,
+        crate::patch_fill_x86::PatchFillParams::new(width, height),
+        fill_difference,
+        generator,
+    ) {
+        return;
+    }
     let f = match (xp, yp) {
         (true, true) => correct_impl::<true, true>,
         (true, false) => correct_impl::<true, false>,
         (false, true) => correct_impl::<false, true>,
         (false, false) => correct_impl::<false, false>,
     };
-    f(
-        rows,
-        width,
-        height,
-        fill_difference,
-        &x_bound,
-        &y_bound,
-        generator,
-    );
+    f(rows, width, height, fill_difference, w, h, generator);
 }
 
 #[allow(
@@ -137,27 +207,20 @@ fn correct_impl<const X_POW2: bool, const Y_POW2: bool>(
     width: i32,
     height: i32,
     mut fill_difference: i32,
-    x_bound: &FastBound,
-    y_bound: &FastBound,
+    w: u32,
+    h: u32,
     generator: &mut JavaRandom,
 ) {
+    let xb31 = SmallBound31::new(w);
+    let yb31 = SmallBound31::new(h);
+    let (x_shift, y_shift) = (xb31.pow2_shift, yb31.pow2_shift);
+    let (x_limit, y_limit) = (xb31.limit, yb31.limit);
+    let (x_rem, y_rem) = (xb31.rem, yb31.rem);
+
     let max_tries = (width.wrapping_mul(height) + 9) / 10;
     let growing = fill_difference < 0;
     let target_bit = u64::from(growing);
     let flip_mask = target_bit ^ 1;
-    let (w, h) = (x_bound.bound as u32, y_bound.bound as u32);
-    let (x_shift, y_shift) = (31 - w.trailing_zeros(), 31 - h.trailing_zeros());
-    let x_limit = if X_POW2 {
-        u32::MAX
-    } else {
-        (1_u32 << 31) - ((1_u32 << 31) % w)
-    };
-    let y_limit = if Y_POW2 {
-        u32::MAX
-    } else {
-        (1_u32 << 31) - ((1_u32 << 31) % h)
-    };
-    let (x_rem, y_rem) = (FastRem31::new(w), FastRem31::new(h));
     let ((m1, a1), (m2, a2), (m3, a3), (m4, a4)) = (JUMP_32[0], JUMP_32[1], JUMP_32[2], JUMP_32[3]);
     let mut state = generator.state();
 
@@ -168,8 +231,15 @@ fn correct_impl<const X_POW2: bool, const Y_POW2: bool>(
         let (bx, by) = (lcg_bits31(s1), lcg_bits31(s2));
         let mut done = false;
         if (!X_POW2 && bx >= x_limit) | (!Y_POW2 && by >= y_limit) {
-            (x, y, state) = pick_cell_slow(
-                rows, x_bound, y_bound, target_bit, 0, max_tries, state, generator,
+            (x, y, state) = pick_cell_slow_bounds(
+                rows,
+                width - 2,
+                height - 2,
+                target_bit,
+                0,
+                max_tries,
+                state,
+                generator,
             );
             done = true;
         } else {
@@ -209,8 +279,15 @@ fn correct_impl<const X_POW2: bool, const Y_POW2: bool>(
                     map_4_coords::<X_POW2>(bxs, x_limit, x_shift, x_rem),
                     map_4_coords::<Y_POW2>(bys, y_limit, y_shift, y_rem),
                 ) else {
-                    (x, y, state) = pick_cell_slow(
-                        rows, x_bound, y_bound, target_bit, tries, max_tries, state, generator,
+                    (x, y, state) = pick_cell_slow_bounds(
+                        rows,
+                        width - 2,
+                        height - 2,
+                        target_bit,
+                        tries,
+                        max_tries,
+                        state,
+                        generator,
                     );
                     break;
                 };
@@ -240,43 +317,7 @@ fn correct_impl<const X_POW2: bool, const Y_POW2: bool>(
             }
         }
 
-        let shift = x - 1;
-        let mask = 0b111_u64 << shift;
-        if fill_difference.unsigned_abs() >= 9 {
-            let (r0, r1, r2) = (rows[y - 1], rows[y], rows[y + 1]);
-            let (c0, c1, c2) = if growing {
-                (!r0 & mask, !r1 & mask, !r2 & mask)
-            } else {
-                (r0 & mask, r1 & mask, r2 & mask)
-            };
-            (rows[y - 1], rows[y], rows[y + 1]) = (r0 ^ c0, r1 ^ c1, r2 ^ c2);
-            let step = (((c0 >> shift) | ((c1 >> shift) << 3) | ((c2 >> shift) << 6)) as u32)
-                .count_ones() as i32;
-            fill_difference = fill_difference.wrapping_add(if growing { step } else { -step });
-        } else {
-            for row in &mut rows[y - 1..=y + 1] {
-                if fill_difference == 0 {
-                    break;
-                }
-                let mut candidates = if growing { !*row & mask } else { *row & mask };
-                let (flips, rem) = (candidates.count_ones(), fill_difference.unsigned_abs());
-                if flips <= rem {
-                    *row ^= candidates;
-                    fill_difference = fill_difference.wrapping_add(if growing {
-                        flips as i32
-                    } else {
-                        -(flips as i32)
-                    });
-                } else {
-                    for _ in 0..rem {
-                        let bit = candidates & candidates.wrapping_neg();
-                        *row ^= bit;
-                        candidates ^= bit;
-                    }
-                    fill_difference = 0;
-                }
-            }
-        }
+        fill_difference = apply_flip_3x3(rows, x, y, fill_difference, growing);
     }
     generator.set_state(state);
 }

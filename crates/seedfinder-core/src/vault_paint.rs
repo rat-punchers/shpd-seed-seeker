@@ -132,13 +132,24 @@ fn map_at(state: &VaultLevelState, cell: i32) -> i32 {
 }
 
 fn doors_regular(rooms: &mut [VaultRoom], room: usize) {
-    let neighbours: Vec<usize> = rooms[room]
-        .connected
-        .iter()
-        .map(|entry| entry.room)
-        .collect();
-    for neighbour in neighbours {
-        set_shared_door_type(rooms, room, neighbour, DoorType::Regular);
+    let mut stack = [0_usize; 16];
+    let count = rooms[room].connected.len();
+    if count <= 16 {
+        for (slot, entry) in stack.iter_mut().zip(rooms[room].connected.iter()) {
+            *slot = entry.room;
+        }
+        for &neighbour in &stack[..count] {
+            set_shared_door_type(rooms, room, neighbour, DoorType::Regular);
+        }
+    } else {
+        let neighbours: Vec<usize> = rooms[room]
+            .connected
+            .iter()
+            .map(|entry| entry.room)
+            .collect();
+        for neighbour in neighbours {
+            set_shared_door_type(rooms, room, neighbour, DoorType::Regular);
+        }
     }
 }
 
@@ -186,10 +197,16 @@ fn random_index(count: usize, random: &mut RandomStack) -> usize {
     usize::try_from(random.int_bound(bound)).expect("Random.Int is non-negative")
 }
 
-/// `Random.element(rect.getPoints())` for a plain `Rect`.
+/// `Random.element(rect.getPoints())` for a plain `Rect` in O(1) without allocating.
 fn random_rect_point(rect: Rect, random: &mut RandomStack) -> Point {
-    let points: Vec<Point> = rect.points().collect();
-    points[random_index(points.len(), random)]
+    let width = rect.right.wrapping_sub(rect.left).wrapping_add(1);
+    let height = rect.bottom.wrapping_sub(rect.top).wrapping_add(1);
+    debug_assert!(width > 0 && height > 0);
+    let index = random.int_bound(width.wrapping_mul(height));
+    Point::new(
+        rect.left.wrapping_add(index / height),
+        rect.top.wrapping_add(index % height),
+    )
 }
 
 /// `(int) GameMath.gate(min, value, max)` on integral inputs.
@@ -246,6 +263,7 @@ pub(crate) fn paint_room(
     }
 }
 
+#[inline(never)]
 fn paint_entrance(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -374,6 +392,7 @@ fn create_room_enemy(
     enemy
 }
 
+#[inline(never)]
 fn paint_ring(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -407,6 +426,7 @@ fn paint_ring(
     state.add_mob(enemy, cell);
 }
 
+#[inline(never)]
 fn paint_cross(state: &mut VaultLevelState, rooms: &mut [VaultRoom], room: usize) {
     let this = rooms[room].clone();
     fill_room(state, &this, terrain::WALL);
@@ -420,6 +440,7 @@ fn paint_cross(state: &mut VaultLevelState, rooms: &mut [VaultRoom], room: usize
     doors_regular(rooms, room);
 }
 
+#[inline(never)]
 fn paint_quadrants(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -477,6 +498,7 @@ fn paint_quadrants(
     drop_chest(state, VaultItem::Equipment(treasure), treasure_pos);
 }
 
+#[inline(never)]
 fn paint_rings(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -537,6 +559,7 @@ fn paint_rings(
     }
 }
 
+#[inline(never)]
 fn paint_enemy_center(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -601,6 +624,7 @@ fn paint_enemy_center(
     drop_chest(state, VaultItem::Equipment(treasure), center_cell);
 }
 
+#[inline(never)]
 fn paint_hallway(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -782,6 +806,7 @@ fn paint_hallway(
     }
 }
 
+#[inline(never)]
 fn paint_long_rings(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -830,6 +855,7 @@ fn random_wander(
     }
 }
 
+#[inline(never)]
 fn paint_circle(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -860,6 +886,7 @@ fn paint_circle(
     }
 }
 
+#[inline(never)]
 fn paint_alternating_fire(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -888,6 +915,7 @@ fn paint_alternating_fire(
     }
 }
 
+#[inline(never)]
 fn paint_lasers(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -971,6 +999,7 @@ fn paint_lasers(
     }
 }
 
+#[inline(never)]
 fn paint_tokens(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -1114,6 +1143,7 @@ fn paint_tokens(
     }
 }
 
+#[inline(never)]
 fn paint_simple_enemy_treasure(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -1231,6 +1261,7 @@ fn fill_flame_group(
     }
 }
 
+#[inline(never)]
 fn paint_flame_path(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -1511,6 +1542,7 @@ fn paint_laser_treasure_common(
     }
 }
 
+#[inline(never)]
 fn paint_laser_treasure(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -1520,6 +1552,7 @@ fn paint_laser_treasure(
     paint_laser_treasure_common(state, rooms, room, random, false);
 }
 
+#[inline(never)]
 fn paint_hard_laser_treasure(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -1529,6 +1562,7 @@ fn paint_hard_laser_treasure(
     paint_laser_treasure_common(state, rooms, room, random, true);
 }
 
+#[inline(never)]
 fn paint_circle_scan_treasure(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -1672,6 +1706,7 @@ fn paint_circle_scan_treasure(
     state.drop(VaultItem::DwarfToken, pos);
 }
 
+#[inline(never)]
 fn paint_single_enemy_treasure(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -1718,6 +1753,7 @@ fn paint_single_enemy_treasure(
     set_entrance_regular(rooms, room);
 }
 
+#[inline(never)]
 fn paint_bookcase_treasure(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -1785,6 +1821,7 @@ fn paint_bookcase_treasure(
     draw_inside(state, &this, entrance, 2, terrain::EMPTY_SP);
 }
 
+#[inline(never)]
 fn paint_flames_treasure(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -1855,6 +1892,7 @@ fn paint_flames_treasure(
     set_entrance_regular(rooms, room);
 }
 
+#[inline(never)]
 fn paint_many_scans(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -1903,6 +1941,7 @@ fn paint_many_scans(
     ));
 }
 
+#[inline(never)]
 fn paint_multiple_enemy_treasure(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],
@@ -1961,6 +2000,7 @@ fn paint_multiple_enemy_treasure(
     drop_heap(state, consumable, treasure_pos + offset);
 }
 
+#[inline(never)]
 fn paint_final(
     state: &mut VaultLevelState,
     rooms: &mut [VaultRoom],

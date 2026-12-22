@@ -365,43 +365,54 @@ pub(crate) fn generate_patch_bits_into(
     }
 
     if clustering > 0 {
-        if height_usize <= 16 {
-            let mut scratch = [0_u64; 16];
-            let next_rows = &mut scratch[..height_usize];
-            for step in 0..clustering {
-                if step & 1 == 0 {
-                    clustering_pass_bits(rows, next_rows, width_usize, height_usize);
-                } else {
-                    clustering_pass_bits(next_rows, rows, width_usize, height_usize);
+        #[cfg(target_arch = "x86_64")]
+        let handled = crate::patch_simd::try_clustering_16x16_x86(
+            rows,
+            width_usize,
+            height_usize,
+            clustering,
+        );
+        #[cfg(not(target_arch = "x86_64"))]
+        let handled = false;
+        if !handled {
+            if height_usize <= 16 {
+                let mut scratch = [0_u64; 16];
+                let next_rows = &mut scratch[..height_usize];
+                for step in 0..clustering {
+                    if step & 1 == 0 {
+                        clustering_pass_bits(rows, next_rows, width_usize, height_usize);
+                    } else {
+                        clustering_pass_bits(next_rows, rows, width_usize, height_usize);
+                    }
                 }
-            }
-            if clustering & 1 == 1 {
-                rows.copy_from_slice(next_rows);
-            }
-        } else if height_usize <= 64 {
-            let mut scratch = [0_u64; 64];
-            let next_rows = &mut scratch[..height_usize];
-            for step in 0..clustering {
-                if step & 1 == 0 {
-                    clustering_pass_bits(rows, next_rows, width_usize, height_usize);
-                } else {
-                    clustering_pass_bits(next_rows, rows, width_usize, height_usize);
+                if clustering & 1 == 1 {
+                    rows.copy_from_slice(next_rows);
                 }
-            }
-            if clustering & 1 == 1 {
-                rows.copy_from_slice(next_rows);
-            }
-        } else {
-            let mut scratch = vec![0_u64; height_usize];
-            for step in 0..clustering {
-                if step & 1 == 0 {
-                    clustering_pass_bits(rows, &mut scratch, width_usize, height_usize);
-                } else {
-                    clustering_pass_bits(&scratch, rows, width_usize, height_usize);
+            } else if height_usize <= 64 {
+                let mut scratch = [0_u64; 64];
+                let next_rows = &mut scratch[..height_usize];
+                for step in 0..clustering {
+                    if step & 1 == 0 {
+                        clustering_pass_bits(rows, next_rows, width_usize, height_usize);
+                    } else {
+                        clustering_pass_bits(next_rows, rows, width_usize, height_usize);
+                    }
                 }
-            }
-            if clustering & 1 == 1 {
-                rows.copy_from_slice(&scratch);
+                if clustering & 1 == 1 {
+                    rows.copy_from_slice(next_rows);
+                }
+            } else {
+                let mut scratch = vec![0_u64; height_usize];
+                for step in 0..clustering {
+                    if step & 1 == 0 {
+                        clustering_pass_bits(rows, &mut scratch, width_usize, height_usize);
+                    } else {
+                        clustering_pass_bits(&scratch, rows, width_usize, height_usize);
+                    }
+                }
+                if clustering & 1 == 1 {
+                    rows.copy_from_slice(&scratch);
+                }
             }
         }
     }
@@ -774,7 +785,12 @@ fn clustering_pass_bits(rows: &[u64], next_rows: &mut [u64], width: usize, heigh
     next_rows[0] = smooth_border_row(rows[0], rows[1], 2, interior_mask, width);
     let r_shift = width - 2;
     let last_bit = width - 1;
-    for y in 1..height - 1 {
+    #[cfg(target_arch = "x86_64")]
+    let start_y =
+        1 + crate::patch_simd::clustering_interior_rows_x86(rows, next_rows, width, height);
+    #[cfg(not(target_arch = "x86_64"))]
+    let start_y = 1_usize;
+    for y in start_y..height - 1 {
         let above = rows[y - 1];
         let mid = rows[y];
         let below = rows[y + 1];
@@ -952,6 +968,7 @@ impl RegularPainter {
     ///
     /// Returns a structural [`PaintError`] when a special room is disconnected
     /// or a builder edge has no mutually valid door position.
+    #[inline]
     pub fn paint_with_decorator<D, F>(
         &mut self,
         level: &mut Level,
@@ -964,6 +981,19 @@ impl RegularPainter {
         D: RoomPaintDispatch,
         F: FnMut(&mut Level, &[Room], &[RoomId], &mut RandomStack),
     {
+        self.paint_with_decorator_dyn(level, rooms, dispatch, rng, &mut decorate)
+    }
+
+    #[inline(never)]
+    #[allow(clippy::type_complexity)]
+    fn paint_with_decorator_dyn(
+        &mut self,
+        level: &mut Level,
+        rooms: &mut [Room],
+        dispatch: &mut dyn RoomPaintDispatch,
+        rng: &mut RandomStack,
+        decorate: &mut dyn FnMut(&mut Level, &[Room], &[RoomId], &mut RandomStack),
+    ) -> Result<(), PaintError> {
         normalize_rooms(level, rooms);
 
         let mut order: Vec<RoomId> = (0..rooms.len()).collect();
@@ -986,18 +1016,18 @@ impl RegularPainter {
             synchronize_room_doors(rooms, room);
         }
 
-        paint_doors(level, rooms, &order, dispatch, rng);
+        paint_doors_dyn(level, rooms, &order, dispatch, rng);
 
         let child_seed = rng.long();
         rng.push(child_seed);
         if self.water_fill > 0.0 {
-            self.paint_water(level, rooms, &order, dispatch, rng);
+            self.paint_water_dyn(level, rooms, &order, dispatch, rng);
         }
         if self.grass_fill > 0.0 {
-            self.paint_grass(level, rooms, &order, dispatch, rng);
+            self.paint_grass_dyn(level, rooms, &order, dispatch, rng);
         }
         if self.trap_count > 0 {
-            self.paint_traps(level, rooms, &order, dispatch, rng);
+            self.paint_traps_dyn(level, rooms, &order, dispatch, rng);
         }
         decorate(level, rooms, &order, rng);
         rng.pop();
@@ -1019,13 +1049,26 @@ impl RegularPainter {
         self.paint_with_decorator(level, rooms, dispatch, rng, |_, _, _, _| {})
     }
 
-    #[allow(clippy::too_many_lines)]
+    #[inline]
     pub(crate) fn paint_water<D: RoomPaintDispatch>(
         &self,
         level: &mut Level,
         rooms: &[Room],
         order: &[RoomId],
         dispatch: &D,
+        rng: &mut RandomStack,
+    ) {
+        self.paint_water_dyn(level, rooms, order, dispatch, rng);
+    }
+
+    #[inline(never)]
+    #[allow(clippy::too_many_lines)]
+    fn paint_water_dyn(
+        &self,
+        level: &mut Level,
+        rooms: &[Room],
+        order: &[RoomId],
+        dispatch: &dyn RoomPaintDispatch,
         rng: &mut RandomStack,
     ) {
         let width = level.width();
@@ -1145,13 +1188,26 @@ impl RegularPainter {
         }
     }
 
-    #[allow(clippy::too_many_lines)]
+    #[inline]
     pub(crate) fn paint_grass<D: RoomPaintDispatch>(
         &self,
         level: &mut Level,
         rooms: &[Room],
         order: &[RoomId],
         dispatch: &D,
+        rng: &mut RandomStack,
+    ) {
+        self.paint_grass_dyn(level, rooms, order, dispatch, rng);
+    }
+
+    #[inline(never)]
+    #[allow(clippy::too_many_lines)]
+    fn paint_grass_dyn(
+        &self,
+        level: &mut Level,
+        rooms: &[Room],
+        order: &[RoomId],
+        dispatch: &dyn RoomPaintDispatch,
         rng: &mut RandomStack,
     ) {
         let width = level.width();
@@ -1244,6 +1300,15 @@ impl RegularPainter {
                         }
                     }
                 }
+                // Exact 24-bit integer thresholds matching
+                // `(u as f32 / 16_777_216.0_f32) < (count as f32 / 12.0_f32)`
+                // for all `u in 0..16_777_216` and `count in 0..=9`.
+                #[allow(clippy::items_after_statements)]
+                const HIGH_GRASS_THRESH: [u32; 10] = [
+                    0, 1_398_102, 2_796_203, 4_194_304, 5_592_406, 6_990_507, 8_388_608, 9_786_709,
+                    11_184_811, 12_582_912,
+                ];
+                let generator = rng.current_generator();
                 for &(x, y, cell) in grass_cells.iter() {
                     if level.is_occupied_for_grass(cell) {
                         level.map.cells[cell] = terrain::GRASS;
@@ -1256,14 +1321,11 @@ impl RegularPainter {
                         "grass point lies on an unpadded border"
                     );
                     let mask3 = 0b111_u64 << (x - 1);
-                    #[allow(clippy::cast_possible_wrap)]
                     let count = ((rows[y - 1] & mask3).count_ones()
                         + (rows[y] & mask3).count_ones()
                         + (rows[y + 1] & mask3).count_ones())
-                        as i32;
-                    #[allow(clippy::cast_precision_loss)]
-                    let high_grass_chance = count as f32 / 12.0_f32;
-                    level.map.cells[cell] = if rng.float() < high_grass_chance {
+                        as usize;
+                    level.map.cells[cell] = if generator.next_bits(24) < HIGH_GRASS_THRESH[count] {
                         terrain::HIGH_GRASS
                     } else {
                         terrain::GRASS
@@ -1330,8 +1392,8 @@ impl RegularPainter {
         }
     }
 
-    #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
-    #[allow(clippy::too_many_lines)]
+    #[cfg(test)]
+    #[inline]
     fn paint_traps<D: RoomPaintDispatch>(
         &mut self,
         level: &mut Level,
@@ -1340,13 +1402,30 @@ impl RegularPainter {
         dispatch: &D,
         rng: &mut RandomStack,
     ) {
+        self.paint_traps_dyn(level, rooms, order, dispatch, rng);
+    }
+
+    #[inline(never)]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+    #[allow(clippy::too_many_lines)]
+    fn paint_traps_dyn(
+        &mut self,
+        level: &mut Level,
+        rooms: &[Room],
+        order: &[RoomId],
+        dispatch: &dyn RoomPaintDispatch,
+        rng: &mut RandomStack,
+    ) {
         let map_len = level.map.cells.len();
         let width = level.width();
         let width_usize = usize::try_from(width).expect("level width is non-negative");
         let mut scratch = TrapScratchGuard::acquire();
         let (valid_cells, valid_open_space) = scratch.pools();
         valid_cells.begin(map_len);
-        valid_open_space.begin(map_len);
+        let needs_open = self.trap_classes.iter().any(|t| t.avoids_closed_spaces);
+        if needs_open {
+            valid_open_space.begin(map_len);
+        }
 
         let can_skip = dispatch.can_skip_ineligible_terrain();
         if can_skip {
@@ -1435,18 +1514,20 @@ impl RegularPainter {
             if total <= 0 {
                 return;
             }
-            let cells = &level.map.cells;
-            for &cell_u32 in valid_cells.items() {
-                let cell = cell_u32 as usize;
-                if ((terrain::flags(cells[cell - width_usize])
-                    | terrain::flags(cells[cell + width_usize]))
-                    & terrain::PASSABLE
-                    != 0)
-                    && ((terrain::flags(cells[cell + 1]) | terrain::flags(cells[cell - 1]))
+            if needs_open {
+                let cells = &level.map.cells;
+                for &cell_u32 in valid_cells.items() {
+                    let cell = cell_u32 as usize;
+                    if ((terrain::flags(cells[cell - width_usize])
+                        | terrain::flags(cells[cell + width_usize]))
                         & terrain::PASSABLE
                         != 0)
-                {
-                    valid_open_space.push(cell_u32);
+                        && ((terrain::flags(cells[cell + 1]) | terrain::flags(cells[cell - 1]))
+                            & terrain::PASSABLE
+                            != 0)
+                    {
+                        valid_open_space.push(cell_u32);
+                    }
                 }
             }
         } else {
@@ -1456,18 +1537,22 @@ impl RegularPainter {
             if total <= 0 {
                 return;
             }
-            for &cell_u32 in valid_cells.items() {
-                let cell = cell_u32 as usize;
-                if (level.passable[cell - width_usize] || level.passable[cell + width_usize])
-                    && (level.passable[cell + 1] || level.passable[cell - 1])
-                {
-                    valid_open_space.push(cell_u32);
+            if needs_open {
+                for &cell_u32 in valid_cells.items() {
+                    let cell = cell_u32 as usize;
+                    if (level.passable[cell - width_usize] || level.passable[cell + width_usize])
+                        && (level.passable[cell + 1] || level.passable[cell - 1])
+                    {
+                        valid_open_space.push(cell_u32);
+                    }
                 }
             }
         }
         let circle = [-width, 1, width, -1];
         valid_cells.finalize();
-        valid_open_space.finalize();
+        if needs_open {
+            valid_open_space.finalize();
+        }
 
         let mut reveal_increment = 0.0_f32;
         let mut index = 0_i32;
@@ -1486,15 +1571,19 @@ impl RegularPainter {
                 let pick = random_index(valid_cells.len(), rng);
                 let cell = valid_cells.select(pick) as usize;
                 valid_cells.remove_first(cell);
-                valid_open_space.remove_first(cell);
+                if needs_open {
+                    valid_open_space.remove_first(cell);
+                }
                 cell
             };
-            // Every placed trap removes its cardinal neighbours from the
-            // preferred pool, preserving Java's ordered-list selection.
-            for offset in circle {
-                let neighbour = usize::try_from(i32::try_from(cell).unwrap() + offset)
-                    .expect("trap cells are interior");
-                valid_open_space.remove_first(neighbour);
+            if needs_open {
+                // Every placed trap removes its cardinal neighbours from the
+                // preferred pool, preserving Java's ordered-list selection.
+                for offset in circle {
+                    let neighbour = usize::try_from(i32::try_from(cell).unwrap() + offset)
+                        .expect("trap cells are interior");
+                    valid_open_space.remove_first(neighbour);
+                }
             }
 
             reveal_increment += self.revealed_trap_chance.max(rng.trinket.reveal_chance());
@@ -1697,6 +1786,7 @@ pub(crate) fn build_room_distance_map(rooms: &mut [Room], focus: RoomId) {
 
 /// `RegularPainter.mergeRooms`, including the otherwise surprising random
 /// draws made by `Rect.center()` when `start` is absent.
+#[inline]
 #[allow(clippy::too_many_arguments)] // Mirrors the complete Java call context.
 pub fn merge_rooms<D: RoomPaintDispatch>(
     level: &mut Level,
@@ -1706,6 +1796,30 @@ pub fn merge_rooms<D: RoomPaintDispatch>(
     start: Option<Point>,
     merge_terrain: i32,
     dispatch: &mut D,
+    rng: &mut RandomStack,
+) -> bool {
+    merge_rooms_dyn(
+        level,
+        rooms,
+        room,
+        neighbour,
+        start,
+        merge_terrain,
+        dispatch,
+        rng,
+    )
+}
+
+#[inline(never)]
+#[allow(clippy::too_many_arguments)] // Mirrors the complete Java call context.
+fn merge_rooms_dyn(
+    level: &mut Level,
+    rooms: &[Room],
+    room: RoomId,
+    neighbour: RoomId,
+    start: Option<Point>,
+    merge_terrain: i32,
+    dispatch: &mut dyn RoomPaintDispatch,
     rng: &mut RandomStack,
 ) -> bool {
     let intersection = rooms[room].bounds.intersect(rooms[neighbour].bounds);
@@ -1778,12 +1892,13 @@ pub fn merge_rooms<D: RoomPaintDispatch>(
     }
 }
 
+#[inline(never)]
 #[allow(clippy::manual_midpoint)] // Preserve Java's written f32 operation order.
-fn paint_doors<D: RoomPaintDispatch>(
+fn paint_doors_dyn(
     level: &mut Level,
     rooms: &mut [Room],
     order: &[RoomId],
-    dispatch: &mut D,
+    dispatch: &mut dyn RoomPaintDispatch,
     rng: &mut RandomStack,
 ) {
     let mut hidden_door_chance = 0.0_f32;
@@ -1813,7 +1928,7 @@ fn paint_doors<D: RoomPaintDispatch>(
             }
             if room_merges[room].is_none() && room_merges[neighbour].is_none() {
                 let start = shared_door(rooms, room, neighbour).point;
-                if merge_rooms(
+                if merge_rooms_dyn(
                     level,
                     rooms,
                     room,

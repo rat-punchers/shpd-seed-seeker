@@ -20,20 +20,20 @@ use crate::city_rooms::decorate_city;
 use crate::geometry::{Point, terrain};
 use crate::java_math::{div_i32, rem_i32};
 use crate::level::Level;
-use crate::level_flags::LevelFlags;
 use crate::level_prelude::Feeling;
 use crate::model::{Accessibility, ItemSource, WorldItem};
 use crate::painter::{generate_patch, generate_patch_bits_into};
 use crate::rng::{RandomStack, seed_for_depth};
 use crate::room::Room;
 use crate::vault_loot::{
-    VaultConsumables, VaultEquipmentLoot, VaultItem, VaultSpawnQueue, random_food_using_defaults,
+    VaultConsumables, VaultEquipment, VaultEquipmentLoot, VaultItem, VaultSpawnQueue,
+    random_food_using_defaults, tier_refill_could_match,
 };
 use crate::vault_mobs::{VaultMob, VaultMobDeck, VaultMobKind};
 use crate::vault_paint::paint_room;
 use crate::vault_rooms::{
     Door, DoorType, VaultRoom, VaultRoomChances, VaultRoomKind, force_shared_door_type,
-    generate_treasure_room_list, set_shared_door,
+    generate_treasure_room_array, set_shared_door,
 };
 
 /// `Heap.Type` values the vault produces.
@@ -403,8 +403,7 @@ pub fn generate_vault_with_generator(
     state.flame_cycles = random.record_room_order.then(Vec::new);
     state.sentries = random.record_room_order.then(Vec::new);
     let (rooms, attempts) = build(&mut state, random)?;
-    let flags = LevelFlags::build_for_generation(&state.level.map);
-    create_items(&mut state, &rooms, &flags, random)?;
+    create_items(&mut state, &rooms, random)?;
     let entrance_cell = state
         .entrance_cell
         .expect("the entrance room registers its transition");
@@ -420,6 +419,128 @@ pub fn generate_vault_with_generator(
         sentries: state.sentries,
         entrance_cell,
         builder_attempts: attempts,
+    })
+}
+
+/// Fast-path 24-item superset of a vault's equipment loot, computed strictly
+/// from `setup_equipment` + `init_rooms` without running `grid_builder` or
+/// `vault_paint`.
+///
+/// Bit `t` of `refillable_tier_mask` is set only when the room multiset can
+/// perform more than 6 draws from tier `t` (even under adversarial mob-deck
+/// refills). When `refillable_tier_mask == 0`, `items` is a mathematically
+/// guaranteed superset of every `VaultTreasure` equipment item on the floor.
+pub(crate) struct VaultEquipmentSuperset {
+    pub(crate) items: [VaultEquipment; 24],
+    pub(crate) refillable_tier_mask: u8,
+}
+
+impl VaultEquipmentSuperset {
+    pub(crate) fn maybe_matches(&self, req: &crate::query::Requirement, vault_depth: u8) -> bool {
+        if self.items.iter().any(|eq| {
+            let world_item = WorldItem {
+                item: eq.item,
+                upgrade: eq.upgrade,
+                effect: eq.effect,
+                cursed: false,
+                depth: vault_depth,
+                source: ItemSource::VaultTreasure,
+                accessibility: Accessibility::Choice {
+                    group: 0,
+                    option: 0,
+                },
+                secret: false,
+            };
+            req.matches(&world_item)
+        }) {
+            return true;
+        }
+        for tier in 0..4_u8 {
+            if (self.refillable_tier_mask & (1 << tier)) != 0
+                && tier_refill_could_match(tier, req, &self.items)
+            {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// Computes the vault's initial 24 equipment rolls and exact per-tier refill
+/// bound before `grid_builder` or `vault_paint` ever runs.
+pub(crate) fn vault_equipment_superset_preflight(
+    dungeon_seed: i64,
+    depth: u8,
+    trinket: &crate::trinkets::TrinketEffects,
+) -> Result<VaultEquipmentSuperset, VaultError> {
+    if !(17..=19).contains(&depth) {
+        return Err(VaultError::InvalidDepth(depth));
+    }
+    let mut random = RandomStack::with_base_seed(0);
+    random.trinket = trinket.clone();
+    random.skip_cosmetics = true;
+    random.push(seed_for_depth(dungeon_seed, u32::from(depth), 1));
+
+    let mut equipment = VaultEquipmentLoot::default();
+    equipment.setup_equipment(&mut random);
+    let mut items = Vec::with_capacity(24);
+    for tier in 0..4 {
+        let slots = equipment
+            .tier(tier)
+            .expect("setup_equipment fills all tiers");
+        for slot in slots {
+            items.push(slot.expect("fresh tier has 6 live slots"));
+        }
+    }
+    let items: [VaultEquipment; 24] = items.try_into().expect("4 tiers * 6 items == 24");
+
+    let mut consumables = VaultConsumables::default();
+    for _ in 0..5 {
+        let _ = consumables.create_consumable(0, &mut random);
+    }
+    for _ in 0..3 {
+        let _ = random_food_using_defaults(&mut random);
+    }
+    let rooms = init_rooms(&mut random);
+    random.pop();
+
+    // Conservative upper bound on draws per tier across every room kind.
+    // Tier 0 starts at 4 for the initial `itemsToSpawn` queue.
+    let mut max_draws = [4_u8, 0, 0, 0];
+    for room in &rooms {
+        match room.kind {
+            VaultRoomKind::AlternatingFire => max_draws[0] += 1,
+            VaultRoomKind::FlamePath
+            | VaultRoomKind::LaserTreasure
+            | VaultRoomKind::CircleScanTreasure => max_draws[1] += 1,
+            VaultRoomKind::SingleEnemyTreasure
+            | VaultRoomKind::BookcaseTreasure
+            | VaultRoomKind::FlamesTreasure => max_draws[2] += 1,
+            VaultRoomKind::Tokens
+            | VaultRoomKind::ManyScans
+            | VaultRoomKind::MultipleEnemyTreasure
+            | VaultRoomKind::HardLaserTreasure => max_draws[3] += 1,
+            VaultRoomKind::SimpleEnemyTreasure => {
+                max_draws[2] += 1;
+                max_draws[3] += 1;
+            }
+            VaultRoomKind::Quadrants | VaultRoomKind::EnemyCenter => {
+                max_draws[1] += 1;
+                max_draws[2] += 1;
+                max_draws[3] += 1;
+            }
+            _ => {}
+        }
+    }
+    let mut refillable_tier_mask = 0_u8;
+    for (tier, &draws) in max_draws.iter().enumerate() {
+        if draws > 6 {
+            refillable_tier_mask |= 1 << tier;
+        }
+    }
+    Ok(VaultEquipmentSuperset {
+        items,
+        refillable_tier_mask,
     })
 }
 
@@ -510,28 +631,19 @@ fn build_through_paint_rooms(
     }
 
     // RegularLevel.build(): builder(), initRooms(), shuffle, retry loop.
-    let mut init_rooms = init_rooms(random);
-    random.shuffle_list(&mut init_rooms);
+    let mut rooms = init_rooms(random);
+    random.shuffle_list(&mut rooms);
     let mut attempts = 0_u32;
-    // Nearly half of all vaults need a second builder pass and a few need ten,
-    // so the candidate list is kept across attempts: `clone_from` reuses both
-    // its own buffer and each room's neighbour and connection vectors.
-    let mut candidate: Vec<VaultRoom> = Vec::new();
-    let mut rooms = loop {
+    loop {
         attempts = attempts.wrapping_add(1);
-        for room in &mut init_rooms {
+        for room in &mut rooms {
             room.neighbours.clear();
             room.connected.clear();
         }
-        candidate.clone_from(&init_rooms);
-        if crate::grid_builder::build_grid(&mut candidate, random) {
-            break candidate;
+        if crate::grid_builder::build_grid(&mut rooms, random) {
+            break;
         }
-        // Java keeps the same room objects: failed placement leaves their
-        // sizes behind, which setEmpty() resets on the next attempt, and
-        // the long rooms' `wide` fields persist through the clone.
-        std::mem::swap(&mut init_rooms, &mut candidate);
-    };
+    }
     normalize_rooms(state, &mut rooms);
 
     let mut order: Vec<usize> = (0..rooms.len()).collect();
@@ -547,7 +659,8 @@ fn build_through_paint_rooms(
 
 /// `VaultLevel.initRooms()`.
 fn init_rooms(random: &mut RandomStack) -> Vec<VaultRoom> {
-    let mut rooms = vec![VaultRoom::standard(VaultRoomKind::Entrance, random)];
+    let mut rooms = Vec::with_capacity(21);
+    rooms.push(VaultRoom::standard(VaultRoomKind::Entrance, random));
     let mut chances = VaultRoomChances::setup();
     let mut size = 0_i32;
     while size < 9 {
@@ -560,7 +673,7 @@ fn init_rooms(random: &mut RandomStack) -> Vec<VaultRoom> {
         VaultRoomKind::SimpleEnemyTreasure,
         random,
     ));
-    let treasures = generate_treasure_room_list(random);
+    let treasures = generate_treasure_room_array(random);
     for kind in treasures.into_iter().take(7) {
         rooms.push(VaultRoom::standard(kind, random));
     }
@@ -596,12 +709,19 @@ fn place_doors(
     room: usize,
     random: &mut RandomStack,
 ) -> Result<(), VaultError> {
-    let neighbours: Vec<usize> = rooms[room]
-        .connected
-        .iter()
-        .map(|entry| entry.room)
-        .collect();
-    for neighbour in neighbours {
+    let mut stack_nb = [0_usize; 16];
+    let nb_count = rooms[room].connected.len();
+    let mut heap_nb = Vec::new();
+    let neighbours: &[usize] = if nb_count <= 16 {
+        for (slot, entry) in stack_nb.iter_mut().zip(rooms[room].connected.iter()) {
+            *slot = entry.room;
+        }
+        &stack_nb[..nb_count]
+    } else {
+        heap_nb.extend(rooms[room].connected.iter().map(|entry| entry.room));
+        &heap_nb
+    };
+    for &neighbour in neighbours {
         if rooms[room]
             .connection_to(neighbour)
             .and_then(|entry| entry.door)
@@ -610,12 +730,27 @@ fn place_doors(
             continue;
         }
         let intersection = rooms[room].bounds.intersect(rooms[neighbour].bounds);
-        let candidates: Vec<Point> = intersection
-            .points()
-            .filter(|&point| {
-                rooms[room].can_connect_point(point) && rooms[neighbour].can_connect_point(point)
-            })
-            .collect();
+        let mut stack_cand = [Point::new(0, 0); 32];
+        let mut cand_len = 0_usize;
+        let mut heap_cand = Vec::new();
+        for point in intersection.points() {
+            if rooms[room].can_connect_point(point) && rooms[neighbour].can_connect_point(point) {
+                if cand_len < 32 {
+                    stack_cand[cand_len] = point;
+                    cand_len += 1;
+                } else {
+                    if heap_cand.is_empty() {
+                        heap_cand.extend_from_slice(&stack_cand);
+                    }
+                    heap_cand.push(point);
+                }
+            }
+        }
+        let candidates: &[Point] = if heap_cand.is_empty() {
+            &stack_cand[..cand_len]
+        } else {
+            &heap_cand
+        };
         if candidates.is_empty() {
             return Err(VaultError::NoDoorCandidate { room, neighbour });
         }
@@ -635,13 +770,21 @@ fn paint_doors(
     order: &[usize],
     random: &mut RandomStack,
 ) {
+    let mut stack_nb = [0_usize; 16];
+    let mut heap_nb = Vec::new();
     for &room in order {
-        let neighbours: Vec<usize> = rooms[room]
-            .connected
-            .iter()
-            .map(|entry| entry.room)
-            .collect();
-        for neighbour in neighbours {
+        let nb_count = rooms[room].connected.len();
+        let neighbours: &[usize] = if nb_count <= 16 {
+            for (slot, entry) in stack_nb.iter_mut().zip(rooms[room].connected.iter()) {
+                *slot = entry.room;
+            }
+            &stack_nb[..nb_count]
+        } else {
+            heap_nb.clear();
+            heap_nb.extend(rooms[room].connected.iter().map(|entry| entry.room));
+            &heap_nb
+        };
+        for &neighbour in neighbours {
             let door = rooms[room]
                 .connection_to(neighbour)
                 .and_then(|entry| entry.door)
@@ -898,9 +1041,10 @@ fn can_place_item(state: &VaultLevelState, room: &VaultRoom, point: Point) -> bo
 fn random_drop_cell(
     state: &mut VaultLevelState,
     rooms: &[VaultRoom],
-    flags: &LevelFlags,
     random: &mut RandomStack,
 ) -> Option<usize> {
+    let map_w = state.level.map.width;
+    let map_h = state.level.map.height;
     for _ in 0..100 {
         random.shuffle_list(&mut state.level.room_order);
         let room = state
@@ -914,8 +1058,15 @@ fn random_drop_cell(
         }
         let point = rooms[room].random_point(1, random);
         let cell = state.point_to_cell(point);
-        if flags.passable[cell]
-            && !flags.solid[cell]
+        // Matches `LevelFlags::build_for_generation`: border cells are forced
+        // solid & non-passable; interior cells read `terrain::flags(tile)`.
+        let passable_and_not_solid = point.x > 0
+            && point.x + 1 < map_w
+            && point.y > 0
+            && point.y + 1 < map_h
+            && (terrain::flags(state.level.map.cells[cell]) & (terrain::PASSABLE | terrain::SOLID))
+                == terrain::PASSABLE;
+        if passable_and_not_solid
             && cell != 0
             && state.heap_at(cell).is_none()
             && can_place_item(state, &rooms[room], point)
@@ -931,12 +1082,11 @@ fn random_drop_cell(
 fn create_items(
     state: &mut VaultLevelState,
     rooms: &[VaultRoom],
-    flags: &LevelFlags,
     random: &mut RandomStack,
 ) -> Result<(), VaultError> {
     let items = std::mem::take(&mut state.queue.items);
     for item in items {
-        let cell = random_drop_cell(state, rooms, flags, random).ok_or(VaultError::NoDropCell)?;
+        let cell = random_drop_cell(state, rooms, random).ok_or(VaultError::NoDropCell)?;
         let heap = state.drop(item, cell);
         state.set_heap_kind(heap, VaultHeapKind::Heap);
         clear_grass(state, cell);
@@ -945,7 +1095,7 @@ fn create_items(
         let child_seed = random.long();
         random.push(child_seed);
         for _ in 0..2 {
-            let cell = random_drop_cell(state, rooms, flags, random);
+            let cell = random_drop_cell(state, rooms, random);
             let Some(cell) = cell else {
                 random.pop();
                 return Err(VaultError::NoDropCell);
@@ -962,7 +1112,7 @@ fn create_items(
         .expect("vault has an entrance room");
     let mut healing_cell = None;
     for _ in 0..1_000 {
-        let cell = random_drop_cell(state, rooms, flags, random).ok_or(VaultError::NoDropCell)?;
+        let cell = random_drop_cell(state, rooms, random).ok_or(VaultError::NoDropCell)?;
         healing_cell = Some(cell);
         let room = rooms
             .iter()

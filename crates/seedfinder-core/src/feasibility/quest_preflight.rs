@@ -9,7 +9,9 @@ use crate::model::{Accessibility, ItemSource, WorldItem};
 use crate::quests::{ImpRewardOption, QuestSummary};
 use crate::run::{GeneratorState, RunState};
 use crate::trinkets::TrinketEffects;
-use crate::vault_floor::vault_equipment_preflight;
+use crate::vault_floor::{
+    VaultEquipmentSuperset, vault_equipment_preflight, vault_equipment_superset_preflight,
+};
 use crate::vault_loot::VaultEquipment;
 
 use super::deck_reachability::{
@@ -20,6 +22,12 @@ use super::quest_preview::blacksmith_matches;
 use super::seed_preview::SeedPreview;
 use super::{QueryPlan, Quest, RequirementPlan};
 
+enum VaultEquipmentCache {
+    Unchecked,
+    Superset(Option<Box<VaultEquipmentSuperset>>),
+    Exact(Option<Vec<VaultEquipment>>),
+}
+
 /// Per-seed preflight state built once at `RunInit` and reused across floors.
 pub(crate) struct SeedPreflight<'a> {
     plan: &'a QueryPlan,
@@ -27,7 +35,7 @@ pub(crate) struct SeedPreflight<'a> {
     challenges: Challenges,
     selected_trinket: Option<Option<ItemId>>,
     preview: SeedPreview,
-    vault_equipment: Option<Option<Vec<VaultEquipment>>>,
+    vault_equipment: VaultEquipmentCache,
 }
 
 impl<'a> SeedPreflight<'a> {
@@ -70,7 +78,7 @@ impl<'a> SeedPreflight<'a> {
             challenges: run.challenges,
             selected_trinket,
             preview,
-            vault_equipment: None,
+            vault_equipment: VaultEquipmentCache::Unchecked,
         };
         if !preflight.check_all_slots(0, &run.generator, &[], QuestSummary::default(), None) {
             return Err(());
@@ -240,12 +248,32 @@ impl<'a> SeedPreflight<'a> {
         let Some(selected) = self.selected_trinket else {
             return true;
         };
-        let equipment = self.vault_equipment.get_or_insert_with(|| {
+        if matches!(self.vault_equipment, VaultEquipmentCache::Unchecked) {
             let trinket = TrinketEffects::new(selected, self.dungeon_seed);
-            vault_equipment_preflight(self.dungeon_seed, vault_depth, self.challenges, &trinket)
-                .ok()
-        });
-        let Some(equipment) = equipment.as_ref() else {
+            let superset =
+                vault_equipment_superset_preflight(self.dungeon_seed, vault_depth, &trinket)
+                    .ok()
+                    .map(Box::new);
+            self.vault_equipment = VaultEquipmentCache::Superset(superset);
+        }
+        if let VaultEquipmentCache::Superset(ref superset) = self.vault_equipment {
+            let Some(superset) = superset.as_ref() else {
+                return true;
+            };
+            if !superset.maybe_matches(&plan.requirement, vault_depth) {
+                return false;
+            }
+            let trinket = TrinketEffects::new(selected, self.dungeon_seed);
+            let exact = vault_equipment_preflight(
+                self.dungeon_seed,
+                vault_depth,
+                self.challenges,
+                &trinket,
+            )
+            .ok();
+            self.vault_equipment = VaultEquipmentCache::Exact(exact);
+        }
+        let VaultEquipmentCache::Exact(Some(ref equipment)) = self.vault_equipment else {
             return true;
         };
         equipment.iter().any(|eq| {
