@@ -13,24 +13,25 @@ fn vault_wand_id(idx: u32) -> u32 {
 fn seen128_has(seen: vec4<u32>, id: u32) -> bool {
     let w = id >> 5u;
     let bit = 1u << (id & 31u);
-    if (w == 0u) { return (seen.x & bit) != 0u; }
-    if (w == 1u) { return (seen.y & bit) != 0u; }
-    if (w == 2u) { return (seen.z & bit) != 0u; }
-    return (seen.w & bit) != 0u;
+    let word = select(
+        select(seen.x, seen.y, w == 1u),
+        select(seen.z, seen.w, w == 3u),
+        w >= 2u,
+    );
+    return (word & bit) != 0u;
 }
 
-fn seen128_set(seen: ptr<function, vec4<u32>>, id: u32) {
+// Pure by-value update avoids `ptr<function, vec4<u32>>` component pointer
+// writes (`OpAccessChain` on vector pointers), which miscompile on Adreno 6xx.
+fn seen128_with(seen: vec4<u32>, id: u32) -> vec4<u32> {
     let w = id >> 5u;
     let bit = 1u << (id & 31u);
-    if (w == 0u) {
-        (*seen).x = (*seen).x | bit;
-    } else if (w == 1u) {
-        (*seen).y = (*seen).y | bit;
-    } else if (w == 2u) {
-        (*seen).z = (*seen).z | bit;
-    } else {
-        (*seen).w = (*seen).w | bit;
-    }
+    return vec4<u32>(
+        seen.x | select(0u, bit, w == 0u),
+        seen.y | select(0u, bit, w == 1u),
+        seen.z | select(0u, bit, w == 2u),
+        seen.w | select(0u, bit, w == 3u),
+    );
 }
 
 // Mirrors `vault_loot::random_weapon_enchantment_ignoring` (returns 0..17).

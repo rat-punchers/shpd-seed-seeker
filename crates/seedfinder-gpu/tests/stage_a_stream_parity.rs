@@ -87,9 +87,9 @@ fn combined_vault_query() -> Q {
             | Q::FLAG_TRINKET_SELECTED_KNOWN,
         ..Q::default()
     };
-    (q.trinket_selected_id, q.trinket_offer_mask, q.ring_req_mask) = (1, 0x1B, 1 << 6);
+    (q.trinket_selected_id, q.trinket_offer_mask, q.ring_req_mask) = (1, 0x02, 1 << 6);
     (q.floor_feeling_masks, q.depth_bounds, q.quest_req_packed) =
-        (feelings(&[(2, 0x23), (4, 0x15)]), [19, 0, 18, 0], 0x0E27);
+        (feelings(&[(2, 0x23)]), [19, 0, 18, 0], 0x0E27);
     (q.vault_slot_count, q.vault_slot_masks[0]) =
         (1, mask(&[I::Shortsword, I::Sword, I::Greataxe, I::Glaive]));
     (q.vault_tier_min_upg[0], q.vault_effect_mask[0]) =
