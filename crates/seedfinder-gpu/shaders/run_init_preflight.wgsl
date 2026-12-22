@@ -120,6 +120,25 @@ fn check_uniform3_deck(
     return (got & want) == want;
 }
 
+fn check_feelings_only(seed: U64LoHi, feel_last: u32, feel_override: bool) -> bool {
+    var stream = depth_stream_new(seed);
+    var lim = limited_new();
+    for (var depth = 1u; depth <= feel_last; depth = depth + 1u) {
+        if ((depth % 5u) == 0u) {
+            continue;
+        }
+        var rng = lcg_new_scrambled(depth_stream_next(&stream, depth));
+        limited_roll_for_floor(&lim, depth, &rng);
+        let feeling = roll_feeling_u32(depth, &rng);
+        let want = byte_from_u32_8(params.query.floor_feeling_masks, depth);
+        let ovr = feel_override && depth > 1u && feeling == 0u && (want & OVERRIDE_FEELINGS) != 0u;
+        if (want != 0u && (want & (1u << feeling)) == 0u && !ovr) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Evaluates one seed; returns `vec2(passed: 0/1, imp_depth: 0 or 17..=19)`.
 fn eval_seed_preflight(seed: U64LoHi) -> vec2<u32> {
     let qflags = params.query.flags;
@@ -143,52 +162,57 @@ fn eval_seed_preflight(seed: U64LoHi) -> vec2<u32> {
         max(select(0u, wm_dl, wm_on), select(0u, bs_dl, bs_on)),
         select(0u, 19u, vault_on),
     );
-    let last_depth = max(feel_last, quest_last);
 
-    var run_specials: array<u32, 19>;
-    var reg_sec: array<u32, 5>;
-    if (check_tr || check_dk || quest_last > 0u) {
+    var pre_rooms_rng = vec3<u32>(0u, 0u, 0u);
+    if (check_tr || check_dk) {
         var init_rng = lcg_new_scrambled(u64_add_u32(seed, 1u));
         skip_appearance_groups(&init_rng, 3u);
-        if (quest_last > 0u) {
-            run_specials = init_special_rooms(&init_rng);
-            reg_sec = init_region_secrets(&init_rng);
-            skip_shuffle_list(&init_rng, 12u);
-        } else {
-            skip_shuffle_list(&init_rng, 9u);
-            skip_shuffle_list(&init_rng, 10u);
-            init_rng = lcg_advance_n(init_rng, 5u);
-            skip_shuffle_list(&init_rng, 12u);
+        pre_rooms_rng = init_rng;
+        skip_shuffle_list(&init_rng, 9u);
+        skip_shuffle_list(&init_rng, 10u);
+        init_rng = lcg_advance_n(init_rng, 5u);
+        skip_shuffle_list(&init_rng, 12u);
+        init_rng = lcg_step(init_rng); // using_first_deck = int_bound(2)
+        let trinket_seed = lcg_next_i64(&init_rng);
+        if (check_tr && !check_trinkets(trinket_seed)) {
+            return vec2<u32>(0u, 0u);
         }
-        if (check_tr || check_dk) {
-            init_rng = lcg_step(init_rng); // using_first_deck = int_bound(2)
-            let trinket_seed = lcg_next_i64(&init_rng);
-            if (check_tr && !check_trinkets(trinket_seed)) {
+        if (check_dk) {
+            init_rng = lcg_advance_n(init_rng, 20u); // skip WepT1..5 + MisT1..5
+            let wand_seed = lcg_next_i64(&init_rng);
+            let ring_seed = lcg_next_i64(&init_rng);
+            let art_seed = lcg_next_i64(&init_rng);
+            if (!check_artifact_deck(art_seed, params.query.depth_bounds[1], params.query.artifact_req_mask)) {
                 return vec2<u32>(0u, 0u);
             }
-            if (check_dk) {
-                init_rng = lcg_advance_n(init_rng, 20u); // skip WepT1..5 + MisT1..5
-                let wand_seed = lcg_next_i64(&init_rng);
-                let ring_seed = lcg_next_i64(&init_rng);
-                let art_seed = lcg_next_i64(&init_rng);
-                if (!check_artifact_deck(art_seed, params.query.depth_bounds[1], params.query.artifact_req_mask)) {
-                    return vec2<u32>(0u, 0u);
-                }
-                if (!check_uniform3_deck(ring_seed, 12u, min(params.query.depth_bounds[2], 24u), params.query.ring_req_mask, false)) {
-                    return vec2<u32>(0u, 0u);
-                }
-                if (!check_uniform3_deck(wand_seed, 13u, min(params.query.depth_bounds[3], 26u), params.query.wand_req_mask, true)) {
-                    return vec2<u32>(0u, 0u);
-                }
+            if (!check_uniform3_deck(ring_seed, 12u, min(params.query.depth_bounds[2], 24u), params.query.ring_req_mask, false)) {
+                return vec2<u32>(0u, 0u);
+            }
+            if (!check_uniform3_deck(wand_seed, 13u, min(params.query.depth_bounds[3], 26u), params.query.wand_req_mask, true)) {
+                return vec2<u32>(0u, 0u);
             }
         }
     }
 
-    if (last_depth == 0u) {
+    if (feel_last > 0u) {
+        let feel_override = (qflags & PREFLIGHT_FLAG_FEELINGS_TRINKET_OVERRIDE) != 0u;
+        if (!check_feelings_only(seed, feel_last, feel_override)) {
+            return vec2<u32>(0u, 0u);
+        }
+    }
+
+    if (quest_last == 0u) {
         return vec2<u32>(1u, 0u);
     }
 
-    let feel_override = (qflags & PREFLIGHT_FLAG_FEELINGS_TRINKET_OVERRIDE) != 0u;
+    var rooms_rng = pre_rooms_rng;
+    if (!check_tr && !check_dk) {
+        rooms_rng = lcg_new_scrambled(u64_add_u32(seed, 1u));
+        skip_appearance_groups(&rooms_rng, 3u);
+    }
+    var run_specials = init_special_rooms(&rooms_rng);
+    var reg_sec = init_region_secrets(&rooms_rng);
+
     var stream = depth_stream_new(seed);
     var lim = limited_new();
     var pit_depth = -1;
@@ -196,47 +220,38 @@ fn eval_seed_preflight(seed: U64LoHi) -> vec2<u32> {
     var bs_hit = false;
     var imp_depth = 0u;
 
-    for (var depth = 1u; depth <= last_depth; depth = depth + 1u) {
+    for (var depth = 1u; depth <= quest_last; depth = depth + 1u) {
         if ((depth % 5u) == 0u) {
             continue;
         }
         var rng = lcg_new_scrambled(depth_stream_next(&stream, depth));
         limited_roll_for_floor(&lim, depth, &rng);
         let feeling = roll_feeling_u32(depth, &rng);
-        if (depth <= feel_last) {
-            let want = byte_from_u32_8(params.query.floor_feeling_masks, depth);
-            let ovr = feel_override && depth > 1u && feeling == 0u && (want & OVERRIDE_FEELINGS) != 0u;
-            if (want != 0u && (want & (1u << feeling)) == 0u && !ovr) {
+        let skip_b = lcg_next_int_bound(&rng, 2u);
+        rng = lcg_advance_n(rng, select(1u, 2u, skip_b == 0u));
+        init_base_rooms_rng(&run_specials, &pit_depth, &reg_sec, &lim, depth, feeling, &rng);
+        if (wm_on && depth >= 7u && depth <= 9u) {
+            if (wm_hit == 0u && lcg_next_int_bound(&rng, 10u - depth) == 0u) {
+                wm_hit = lcg_next_int_bound(&rng, 3u) + 1u;
+            }
+            if (wm_hit == 0u) {
+                if (depth >= wm_dl) { return vec2<u32>(0u, 0u); }
+            } else if (wm_wanted != 0u && wm_hit != wm_wanted) {
                 return vec2<u32>(0u, 0u);
             }
-        }
-        if (depth <= quest_last) {
-            let skip_b = lcg_next_int_bound(&rng, 2u);
-            rng = lcg_advance_n(rng, select(1u, 2u, skip_b == 0u));
-            init_base_rooms_rng(&run_specials, &pit_depth, &reg_sec, &lim, depth, feeling, &rng);
-            if (wm_on && depth >= 7u && depth <= 9u) {
-                if (wm_hit == 0u && lcg_next_int_bound(&rng, 10u - depth) == 0u) {
-                    wm_hit = lcg_next_int_bound(&rng, 3u) + 1u;
-                }
-                if (wm_hit == 0u) {
-                    if (depth >= wm_dl) { return vec2<u32>(0u, 0u); }
-                } else if (wm_wanted != 0u && wm_hit != wm_wanted) {
-                    return vec2<u32>(0u, 0u);
-                }
-            } else if (bs_on && depth >= 12u && depth <= 14u) {
-                if (!bs_hit && lcg_next_int_bound(&rng, 15u - depth) == 0u) {
-                    bs_hit = true;
-                }
-                if (depth == bs_dl && !bs_hit) {
-                    return vec2<u32>(0u, 0u);
-                }
-            } else if (vault_on && depth >= 17u && depth <= 19u) {
-                if (imp_depth == 0u && lcg_next_int_bound(&rng, 20u - depth) == 0u) {
-                    imp_depth = depth;
-                }
+        } else if (bs_on && depth >= 12u && depth <= 14u) {
+            if (!bs_hit && lcg_next_int_bound(&rng, 15u - depth) == 0u) {
+                bs_hit = true;
+            }
+            if (depth == bs_dl && !bs_hit) {
+                return vec2<u32>(0u, 0u);
+            }
+        } else if (vault_on && depth >= 17u && depth <= 19u) {
+            if (imp_depth == 0u && lcg_next_int_bound(&rng, 20u - depth) == 0u) {
+                imp_depth = depth;
             }
         }
-        if (depth >= feel_last && (!wm_on || wm_hit != 0u) && (!bs_on || bs_hit) && (!vault_on || imp_depth != 0u)) {
+        if ((!wm_on || wm_hit != 0u) && (!bs_on || bs_hit) && (!vault_on || imp_depth != 0u)) {
             break;
         }
     }

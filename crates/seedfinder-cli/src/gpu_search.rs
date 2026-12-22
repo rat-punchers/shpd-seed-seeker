@@ -122,6 +122,9 @@ impl PreparedGpuPreflight {
             });
             let pipeline = GpuPreflightPipeline::new(&ctx, &ctx.luts)
                 .map_err(|err| format!("GPU preflight pipeline init failed: {err}"))?;
+            pipeline
+                .warmup_for_query(&ctx, &compiled)
+                .map_err(|err| format!("GPU preflight pipeline init failed: {err}"))?;
             Ok(Some(Self {
                 pipeline,
                 filter_summary: compiled.active_filter_labels().join(", "),
@@ -197,79 +200,59 @@ impl PreparedGpuPreflight {
             };
             let wave_size = workers.get().saturating_mul(16).clamp(16, 512);
             let (mut tested, mut pruned, mut matches) = (0_u64, 0_u64, 0_usize);
-            for range in super::search_ranges(start_seed, total_seeds, u64::from(self.batch_size)) {
+            let mut ranges =
+                super::search_ranges(start_seed, total_seeds, u64::from(self.batch_size));
+            let mut stream = self.pipeline.stream(&self.ctx);
+            let mut current = match ranges.next() {
+                Some(first) if !progress.is_cancelled() && matches < max_results => {
+                    let header = self.batch_header(&first, gen_depth);
+                    let pending = stream
+                        .submit(&header, &self.compiled)
+                        .map_err(|err| format!("GPU preflight dispatch failed: {err}"))?;
+                    Some((first, pending))
+                }
+                _ => None,
+            };
+            while let Some((range, pending)) = current.take() {
                 if progress.is_cancelled() || matches >= max_results {
                     break;
                 }
+                // Prefetch the next batch into the alternate GPU slot before
+                // waiting on or CPU-verifying the current batch.
+                if let Some(next_range) = ranges.next() {
+                    let next_header = self.batch_header(&next_range, gen_depth);
+                    let next_pending = stream
+                        .submit(&next_header, &self.compiled)
+                        .map_err(|err| format!("GPU preflight dispatch failed: {err}"))?;
+                    current = Some((next_range, next_pending));
+                }
                 let batch_len = range.end - range.start;
-                #[allow(clippy::cast_possible_truncation)]
-                let header = FlatSeedBatchHeader {
-                    start_seed: U64LoHi::from_u64(range.start),
-                    count: batch_len as u32,
-                    max_depth: u32::from(gen_depth),
-                    challenges: self.challenges,
-                    flags: u32::from(self.needs_vault),
-                    ..FlatSeedBatchHeader::default()
-                };
-                // Skip Pass 3 FlatRunState readback (4 B/survivor over PCIe/unified RAM).
-                let mut survivors = self
-                    .pipeline
-                    .run_preflight_batch_with_options(&self.ctx, &header, &self.compiled, false)
-                    .map_err(|err| format!("GPU preflight dispatch failed: {err}"))?
-                    .survivors;
+                let survivors = stream
+                    .finish(pending)
+                    .map_err(|err| format!("GPU preflight readback failed: {err}"))?;
                 if survivors.is_empty() {
                     tested += batch_len;
                     pruned += batch_len;
                     progress.record_tested(batch_len);
                     continue;
                 }
-                survivors.sort_unstable();
-                let (mut eval_surv, mut stopped, mut last_off) = (0_u64, false, 0_u32);
-                for wave in survivors.chunks(wave_size) {
-                    if progress.is_cancelled() || matches >= max_results {
-                        stopped = true;
-                        break;
-                    }
-                    let (mut hits, done) = verify.eval_wave(range.start, wave);
-                    hits.sort_unstable();
-                    let rem = max_results.saturating_sub(matches);
-                    let truncated = hits.len() > rem;
-                    if truncated {
-                        hits.truncate(rem);
-                    }
-                    if !hits.is_empty() {
-                        matches += hits.len();
-                        on_match_batch(&hits)?;
-                    }
-                    if truncated {
-                        last_off = hits
-                            .last()
-                            .map_or(0, |s| u32::try_from(s.value() - range.start).unwrap_or(0));
-                        eval_surv += wave.partition_point(|&o| o <= last_off) as u64;
-                        stopped = true;
-                        break;
-                    }
-                    if done > 0 {
-                        eval_surv += done as u64;
-                        last_off = wave[done - 1];
-                    }
-                    if progress.is_cancelled() || matches >= max_results {
-                        stopped = true;
-                        break;
-                    }
+                let out = verify.verify_batch(
+                    range.start,
+                    batch_len,
+                    &survivors,
+                    wave_size,
+                    max_results,
+                    &mut matches,
+                    &mut on_match_batch,
+                )?;
+                tested += out.tested;
+                pruned += out.pruned;
+                if out.tested > 0 {
+                    progress.record_tested(out.tested);
                 }
-                if stopped {
-                    if eval_surv > 0 {
-                        let span = u64::from(last_off) + 1;
-                        tested += span;
-                        pruned += span.saturating_sub(eval_surv);
-                        progress.record_tested(span);
-                    }
+                if out.stopped {
                     break;
                 }
-                tested += batch_len;
-                pruned += batch_len.saturating_sub(survivors.len() as u64);
-                progress.record_tested(batch_len);
             }
             Ok(GpuRunStats {
                 tested,
@@ -277,6 +260,19 @@ impl PreparedGpuPreflight {
                 matches,
                 elapsed: started.elapsed(),
             })
+        }
+    }
+
+    #[cfg(feature = "gpu")]
+    #[allow(clippy::cast_possible_truncation)]
+    fn batch_header(&self, range: &std::ops::Range<u64>, gen_depth: u8) -> FlatSeedBatchHeader {
+        FlatSeedBatchHeader {
+            start_seed: U64LoHi::from_u64(range.start),
+            count: (range.end - range.start) as u32,
+            max_depth: u32::from(gen_depth),
+            challenges: self.challenges,
+            flags: u32::from(self.needs_vault),
+            ..FlatSeedBatchHeader::default()
         }
     }
 }

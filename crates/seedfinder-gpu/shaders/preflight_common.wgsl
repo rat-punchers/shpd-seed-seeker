@@ -105,10 +105,25 @@ fn draw_ring_gems_packed(rng: ptr<function, Lcg48>) -> array<u32, 3> {
 }
 
 // Advances RNG past `Collections.shuffle` of a length-`n` list (`bounds n..=2`).
+// Fast-skips without division/LUT reads when no draw can hit Java's modulo
+// rejection threshold (`2^31 - (2^31 % len) > 2^31 - n`), falling back to the
+// exact loop on the rare (~1e-8) boundary case.
 fn skip_shuffle_list(rng: ptr<function, Lcg48>, n: u32) {
-    for (var len = n; len >= 2u; len = len - 1u) {
-        let _v = lcg_next_int_bound(rng, len);
+    var s = *rng;
+    var max_b = 0u;
+    for (var i = 1u; i < n; i = i + 1u) {
+        s = lcg_step(s);
+        max_b = max(max_b, lcg_peek_bits31(s));
     }
+    if (max_b < (0x80000000u - n)) {
+        *rng = s;
+        return;
+    }
+    var exact = *rng;
+    for (var len = n; len >= 2u; len = len - 1u) {
+        let _v = lcg_next_int_bound(&exact, len);
+    }
+    *rng = exact;
 }
 
 // Mirrors `SpecialRoom.initForRun()`, returning 19 interleaved room IDs
