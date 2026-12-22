@@ -46,6 +46,33 @@ describe('coordinator aggregation', () => {
       ])
     ).toBe(3_000)
   })
+  it('measures the rate between changes of tested, and keeps it in between', () => {
+    let state = {
+      ...initialCoordinatorState(1_000_000),
+      state: 'running' as const,
+      sessionId: 3,
+      workerCount: 1,
+    } as CoordinatorState
+    const progress = (now: number, scanned: number) => {
+      state = applyProgress(state, {
+        sessionId: 3,
+        workerId: 0,
+        scanned: [scanned],
+        matches: [],
+        now,
+      })
+      return state.rate
+    }
+    expect(progress(1_000, 100)).toBe(0)
+    expect(progress(2_000, 1_100)).toBe(1_000)
+    // Reports without progress do not dilute it.
+    expect(progress(3_000, 1_100)).toBe(1_000)
+    expect(progress(4_000, 1_100)).toBe(1_000)
+    expect(state.rateSamples).toHaveLength(2)
+    expect(progress(5_000, 4_100)).toBe(1_000)
+    // One change in a long while still has the change before it.
+    expect(progress(25_000, 104_100)).toBe(5_000)
+  })
   it('tracks per-segment scan positions and sums them into tested', () => {
     const state = {
       ...initialCoordinatorState(100),

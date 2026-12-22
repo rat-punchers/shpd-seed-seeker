@@ -1,7 +1,9 @@
+import type { GpuScanRequest, GpuTimeout } from '../../engine/gpu-protocol'
 import type { ParsedSeed } from '../../engine/types'
 import type { SeedRange } from './traversal'
 
 export type SearchWorkerRequest =
+  | GpuScanRequest
   | {
       type: 'search:start'
       queryJson: string
@@ -22,6 +24,7 @@ export type SearchWorkerRequest =
  * front of segment `i` have been tested. A cumulative count would misplace
  * the untested tail of a segment the session abandoned at its result cap. */
 export type SearchWorkerResponse =
+  | GpuTimeout
   | {
       type: 'search:progress'
       sessionId: number

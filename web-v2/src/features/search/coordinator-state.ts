@@ -146,6 +146,23 @@ export function calculateRate(samples: RateSample[]): number {
   return seconds > 0 ? (last.tested - first.tested) / seconds : 0
 }
 
+/** The rate over the last 5 seconds of changes to `tested`. Between changes it
+ * stands: a screened window resolves millions of seeds at once, then none for
+ * a while. */
+function nextRate(
+  state: CoordinatorState,
+  tested: number,
+  now: number
+): Pick<CoordinatorState, 'rate' | 'rateSamples'> {
+  const { rate, rateSamples: samples } = state
+  if (samples.at(-1)?.tested === tested) return { rate, rateSamples: samples }
+  const rateSamples = [...samples, { at: now, tested }].filter(
+    // The previous change counts however long ago it was.
+    ({ at }, index) => now - at <= 5_000 || index === samples.length - 1
+  )
+  return { rate: calculateRate(rateSamples) || rate, rateSamples }
+}
+
 /** Imports replace the current view and add their entries to the retained pool. */
 export function importedResultsState(
   state: CoordinatorState,
@@ -227,9 +244,6 @@ export function applyProgress(
   }
   const tested = sumScanned(workerScanned)
   const merged = mergeMatches(state.matches, update.matches)
-  const rateSamples = [...state.rateSamples, { at: update.now, tested }].filter(
-    (sample) => update.now - sample.at <= 5_000
-  )
   // `capped` reports display truncation; the run itself ends on its own
   // accept quota, so a refine whose survivors already fill the display still
   // scans for more.
@@ -242,8 +256,7 @@ export function applyProgress(
     capped: merged.capped,
     state: saturated && state.state === 'running' ? 'stopping' : state.state,
     elapsed: update.now - state.startedAt,
-    rateSamples,
-    rate: calculateRate(rateSamples),
+    ...nextRate(state, tested, update.now),
   })
 }
 

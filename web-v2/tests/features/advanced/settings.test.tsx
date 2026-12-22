@@ -255,7 +255,7 @@ it('toggles the three farming floors, and lists and removes other floor requirem
   expect($query.get().floorRequirements).toEqual([])
 })
 
-it('sets the worker count, and hides it on one core', async () => {
+it('sets the worker count, and has no Workers slider on one core', async () => {
   setWorkerCount(8)
   await render()
   const workers = section('Performance')?.querySelector<HTMLElement>(
@@ -269,7 +269,9 @@ it('sets the worker count, and hides it on one core', async () => {
   setWorkerCount(8)
   stubCores(1)
   await render()
-  expect(section('Performance')).toBeNull()
+  // The section stays for the GPU setting.
+  expect(control('GPU acceleration')).not.toBeNull()
+  expect(section('Performance')?.querySelector('[role="slider"]')).toBeNull()
   expect(container.textContent).not.toContain('Workers')
 })
 

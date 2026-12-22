@@ -18,18 +18,22 @@ import { type ReactNode, useId, useRef } from 'react'
 /**
  * Keep the current value visible even when the controls are folded away.
  * The trigger's hit target extends over the whole row, including the value.
+ * The body is mounted from the start, so work for an open section belongs in
+ * `onOpenChange`, not in a mount effect.
  */
 export function SettingsDetails({
   title,
   icon,
   summary,
   count = 0,
+  onOpenChange,
   children,
 }: {
   title: string
   icon: ReactNode
   summary: string
   count?: number
+  onOpenChange?: (open: boolean) => void
   children: ReactNode
 }) {
   const id = useId()
@@ -39,6 +43,7 @@ export function SettingsDetails({
       <Collapsible
         className="group/settings flex flex-col"
         onOpenChange={(open) => {
+          onOpenChange?.(open)
           if (open)
             requestAnimationFrame(() =>
               panel.current?.scrollIntoView?.({ block: 'nearest' })

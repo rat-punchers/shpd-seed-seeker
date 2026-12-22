@@ -28,6 +28,8 @@ export function appConfig(base = '/') {
       findView: `${STORAGE_PREFIX}find-view`,
       presets: `${STORAGE_PREFIX}presets`,
       workers: `${STORAGE_PREFIX}workers`,
+      gpu: `${STORAGE_PREFIX}gpu`,
+      gpuIntroSeen: `${STORAGE_PREFIX}gpu-intro-seen`,
       resultsTabs: `${STORAGE_PREFIX}results-tabs`,
       openSeeds: `${STORAGE_PREFIX}open-seeds`,
       activeSeed: `${STORAGE_PREFIX}active-seed`,

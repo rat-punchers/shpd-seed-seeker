@@ -15,8 +15,9 @@ import {
   filterChunkCount,
   poolBySource,
 } from './filter'
-import { WorkerPool } from './pool'
-import type { SearchWorkerRequest, SearchWorkerResponse } from './protocol'
+import { beginGpuSession } from './gpu-control'
+import { type ScanMessage, WorkerPool } from './pool'
+import type { SearchWorkerRequest } from './protocol'
 import {
   distributeSegments,
   remainingSegments,
@@ -93,8 +94,7 @@ export class SearchCoordinator {
     this.runTab = activeResultsTabId()
     const previous = this.search()
     const sessionId = ++this.sessionId
-    const pool = previous.target
-    const seeds = pool?.matches ?? []
+    const pooled = previous.target?.matches.length ?? 0
     const sameQuery =
       previous.queryJson === JSON.stringify(query) &&
       (previous.state === 'completed' || previous.state === 'cancelled')
@@ -112,11 +112,12 @@ export class SearchCoordinator {
       sessionId,
       state: 'running',
       filtering: true,
-      refined: { kept: 0, of: seeds.length },
+      refined: { kept: 0, of: pooled },
       error: undefined,
     }))
+    beginGpuSession(sessionId, JSON.stringify(query))
     void Promise.all(
-      [...poolBySource(pool, query)].map(([source, entries]) =>
+      [...poolBySource(previous.target, query)].map(([source, entries]) =>
         fanOutFilter(
           this.pool.ensure(filterChunkCount(entries.length, workerCount)),
           JSON.stringify(query),
@@ -129,7 +130,7 @@ export class SearchCoordinator {
       .then((kept) => {
         if (this.filterRestore?.sessionId !== sessionId) return
         this.filterRestore = undefined
-        this.beginResumedScan(query, remainder, kept, seeds.length, workerCount)
+        this.beginResumedScan(query, remainder, kept, pooled, workerCount)
       })
       .catch((error: unknown) =>
         this.restoreAfterFilter(
@@ -255,7 +256,7 @@ export class SearchCoordinator {
     }, STOP_ACK_TIMEOUT_MS)
   }
 
-  private onMessage(workerId: number, message: SearchWorkerResponse): void {
+  private onMessage(workerId: number, message: ScanMessage): void {
     // Filter replies belong to a fan-out request, not a scan session.
     if (message.type === 'filter:result' || message.type === 'filter:error') {
       answerFilter(message)
@@ -270,13 +271,12 @@ export class SearchCoordinator {
       if (runSaturated(this.search())) this.stopWorkers(message.sessionId)
     }
     if (message.type === 'search:done' || message.type === 'search:stopped') {
-      const kind = message.type === 'search:done' ? 'done' : 'stopped'
       this.update((state) =>
         markWorkerDone(state, {
           sessionId: message.sessionId,
           workerId,
           scanned: message.scanned,
-          kind,
+          kind: message.type === 'search:done' ? 'done' : 'stopped',
           now,
         })
       )

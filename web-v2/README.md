@@ -57,7 +57,7 @@ From the repository root:
 
 ```bash
 bun install
-bun run build:wasm      # engine + editor wasm and game assets into web-v2/
+bun run build:wasm      # engine, editor and GPU wasm and game assets into web-v2/
 bun run dev:web-v2      # dev server on http://localhost:46000
 bun run check           # Biome
 bun run check:types     # tsc -b
@@ -80,6 +80,24 @@ comparison or when the user closes it. The scan worker
 pool starts on the first search. A failed engine download can be retried
 without discarding the query.
 
+## GPU acceleration
+
+With WebGPU and the switch in Advanced, under Performance, on, the GPU rules
+out seeds that cannot match, and the scan workers test only the rest. Results
+are the same.
+
+- The GPU worker is the only module that loads `gpu-pkg`. It starts with the
+  first search, or when Performance opens. Without WebGPU, or with the switch
+  off, nothing is downloaded.
+- Each scan worker asks the GPU worker about the seeds ahead of it over its
+  own `MessagePort` (`screened-windows.ts`). It never waits: without an answer
+  it tests every seed itself. Segments and resuming work as without a GPU.
+- `GpuScreen` checks the GPU against the CPU before its answers count, and
+  declines queries it would not speed up. A GPU that fails leaves the search
+  running on the CPU.
+- `$gpuStatus` (`gpu.ts`) is not saved, and is not part of the search state,
+  which is saved with the results tabs.
+
 ## Source layout
 
 - `src/main.tsx` starts the app. `src/index.css` defines both themes and
@@ -97,8 +115,10 @@ without discarding the query.
   `workspaces.tsx` loads the form and content together for each mode.
   `store/` holds mode, theme, query, Find view and presets.
 - `src/engine/`: the wasm wrappers (`wasm.ts`, `editor.ts`), engine
-  constants, the seed-report worker and its protocol, and the engine's
-  TypeScript types (`types/`). `pkg/` and `editor-pkg/` are build output of
+  constants, the seed-report worker and its protocol, the GPU worker
+  (`gpu.worker.ts`, `gpu-screen-service.ts`), its page side (`gpu-client.ts`)
+  and protocol (`gpu-protocol.ts`), and the engine's TypeScript types
+  (`types/`). `pkg/`, `editor-pkg/` and `gpu-pkg/` are build output of
   `bun run build:wasm` and are not committed.
 - `src/features/find/` contains quick add, query history, search controls,
   the Simple editor, results tabs, paging, file import and export, and
@@ -112,6 +132,7 @@ without discarding the query.
   across families. The Advanced editor filters its choices by category.
 - `src/features/search/`: the search coordinator, its workers and the
   search store, and the results tabs (`tabs.ts`), saved to localStorage.
+  `gpu-control.ts` decides when the GPU works for a search; see below.
 - `src/features/analyze/`: seed tabs, the seed field, seed share links,
   result navigation (J/K, swipe), the report worker client, the report view
   (`report/`) and the screenshot reader (`screenshot/`).
