@@ -1,5 +1,17 @@
 //! Deterministic, cancellable multicore traversal of seed ranges.
 
+#[path = "search_pending.rs"]
+mod search_pending;
+#[path = "search_screener.rs"]
+mod search_screener;
+#[cfg(test)]
+#[path = "search_screener_tests.rs"]
+mod search_screener_tests;
+
+use self::search_pending::{PendingQueue, PendingWork, WorkerStep};
+pub use self::search_screener::{ScreenOutcome, Screener};
+use self::search_screener::{feeder_loop, streaming_survivor_chunk};
+
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::num::NonZeroUsize;
@@ -344,7 +356,6 @@ pub struct StreamingSearchFailure {
 /// Sentinel meaning a worker has no partially processed chunk.
 const NO_PENDING_CHUNK: u64 = u64::MAX;
 
-#[derive(Debug)]
 struct StreamingShared {
     cursor: AtomicU64,
     range_start: u64,
@@ -359,16 +370,52 @@ struct StreamingShared {
     tested: AtomicU64,
     accepted: AtomicU64,
     cancelled: AtomicBool,
+    feeder_stop: AtomicBool,
     failed: AtomicBool,
     failure: Mutex<Option<StreamingSearchFailure>>,
     active_workers: AtomicUsize,
+    cpu_workers_remaining: AtomicUsize,
     results: Mutex<VecDeque<GeneratedWorld>>,
     /// One slot per worker holding the lowest logical index in a claimed chunk
     /// whose outcome is not yet recorded, or [`NO_PENDING_CHUNK`].
     worker_low_water: Vec<AtomicU64>,
+    pending: Option<PendingQueue>,
+    screener: Option<Arc<dyn Screener>>,
+}
+
+impl std::fmt::Debug for StreamingShared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StreamingShared")
+            .field("total", &self.total)
+            .finish_non_exhaustive()
+    }
 }
 
 impl StreamingShared {
+    fn notify_waiters(&self) {
+        if let Some(pending) = &self.pending {
+            pending.notify_all();
+        }
+        if let Some(screener) = &self.screener {
+            screener.wake();
+        }
+    }
+
+    fn feeder_should_stop(&self) -> bool {
+        self.feeder_stop.load(Ordering::Acquire)
+            || self.cancelled.load(Ordering::Acquire)
+            || self.accepted.load(Ordering::Acquire) >= self.max_results
+            || self.cursor.load(Ordering::Acquire) >= self.total
+    }
+
+    const fn logical_to_physical(&self, logical: u64) -> u64 {
+        let seeds_before_wrap = self.end_seed_exclusive - self.traversal_start;
+        if logical < seeds_before_wrap {
+            self.traversal_start + logical
+        } else {
+            self.range_start + (logical - seeds_before_wrap)
+        }
+    }
     fn state(&self) -> StreamingSearchState {
         if self.active_workers.load(Ordering::Acquire) != 0 {
             StreamingSearchState::Running
@@ -406,6 +453,8 @@ impl StreamingShared {
         drop(retained);
         self.failed.store(true, Ordering::Release);
         self.cancelled.store(true, Ordering::Release);
+        self.feeder_stop.store(true, Ordering::Release);
+        self.notify_waiters();
     }
 }
 
@@ -462,6 +511,8 @@ impl StreamingSearchHandle {
 
     pub fn cancel(&self) {
         self.shared.cancelled.store(true, Ordering::Release);
+        self.shared.feeder_stop.store(true, Ordering::Release);
+        self.shared.notify_waiters();
     }
 
     #[must_use]
@@ -488,12 +539,18 @@ impl StreamingSearchHandle {
             .cursor
             .load(Ordering::Acquire)
             .min(self.shared.total);
+        let pending_low = self
+            .shared
+            .pending
+            .as_ref()
+            .map_or(NO_PENDING_CHUNK, PendingQueue::min_low_water);
         self.shared
             .worker_low_water
             .iter()
             .map(|slot| slot.load(Ordering::Acquire))
             .min()
             .unwrap_or(NO_PENDING_CHUNK)
+            .min(pending_low)
             .min(claimed)
     }
 
@@ -600,6 +657,34 @@ pub fn spawn_partial_streaming_search<G: WorldGenerator + Send + 'static>(
     traversal_start: u64,
     scan_len: u64,
 ) -> Result<StreamingSearchHandle, SearchError> {
+    spawn_partial_streaming_search_with_screener(
+        generator,
+        query,
+        options,
+        traversal_start,
+        scan_len,
+        None,
+    )
+}
+
+/// Starts a partial streaming search with an optional external [`Screener`]
+/// (such as Stage-A GPU preflight). CPU workers begin scanning immediately;
+/// the screener claims windows concurrently into a shared pending list so any
+/// unfinished window cleanly returns to CPU workers on mode-off or failure.
+///
+/// # Errors
+///
+/// Returns [`SearchError`] before starting any worker for an invalid query,
+/// numeric seed interval, traversal start outside that interval, or a scan
+/// length longer than the interval.
+pub fn spawn_partial_streaming_search_with_screener<G: WorldGenerator + Send + 'static>(
+    generator: &Arc<G>,
+    query: SearchQuery,
+    options: SearchOptions,
+    traversal_start: u64,
+    scan_len: u64,
+    screener: Option<Arc<dyn Screener>>,
+) -> Result<StreamingSearchHandle, SearchError> {
     query.validate()?;
     if options.start_seed >= options.end_seed_exclusive
         || options.end_seed_exclusive > TOTAL_SEEDS
@@ -611,6 +696,11 @@ pub fn spawn_partial_streaming_search<G: WorldGenerator + Send + 'static>(
 
     let total = scan_len;
     let plan = Arc::new(QueryPlan::analyze(&query));
+    let spawn_feeder = screener.is_some() && !plan.is_unsatisfiable() && total > 0;
+    if !spawn_feeder && let Some(s) = &screener {
+        s.on_search_end();
+    }
+    let worker_count = options.workers.get();
     let shared = Arc::new(StreamingShared {
         // An impossible query is complete before any worker claims a chunk.
         // The flag keeps its reported coverage at zero: completing without
@@ -627,18 +717,22 @@ pub fn spawn_partial_streaming_search<G: WorldGenerator + Send + 'static>(
         tested: AtomicU64::new(0),
         accepted: AtomicU64::new(0),
         cancelled: AtomicBool::new(false),
+        feeder_stop: AtomicBool::new(!spawn_feeder),
         failed: AtomicBool::new(false),
         failure: Mutex::new(None),
-        active_workers: AtomicUsize::new(options.workers.get()),
+        active_workers: AtomicUsize::new(worker_count + usize::from(spawn_feeder)),
+        cpu_workers_remaining: AtomicUsize::new(worker_count),
         results: Mutex::new(VecDeque::new()),
-        worker_low_water: (0..options.workers.get())
+        worker_low_water: (0..worker_count)
             .map(|_| AtomicU64::new(NO_PENDING_CHUNK))
             .collect(),
+        pending: spawn_feeder.then(PendingQueue::default),
+        screener: spawn_feeder.then_some(screener).flatten(),
     });
     let query = Arc::new(query);
-    let mut workers = Vec::with_capacity(options.workers.get());
+    let mut workers = Vec::with_capacity(worker_count + usize::from(spawn_feeder));
 
-    for worker_index in 0..options.workers.get() {
+    for worker_index in 0..worker_count {
         let worker_generator = Arc::clone(generator);
         let worker_query = Arc::clone(&query);
         let worker_plan = Arc::clone(&plan);
@@ -663,7 +757,28 @@ pub fn spawn_partial_streaming_search<G: WorldGenerator + Send + 'static>(
                     message: panic_payload_message(payload.as_ref()),
                 });
             }
+            if worker_shared
+                .cpu_workers_remaining
+                .fetch_sub(1, Ordering::AcqRel)
+                == 1
+            {
+                worker_shared.feeder_stop.store(true, Ordering::Release);
+                worker_shared.notify_waiters();
+            }
             worker_shared.active_workers.fetch_sub(1, Ordering::AcqRel);
+        }));
+    }
+
+    if spawn_feeder {
+        let feeder_shared = Arc::clone(&shared);
+        workers.push(std::thread::spawn(move || {
+            if let (Some(screener), Some(pending)) = (
+                feeder_shared.screener.as_deref(),
+                feeder_shared.pending.as_ref(),
+            ) {
+                feeder_loop(screener, pending, feeder_shared.as_ref());
+            }
+            feeder_shared.active_workers.fetch_sub(1, Ordering::AcqRel);
         }));
     }
 
@@ -689,10 +804,33 @@ fn streaming_worker<G: WorldGenerator>(
     while !shared.cancelled.load(Ordering::Acquire)
         && shared.accepted.load(Ordering::Acquire) < shared.max_results
     {
+        if let Some(pending) = &shared.pending {
+            match pending.worker_step(shared, low_water) {
+                WorkerStep::Exit => return,
+                WorkerStep::Pending(work) => {
+                    run_pending_work(
+                        work,
+                        generator,
+                        query,
+                        plan,
+                        shared,
+                        low_water,
+                        active_chunk,
+                        generation_depth,
+                    );
+                    continue;
+                }
+                WorkerStep::ClaimCursor => {}
+            }
+        }
+
         let logical_start = shared
             .cursor
             .fetch_add(shared.chunk_size, Ordering::Relaxed);
         if logical_start >= shared.total {
+            if shared.pending.is_some() {
+                continue;
+            }
             return;
         }
         let logical_end = logical_start
@@ -754,6 +892,59 @@ fn streaming_worker<G: WorldGenerator>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn run_pending_work<G: WorldGenerator>(
+    work: PendingWork,
+    generator: &G,
+    query: &SearchQuery,
+    plan: &QueryPlan,
+    shared: &StreamingShared,
+    low_water: &AtomicU64,
+    active_chunk: &Cell<Option<(u64, u64)>>,
+    generation_depth: u8,
+) {
+    match work {
+        PendingWork::SurvivorChunk {
+            logical_start,
+            span_start,
+            span_end,
+            offsets,
+        } => {
+            streaming_survivor_chunk(
+                generator,
+                query,
+                plan,
+                shared,
+                low_water,
+                active_chunk,
+                logical_start,
+                span_start,
+                span_end,
+                &offsets,
+            );
+        }
+        PendingWork::UnscreenedChunk(logical_start, logical_end) => {
+            let phys_start = shared.logical_to_physical(logical_start);
+            let phys_end = phys_start + (logical_end - logical_start);
+            let consumed = streaming_seed_range(
+                generator,
+                query,
+                plan,
+                shared,
+                active_chunk,
+                generation_depth,
+                phys_start,
+                phys_end,
+            );
+            if consumed == logical_end - logical_start {
+                low_water.store(NO_PENDING_CHUNK, Ordering::Release);
+            } else {
+                low_water.store(logical_start + consumed, Ordering::Release);
+            }
+        }
+    }
+}
+
 /// Tests one contiguous seed range and returns how many seeds at the front of
 /// the range had their outcome fully recorded (rejected, pruned, or delivered
 /// as an accepted match). Only cancellation stops a range midway; the result
@@ -788,6 +979,7 @@ fn streaming_seed_range<G: WorldGenerator>(
     let mut local_results = Vec::new();
     let mut local_tested = 0_u64;
     let mut consumed = 0_u64;
+    let mut saturated = false;
     for world in worlds {
         if shared.cancelled.load(Ordering::Acquire) {
             break;
@@ -795,7 +987,9 @@ fn streaming_seed_range<G: WorldGenerator>(
         local_tested += 1;
         if let Some(world) = world {
             if query.matches(&world) {
-                shared.accepted.fetch_add(1, Ordering::AcqRel);
+                if shared.accepted.fetch_add(1, Ordering::AcqRel) + 1 >= shared.max_results {
+                    saturated = true;
+                }
                 local_results.push(world);
             }
         }
@@ -810,6 +1004,10 @@ fn streaming_seed_range<G: WorldGenerator>(
             .extend(local_results);
     }
     active_chunk.set(None);
+    if saturated {
+        shared.feeder_stop.store(true, Ordering::Release);
+        shared.notify_waiters();
+    }
     consumed
 }
 

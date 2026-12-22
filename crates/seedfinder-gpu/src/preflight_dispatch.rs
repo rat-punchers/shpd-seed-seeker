@@ -269,7 +269,7 @@ impl GpuPreflightPipeline {
         let copy_bytes = u64::from(n_u32) * (size_of::<FlatRunState>() as u64);
         enc.copy_buffer_to_buffer(&st.states_buf, 0, &st.states_staging, 0, copy_bytes);
         let sub_idx = ctx.queue.submit(Some(enc.finish()));
-        map_staging_slice(&ctx.device, &st.states_staging, survivor_count, sub_idx)
+        map_staging_slice(ctx, &st.states_staging, survivor_count, sub_idx)
     }
 }
 

@@ -25,6 +25,9 @@ use crate::shader::{WgslBundle, validate_wgsl_source};
 
 use self::buffers::PreflightScratch;
 use self::plan::{DispatchPlan, Pass1Mode, PreflightLayouts};
+pub use self::plan::{
+    PIPE_FAST, PIPE_QUESTS_COMPACT, PIPE_QUESTS_DIRECT, PIPE_VAULT, required_pipeline_mask,
+};
 pub use self::shaders::{
     PREFLIGHT_COMMON_WGSL, PREFLIGHT_FAST_WGSL, PREFLIGHT_INDIRECT_WGSL, PREFLIGHT_PACK_WGSL,
     PREFLIGHT_QUESTS_WGSL, PREFLIGHT_ROOMS_WGSL, RUN_INIT_PREFLIGHT_WGSL,
@@ -130,6 +133,7 @@ impl GpuPreflightPipeline {
         if (query.flags & FlatPreflightQuery::FLAG_UNSATISFIABLE) != 0 {
             return Ok(());
         }
+        ctx.check_device_fault()?;
         let plan = DispatchPlan::for_query(query);
         match plan.pass1 {
             Pass1Mode::FastOnly => {}
@@ -145,7 +149,13 @@ impl GpuPreflightPipeline {
             let _ = self.indirect_pipeline(ctx)?;
             let _ = self.pass2_pipeline(ctx)?;
         }
-        Ok(())
+        ctx.check_device_fault()
+    }
+
+    /// Returns the bitmask of Stage-A pipelines (`PIPE_*`) required by `query`.
+    #[must_use]
+    pub const fn required_pipeline_mask(query: &FlatPreflightQuery) -> u8 {
+        required_pipeline_mask(query)
     }
 
     /// Creates a double-buffered asynchronous preflight stream (`2` independent
@@ -225,7 +235,9 @@ impl GpuPreflightPipeline {
         )
     }
 
-    pub(super) fn max_chunk_seeds(ctx: &GpuContext) -> u32 {
+    /// Maximum seeds that fit in a single Stage-A compute dispatch on `ctx`.
+    #[must_use]
+    pub fn max_chunk_seeds(ctx: &GpuContext) -> u32 {
         ctx.device
             .limits()
             .max_compute_workgroups_per_dimension

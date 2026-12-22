@@ -4,10 +4,12 @@
 
 use core::mem::size_of;
 use std::sync::mpsc;
+use std::time::Duration;
 
 use bytemuck::Pod;
 
-use crate::device::{GpuContext, GpuError};
+use crate::device::{GPU_BATCH_TIMEOUT, GpuContext, GpuError};
+use crate::device_fault::{DeviceFaultState, poll_and_recv_map};
 
 use super::PACKED_INDEX_MASK;
 use super::buffers::PreflightScratch;
@@ -20,18 +22,22 @@ use super::plan::OutputSlot;
 pub(crate) const FAST_INLINE_WORDS: usize = 4_096;
 pub(crate) const FAST_INLINE_SURVIVORS: usize = FAST_INLINE_WORDS - 1;
 
-/// Polls until `sub_idx` (or all work when `None`) completes, maps `count`
-/// elements of `T: Pod`, invokes `f` on the mapped slice, and always unmaps.
+/// Polls until `sub_idx` (or all work when `None`) completes within `timeout`,
+/// maps `count` elements of `T: Pod`, invokes `f` on the mapped slice, and
+/// always unmaps.
 pub(crate) fn poll_and_map<T: Pod, R, F>(
     device: &wgpu::Device,
+    fault: &DeviceFaultState,
     staging: &wgpu::Buffer,
     count: usize,
     sub_idx: Option<wgpu::SubmissionIndex>,
+    timeout: Duration,
     f: F,
 ) -> Result<R, GpuError>
 where
     F: FnOnce(&[T]) -> R,
 {
+    fault.check()?;
     let byte_len = count
         .checked_mul(size_of::<T>())
         .ok_or_else(|| GpuError::BufferReadback("staging readback byte overflow".into()))?;
@@ -42,32 +48,24 @@ where
     slice.map_async(wgpu::MapMode::Read, move |res| {
         let _ = tx.send(res);
     });
-    let poll = match sub_idx {
-        Some(idx) => wgpu::PollType::Wait {
-            submission_index: Some(idx),
-            timeout: None,
-        },
-        None => wgpu::PollType::wait_indefinitely(),
-    };
-    device
-        .poll(poll)
-        .map_err(|err| GpuError::BufferReadback(format!("device poll failed: {err}")))?;
-    rx.recv()
-        .map_err(|err| GpuError::BufferReadback(format!("map callback closed: {err}")))?
-        .map_err(|err| GpuError::BufferReadback(format!("buffer map failed: {err}")))?;
+    poll_and_recv_map(device, Some(fault), sub_idx, &rx, timeout)?;
     let out = match slice.get_mapped_range() {
         Ok(view) => Ok(f(bytemuck::cast_slice::<u8, T>(&view))),
-        Err(err) => Err(GpuError::BufferReadback(format!(
-            "get_mapped_range failed: {err}"
-        ))),
+        Err(err) => {
+            fault.check()?;
+            Err(GpuError::BufferReadback(format!(
+                "get_mapped_range failed: {err}"
+            )))
+        }
     };
     staging.unmap();
+    fault.check()?;
     out
 }
 
 /// Maps `count` elements of `T: Pod` from `staging` into a host `Vec<T>`.
 pub(crate) fn map_staging_slice<T: Pod>(
-    device: &wgpu::Device,
+    ctx: &GpuContext,
     staging: &wgpu::Buffer,
     count: usize,
     sub_idx: Option<wgpu::SubmissionIndex>,
@@ -75,9 +73,15 @@ pub(crate) fn map_staging_slice<T: Pod>(
     if count == 0 {
         return Ok(Vec::new());
     }
-    poll_and_map(device, staging, count, sub_idx, |items: &[T]| {
-        items.to_vec()
-    })
+    poll_and_map(
+        &ctx.device,
+        &ctx.fault,
+        staging,
+        count,
+        sub_idx,
+        GPU_BATCH_TIMEOUT,
+        |items: &[T]| items.to_vec(),
+    )
 }
 
 /// Reads compacted survivors from a completed slot using the `16 KiB` inline
@@ -92,9 +96,11 @@ pub(crate) fn read_survivors_from_slot(
     let inline_words = (count as usize).saturating_add(1).min(FAST_INLINE_WORDS);
     let (n, mut out) = poll_and_map(
         &ctx.device,
+        &ctx.fault,
         &scratch.survivors_staging,
         inline_words,
         sub_idx,
+        GPU_BATCH_TIMEOUT,
         |words: &[u32]| {
             let n = (words[0] as usize).min(count as usize);
             if n == 0 {
@@ -127,9 +133,11 @@ pub(crate) fn read_survivors_from_slot(
     let tail_sub = ctx.queue.submit(Some(enc.finish()));
     poll_and_map(
         &ctx.device,
+        &ctx.fault,
         &scratch.survivors_staging,
         tail_words,
         tail_sub,
+        GPU_BATCH_TIMEOUT,
         |words: &[u32]| {
             out.extend(words.iter().map(|&w| w & PACKED_INDEX_MASK));
         },

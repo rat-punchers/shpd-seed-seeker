@@ -10,6 +10,10 @@ rust-version.workspace = true
 name = "shpd_seedfinder_ffi"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
+[features]
+default = ["gpu"]
+gpu = ["shpd-seedfinder-session/gpu"]
+
 [dependencies]
 # The search allocates thousands of short-lived buffers per seed, so the
 # frontends need the same allocator the CLI uses; the system allocator costs
@@ -17,7 +21,7 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 mimalloc = "0.1.52"
 shpd-seedfinder-core = { path = "../seedfinder-core", features = ["json-query"] }
 shpd-seedfinder-seed-ocr = { path = "../seedfinder-seed-ocr" }
-shpd-seedfinder-session = { path = "../seedfinder-session" }
+shpd-seedfinder-session = { path = "../seedfinder-session", default-features = false }
 
 [dev-dependencies]
 serde_json = "1"

@@ -2,11 +2,15 @@
 
 use core::fmt;
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use crate::buffers::GpuLutBuffers;
+use crate::device_fault::DeviceFaultState;
+pub use crate::device_fault::{GPU_BATCH_TIMEOUT, GPU_SETUP_TIMEOUT};
 
 #[path = "device_types.rs"]
 mod types;
+use types::matches_mobile_tile_token;
 pub use types::{GpuBackendPreference, GpuError};
 
 /// Default Stage-A batch size for discrete GPUs (NVIDIA/AMD Vulkan/DX12).
@@ -15,28 +19,6 @@ pub const DEFAULT_DISCRETE_STAGE_A_BATCH: u32 = 1_048_576;
 pub const DEFAULT_INTEGRATED_STAGE_A_BATCH: u32 = 524_288;
 /// Default Stage-A batch size for mobile tile-based GPUs (Adreno, Mali, `PowerVR`, iOS/Android).
 pub const DEFAULT_MOBILE_STAGE_A_BATCH: u32 = 131_072;
-
-const MOBILE_TILE_TOKENS: &[&[u8]] = &[
-    b"adreno",
-    b"mali",
-    b"powervr",
-    b"immortalis",
-    b"xclipse",
-    b"maleoon",
-];
-
-fn contains_ascii_ignore_case(haystack: &str, needle: &[u8]) -> bool {
-    haystack
-        .as_bytes()
-        .windows(needle.len())
-        .any(|window| window.eq_ignore_ascii_case(needle))
-}
-
-fn matches_mobile_tile_token(text: &str) -> bool {
-    MOBILE_TILE_TOKENS
-        .iter()
-        .any(|token| contains_ascii_ignore_case(text, token))
-}
 
 /// Static metadata and compute limits reported by a GPU adapter.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -138,26 +120,23 @@ pub struct GpuContext {
     pub queue: wgpu::Queue,
     pub info: GpuDeviceInfo,
     pub luts: GpuLutBuffers,
-}
-
-impl fmt::Debug for GpuContext {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("GpuContext")
-            .field("info", &self.info)
-            .finish_non_exhaustive()
-    }
-}
-
-fn create_instance(
-    pref: GpuBackendPreference,
-) -> Result<(wgpu::Instance, wgpu::Backends), GpuError> {
-    let backends = pref.resolve_wgpu_backends()?;
-    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-    desc.backends = backends;
-    Ok((wgpu::Instance::new(desc), backends))
+    pub(crate) fault: Arc<DeviceFaultState>,
 }
 
 impl GpuContext {
+    /// Returns [`GpuError::DeviceLost`] if an uncaptured error or device loss fired.
+    /// # Errors
+    /// Returns [`GpuError::DeviceLost`] once the context has faulted.
+    pub fn check_device_fault(&self) -> Result<(), GpuError> {
+        self.fault.check()
+    }
+
+    /// Whether an uncaptured error or device-lost event has fired on this context.
+    #[must_use]
+    pub fn is_device_faulted(&self) -> bool {
+        self.fault.is_faulted()
+    }
+
     /// Lists all discovered Metal/Vulkan/DX12 adapters matching `pref`.
     /// # Errors
     /// Returns [`GpuError::InvalidBackend`] when `pref` or `SEEDFINDER_GPU_BACKEND` is invalid.
@@ -170,22 +149,29 @@ impl GpuContext {
             .collect())
     }
 
-    /// Probes Metal/Vulkan/DX12 honoring `pref`; returns `Ok(None)` without hardware GPU.
+    /// Probes Metal/Vulkan/DX12 honoring `pref`, distinguishing `NoAdapter` vs `SoftwareOnly`.
     /// # Errors
-    /// Returns [`GpuError::InvalidBackend`] or [`GpuError::RequestDevice`].
-    pub fn try_new_with_backend(pref: GpuBackendPreference) -> Result<Option<Self>, GpuError> {
-        let (instance, _) = create_instance(pref)?;
+    /// Returns [`GpuError`] on invalid backend, missing/software adapter, device error, or fault.
+    pub fn probe_with_backend(pref: GpuBackendPreference) -> Result<Self, GpuError> {
+        let (instance, backends) = create_instance(pref)?;
         let Ok(adapter) =
             pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 ..wgpu::RequestAdapterOptions::default()
             }))
         else {
-            return Ok(None);
+            let any_software = pollster::block_on(instance.enumerate_adapters(backends))
+                .into_iter()
+                .any(|a| a.get_info().device_type == wgpu::DeviceType::Cpu);
+            return Err(if any_software {
+                GpuError::SoftwareOnly
+            } else {
+                GpuError::NoAdapter
+            });
         };
         let adapter_info = adapter.get_info();
         if adapter_info.device_type == wgpu::DeviceType::Cpu {
-            return Ok(None);
+            return Err(GpuError::SoftwareOnly);
         }
         let al = adapter.limits();
         let mut limits = wgpu::Limits::downlevel_defaults().using_resolution(al.clone());
@@ -206,14 +192,28 @@ impl GpuContext {
             trace: wgpu::Trace::Off,
         }))
         .map_err(|err| GpuError::RequestDevice(err.to_string()))?;
+        let fault = DeviceFaultState::install(&device);
         let info = build_device_info(&adapter_info, &device.limits());
         let luts = GpuLutBuffers::new(&device);
-        Ok(Some(Self {
+        fault.check()?;
+        Ok(Self {
             device,
             queue,
             info,
             luts,
-        }))
+            fault,
+        })
+    }
+
+    /// Probes Metal/Vulkan/DX12 honoring `pref`; returns `Ok(None)` without hardware GPU.
+    /// # Errors
+    /// Returns [`GpuError::InvalidBackend`], [`GpuError::RequestDevice`], or [`GpuError::DeviceLost`].
+    pub fn try_new_with_backend(pref: GpuBackendPreference) -> Result<Option<Self>, GpuError> {
+        match Self::probe_with_backend(pref) {
+            Ok(ctx) => Ok(Some(ctx)),
+            Err(GpuError::NoAdapter | GpuError::SoftwareOnly) => Ok(None),
+            Err(err) => Err(err),
+        }
     }
 
     /// Probes Metal, Vulkan, or DX12 (honoring `SEEDFINDER_GPU_BACKEND`).
@@ -225,14 +225,14 @@ impl GpuContext {
 
     /// Creates a live [`GpuContext`] for `pref`, failing if no hardware GPU exists.
     /// # Errors
-    /// Propagates [`Self::try_new_with_backend`] errors or returns [`GpuError::NoAdapter`].
+    /// Propagates [`Self::probe_with_backend`] errors.
     pub fn new_with_backend(pref: GpuBackendPreference) -> Result<Self, GpuError> {
-        Self::try_new_with_backend(pref)?.ok_or(GpuError::NoAdapter)
+        Self::probe_with_backend(pref)
     }
 
     /// Creates a live [`GpuContext`], failing if no hardware GPU exists.
     /// # Errors
-    /// Propagates [`Self::try_new`] errors or returns [`GpuError::NoAdapter`].
+    /// Propagates [`Self::probe_with_backend`] errors.
     pub fn new() -> Result<Self, GpuError> {
         Self::new_with_backend(GpuBackendPreference::Auto)
     }
@@ -270,6 +270,23 @@ impl GpuContext {
                 cache: None,
             })
     }
+}
+
+impl fmt::Debug for GpuContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GpuContext")
+            .field("info", &self.info)
+            .finish_non_exhaustive()
+    }
+}
+
+fn create_instance(
+    pref: GpuBackendPreference,
+) -> Result<(wgpu::Instance, wgpu::Backends), GpuError> {
+    let backends = pref.resolve_wgpu_backends()?;
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    desc.backends = backends;
+    Ok((wgpu::Instance::new(desc), backends))
 }
 
 #[cfg(test)]

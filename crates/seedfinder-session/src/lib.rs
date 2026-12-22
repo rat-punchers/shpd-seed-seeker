@@ -8,6 +8,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+pub mod gpu;
 pub mod json;
 
 use shpd_seedfinder_core::auto_trinkets::{self, SeedRecipe, TrinketSearchMatch};
@@ -22,7 +23,7 @@ pub use shpd_seedfinder_core::results_export::MAX_RESULTS;
 pub use shpd_seedfinder_core::search::{PRODUCTION_SEARCH_START_STRIDE, SearchError};
 use shpd_seedfinder_core::search::{
     SearchOptions, StreamingSearchHandle, StreamingSearchState, WorldGenerator,
-    spawn_partial_streaming_search, spawn_rotated_streaming_search, spawn_streaming_search,
+    spawn_partial_streaming_search_with_screener, spawn_streaming_search,
 };
 use shpd_seedfinder_core::seed::{DungeonSeed, TOTAL_SEEDS};
 use shpd_seedfinder_core::wire::{
@@ -490,6 +491,7 @@ pub struct NativeSession {
     finish_matches: Box<FinishMatches>,
     recipe_packets: bool,
     search: StreamingSearchHandle,
+    gpu: gpu::SessionGpuHandle,
     match_probability: f64,
     diagnostic_claimed: AtomicBool,
 }
@@ -499,6 +501,7 @@ impl NativeSession {
         search: StreamingSearchHandle,
         generator: &Arc<G>,
         query: SearchQuery,
+        gpu: gpu::SessionGpuHandle,
     ) -> Self {
         let match_probability = estimate_match_probability(&query);
         let recipe_packets =
@@ -507,6 +510,7 @@ impl NativeSession {
         let plan = QueryPlan::analyze(&query);
         Self {
             search,
+            gpu,
             match_probability,
             recipe_packets,
             diagnostic_claimed: AtomicBool::new(false),
@@ -527,7 +531,7 @@ impl NativeSession {
         options: SearchOptions,
     ) -> Result<Self, SearchError> {
         spawn_streaming_search(generator, query.clone(), options)
-            .map(|search| Self::wrap(search, generator, query))
+            .map(|search| Self::wrap(search, generator, query, gpu::SessionGpuHandle::disabled()))
     }
 
     /// Starts the canonical full-range production search. `workers` is the
@@ -541,21 +545,7 @@ impl NativeSession {
         query: SearchQuery,
         workers: Option<NonZeroUsize>,
     ) -> Result<Self, SearchError> {
-        let options = SearchOptions {
-            start_seed: 0,
-            end_seed_exclusive: TOTAL_SEEDS,
-            workers: effective_workers(workers),
-            chunk_size: NonZeroUsize::new(SEARCH_CHUNK_SIZE).unwrap_or(NonZeroUsize::MIN),
-            max_results: NonZeroUsize::new(MAX_RESULTS).unwrap_or(NonZeroUsize::MIN),
-        };
-        let generator = canonical_generator(query.challenges);
-        spawn_rotated_streaming_search(
-            &generator,
-            query.clone(),
-            options,
-            production_search_start(),
-        )
-        .map(|search| Self::wrap(search, &generator, query))
+        Self::production_resumed(query, production_search_start(), TOTAL_SEEDS, workers)
     }
 
     /// Decodes an query request and starts a canonical production search.
@@ -595,8 +585,16 @@ impl NativeSession {
             max_results: NonZeroUsize::new(MAX_RESULTS).unwrap_or(NonZeroUsize::MIN),
         };
         let generator = canonical_generator(query.challenges);
-        spawn_partial_streaming_search(&generator, query.clone(), options, resume_from, scan_len)
-            .map(|search| Self::wrap(search, &generator, query))
+        let gpu = gpu::SessionGpuHandle::for_production(&query, options.workers.get());
+        spawn_partial_streaming_search_with_screener(
+            &generator,
+            query.clone(),
+            options,
+            resume_from,
+            scan_len,
+            gpu.screener(),
+        )
+        .map(|search| Self::wrap(search, &generator, query, gpu))
     }
 
     /// Decodes an query request and starts a resumed production search.
@@ -666,6 +664,11 @@ impl NativeSession {
 
     pub fn cancel(&self) {
         self.search.cancel();
+    }
+
+    #[must_use]
+    pub fn gpu_status(&self) -> gpu::GpuStatus {
+        self.gpu.status()
     }
 
     #[must_use]
