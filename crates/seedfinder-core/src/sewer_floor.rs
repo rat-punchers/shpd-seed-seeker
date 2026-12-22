@@ -287,8 +287,8 @@ impl WorldGenerator for CanonicalSewerWorldGenerator {
             "CanonicalSewerWorldGenerator only accepts depths 1..=4"
         );
         let mut output = Vec::with_capacity(seeds.len());
-        let mut chunks = seeds.chunks_exact(4);
-        for chunk in &mut chunks {
+        let (chunks, remainder) = seeds.as_chunks::<4>();
+        for chunk in chunks {
             let dungeon_seeds = std::array::from_fn(|index| {
                 i64::try_from(chunk[index].value()).expect("base-26 seed range fits Java long")
             });
@@ -307,8 +307,7 @@ impl WorldGenerator for CanonicalSewerWorldGenerator {
             }
         }
         output.extend(
-            chunks
-                .remainder()
+            remainder
                 .iter()
                 .copied()
                 .map(|seed| self.generate(seed, max_depth)),

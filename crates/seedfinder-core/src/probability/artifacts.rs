@@ -28,7 +28,9 @@ fn worlds() -> &'static [Vec<Placement>] {
             let (records, tail) = tail.split_at(usize::from(count) * 11);
             worlds.push(
                 records
-                    .chunks_exact(11)
+                    .as_chunks::<11>()
+                    .0
+                    .iter()
                     .map(|record| Placement {
                         depth: record[0],
                         source: sources()[usize::from(record[1] & 31)],

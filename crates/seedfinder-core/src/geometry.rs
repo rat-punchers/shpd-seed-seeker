@@ -2626,7 +2626,9 @@ mod tests {
         cast_shadow(4, 4, 9, &mut field_of_view, &blocking, 4);
 
         let rows: Vec<String> = field_of_view
-            .chunks_exact(9)
+            .as_chunks::<9>()
+            .0
+            .iter()
             .map(|row| {
                 row.iter()
                     .map(|&visible| if visible { '#' } else { '.' })

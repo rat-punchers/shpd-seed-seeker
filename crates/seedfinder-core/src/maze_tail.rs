@@ -158,7 +158,7 @@ fn fill_block_bits(state: u64, out: &mut [u32; BLOCK_STATES]) {
         lanes[lane] = state.wrapping_mul(m).wrapping_add(a);
     }
     let (m8, a8) = JUMP_8;
-    for chunk in out.chunks_exact_mut(8) {
+    for chunk in out.as_chunks_mut::<8>().0 {
         for lane in 0..8 {
             chunk[lane] = ((lanes[lane] >> 17) as u32) & 0x7FFF_FFFF;
             lanes[lane] = lanes[lane].wrapping_mul(m8).wrapping_add(a8);

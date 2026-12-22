@@ -5,88 +5,38 @@ use std::borrow::Cow;
 
 use crate::buffers::GpuLutBuffers;
 
-/// Preferred native GPU graphics/compute API for `wgpu` initialization.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum GpuBackendPreference {
-    /// Probe Metal, Vulkan, and DX12 (honoring `SEEDFINDER_GPU_BACKEND` if set).
-    #[default]
-    Auto,
-    Metal,
-    Vulkan,
-    Dx12,
+#[path = "device_types.rs"]
+mod types;
+pub use types::{GpuBackendPreference, GpuError};
+
+/// Default Stage-A batch size for discrete GPUs (NVIDIA/AMD Vulkan/DX12).
+pub const DEFAULT_DISCRETE_STAGE_A_BATCH: u32 = 1_048_576;
+/// Default Stage-A batch size for desktop integrated GPUs (Apple Silicon Mac, Intel/AMD APU).
+pub const DEFAULT_INTEGRATED_STAGE_A_BATCH: u32 = 524_288;
+/// Default Stage-A batch size for mobile tile-based GPUs (Adreno, Mali, `PowerVR`, iOS/Android).
+pub const DEFAULT_MOBILE_STAGE_A_BATCH: u32 = 131_072;
+
+const MOBILE_TILE_TOKENS: &[&[u8]] = &[
+    b"adreno",
+    b"mali",
+    b"powervr",
+    b"immortalis",
+    b"xclipse",
+    b"maleoon",
+];
+
+fn contains_ascii_ignore_case(haystack: &str, needle: &[u8]) -> bool {
+    haystack
+        .as_bytes()
+        .windows(needle.len())
+        .any(|window| window.eq_ignore_ascii_case(needle))
 }
 
-impl GpuBackendPreference {
-    /// Parses a backend name (`auto`, `metal`, `vulkan`/`vk`, `dx12`/`d3d12`).
-    ///
-    /// # Errors
-    /// Returns [`GpuError::InvalidBackend`] for unrecognized values.
-    pub fn parse_name(raw: &str) -> Result<Self, GpuError> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "" | "auto" => Ok(Self::Auto),
-            "metal" => Ok(Self::Metal),
-            "vulkan" | "vk" => Ok(Self::Vulkan),
-            "dx12" | "d3d12" => Ok(Self::Dx12),
-            _ => Err(GpuError::InvalidBackend(raw.to_owned())),
-        }
-    }
-
-    /// Canonical lowercase CLI/env name for this preference.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Auto => "auto",
-            Self::Metal => "metal",
-            Self::Vulkan => "vulkan",
-            Self::Dx12 => "dx12",
-        }
-    }
-
-    fn resolve_wgpu_backends(self) -> Result<wgpu::Backends, GpuError> {
-        let all = wgpu::Backends::METAL | wgpu::Backends::VULKAN | wgpu::Backends::DX12;
-        match self {
-            Self::Auto => match std::env::var("SEEDFINDER_GPU_BACKEND") {
-                Ok(raw) if !raw.trim().is_empty() => match Self::parse_name(&raw)? {
-                    Self::Auto => Ok(all),
-                    explicit => explicit.resolve_wgpu_backends(),
-                },
-                _ => Ok(all),
-            },
-            Self::Metal => Ok(wgpu::Backends::METAL),
-            Self::Vulkan => Ok(wgpu::Backends::VULKAN),
-            Self::Dx12 => Ok(wgpu::Backends::DX12),
-        }
-    }
+fn matches_mobile_tile_token(text: &str) -> bool {
+    MOBILE_TILE_TOKENS
+        .iter()
+        .any(|token| contains_ascii_ignore_case(text, token))
 }
-
-/// Errors raised while probing, initializing, or executing on a GPU backend.
-#[derive(Debug)]
-pub enum GpuError {
-    NoAdapter,
-    InvalidBackend(String),
-    RequestDevice(String),
-    BufferReadback(String),
-    ShaderValidation(String),
-}
-
-impl fmt::Display for GpuError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NoAdapter => write!(f, "no compatible Metal/Vulkan/DX12 hardware GPU found"),
-            Self::InvalidBackend(v) => {
-                write!(
-                    f,
-                    "invalid GPU backend {v:?} (use auto, metal, vulkan, dx12)"
-                )
-            }
-            Self::RequestDevice(m) => write!(f, "wgpu request_device failed: {m}"),
-            Self::BufferReadback(m) => write!(f, "GPU buffer readback failed: {m}"),
-            Self::ShaderValidation(m) => write!(f, "WGSL validation failed: {m}"),
-        }
-    }
-}
-
-impl std::error::Error for GpuError {}
 
 /// Static metadata and compute limits reported by a GPU adapter.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -110,6 +60,29 @@ impl GpuDeviceInfo {
     #[must_use]
     pub fn is_hardware(&self) -> bool {
         !self.device_type.eq_ignore_ascii_case("Cpu")
+    }
+    /// Returns `true` for mobile tile-based GPUs (Adreno, Mali, `PowerVR`,
+    /// Immortalis, Xclipse, Maleoon, or hardware GPUs on Android/iOS).
+    #[must_use]
+    pub fn is_mobile_tile_gpu(&self) -> bool {
+        if self.is_discrete() || !self.is_hardware() {
+            return false;
+        }
+        if cfg!(any(target_os = "android", target_os = "ios")) {
+            return true;
+        }
+        matches_mobile_tile_token(&self.adapter_name) || matches_mobile_tile_token(&self.driver)
+    }
+    /// Recommended default Stage-A preflight batch size tuned for adapter tier.
+    #[must_use]
+    pub fn recommended_stage_a_batch(&self) -> u32 {
+        if self.is_discrete() {
+            DEFAULT_DISCRETE_STAGE_A_BATCH
+        } else if self.is_mobile_tile_gpu() {
+            DEFAULT_MOBILE_STAGE_A_BATCH
+        } else {
+            DEFAULT_INTEGRATED_STAGE_A_BATCH
+        }
     }
     #[must_use]
     pub fn short_label(&self) -> String {
@@ -298,3 +271,7 @@ impl GpuContext {
             })
     }
 }
+
+#[cfg(test)]
+#[path = "device_tests.rs"]
+mod tests;

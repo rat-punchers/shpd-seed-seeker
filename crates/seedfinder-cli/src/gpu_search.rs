@@ -21,8 +21,6 @@ use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader, U6
 use shpd_seedfinder_gpu::{GpuBackendPreference, GpuContext, GpuError, GpuPreflightPipeline};
 
 #[cfg(feature = "gpu")]
-use crate::gpu_config::{DEFAULT_DISCRETE_BATCH, DEFAULT_INTEGRATED_BATCH};
-#[cfg(feature = "gpu")]
 use crate::gpu_eval::VerifyContext;
 
 /// Cumulative metrics returned by a GPU-screened search or benchmark run.
@@ -113,13 +111,9 @@ impl PreparedGpuPreflight {
                     Err(err) => return Err(format_gpu_init_error(&err, pref)),
                 }
             };
-            let batch_size = resolved.batch_size.unwrap_or_else(|| {
-                if ctx.info.is_discrete() {
-                    DEFAULT_DISCRETE_BATCH
-                } else {
-                    DEFAULT_INTEGRATED_BATCH
-                }
-            });
+            let batch_size = resolved
+                .batch_size
+                .unwrap_or_else(|| ctx.info.recommended_stage_a_batch());
             let pipeline = GpuPreflightPipeline::new(&ctx, &ctx.luts)
                 .map_err(|err| format!("GPU preflight pipeline init failed: {err}"))?;
             pipeline

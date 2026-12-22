@@ -258,6 +258,7 @@ pub fn create_regular_items<P: RegularItemPlacement>(
         placement,
         &mut placements,
         &mut world_items,
+        false,
     )?;
     Ok(RegularItemsResult {
         generated_item_count,
@@ -291,6 +292,7 @@ pub(crate) fn create_regular_items_into<P: RegularItemPlacement>(
         placement,
         &mut placements,
         world_items,
+        true,
     )?;
     Ok(())
 }
@@ -306,6 +308,7 @@ fn create_regular_items_core<P: RegularItemPlacement>(
     placement: &mut P,
     placements: &mut Vec<RegularItemPlacementRecord>,
     world_items: &mut Vec<WorldItem>,
+    skip_dead_tail: bool,
 ) -> Result<(u8, [IsolatedItemStream; 9]), RegularItemsError> {
     let depth_i32 = i32::from(depth);
     let chance_index = random.chances(&[6.0, 3.0, 1.0]).unwrap_or_default();
@@ -326,6 +329,35 @@ fn create_regular_items_core<P: RegularItemPlacement>(
             placements,
             world_items,
         )?;
+    }
+
+    // In search mode (`skip_dead_tail && random.skip_cosmetics`), callers pop
+    // the floor RNG and discard the level map right after this call. Unless a
+    // trinket activates an equipment-bearing or deck-mutating isolated stream
+    // (`MimicTooth`, `CrackedSpyglass`, `ExoticCrystals`), neither
+    // `place_queued_item` nor `consume_isolated_streams` mutates `generator`,
+    // and queued items contribute to `world_items` independent of cell rolls.
+    if skip_dead_tail
+        && random.skip_cosmetics
+        && !random.trinket.is(crate::catalog::ItemId::MimicTooth)
+        && !random.trinket.is(crate::catalog::ItemId::CrackedSpyglass)
+        && !random.trinket.is(crate::catalog::ItemId::ExoticCrystals)
+    {
+        for &item in &*queue {
+            let source = if item == RegularItem::Queued(QueuedItemKind::TrinketCatalyst) {
+                ItemSource::LockedChest
+            } else {
+                ItemSource::Heap
+            };
+            append_world_item(item, depth, source, world_items);
+        }
+        return Ok((
+            generated_item_count,
+            [IsolatedItemStream {
+                kind: IsolatedItemStreamKind::DarknessTorches,
+                seed: 0,
+            }; 9],
+        ));
     }
 
     // Java's enhanced-for observes keys appended during the loop above.
@@ -1380,5 +1412,78 @@ mod tests {
                 .count(),
             2,
         );
+    }
+
+    #[test]
+    fn create_regular_items_into_dead_tail_skip_matches_full_path_exactly() {
+        use crate::challenges::Challenges;
+        use crate::trinkets::TrinketEffects;
+
+        let queue_template = vec![
+            RegularItem::Queued(QueuedItemKind::PotionOfStrength),
+            RegularItem::Queued(QueuedItemKind::ScrollOfUpgrade),
+            RegularItem::Queued(QueuedItemKind::TrinketCatalyst),
+            RegularItem::Queued(QueuedItemKind::GoldenKey { depth: 6 }),
+        ];
+        let trinkets = [
+            None,
+            Some(ItemId::MossyClump),
+            Some(ItemId::MimicTooth),
+            Some(ItemId::CrackedSpyglass),
+            Some(ItemId::ExoticCrystals),
+        ];
+        for depth in [1_u8, 6, 16, 24] {
+            for feeling in [Feeling::None, Feeling::Large] {
+                for challenges in [Challenges::NONE, Challenges::DARKNESS] {
+                    for trinket in trinkets {
+                        let seed = i64::from(depth) * 97 + 13;
+                        let mut gen_ref = RunState::new(seed).generator;
+                        let mut rng_ref = RandomStack::with_base_seed(0);
+                        rng_ref.trinket = TrinketEffects::new(trinket, seed);
+                        rng_ref.push(seed);
+                        let mut pl_ref = LinearPlacement::new();
+                        let res_ref = create_regular_items(
+                            &mut rng_ref,
+                            &mut gen_ref,
+                            depth,
+                            feeling,
+                            challenges,
+                            queue_template.clone(),
+                            &mut pl_ref,
+                        )
+                        .unwrap();
+
+                        let mut gen_fast = RunState::new(seed).generator;
+                        let mut rng_fast = RandomStack::with_base_seed(0);
+                        rng_fast.skip_cosmetics = true;
+                        rng_fast.trinket = TrinketEffects::new(trinket, seed);
+                        rng_fast.push(seed);
+                        let mut pl_fast = LinearPlacement::new();
+                        let mut queue_fast = queue_template.clone();
+                        let mut world_items = Vec::new();
+                        super::create_regular_items_into(
+                            &mut rng_fast,
+                            &mut gen_fast,
+                            depth,
+                            feeling,
+                            challenges,
+                            &mut queue_fast,
+                            &mut world_items,
+                            &mut pl_fast,
+                        )
+                        .unwrap();
+
+                        assert_eq!(
+                            world_items, res_ref.world_items,
+                            "world_items mismatch depth={depth} feeling={feeling:?} challenges={challenges:?} trinket={trinket:?}"
+                        );
+                        assert_eq!(
+                            gen_fast, gen_ref,
+                            "generator state mismatch depth={depth} feeling={feeling:?} challenges={challenges:?} trinket={trinket:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

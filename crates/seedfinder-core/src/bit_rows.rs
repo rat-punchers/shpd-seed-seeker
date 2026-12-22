@@ -17,7 +17,7 @@ pub(crate) fn pack(cells: &[bool]) -> u64 {
     let offset = {
         use std::arch::x86_64::{_mm_loadu_si128, _mm_movemask_epi8, _mm_slli_epi16};
         let mut offset = 0;
-        for chunk in cells.chunks_exact(16) {
+        for chunk in cells.as_chunks::<16>().0 {
             // SAFETY: SSE2 is baseline on x86-64. The chunk contains sixteen
             // initialized bool bytes (0 or 1); the unaligned load stays inside
             // it. Shifting each word by seven puts both bools in its sign bits.
@@ -55,7 +55,7 @@ unsafe fn pack_neon(cells: &[bool]) -> (u64, usize) {
     let weights = unsafe { vld1q_u8(WEIGHTS.as_ptr()) };
     let mut bits = 0_u64;
     let mut offset = 0_usize;
-    for chunk in cells.chunks_exact(16) {
+    for chunk in cells.as_chunks::<16>().0 {
         let v = unsafe { vld1q_u8(chunk.as_ptr().cast()) };
         let weighted = vmulq_u8(v, weights);
         let lo = u64::from(vaddv_u8(vget_low_u8(weighted)));
@@ -78,7 +78,7 @@ pub(crate) fn unpack(bits: u64, cells: &mut [bool]) {
             _mm_unpacklo_epi64,
         };
         let mut offset = 0;
-        for chunk in cells.chunks_exact_mut(16) {
+        for chunk in cells.as_chunks_mut::<16>().0 {
             let bytes = (bits >> offset).to_le_bytes();
             // SAFETY: SSE2 is baseline on x86-64, and the unaligned store is
             // limited to the sixteen writable bytes in this chunk. Masking
@@ -125,7 +125,7 @@ unsafe fn unpack_neon(bits: u64, cells: &mut [bool]) -> usize {
     let masks = unsafe { vld1q_u8(MASKS.as_ptr()) };
     let ones = vdupq_n_u8(1);
     let mut offset = 0_usize;
-    for chunk in cells.chunks_exact_mut(16) {
+    for chunk in cells.as_chunks_mut::<16>().0 {
         let bytes = (bits >> offset).to_le_bytes();
         let repeated = vcombine_u8(vdup_n_u8(bytes[0]), vdup_n_u8(bytes[1]));
         let values = vandq_u8(vtstq_u8(repeated, masks), ones);
@@ -142,12 +142,12 @@ unsafe fn unpack_neon(bits: u64, cells: &mut [bool]) -> usize {
 fn pack_portable(cells: &[bool], mut offset: usize) -> u64 {
     debug_assert!(offset <= 64 && cells.len() <= 64 - offset);
     let mut bits = 0;
-    let mut chunks = cells.chunks_exact(8);
-    for chunk in &mut chunks {
+    let (chunks, remainder) = cells.as_chunks::<8>();
+    for &chunk in chunks {
         bits |= pack_eight(chunk) << offset;
         offset += 8;
     }
-    for (index, &cell) in chunks.remainder().iter().enumerate() {
+    for (index, &cell) in remainder.iter().enumerate() {
         bits |= u64::from(cell) << (offset + index);
     }
     bits
@@ -156,12 +156,12 @@ fn pack_portable(cells: &[bool], mut offset: usize) -> u64 {
 #[cfg(any(test, not(target_arch = "x86_64")))]
 fn unpack_portable(bits: u64, cells: &mut [bool], mut offset: usize) {
     debug_assert!(offset <= 64 && cells.len() <= 64 - offset);
-    let mut chunks = cells.chunks_exact_mut(8);
-    for chunk in &mut chunks {
-        chunk.copy_from_slice(&unpack_eight((bits >> offset).to_le_bytes()[0]));
+    let (chunks, remainder) = cells.as_chunks_mut::<8>();
+    for chunk in chunks {
+        *chunk = unpack_eight((bits >> offset).to_le_bytes()[0]);
         offset += 8;
     }
-    for (index, cell) in chunks.into_remainder().iter_mut().enumerate() {
+    for (index, cell) in remainder.iter_mut().enumerate() {
         *cell = bits & (1 << (offset + index)) != 0;
     }
 }
@@ -169,8 +169,7 @@ fn unpack_portable(bits: u64, cells: &mut [bool], mut offset: usize) {
 // Each input byte is 0 or 1. The multiplication gathers the eight bits
 // into its top byte in cell order, with no carries between byte sums.
 #[cfg(test)]
-fn pack_eight(cells: &[bool]) -> u64 {
-    let cells: &[bool; 8] = cells.try_into().expect("exact eight-cell chunk");
+fn pack_eight(cells: [bool; 8]) -> u64 {
     let bytes = [
         u8::from(cells[0]),
         u8::from(cells[1]),
@@ -203,7 +202,7 @@ mod tests {
         for bits in 0..=u8::MAX {
             let expected: [bool; 8] = std::array::from_fn(|index| bits & (1 << index) != 0);
             assert_eq!(unpack_eight(bits), expected);
-            assert_eq!(pack_eight(&expected), u64::from(bits));
+            assert_eq!(pack_eight(expected), u64::from(bits));
         }
     }
 

@@ -5,12 +5,6 @@ use std::fmt::Write as _;
 
 /// Maximum seeds per GPU preflight dispatch (16 Mi seeds = 64 MiB compact buffer).
 pub(crate) const MAX_GPU_BATCH: u32 = 16_777_216;
-/// Default Stage-A batch size for integrated GPUs (e.g., Apple Silicon).
-#[cfg(feature = "gpu")]
-pub(crate) const DEFAULT_INTEGRATED_BATCH: u32 = 524_288;
-/// Default Stage-A batch size for discrete GPUs (e.g., NVIDIA/AMD Vulkan/DX12).
-#[cfg(feature = "gpu")]
-pub(crate) const DEFAULT_DISCRETE_BATCH: u32 = 1_048_576;
 
 /// User-selected GPU acceleration mode for CLI search and benchmarks.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -163,11 +157,7 @@ pub(crate) fn format_gpu_info() -> Result<String, String> {
         let active = GpuContext::try_new().map_err(|err| err.to_string())?;
 
         if let Some(ctx) = &active {
-            let rec_batch = if ctx.info.is_discrete() {
-                DEFAULT_DISCRETE_BATCH
-            } else {
-                DEFAULT_INTEGRATED_BATCH
-            };
+            let rec_batch = ctx.info.recommended_stage_a_batch();
             let _ = writeln!(out, "Selected    : {}", ctx.info.short_label());
             let _ = writeln!(out, "Default batch: {rec_batch} seeds");
         } else {

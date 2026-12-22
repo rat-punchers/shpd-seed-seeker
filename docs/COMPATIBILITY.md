@@ -175,10 +175,14 @@ official oracle preserves the runtime result and records JVM provenance.
 The current desktop fixtures use Temurin 21.0.13.1. `tooling/oracle-4.0` retains
 official Java behavior and has no diagnostic RNG canonicalization.
 
-Android native builds use Rust `opt-level=2` with fat LTO. The workspace's
-host release profile remains O3. With rustc 1.94/LLVM 21.1.8, Android AArch64
-O3 miscompiles the otherwise scalar seed-1 City prefix even though all SIMD
-depth roots still match their scalar values. O2 is exact in on-device scalar
-and batch fixtures and in a 4,096-seed depth-24 device scan. This target build
-override is therefore part of the pinned compatibility profile, not a tuning
-preference.
+Android native builds use a toolchain-aware release optimization gate in
+`scripts/build-android-native.sh` with fat LTO, matching the workspace host
+release profile (`opt-level=3`) on `rustc >= 1.99.0` while pinning
+`opt-level=2` on older toolchains (`rustc < 1.99.0`). With rustc 1.94/LLVM
+21.1.8, Android AArch64 O3 miscompiled the otherwise scalar seed-1 City prefix
+even though all SIMD depth roots still matched their scalar values; O2 stayed
+exact in on-device scalar and batch fixtures and in a 4,096-seed depth-24
+device scan. Set `ANDROID_RUST_OPT_LEVEL=2` or `3` to override the detected
+default explicitly. One resolved opt-level governs both shipped ABIs so the
+Android build policy stays canonical, and `shpd-seedfinder-core` guards the
+seed-1 City prefix (depths 16–19) directly against the official v4.0.4 oracle.
