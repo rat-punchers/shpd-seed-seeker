@@ -73,6 +73,10 @@ pub(crate) fn find_neighbours_flat(
     if let Some(res) = crate::builder_neighbours_x86::try_find_neighbours_flat_x86(s, active) {
         return res;
     }
+    #[cfg(target_arch = "aarch64")]
+    if let Some(res) = crate::builder_neighbours_neon::try_find_neighbours_flat_neon(s, active) {
+        return res;
+    }
     let n = active.len();
     if n < 2 {
         return Ok(());

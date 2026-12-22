@@ -1705,11 +1705,25 @@ impl PathFinder {
         debug_assert!((1..=64).contains(&width));
         debug_assert!((1..=MAX_BITBOARD_ROWS).contains(&height));
         debug_assert!(start_x < width && start_y < height);
-        #[cfg(target_arch = "x86_64")]
-        if let Some(connected) = crate::patch_simd::try_all_open_rows_connected_16x16_x86(
-            open_rows, width, start_x, start_y,
-        ) {
-            return connected;
+        if width <= 16 && height <= 16 {
+            let open_buf = match crate::patch_connect::precheck_open_rows_16x16(
+                open_rows, width, start_x, start_y,
+            ) {
+                crate::patch_connect::FastCheck16::Done(res) => return res,
+                crate::patch_connect::FastCheck16::Continue(buf) => buf,
+            };
+            #[cfg(target_arch = "x86_64")]
+            if let Some(connected) =
+                crate::patch_simd::try_wavefront_16x16_x86(&open_buf, start_x, start_y)
+            {
+                return connected;
+            }
+            #[cfg(target_arch = "aarch64")]
+            return crate::patch_connect_neon::wavefront_16x16_neon(
+                &open_buf, height, start_x, start_y,
+            );
+            #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+            let _ = open_buf;
         }
         if height <= 16 {
             let mut reach = [0_u64; 16];

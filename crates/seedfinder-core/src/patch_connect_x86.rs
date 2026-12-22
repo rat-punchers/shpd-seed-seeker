@@ -1,6 +1,6 @@
-//! 16-row-parallel 8-connected bitboard connectivity check in one `__m256i`
-//! (`16x u16`) with O(1) row/column gap & start-isolation fast-rejects and a
-//! 2x-unrolled 8-connected wavefront for `PathFinder::all_open_rows_connected`.
+//! 16-row-parallel 8-connected bitboard wavefront in one `__m256i` (`16x u16`)
+//! for `PathFinder::all_open_rows_connected` (paired with shared O(1) fast-rejects
+//! in `patch_connect`).
 
 #![allow(unsafe_code)]
 
@@ -11,31 +11,18 @@ use std::arch::x86_64::{
 
 use crate::patch_cluster_x86::{shift_u16_rows_down_1, shift_u16_rows_up_1};
 
-/// 16-row-parallel 8-connected connectivity check covering 100% of SHPD room
-/// patches (`width <= 16, height <= 16`).
-pub(crate) fn try_all_open_rows_connected_16x16_x86(
-    open_rows: &[u64],
-    width: usize,
+/// 16-row-parallel AVX2 8-connected wavefront on a pre-masked `[u16; 16]`
+/// open-cell bitboard (`start_x < 16`, `start_y < 16`).
+pub(crate) fn try_wavefront_16x16_x86(
+    open_buf: &[u16; 16],
     start_x: usize,
     start_y: usize,
 ) -> Option<bool> {
-    let height = open_rows.len();
-    if width == 0 || width > 16 || height == 0 || height > 16 {
-        return None;
-    }
     if cfg!(target_feature = "avx2") || is_x86_feature_detected!("avx2") {
-        // SAFETY: AVX2 verified above; bounds `1..=16` checked above.
-        return Some(unsafe {
-            all_open_rows_connected_16x16_avx2(open_rows, width, start_x, start_y)
-        });
+        // SAFETY: AVX2 verified above; `start_x < 16` and `start_y < 16`.
+        return Some(unsafe { wavefront_16x16_avx2(open_buf, start_x, start_y) });
     }
     None
-}
-
-#[inline]
-const fn is_single_contiguous_run(mask: u32) -> bool {
-    let shifted = mask.wrapping_add(mask & mask.wrapping_neg());
-    (shifted & shifted.wrapping_sub(1)) == 0
 }
 
 #[inline]
@@ -52,55 +39,7 @@ unsafe fn step_wavefront_8_avx2(reach: __m256i, open: __m256i) -> __m256i {
 }
 
 #[target_feature(enable = "avx2")]
-#[allow(clippy::cast_possible_truncation)]
-unsafe fn all_open_rows_connected_16x16_avx2(
-    open_rows: &[u64],
-    width: usize,
-    start_x: usize,
-    start_y: usize,
-) -> bool {
-    let height = open_rows.len();
-    let row_mask = if width == 16 {
-        u16::MAX
-    } else {
-        (1_u16 << width) - 1
-    };
-
-    let mut open_buf = [0_u16; 16];
-    let mut row_non_empty = 0_u32;
-    let mut col_or = 0_u32;
-    for (y, &src) in open_rows.iter().enumerate() {
-        let bits = (src as u16) & row_mask;
-        open_buf[y] = bits;
-        row_non_empty |= u32::from(bits != 0) << y;
-        col_or |= u32::from(bits);
-    }
-    if row_non_empty == 0 {
-        return true;
-    }
-
-    // Any zero row or zero column separating non-empty open regions makes
-    // 8-connected reachability impossible.
-    if !is_single_contiguous_run(row_non_empty | (1_u32 << start_y))
-        || !is_single_contiguous_run(col_or | (1_u32 << start_x))
-    {
-        return false;
-    }
-
-    // If no open cell lies in the 3x3 neighborhood of `start`, `start` cannot
-    // reach any of the non-empty open cells.
-    let nb3_x = ((7_u32 << start_x) >> 1) & 0xFFFF;
-    let mut start_nb = u32::from(open_buf[start_y]);
-    if start_y > 0 {
-        start_nb |= u32::from(open_buf[start_y - 1]);
-    }
-    if start_y + 1 < height {
-        start_nb |= u32::from(open_buf[start_y + 1]);
-    }
-    if (start_nb & nb3_x) == 0 {
-        return false;
-    }
-
+unsafe fn wavefront_16x16_avx2(open_buf: &[u16; 16], start_x: usize, start_y: usize) -> bool {
     let mut seed_buf = [0_u16; 16];
     seed_buf[start_y] = 1_u16 << start_x;
     let open = unsafe { _mm256_loadu_si256(open_buf.as_ptr().cast()) };

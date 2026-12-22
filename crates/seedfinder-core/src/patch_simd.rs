@@ -11,7 +11,7 @@ use std::arch::x86_64::{
 };
 
 pub(crate) use crate::patch_cluster_x86::{clustering_interior_rows_x86, try_clustering_16x16_x86};
-pub(crate) use crate::patch_connect_x86::try_all_open_rows_connected_16x16_x86;
+pub(crate) use crate::patch_connect_x86::try_wavefront_16x16_x86;
 use crate::rng::{LCG_MASK, lcg_jump_params};
 
 #[repr(C, align(64))]
