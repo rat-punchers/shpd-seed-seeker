@@ -90,6 +90,7 @@ import androidx.compose.ui.platform.toClipEntry
 import dev.seedseeker.app.BuildConfig
 import dev.seedseeker.app.catalog.ItemCatalog
 import dev.seedseeker.app.engine.EngineInfo
+import dev.seedseeker.app.engine.GpuState
 import dev.seedseeker.app.engine.NativeSeedFinder
 import dev.seedseeker.app.engine.ScoutMatches
 import dev.seedseeker.app.engine.SearchWorkers
@@ -129,7 +130,7 @@ import kotlinx.coroutines.withContext
 
 private const val ATLAS_PATH = "third_party/shattered-pixel-dungeon/items.png"
 private const val ITEM_ICONS_PATH = "third_party/shattered-pixel-dungeon/item_icons.png"
-private const val SETTINGS_PREFERENCES = "seed_seeker_settings"
+internal const val SETTINGS_PREFERENCES = "seed_seeker_settings"
 private const val CHALLENGES_KEY = "challenges_mask"
 private const val COMPACT_CHIPS_KEY = "compact_chips"
 private const val UPDATE_LAST_CHECK_KEY = "update_last_check"
@@ -254,6 +255,7 @@ internal fun SeedFinderApp(
     val foundCount = search.results.size
     val searchStatus = search.status
     val searchSeedsPerSecond = controller.seedsPerSecond
+    val gpu = controller.gpu
     val searchElapsedSeconds = search.elapsedSeconds
     val target = search.target
     val lastFinishedRun = search.lastRun
@@ -306,6 +308,13 @@ internal fun SeedFinderApp(
         snackbarHostState.showSnackbar(message)
         controller.notice = null
     }
+    LaunchedEffect(destination) {
+        if (destination == Destination.SEARCH_SETTINGS) gpu.loadInfo()
+    }
+    GpuIntroNote(
+        gpu, searching = controller.isSearching, onFinder = destination == Destination.FINDER,
+        snackbarHostState = snackbarHostState, onSettings = { destination = Destination.SEARCH_SETTINGS },
+    )
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -703,6 +712,7 @@ internal fun SeedFinderApp(
                 foundCount = foundCount,
                 status = searchStatus,
                 seedsPerSecond = searchSeedsPerSecond,
+                gpuScreening = if (gpu.status.state == GpuState.ACTIVE) gpuScreeningText(gpu.info) else null,
                 elapsedSeconds = searchElapsedSeconds,
                 isSearching = isSearching,
                 isPreparing = controller.isPreparing,
@@ -920,6 +930,7 @@ internal fun SeedFinderApp(
                 challengesEnabled = !isSearching && !isScouting,
                 workerCount = workerCount,
                 workerCeiling = workerPreference.ceiling,
+                gpu = gpuSetting(gpu.enabled, gpu.info, gpu.status, searching = controller.isSearching),
                 onQueryChange = { query ->
                     maximumDepth = query.maximumDepth
                     floorRequirements = query.floorRequirements
@@ -934,6 +945,8 @@ internal fun SeedFinderApp(
                     }
                 },
                 onWorkerCountChange = { workerCount = workerPreference.save(it) },
+                onGpuChange = gpu::choose,
+                onGpuRetry = gpu::retry,
                 onBack = { destination = Destination.FINDER },
             )
 

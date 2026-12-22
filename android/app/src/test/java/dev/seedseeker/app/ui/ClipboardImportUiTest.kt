@@ -41,7 +41,7 @@ class ClipboardImportUiTest {
                 SearchController(engine, object : SearchCheckpointStore {
                     override fun load() = SearchSnapshot()
                     override fun save(snapshot: SearchSnapshot) {}
-                }, scope, startService = {})
+                }, scope, GpuController(engine, GpuPreference(preferences), scope), startService = {})
             }
             SeedSeekerTheme { SeedFinderApp(engine, controller, fakeLatestVersion = BuildConfig.VERSION_NAME) }
         }

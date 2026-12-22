@@ -6,7 +6,9 @@ import dev.seedseeker.app.catalog.PackagedCatalog
 import dev.seedseeker.app.engine.DemoNativeSeedFinder
 import dev.seedseeker.app.engine.NativeSearchSession
 import dev.seedseeker.app.engine.NativeSeedFinder
+import dev.seedseeker.app.model.GpuPreference
 import dev.seedseeker.app.model.ItemRequirement
+import dev.seedseeker.app.model.MemoryPreferences
 import dev.seedseeker.app.model.ResumeHint
 import dev.seedseeker.app.model.SearchBatch
 import dev.seedseeker.app.model.SearchRequest
@@ -439,6 +441,7 @@ class SearchControllerTest {
         val scope = CoroutineScope(SupervisorJob() + dispatcher)
         val fixture = Fixture(store, scope, FakeEngine())
         fixture.controller = SearchController(fixture.engine, store, scope,
+            GpuController(fixture.engine, GpuPreference(MemoryPreferences()), scope, dispatcher),
             startService = {
                 fixture.serviceStarts++
                 if (fixture.failService) error("foreground launch denied")

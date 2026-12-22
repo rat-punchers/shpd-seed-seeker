@@ -9,12 +9,15 @@ import dev.seedseeker.app.catalog.ItemCatalog
 import dev.seedseeker.app.engine.DemoNativeSeedFinder
 import dev.seedseeker.app.engine.NativeSearchSession
 import dev.seedseeker.app.engine.NativeSeedFinder
+import dev.seedseeker.app.model.GpuPreference
 import dev.seedseeker.app.model.ItemRequirement
+import dev.seedseeker.app.model.MemoryPreferences
 import dev.seedseeker.app.model.ResumeHint
 import dev.seedseeker.app.model.SearchBatch
 import dev.seedseeker.app.model.SearchRequest
 import dev.seedseeker.app.model.SearchState
 import dev.seedseeker.app.model.SearchStatus
+import dev.seedseeker.app.ui.GpuController
 import dev.seedseeker.app.ui.ScoutRobolectricTestRunner
 import dev.seedseeker.app.ui.SearchCheckpointStore
 import dev.seedseeker.app.ui.SearchController
@@ -164,7 +167,7 @@ class SearchServiceTest {
             SearchController(engine, object : SearchCheckpointStore {
                 override fun load() = saved
                 override fun save(snapshot: SearchSnapshot) { saved = snapshot }
-            }, scope, {}, dispatcher, dispatcher, now = { scheduler.currentTime })
+            }, scope, GpuController(engine, GpuPreference(MemoryPreferences()), scope, dispatcher), {}, dispatcher, dispatcher, now = { scheduler.currentTime })
         }
     }
 }

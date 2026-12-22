@@ -50,7 +50,7 @@ class SharedLinkUiTest {
                 SearchController(engine, object : SearchCheckpointStore {
                     override fun load() = SearchSnapshot(query = saved)
                     override fun save(snapshot: SearchSnapshot) {}
-                }, scope, startService = {}, ioDispatcher = Dispatchers.Unconfined)
+                }, scope, GpuController(engine, GpuPreference(preferences), scope), startService = {}, ioDispatcher = Dispatchers.Unconfined)
             }
             SeedSeekerTheme {
                 SeedFinderApp(engine, controller, fakeLatestVersion = BuildConfig.VERSION_NAME, sharedLink = SharedLink(link))

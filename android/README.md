@@ -118,6 +118,32 @@ Device verification (use the real-engine Canary build):
 4. Stop through the notification, reopen, and verify no search restarts. Repeat
    after pressing Clear, and with notification permission denied.
 
+## GPU acceleration
+
+**Search settings → Performance → GPU acceleration** lets the engine rule out
+seeds on the GPU; CPU workers still check every seed it keeps, so results never
+depend on it. The switch is on by default, applies at once even during a
+search, and is stored on the device beside the worker count. Neither it nor any
+GPU state enters queries, presets, share links, results files or checkpoints.
+A GPU problem never fails a search, which carries on with the CPU.
+
+`SeedSeekerApplication` hands the engine the saved choice and a private
+directory for its crash marker before anything can resume a search. The GPU
+itself is first touched when a search starts or the settings open, always off
+the main thread. `GpuController` holds the state, `GpuText.kt` all wording.
+The JNI contract is documented in `NativeSeedFinder.kt`.
+
+Debug builds pretend to have a GPU. Relaunch with `fake_gpu` to review a state:
+`active` (the default), `idle`, `driver_failure`, `check_failed`,
+`crashed_last_run`, `unavailable` or `not_built`.
+
+```shell
+adb shell am start -S -n dev.seedseeker.unofficial.debug/dev.seedseeker.app.MainActivity --es fake_gpu driver_failure
+```
+
+`GpuLiveUiTest` and `SearchSettingsUiTest` render the states to
+`app/build/outputs/gpu-ui/` and `app/build/outputs/search-settings-ui/`.
+
 ## Licensing
 
 This project is licensed under GPL-3.0-or-later. The unmodified `items.png` atlas is redistributed from Shattered Pixel Dungeon v4.0.4 under that license; details and integrity metadata live under `app/src/main/assets/third_party/shattered-pixel-dungeon/`.

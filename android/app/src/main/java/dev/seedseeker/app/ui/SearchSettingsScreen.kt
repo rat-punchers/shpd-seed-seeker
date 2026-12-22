@@ -55,8 +55,11 @@ internal fun SearchSettingsScreen(
     challengesEnabled: Boolean,
     workerCount: Int,
     workerCeiling: Int,
+    gpu: GpuSetting,
     onQueryChange: (PresetQuery) -> Unit,
     onWorkerCountChange: (Int) -> Unit,
+    onGpuChange: (Boolean) -> Unit,
+    onGpuRetry: () -> Unit,
     onBack: () -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -94,7 +97,7 @@ internal fun SearchSettingsScreen(
                     .padding(start = 16.dp, end = 16.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (!enabled) SettingsNotice("Stop the search to change its settings.")
+                if (!enabled) SettingsNotice("Stop the search to change its other settings.")
 
                 SettingsGroupTitle("Dungeon", MaterialShapes.Gem, Icons.Filled.Place)
                 SearchSettingsCard {
@@ -164,8 +167,10 @@ internal fun SearchSettingsScreen(
                     )
                 }
 
-                if (workerCeiling > 1) {
+                if (workerCeiling > 1 || gpu.visible) {
                     SettingsGroupTitle("Performance", MaterialShapes.SoftBurst, Icons.Filled.Build)
+                }
+                if (workerCeiling > 1) {
                     SearchSettingsCard {
                         val shown = workerCount.coerceIn(1, workerCeiling)
                         SearchSliderHeading("Workers", "$shown / $workerCeiling")
@@ -181,6 +186,20 @@ internal fun SearchSettingsScreen(
                         )
                         Text("More workers search faster and use more battery.",
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (gpu.visible) {
+                    // Applies at once, so a running search does not lock it.
+                    SearchSettingSwitch(
+                        title = GPU_SETTING_TITLE,
+                        supporting = GPU_SETTING_HELP,
+                        status = gpu.status,
+                        checked = gpu.checked, enabled = gpu.available,
+                        onCheckedChange = onGpuChange,
+                        shape = settingRowShape(first = true, last = true),
+                    )
+                    if (gpu.canRetry) {
+                        TextButton(onClick = onGpuRetry, modifier = Modifier.padding(start = 8.dp)) { Text(GPU_RETRY_LABEL) }
                     }
                 }
 
@@ -286,6 +305,8 @@ private fun SearchSettingSwitch(
     enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     shape: RoundedCornerShape,
+    /** What the setting is doing now, on a line of its own under [supporting]. */
+    status: String? = null,
 ) {
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     // Checked rows glow faintly in the primary colour.
@@ -304,8 +325,10 @@ private fun SearchSettingSwitch(
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(supporting, style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                for (line in listOfNotNull(supporting, status)) {
+                    Text(line, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             Switch(checked = checked, onCheckedChange = null, enabled = enabled,
                 thumbContent = if (checked) ({ Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }) else null)

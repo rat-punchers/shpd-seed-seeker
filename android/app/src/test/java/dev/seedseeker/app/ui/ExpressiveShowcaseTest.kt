@@ -310,7 +310,8 @@ class ExpressiveShowcaseTest {
         host {
             SearchSettingsScreen(
                 query = PresetQuery(requirements = board), enabled = true, challengesEnabled = true,
-                workerCount = 6, workerCeiling = 8, onQueryChange = {}, onWorkerCountChange = {}, onBack = {},
+                workerCount = 6, workerCeiling = 8, gpu = GpuSetting(checked = true, status = "Demo GPU"),
+                onQueryChange = {}, onWorkerCountChange = {}, onGpuChange = {}, onGpuRetry = {}, onBack = {},
             )
         }
         shot("search-settings")

@@ -31,6 +31,8 @@ internal class SearchController(
     private val engine: NativeSeedFinder,
     private val store: SearchCheckpointStore,
     private val scope: CoroutineScope,
+    /** Told about every session and its GPU status; it never holds up or fails a search. */
+    val gpu: GpuController,
     private val startService: () -> Unit,
     private val workerDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -109,6 +111,7 @@ internal class SearchController(
                     query = if (refine == null) request.toPresetQuery() else snapshot.query,
                     status = null, error = null, elapsedSeconds = 0,
                 )
+                gpu.reset()
                 refineProgress = null
                 requestService()
             } catch (cancelled: CancellationException) {
@@ -198,6 +201,7 @@ internal class SearchController(
     fun clear() {
         if (!ready || isSearching) return
         snapshot = SearchSnapshot()
+        gpu.reset()
         scope.launch { saveSafely() }
     }
 
@@ -206,6 +210,7 @@ internal class SearchController(
         // A shared query changes the board/display; only the explicit Clear discards Target.
         snapshot = snapshot.copy(results = emptyList(), query = null, status = null, error = null,
             pending = null, elapsedSeconds = 0)
+        gpu.reset()
         scope.launch { saveSafely() }
     }
 
@@ -214,6 +219,7 @@ internal class SearchController(
         snapshot = SearchSnapshot(results = results, query = query, target = target?.let {
             settledTarget(snapshot.target, it.request, it.results)
         } ?: snapshot.target)
+        gpu.reset()
         scope.launch { saveSafely() }
     }
 
@@ -221,6 +227,7 @@ internal class SearchController(
         // A kill before the first checkpoint restarts the whole fresh traversal. No partial
         // native cursor is used: it can skip claimed chunks whose workers have not started yet.
         save()
+        gpu.loadInfo()
         var pending = checkNotNull(snapshot.pending)
         val refine = pending.refine
         if (refine != null) {
@@ -264,6 +271,7 @@ internal class SearchController(
             }
         }
 
+        var reopening = false
         while (!stopRequested && !pauseRequested) {
             val window = pending.window
             if (window != null && (window.remaining == 0L || pending.scanMatches >= pending.scanLimit)) {
@@ -279,32 +287,38 @@ internal class SearchController(
             try {
                 // Assign inside the dispatcher block: coroutine cancellation during dispatch
                 // back to main must not orphan a just-created JNI handle.
-                isPreparing = true
+                // A checkpoint only reopens the same search, so the live figures stay up through it.
+                isPreparing = !reopening
                 withContext(workerDispatcher) {
                     session = pending.window?.let {
                         engine.startResumedSearch(pending.request, it.position, it.remaining, pending.workers)
                     } ?: engine.startSearch(pending.request, pending.workers)
                 }
                 isPreparing = false
+                reopening = true
                 val opened = checkNotNull(session)
+                gpu.sessionOpened()
                 val seen = snapshot.results.mapTo(mutableSetOf()) { it.seed }
                 while (true) {
                     if (stopRequested || pauseRequested || pending.scanMatches >= pending.scanLimit || now() - startedAt >= checkpointMillis) {
                         checkpointing = true
                         withContext(workerDispatcher) { opened.cancel() }
                     }
-                    val (batch, status) = withContext(workerDispatcher) {
-                        opened.poll(256) to opened.status()
+                    val (batch, status, gpuStatus) = withContext(workerDispatcher) {
+                        Triple(opened.poll(256), opened.status(), runCatching { opened.gpuStatus() }.getOrNull())
                     }
+                    gpu.observe(gpuStatus)
                     val added = batch.results.filter { seen.add(it.seed) }
                     pending = pending.copy(scanMatches = pending.scanMatches + added.size)
                     val time = now()
+                    // Measured from one change of the count to the next, since it may move less
+                    // often than it is polled; the last rate stands in between.
                     if (time > previousTime && status.scannedSeeds > previousScanned) {
                         val rate = (status.scannedSeeds - previousScanned) * 1000.0 / (time - previousTime)
                         seedsPerSecond = if (seedsPerSecond == 0.0) rate else seedsPerSecond * 0.7 + rate * 0.3
+                        previousScanned = status.scannedSeeds
+                        previousTime = time
                     }
-                    previousScanned = status.scannedSeeds
-                    previousTime = time
                     val total = pending.total.takeIf { it > 0 } ?: status.totalSeeds
                     val scanned = (pending.scanned + status.scannedSeeds).coerceAtMost(total)
                     snapshot = snapshot.copy(

@@ -23,6 +23,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -41,6 +42,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -108,6 +110,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -153,6 +156,8 @@ fun FinderScreen(
     foundCount: Int,
     status: SearchStatus?,
     seedsPerSecond: Double,
+    /** [gpuScreeningText] while the GPU is speeding up this search, otherwise null. */
+    gpuScreening: String? = null,
     elapsedSeconds: Long,
     isSearching: Boolean,
     isPreparing: Boolean = false,
@@ -360,6 +365,7 @@ fun FinderScreen(
                     canSearch = validationMessage == null,
                     status = status,
                     seedsPerSecond = seedsPerSecond,
+                    gpuScreening = gpuScreening,
                     elapsedSeconds = elapsedSeconds,
                     refineProgress = refineProgress,
                     isSearching = isSearching,
@@ -1135,6 +1141,7 @@ private fun SearchActionBar(
     canSearch: Boolean,
     status: SearchStatus?,
     seedsPerSecond: Double,
+    gpuScreening: String?,
     elapsedSeconds: Long,
     refineProgress: RefineProgress?,
     isSearching: Boolean,
@@ -1161,6 +1168,7 @@ private fun SearchActionBar(
                 SearchingPanel(
                     status = status,
                     seedsPerSecond = seedsPerSecond,
+                    gpuScreening = gpuScreening,
                     elapsedSeconds = elapsedSeconds,
                     refineProgress = refineProgress,
                     isPreparing = isPreparing,
@@ -1203,6 +1211,7 @@ private fun SearchActionBar(
 private fun SearchingPanel(
     status: SearchStatus?,
     seedsPerSecond: Double,
+    gpuScreening: String?,
     elapsedSeconds: Long,
     refineProgress: RefineProgress?,
     isPreparing: Boolean,
@@ -1282,13 +1291,26 @@ private fun SearchingPanel(
         }
         Spacer(Modifier.height(10.dp))
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            // As tall as the tallest tile: the GPU label may need a second line.
+            Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            StatTile(
-                value = if (isPreparing || refineProgress != null) "—" else formatSeedRate(seedsPerSecond),
-                label = "seeds/s",
-            )
+            // Preparing and checking saved seeds are work for the CPU alone.
+            val scanning = !isPreparing && refineProgress == null
+            val rate = if (scanning) formatSeedRate(seedsPerSecond) else "—"
+            if (scanning && gpuScreening != null) {
+                StatTile(
+                    value = rate,
+                    label = GPU_RATE_LABEL,
+                    highlight = StatHighlight.GPU,
+                    // A description replaces the texts for screen readers, so it repeats the rate.
+                    modifier = Modifier.semantics(mergeDescendants = true) {
+                        contentDescription = "$rate $GPU_RATE_LABEL. $gpuScreening"
+                    },
+                )
+            } else {
+                StatTile(value = rate, label = "seeds/s")
+            }
             StatTile(value = formatElapsedTime(elapsedSeconds), label = "elapsed")
             StatTile(
                 value = if (refineProgress != null) "${refineProgress.checked}" else compactCount(status?.scannedSeeds ?: 0L),
@@ -1297,20 +1319,37 @@ private fun SearchingPanel(
             StatTile(
                 value = compactCount(foundCount.toLong()),
                 label = "found",
-                highlighted = foundCount > 0,
+                highlight = if (foundCount > 0) StatHighlight.FOUND else StatHighlight.NONE,
                 modifier = Modifier.popOnChange(foundCount, peak = 1.15f),
             )
         }
     }
 }
 
+/** Large font scales outgrow a quarter of a phone's width, and a cut-off figure misleads. */
+private fun shrinkToFit(style: TextStyle) =
+    TextAutoSize.StepBased(minFontSize = style.fontSize / 2, maxFontSize = style.fontSize, stepSize = 0.5.sp)
+
+private enum class StatHighlight { NONE, GPU, FOUND }
+
 /** One number in the live search panel, big and tabular, with its unit below. */
 @Composable
-private fun RowScope.StatTile(value: String, label: String, modifier: Modifier = Modifier, highlighted: Boolean = false) {
+private fun RowScope.StatTile(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    highlight: StatHighlight = StatHighlight.NONE,
+) {
+    val colors = MaterialTheme.colorScheme
+    val container = when (highlight) {
+        StatHighlight.NONE -> colors.surfaceContainerHigh
+        StatHighlight.GPU -> colors.primaryContainer
+        StatHighlight.FOUND -> colors.tertiary
+    }
     Surface(
         shape = MaterialTheme.shapes.large,
-        color = if (highlighted) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = modifier.weight(1f),
+        color = container,
+        modifier = modifier.weight(1f).fillMaxHeight(),
     ) {
         Column(
             Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
@@ -1321,15 +1360,25 @@ private fun RowScope.StatTile(value: String, label: String, modifier: Modifier =
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
-                color = if (highlighted) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface,
+                color = when (highlight) {
+                    StatHighlight.NONE -> colors.onSurface
+                    StatHighlight.GPU -> colors.onPrimaryContainer
+                    StatHighlight.FOUND -> colors.onTertiary
+                },
                 maxLines = 1,
+                autoSize = shrinkToFit(MaterialTheme.typography.titleMedium),
             )
             Text(
                 label,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (highlighted) MaterialTheme.colorScheme.onTertiary.copy(alpha = 0.8f)
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                color = when (highlight) {
+                    StatHighlight.NONE -> colors.onSurfaceVariant
+                    StatHighlight.GPU -> colors.onPrimaryContainer
+                    StatHighlight.FOUND -> colors.onTertiary.copy(alpha = 0.8f)
+                },
+                textAlign = TextAlign.Center,
+                maxLines = if (highlight == StatHighlight.GPU) 2 else 1,
+                autoSize = shrinkToFit(MaterialTheme.typography.labelSmall),
             )
         }
     }

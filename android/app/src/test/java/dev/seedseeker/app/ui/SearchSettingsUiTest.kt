@@ -33,13 +33,18 @@ class SearchSettingsUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private var query by mutableStateOf(PresetQuery(emptyList(), maximumDepth = 4))
     private var workers by mutableIntStateOf(4)
+    private var workerCeiling = 8
+    private var gpu by mutableStateOf(GpuSetting(checked = true, status = "Demo GPU"))
+    private val gpuChanges = mutableListOf<Boolean>()
+    private var gpuRetries = 0
 
     private fun show(enabled: Boolean = true, challengesEnabled: Boolean = true, fontScale: Float = 1f) {
         compose.setContent {
             SeedSeekerTheme {
                 CompositionLocalProvider(LocalDensity provides Density(compose.density.density, fontScale)) {
-                    SearchSettingsScreen(query, enabled, challengesEnabled, workers, 8,
-                        onQueryChange = { query = it }, onWorkerCountChange = { workers = it }, onBack = {})
+                    SearchSettingsScreen(query, enabled, challengesEnabled, workers, workerCeiling, gpu,
+                        onQueryChange = { query = it }, onWorkerCountChange = { workers = it },
+                        onGpuChange = { gpuChanges += it }, onGpuRetry = { gpuRetries++ }, onBack = {})
                 }
             }
         }
@@ -90,6 +95,7 @@ class SearchSettingsUiTest {
             compose.onNodeWithText(title).performScrollTo().assertIsNotEnabled()
         }
         compose.onNodeWithContentDescription("Workers").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Stop the search to change its other settings.").assertExists()
         for (challenge in Challenge.entries) {
             compose.onNodeWithText(challenge.displayName).performScrollTo().assertIsNotEnabled()
         }
@@ -100,6 +106,73 @@ class SearchSettingsUiTest {
         compose.onNodeWithContentDescription("Floor 17").performScrollTo().performClick().assertIsOn()
         compose.onNodeWithText(Challenge.entries.first().displayName).performScrollTo().assertIsNotEnabled()
         compose.runOnIdle { assertEquals(17, query.maximumDepth) }
+    }
+
+    @Test fun theGpuSwitchStaysUsableDuringASearch() {
+        gpu = GpuSetting(checked = true, status = "Adreno 640 · speeding up this search")
+        show(enabled = false, challengesEnabled = false)
+        // One control for screen readers: its name, the help text and what it is doing now.
+        val row = compose.onNode(hasText(GPU_SETTING_TITLE) and hasText(GPU_SETTING_HELP) and
+            hasText("Adreno 640 · speeding up this search") and isToggleable())
+        row.performScrollTo().assertIsDisplayed().assertIsEnabled().assertIsOn().performClick()
+        compose.runOnIdle { assertEquals(listOf(false), gpuChanges) }
+        compose.onNodeWithText(GPU_RETRY_LABEL).assertDoesNotExist()
+        screenshot("gpu-active")
+    }
+
+    @Test fun showingTheSwitchFromCodeNeverCountsAsAChange() {
+        show()
+        for (next in listOf(GpuSetting(), GpuSetting(available = false, status = "No supported graphics chip found."), GpuSetting(checked = true))) {
+            compose.runOnIdle { gpu = next }
+        }
+        compose.runOnIdle { assertTrue(gpuChanges.isEmpty()) }
+    }
+
+    @Test fun aDriverProblemOffersTryAgainBelowTheSwitch() {
+        gpu = GpuSetting(checked = true, status = "Stopped after a graphics driver problem. Searches use the CPU.", canRetry = true)
+        show()
+        compose.onNodeWithText(GPU_RETRY_LABEL).performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(1, gpuRetries)
+            assertTrue(gpuChanges.isEmpty())
+        }
+        compose.onNodeWithText(GPU_SETTING_TITLE).assertIsEnabled().assertIsOn()
+        screenshot("gpu-driver-problem")
+    }
+
+    @Test fun withoutAUsableGpuTheSwitchIsDisabledAndSaysWhy() {
+        gpu = GpuSetting(available = false, status = "No supported graphics chip found.")
+        show()
+        compose.onNodeWithText("No supported graphics chip found.").performScrollTo().assertIsDisplayed()
+            .assertIsNotEnabled().assertIsOff().performClick()
+        compose.runOnIdle { assertTrue(gpuChanges.isEmpty()) }
+        screenshot("gpu-unavailable")
+    }
+
+    @Test fun performanceIsShownForEitherOfItsSettings() {
+        workerCeiling = 1
+        show()
+        compose.onNodeWithText("Performance").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Workers").assertDoesNotExist()
+        compose.onNodeWithText(GPU_SETTING_TITLE).assertExists()
+        compose.runOnIdle { gpu = GpuSetting(visible = false, available = false) }
+        compose.onNodeWithText("Performance").assertDoesNotExist()
+        compose.onNodeWithText(GPU_SETTING_TITLE).assertDoesNotExist()
+    }
+
+    @Test fun aBuildWithoutGpuSupportKeepsTheWorkersAlone() {
+        gpu = GpuSetting(visible = false, available = false)
+        show()
+        compose.onNodeWithText("Performance").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Workers").assertExists()
+        compose.onNodeWithText(GPU_SETTING_TITLE).assertDoesNotExist()
+    }
+
+    @Test fun gpuStatusAndTryAgainStayReachableWithLargerText() {
+        gpu = GpuSetting(checked = true, status = "Stopped after a graphics driver problem. Searches use the CPU.", canRetry = true)
+        show(fontScale = 2f)
+        compose.onNodeWithText(GPU_RETRY_LABEL).performScrollTo().assertIsDisplayed()
+        screenshot("gpu-driver-problem-large-text")
     }
 
     @Test
@@ -143,7 +216,7 @@ class SearchSettingsUiTest {
                 SearchController(engine, object : SearchCheckpointStore {
                     override fun load() = SearchSnapshot()
                     override fun save(snapshot: SearchSnapshot) {}
-                }, scope, startService = {})
+                }, scope, GpuController(engine, GpuPreference(preferences), scope), startService = {})
             }
             SeedSeekerTheme { SeedFinderApp(engine, controller, fakeLatestVersion = BuildConfig.VERSION_NAME) }
         }
