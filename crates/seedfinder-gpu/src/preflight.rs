@@ -14,6 +14,9 @@ mod readback;
 mod shaders;
 #[path = "preflight_stream.rs"]
 mod stream;
+#[cfg(target_arch = "wasm32")]
+#[path = "preflight_wasm.rs"]
+mod wasm;
 
 use std::sync::{Mutex, OnceLock};
 
@@ -21,7 +24,7 @@ use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatRunState, FlatSeedB
 
 use crate::buffers::GpuLutBuffers;
 use crate::device::{GpuContext, GpuError};
-use crate::shader::{WgslBundle, validate_wgsl_source};
+use crate::shader::{WgslBundle, validate_wgsl_checked};
 
 use self::buffers::PreflightScratch;
 use self::plan::{DispatchPlan, Pass1Mode, PreflightLayouts};
@@ -36,6 +39,10 @@ pub use self::shaders::{
     run_init_preflight_bundle, vault_preflight_bundle,
 };
 pub use self::stream::{GpuPreflightStream, PendingPreflightBatch};
+#[cfg(target_arch = "wasm32")]
+pub use self::wasm::{
+    WasmPreflightPool, create_preflight_pipeline_checked, warmup_for_query_checked,
+};
 
 pub(super) const WORKGROUP_SIZE: u32 = 64;
 /// Maximum batch size allowed to fuse Pass 3 (`pack_run_states`) into the same
@@ -83,7 +90,7 @@ fn get_or_compile<'a>(
 ) -> Result<&'a wgpu::ComputePipeline, GpuError> {
     let res = cell.get_or_init(|| {
         let src = bundle().build();
-        validate_wgsl_source(&src)?;
+        validate_wgsl_checked(&src)?;
         Ok(ctx.create_compute_pipeline(label, &src, entry, &[&ctx.luts.bind_group_layout, bgl]))
     });
     res.as_ref()
@@ -99,7 +106,7 @@ impl GpuPreflightPipeline {
     /// strict baseline WGSL 1.0 (`Capabilities::empty()`) validation via `naga`.
     pub fn new(ctx: &GpuContext, luts: &GpuLutBuffers) -> Result<Self, GpuError> {
         let p1_src = preflight_fast_bundle().build();
-        validate_wgsl_source(&p1_src).map_err(GpuError::ShaderValidation)?;
+        validate_wgsl_checked(&p1_src).map_err(GpuError::ShaderValidation)?;
         let layouts = PreflightLayouts::new(&ctx.device);
         let pass1_fast = ctx.create_compute_pipeline(
             "shpd-stage-a-fast",

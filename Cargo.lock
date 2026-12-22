@@ -179,6 +179,8 @@ version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681"
 dependencies = [
+ "serde",
+ "termcolor",
  "unicode-width",
 ]
 
@@ -1586,10 +1588,27 @@ name = "shpd-seedfinder-gpu"
 version = "0.23.0"
 dependencies = [
  "bytemuck",
+ "js-sys",
  "naga",
  "pollster",
  "shpd-seedfinder-core",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
  "wgpu",
+]
+
+[[package]]
+name = "shpd-seedfinder-gpu-wasm"
+version = "0.23.0"
+dependencies = [
+ "bytemuck",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "shpd-seedfinder-core",
+ "shpd-seedfinder-gpu",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
 ]
 
 [[package]]
@@ -1754,6 +1773,15 @@ dependencies = [
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "termcolor"
+version = "1.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
+dependencies = [
+ "winapi-util",
 ]
 
 [[package]]
@@ -2039,6 +2067,7 @@ dependencies = [
  "hashbrown 0.17.1",
  "js-sys",
  "log",
+ "naga",
  "profiling",
  "raw-window-handle",
  "smallvec",

@@ -18,6 +18,8 @@ use wasm_bindgen::prelude::*;
 
 #[cfg(test)]
 mod report_tests;
+#[cfg(test)]
+mod screened_tests;
 mod seed_report;
 pub use seed_report::seed_report;
 
@@ -326,10 +328,78 @@ impl SearchSession {
             matches,
         })
     }
+
+    /// Evaluates only GPU-screened `offsets` (ascending, relative to the
+    /// current cursor, strictly below `count`), then advances the cursor by
+    /// `count` (or stops early at the exact seed where `MAX_RESULTS` caps out).
+    #[must_use]
+    pub fn advance_screened(&mut self, offsets: &[u32], count: u32) -> String {
+        let mut matches = Vec::new();
+        if !self.completed {
+            let base = self.cursor;
+            let window = u64::from(count).min(self.end_seed_exclusive.saturating_sub(base));
+            let batch_cap = usize::try_from(SEARCH_BATCH_SIZE).unwrap_or(256);
+            let mut stopped_at: Option<u64> = None;
+            let mut seeds = Vec::with_capacity(batch_cap.min(offsets.len()));
+            let mut batch_offsets = Vec::with_capacity(batch_cap.min(offsets.len()));
+            let mut idx = 0_usize;
+            let mut prev: Option<u64> = None;
+
+            while idx < offsets.len() && stopped_at.is_none() {
+                seeds.clear();
+                batch_offsets.clear();
+                while idx < offsets.len() && seeds.len() < batch_cap {
+                    let off = u64::from(offsets[idx]);
+                    idx += 1;
+                    if off >= window || prev == Some(off) {
+                        continue;
+                    }
+                    prev = Some(off);
+                    if let Ok(seed) = DungeonSeed::new(base + off) {
+                        seeds.push(seed);
+                        batch_offsets.push(off);
+                    }
+                }
+                if seeds.is_empty() {
+                    break;
+                }
+                let results =
+                    auto_trinkets::search_batch(&self.generator, &self.query, &self.plan, &seeds);
+                for (off, result) in batch_offsets.iter().copied().zip(results) {
+                    if let Some(result) = result {
+                        matches.push(result.recipe.into());
+                        self.accepted += 1;
+                        if self.accepted == MAX_RESULTS {
+                            self.completed = true;
+                            stopped_at = Some(off + 1);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            let advanced = stopped_at.unwrap_or(window);
+            self.cursor = base + advanced;
+            self.tested += advanced;
+            if self.cursor == self.end_seed_exclusive {
+                self.completed = true;
+            }
+        }
+
+        to_json(&AdvanceOutput {
+            state: if self.completed {
+                "completed"
+            } else {
+                "running"
+            },
+            tested: self.tested,
+            matches,
+        })
+    }
 }
 
 impl SearchSession {
-    fn new_impl(
+    pub(crate) fn new_impl(
         query_json: &str,
         start_seed: f64,
         end_seed_exclusive: f64,

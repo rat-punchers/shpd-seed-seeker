@@ -1,5 +1,6 @@
 //! Composable `include_str!` WGSL shader bundler and headless `naga` validator.
 
+#[cfg(not(target_arch = "wasm32"))]
 use naga::valid::{Capabilities, ModuleInfo, ValidationFlags, Validator};
 
 /// Shared std430 ABI struct definitions, status/flag constants, and `luts` binding.
@@ -81,6 +82,7 @@ impl WgslBundle {
     ///
     /// # Errors
     /// Returns a formatted diagnostic if WGSL parsing or `naga` validation fails.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn validate(&self) -> Result<naga::Module, String> {
         validate_wgsl_source(&self.build())
     }
@@ -91,6 +93,7 @@ impl WgslBundle {
 ///
 /// # Errors
 /// Returns a formatted `naga` validation diagnostic on any error.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn validate_wgsl_module(module: &naga::Module) -> Result<ModuleInfo, String> {
     let mut validator = Validator::new(ValidationFlags::all(), Capabilities::empty());
     validator
@@ -103,6 +106,7 @@ pub fn validate_wgsl_module(module: &naga::Module) -> Result<ModuleInfo, String>
 ///
 /// # Errors
 /// Returns a formatted parse or validation diagnostic on any error.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn validate_wgsl_source(src: &str) -> Result<naga::Module, String> {
     let module = naga::front::wgsl::parse_str(src).map_err(|err| err.emit_to_string(src))?;
     let mut validator = Validator::new(ValidationFlags::all(), Capabilities::empty());
@@ -110,4 +114,19 @@ pub fn validate_wgsl_source(src: &str) -> Result<naga::Module, String> {
         .validate(&module)
         .map_err(|err| err.emit_to_string(src))?;
     Ok(module)
+}
+
+/// Validates WGSL with `naga` on native targets; browser WebGPU validates WGSL
+/// directly without pulling `naga` into the WASM bundle.
+#[allow(clippy::unnecessary_wraps)]
+pub(crate) fn validate_wgsl_checked(src: &str) -> Result<(), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = validate_wgsl_source(src)?;
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = src;
+    }
+    Ok(())
 }
