@@ -12,10 +12,14 @@ fn cli_cmd() -> Command {
 fn hardware_gpu_available() -> bool {
     #[cfg(feature = "gpu")]
     {
-        shpd_seedfinder_gpu::GpuContext::try_new()
-            .ok()
-            .flatten()
-            .is_some()
+        use std::sync::OnceLock;
+        static AVAILABLE: OnceLock<bool> = OnceLock::new();
+        *AVAILABLE.get_or_init(|| {
+            shpd_seedfinder_gpu::GpuContext::try_new()
+                .ok()
+                .flatten()
+                .is_some()
+        })
     }
     #[cfg(not(feature = "gpu"))]
     {
