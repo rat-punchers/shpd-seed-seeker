@@ -5,20 +5,32 @@
 @group(1) @binding(0) var<storage, read> params: PreflightParams;
 
 fn vault_wand_id(idx: u32) -> u32 {
-    var ids = array<u32, 13>(
-        51u, 54u, 55u, 52u, 57u, 59u, 58u, 53u, 56u, 61u, 63u, 60u, 62u,
-    );
-    return ids[idx];
+    // Offsets from 51 (WandMagicMissile): (0,3,4,1,6,8,7,2, 5,10,12,9,11).
+    let word = select(0x27861430u, 0x000B9CA5u, idx >= 8u);
+    return 51u + ((word >> ((idx & 7u) * 4u)) & 0xFu);
 }
 
-fn seen128_has(seen: array<u32, 4>, id: u32) -> bool {
-    var s = seen;
-    return (s[id >> 5u] & (1u << (id & 31u))) != 0u;
-}
-
-fn seen128_set(seen: ptr<function, array<u32, 4>>, id: u32) {
+fn seen128_has(seen: vec4<u32>, id: u32) -> bool {
     let w = id >> 5u;
-    (*seen)[w] = (*seen)[w] | (1u << (id & 31u));
+    let bit = 1u << (id & 31u);
+    if (w == 0u) { return (seen.x & bit) != 0u; }
+    if (w == 1u) { return (seen.y & bit) != 0u; }
+    if (w == 2u) { return (seen.z & bit) != 0u; }
+    return (seen.w & bit) != 0u;
+}
+
+fn seen128_set(seen: ptr<function, vec4<u32>>, id: u32) {
+    let w = id >> 5u;
+    let bit = 1u << (id & 31u);
+    if (w == 0u) {
+        (*seen).x = (*seen).x | bit;
+    } else if (w == 1u) {
+        (*seen).y = (*seen).y | bit;
+    } else if (w == 2u) {
+        (*seen).z = (*seen).z | bit;
+    } else {
+        (*seen).w = (*seen).w | bit;
+    }
 }
 
 // Mirrors `vault_loot::random_weapon_enchantment_ignoring` (returns 0..17).
@@ -90,8 +102,8 @@ fn vault_draw_melee_id(rng: ptr<function, Lcg48>, wep_cat: u32) -> u32 {
     let u = lcg_next_bits24(rng);
     let sum = select(14u, 12u, wep_cat <= 1u);
     let idx = (rn24_u32(u * sum) >> 24u) >> 1u;
-    var bases = array<u32, 4>(5u, 11u, 17u, 24u);
-    return bases[wep_cat] + idx;
+    let base = 5u + wep_cat * 6u + select(0u, 1u, wep_cat == 3u);
+    return base + idx;
 }
 
 // Draws thrown weapon class `ItemId` from tier category (`mis_cat: 0=T2..3=T5`).
@@ -151,7 +163,8 @@ fn vault_refillable_tier_mask(rng: ptr<function, Lcg48>) -> u32 {
     // Tier 2 & 3 consumables (8x one_of(2)) + 3x food + Entrance room = 12 steps.
     *rng = lcg_advance_n(*rng, 12u);
 
-    var chances = array<u32, 10>(2u, 2u, 2u, 2u, 2u, 1u, 1u, 1u, 1u, 1u);
+    // 10 2-bit room weights: (2,2,2,2,2, 1,1,1,1,1) = 0x000556AAu (zero local array).
+    var chances = 0x000556AAu;
     var sum = 15u;
     var size = 0u;
     var qe_count = 0u;
@@ -162,10 +175,11 @@ fn vault_refillable_tier_mask(rng: ptr<function, Lcg48>) -> u32 {
         var acc = 0u;
         var idx = 0u;
         for (var i = 0u; i < 10u; i = i + 1u) {
-            acc = acc + chances[i];
+            let shift = i * 2u;
+            acc = acc + ((chances >> shift) & 3u);
             if (q < acc) {
                 idx = i;
-                chances[i] = chances[i] - 1u;
+                chances = chances - (1u << shift);
                 break;
             }
         }

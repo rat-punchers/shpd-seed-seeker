@@ -11,6 +11,7 @@ use crate::device::{GpuContext, GpuError};
 
 use super::PACKED_INDEX_MASK;
 use super::buffers::PreflightScratch;
+use super::plan::OutputSlot;
 
 /// Inline survivor prefix copied inside the compute command buffer:
 /// `1` count word + `4,095` compacted survivor offsets = exact `16 KiB`
@@ -85,7 +86,7 @@ pub(crate) fn read_survivors_from_slot(
     ctx: &GpuContext,
     scratch: &mut PreflightScratch,
     count: u32,
-    run_vault: bool,
+    final_slot: OutputSlot,
     sub_idx: Option<wgpu::SubmissionIndex>,
 ) -> Result<Vec<u32>, GpuError> {
     let inline_words = (count as usize).saturating_add(1).min(FAST_INLINE_WORDS);
@@ -110,7 +111,7 @@ pub(crate) fn read_survivors_from_slot(
     }
     let tail_words = n - FAST_INLINE_SURVIVORS;
     scratch.ensure_staging(&ctx.device, tail_words);
-    let final_out = scratch.final_output(run_vault)?;
+    let final_out = scratch.final_output(final_slot)?;
     let mut enc = ctx
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {

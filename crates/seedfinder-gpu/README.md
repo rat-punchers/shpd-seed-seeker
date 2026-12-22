@@ -11,13 +11,15 @@ depends on `shpd-seedfinder-gpu`.
 ## Pipeline Stages
 
 - **Stage A (`preflight`) — Full GPU Search Preflight (`1 thread = 1 seed`):**
-  - **Pass 1 (`run_init_preflight.wgsl`):** `RunInit` (`mx3` scramble, generator
-    decks), trinket/deck/feeling/Wandmaker/Blacksmith filters, and workgroup
-    atomic stream compaction.
+  - **Pass 1A (`preflight_fast.wgsl`):** lightweight `RunInit` (`mx3` scramble,
+    generator decks), trinket/deck/feeling filters, and workgroup atomic stream
+    compaction (zero room-deck arrays).
+  - **Pass 1B (`preflight_quests.wgsl`):** lazily compiled direct or indirect
+    compacted room-deck / Wandmaker / Blacksmith / Imp-depth scheduling pass.
   - **Pass 2 (`vault_preflight.wgsl`):** indirect compact survivor pass for the
     Imp Vault 24-item equipment superset filter (0% false negatives).
-  - **Pass 3 (`preflight_pack.wgsl`):** indirect depth-0 `FlatRunState` packer
-    for surviving seeds.
+  - **Pass 3 (`preflight_pack.wgsl`):** indirect/deferred depth-0 `FlatRunState`
+    packer for surviving seeds.
 - **Stage B (`stage_b_grid_maze`, `stage_b_patch_builder`) — Procedural Kernels:**
   - `gpu_grid_builder`: Imp Vault `GridBuilder` (`64` threads/WG, bit-exact).
   - `gpu_maze`: `Maze::getEmpty` carver (`64` threads/WG, bit-exact).

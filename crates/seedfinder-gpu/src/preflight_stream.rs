@@ -8,6 +8,7 @@ use crate::device::{GpuContext, GpuError};
 
 use super::GpuPreflightPipeline;
 use super::buffers::PreflightScratch;
+use super::plan::OutputSlot;
 use super::readback::read_survivors_from_slot;
 
 /// Handle to one Stage-A GPU preflight batch currently in flight.
@@ -18,7 +19,7 @@ use super::readback::read_survivors_from_slot;
 pub struct PendingPreflightBatch {
     slot: Option<usize>,
     count: u32,
-    run_vault: bool,
+    final_slot: OutputSlot,
     sub_idx: Option<wgpu::SubmissionIndex>,
     immediate: Option<Vec<u32>>,
 }
@@ -64,7 +65,7 @@ impl<'a> GpuPreflightStream<'a> {
             return Ok(PendingPreflightBatch {
                 slot: None,
                 count: 0,
-                run_vault: false,
+                final_slot: OutputSlot::Pass1,
                 sub_idx: None,
                 immediate: Some(Vec::new()),
             });
@@ -78,7 +79,7 @@ impl<'a> GpuPreflightStream<'a> {
             return Ok(PendingPreflightBatch {
                 slot: None,
                 count: header.count,
-                run_vault: false,
+                final_slot: OutputSlot::Pass1,
                 sub_idx: None,
                 immediate: Some(survivors),
             });
@@ -103,7 +104,7 @@ impl<'a> GpuPreflightStream<'a> {
         let scratch = self.slots[slot]
             .as_mut()
             .ok_or_else(|| GpuError::BufferReadback("missing preflight stream slot".into()))?;
-        let (run_vault, sub_idx) = self
+        let (final_slot, sub_idx) = self
             .pipeline
             .encode_and_submit_chunk(self.ctx, scratch, header, query, false)?;
         self.in_flight[slot] = true;
@@ -112,7 +113,7 @@ impl<'a> GpuPreflightStream<'a> {
         Ok(PendingPreflightBatch {
             slot: Some(slot),
             count: header.count,
-            run_vault,
+            final_slot,
             sub_idx,
             immediate: None,
         })
@@ -139,7 +140,7 @@ impl<'a> GpuPreflightStream<'a> {
             self.ctx,
             scratch,
             pending.count,
-            pending.run_vault,
+            pending.final_slot,
             pending.sub_idx,
         )?;
         survivors.sort_unstable();

@@ -22,17 +22,17 @@ fn eval_vault_superset(seed: U64LoHi, imp_depth: u32) -> bool {
 
     let has_parchment = params.query.trinket_selected_id == 1u;
     var rng = lcg_new_scrambled(seed_for_depth(seed, imp_depth, 1u));
-    var seen = array<u32, 4>(0u, 0u, 0u, 0u);
+    var seen = vec4<u32>(0u, 0u, 0u, 0u);
     var matched = 0u;
     let all_mask = (1u << num_slots) - 1u;
 
-    var first_wep_cat = array<u32, 4>(0u, 0u, 1u, 2u);
     for (var tier = 0u; tier < 4u; tier = tier + 1u) {
+        let first_wep_cat = select(0u, tier - 1u, tier > 0u);
         // 0: first melee weapon
         var id0 = 0u;
         var cs0 = vec2<u32>(0u, 0u);
         loop {
-            id0 = vault_draw_melee_id(&rng, first_wep_cat[tier]);
+            id0 = vault_draw_melee_id(&rng, first_wep_cat);
             cs0 = vault_roll_weapon_outer(&rng);
             if (!(tier > 1u && seen128_has(seen, id0))) {
                 break;
