@@ -22,7 +22,7 @@ use crate::geometry::{GridMap, PathFinder, Point, Rect, painter as draw, terrain
 use crate::java_math::{div_i32, round_f32};
 use crate::level::Level;
 use crate::model::{Accessibility, ItemSource, WorldItem};
-use crate::painter::{generate_patch, set_shared_door_type};
+use crate::painter::{generate_patch, generate_patch_bits_into, set_shared_door_type};
 use crate::rng::{FastBound, RandomStack};
 use crate::room::{DoorType, Room, RoomId, RoomKind, SecretRoomKind};
 use crate::run::{GeneratorCategory, GeneratorState, PotionKind, ScrollKind};
@@ -127,18 +127,39 @@ pub trait SecretLevelContext {
     fn has_mob(&self, cell: usize) -> bool;
     fn has_plant(&self, cell: usize) -> bool;
     fn record(&mut self, event: SecretPaintEvent);
+    fn record_paint_events(&self) -> bool {
+        true
+    }
+    fn push_searchable_item(&mut self, _item: WorldItem) -> bool {
+        false
+    }
 }
 
 /// Adapter for the shared data-only regular [`Level`].
 pub struct SecretLevelPaintContext<'a> {
     pub level: &'a mut Level,
     pub events: &'a mut Vec<SecretPaintEvent>,
+    pub searchable_out: Option<&'a mut Vec<WorldItem>>,
+    plant_cells: [usize; 16],
+    plant_count: usize,
 }
 
 impl<'a> SecretLevelPaintContext<'a> {
     #[must_use]
     pub const fn new(level: &'a mut Level, events: &'a mut Vec<SecretPaintEvent>) -> Self {
-        Self { level, events }
+        Self {
+            level,
+            events,
+            searchable_out: None,
+            plant_cells: [0; 16],
+            plant_count: 0,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_searchable_out(mut self, out: &'a mut Vec<WorldItem>) -> Self {
+        self.searchable_out = Some(out);
+        self
     }
 }
 
@@ -165,12 +186,27 @@ impl SecretLevelContext for SecretLevelPaintContext<'_> {
 
     fn has_plant(&self, cell: usize) -> bool {
         self.level.has_plant(cell)
+            || self.plant_cells[..self.plant_count].contains(&cell)
             || self.events.iter().any(
                 |event| matches!(event, SecretPaintEvent::Plant { cell: at, .. } if *at == cell),
             )
     }
 
+    fn record_paint_events(&self) -> bool {
+        self.level.record_paint_events
+    }
+
+    fn push_searchable_item(&mut self, item: WorldItem) -> bool {
+        if let Some(out) = self.searchable_out.as_deref_mut() {
+            out.push(item);
+            true
+        } else {
+            false
+        }
+    }
+
     fn record(&mut self, event: SecretPaintEvent) {
+        let mut tracked_plant = false;
         match &event {
             SecretPaintEvent::Drop { cell, .. } => self.level.mark_heap(*cell),
             SecretPaintEvent::Mob { cell, .. } => self.level.mark_mob(*cell),
@@ -185,12 +221,21 @@ impl SecretLevelContext for SecretLevelPaintContext<'_> {
                 ) {
                     self.level.map.cells[*cell] = terrain::GRASS;
                 }
+                if !self.level.record_paint_events && self.plant_count < self.plant_cells.len() {
+                    self.plant_cells[self.plant_count] = *cell;
+                    self.plant_count += 1;
+                    tracked_plant = true;
+                }
             }
             SecretPaintEvent::SpawnItem(_)
             | SecretPaintEvent::Blob { .. }
             | SecretPaintEvent::Trap { .. } => {}
         }
-        self.events.push(event);
+        if self.level.record_paint_events
+            || (matches!(event, SecretPaintEvent::Plant { .. }) && !tracked_plant)
+        {
+            self.events.push(event);
+        }
     }
 }
 
@@ -431,7 +476,9 @@ where
     ) {
         let depth = u8::try_from(self.level.depth()).expect("dungeon depth fits search model");
         if let Some(item) = searchable_world_item(item, depth, source, accessibility) {
-            self.report.searchable_items.push(item);
+            if !self.level.push_searchable_item(item.clone()) {
+                self.report.searchable_items.push(item);
+            }
         }
     }
 }
@@ -664,22 +711,41 @@ where
     fill_room(inputs.level, inputs.bounds, terrain::WALL);
     fill_room_margin(inputs.level, inputs.bounds, 1, terrain::GRASS);
     let patch_width = inclusive_width(inputs.bounds) - 2;
-    let grass = generate_patch(
-        patch_width,
-        inclusive_height(inputs.bounds) - 2,
-        0.5,
-        0,
-        true,
-        inputs.random,
-    );
-    for y in inputs.bounds.top + 1..inputs.bounds.bottom {
-        for x in inputs.bounds.left + 1..inputs.bounds.right {
-            let patch_cell = usize::try_from(
-                (x - inputs.bounds.left - 1) + (y - inputs.bounds.top - 1) * patch_width,
-            )
-            .expect("garden patch coordinate is non-negative");
-            if grass[patch_cell] {
-                draw::set_xy(inputs.level.map_mut(), x, y, terrain::HIGH_GRASS);
+    let patch_height = inclusive_height(inputs.bounds) - 2;
+    if (2..=64).contains(&patch_width) && (1..=64).contains(&patch_height) {
+        let mut rows = [0_u64; 64];
+        let h_usize = usize::try_from(patch_height).expect("garden patch height is non-negative");
+        generate_patch_bits_into(
+            &mut rows[..h_usize],
+            patch_width,
+            patch_height,
+            0.5,
+            0,
+            true,
+            inputs.random,
+        );
+        for y in inputs.bounds.top + 1..inputs.bounds.bottom {
+            let py = usize::try_from(y - inputs.bounds.top - 1).expect("garden y non-negative");
+            let row = rows[py];
+            for x in inputs.bounds.left + 1..inputs.bounds.right {
+                let px =
+                    usize::try_from(x - inputs.bounds.left - 1).expect("garden x non-negative");
+                if (row & (1_u64 << px)) != 0 {
+                    draw::set_xy(inputs.level.map_mut(), x, y, terrain::HIGH_GRASS);
+                }
+            }
+        }
+    } else {
+        let grass = generate_patch(patch_width, patch_height, 0.5, 0, true, inputs.random);
+        for y in inputs.bounds.top + 1..inputs.bounds.bottom {
+            for x in inputs.bounds.left + 1..inputs.bounds.right {
+                let patch_cell = usize::try_from(
+                    (x - inputs.bounds.left - 1) + (y - inputs.bounds.top - 1) * patch_width,
+                )
+                .expect("garden patch coordinate is non-negative");
+                if grass[patch_cell] {
+                    draw::set_xy(inputs.level.map_mut(), x, y, terrain::HIGH_GRASS);
+                }
             }
         }
     }

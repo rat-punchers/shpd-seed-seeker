@@ -143,21 +143,32 @@ pub enum SmallList<T, const N: usize> {
     Heap(Vec<T>),
 }
 
-impl<T: Copy + Default, const N: usize> SmallList<T, N> {
-    #[inline]
-    #[must_use]
-    pub fn new() -> Self {
-        Self::Inline {
-            buf: [T::default(); N],
-            len: 0,
-        }
-    }
-
+impl<T, const N: usize> SmallList<T, N> {
     #[inline]
     pub fn clear(&mut self) {
         match self {
             Self::Inline { len, .. } => *len = 0,
             Self::Heap(vec) => vec.clear(),
+        }
+    }
+}
+
+impl<T: Copy, const N: usize> SmallList<T, N> {
+    #[inline]
+    #[must_use]
+    pub const fn new_with_fill(fill: T) -> Self {
+        Self::Inline {
+            buf: [fill; N],
+            len: 0,
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn single(value: T) -> Self {
+        Self::Inline {
+            buf: [value; N],
+            len: 1,
         }
     }
 
@@ -175,6 +186,73 @@ impl<T: Copy + Default, const N: usize> SmallList<T, N> {
                 *self = Self::Heap(vec);
             }
             Self::Heap(vec) => vec.push(value),
+        }
+    }
+
+    #[inline]
+    pub fn extend_from_slice(&mut self, slice: &[T]) {
+        for &value in slice {
+            self.push(value);
+        }
+    }
+
+    #[inline]
+    pub fn insert(&mut self, index: usize, value: T) {
+        match self {
+            Self::Inline { buf, len } if *len < N => {
+                buf.copy_within(index..*len, index + 1);
+                buf[index] = value;
+                *len += 1;
+            }
+            Self::Inline { buf, len } => {
+                let mut vec = Vec::with_capacity(N * 2);
+                vec.extend_from_slice(&buf[..*len]);
+                vec.insert(index, value);
+                *self = Self::Heap(vec);
+            }
+            Self::Heap(vec) => vec.insert(index, value),
+        }
+    }
+
+    #[inline]
+    pub fn remove(&mut self, index: usize) -> T {
+        match self {
+            Self::Inline { buf, len } => {
+                assert!(index < *len, "SmallList::remove index out of bounds");
+                let value = buf[index];
+                buf.copy_within(index + 1..*len, index);
+                *len -= 1;
+                value
+            }
+            Self::Heap(vec) => vec.remove(index),
+        }
+    }
+
+    #[inline]
+    pub fn retain(&mut self, mut predicate: impl FnMut(&T) -> bool) {
+        match self {
+            Self::Inline { buf, len } => {
+                let mut write = 0_usize;
+                for read in 0..*len {
+                    if predicate(&buf[read]) {
+                        buf[write] = buf[read];
+                        write += 1;
+                    }
+                }
+                *len = write;
+            }
+            Self::Heap(vec) => vec.retain(predicate),
+        }
+    }
+}
+
+impl<T: Copy + Default, const N: usize> SmallList<T, N> {
+    #[inline]
+    #[must_use]
+    pub fn new() -> Self {
+        Self::Inline {
+            buf: [T::default(); N],
+            len: 0,
         }
     }
 }
@@ -240,7 +318,7 @@ pub struct VaultRoom {
     /// `VaultLongRoom.wide`, drawn in the field initializer.
     wide: bool,
     /// Java `ArrayList` order, including upstream's one-sided duplicates.
-    pub neighbours: SmallList<usize, 16>,
+    pub neighbours: SmallList<usize, 32>,
     /// Java `LinkedHashMap` key order.
     pub connected: SmallList<VaultConnection, 8>,
 }
@@ -272,6 +350,29 @@ impl VaultRoom {
             wide: false,
             neighbours: SmallList::new(),
             connected: SmallList::new(),
+        }
+    }
+
+    /// Reinitializes this slot from a fresh room while keeping any spilled
+    /// `neighbours` heap capacity across vaults.
+    pub(crate) fn copy_init_from(&mut self, fresh: &Self) {
+        self.kind = fresh.kind;
+        self.bounds = fresh.bounds;
+        self.wide = fresh.wide;
+        self.neighbours.clear();
+        self.connected.clear();
+    }
+
+    /// Clones geometry and connections for room painting without copying
+    /// `neighbours` (which painters never read and may spill during retries).
+    #[must_use]
+    pub(crate) fn clone_for_paint(&self) -> Self {
+        Self {
+            kind: self.kind,
+            bounds: self.bounds,
+            wide: self.wide,
+            neighbours: SmallList::new(),
+            connected: self.connected.clone(),
         }
     }
 

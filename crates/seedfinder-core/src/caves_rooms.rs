@@ -63,7 +63,7 @@ pub fn caves_trap_table() -> (Vec<TrapSpec>, Vec<f32>) {
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-struct CavesRoomPaintState {
+pub(crate) struct CavesRoomPaintState {
     patch_start: Option<usize>,
     bridge_space: Option<Rect>,
     bridge: Option<Rect>,
@@ -94,6 +94,22 @@ impl<C> CavesRoomDispatcher<C> {
     pub fn set_revealed_trap_chance(mut self, chance: f32) -> Self {
         self.common = self.common.set_revealed_trap_chance(chance);
         self
+    }
+
+    pub(crate) fn swap_scratch(
+        &mut self,
+        common_states: &mut Vec<crate::sewer_rooms::RoomPaintState>,
+        common_patch_rows: &mut Vec<u64>,
+        states: &mut Vec<CavesRoomPaintState>,
+        patch_rows: &mut Vec<u64>,
+    ) {
+        self.common.swap_scratch(common_states, common_patch_rows);
+        self.states.clear();
+        self.patch_rows.clear();
+        states.clear();
+        patch_rows.clear();
+        std::mem::swap(&mut self.states, states);
+        std::mem::swap(&mut self.patch_rows, patch_rows);
     }
 
     #[must_use]
@@ -452,18 +468,34 @@ impl<C: SewerRoomContent> CavesRoomDispatcher<C> {
         doors_xy += div_i32(rooms[room].width() - rooms[room].height(), 2);
         let vertical_space = doors_xy > 0 || (doors_xy == 0 && rng.int_bound(2) == 0);
         let (space, bridge) = if vertical_space {
-            let mut points: Vec<Point> = doors
-                .iter()
-                .filter_map(|(_, door)| {
-                    (door.y == bounds.top || door.y == bounds.bottom).then_some(*door)
-                })
-                .collect();
-            points.extend([
-                Point::new(bounds.left + 1, 0),
-                Point::new(bounds.right - 1, 0),
-            ]);
-            points.sort_by_key(|point| point.x);
-            let (mut start, mut end) = largest_gap(&points, true);
+            let (mut start, mut end) = if doors.len() <= 16 {
+                let mut buf = [Point::default(); 18];
+                let mut len = 0_usize;
+                for &(_, door) in &doors {
+                    if door.y == bounds.top || door.y == bounds.bottom {
+                        buf[len] = door;
+                        len += 1;
+                    }
+                }
+                buf[len] = Point::new(bounds.left + 1, 0);
+                buf[len + 1] = Point::new(bounds.right - 1, 0);
+                len += 2;
+                buf[..len].sort_by_key(|point| point.x);
+                largest_gap(&buf[..len], true)
+            } else {
+                let mut points: Vec<Point> = doors
+                    .iter()
+                    .filter_map(|(_, door)| {
+                        (door.y == bounds.top || door.y == bounds.bottom).then_some(*door)
+                    })
+                    .collect();
+                points.extend([
+                    Point::new(bounds.left + 1, 0),
+                    Point::new(bounds.right - 1, 0),
+                ]);
+                points.sort_by_key(|point| point.x);
+                largest_gap(&points, true)
+            };
             while end - start > 2 {
                 if rng.int_bound(2) == 0 {
                     start += 1;
@@ -475,18 +507,34 @@ impl<C: SewerRoomContent> CavesRoomDispatcher<C> {
             let y = rng.normal_int_range(space.top + 1, space.bottom - 2);
             (space, Rect::new(space.left, y, space.right, y + 1))
         } else {
-            let mut points: Vec<Point> = doors
-                .iter()
-                .filter_map(|(_, door)| {
-                    (door.x == bounds.left || door.x == bounds.right).then_some(*door)
-                })
-                .collect();
-            points.extend([
-                Point::new(0, bounds.top + 1),
-                Point::new(0, bounds.bottom - 1),
-            ]);
-            points.sort_by_key(|point| point.y);
-            let (mut start, mut end) = largest_gap(&points, false);
+            let (mut start, mut end) = if doors.len() <= 16 {
+                let mut buf = [Point::default(); 18];
+                let mut len = 0_usize;
+                for &(_, door) in &doors {
+                    if door.x == bounds.left || door.x == bounds.right {
+                        buf[len] = door;
+                        len += 1;
+                    }
+                }
+                buf[len] = Point::new(0, bounds.top + 1);
+                buf[len + 1] = Point::new(0, bounds.bottom - 1);
+                len += 2;
+                buf[..len].sort_by_key(|point| point.y);
+                largest_gap(&buf[..len], false)
+            } else {
+                let mut points: Vec<Point> = doors
+                    .iter()
+                    .filter_map(|(_, door)| {
+                        (door.x == bounds.left || door.x == bounds.right).then_some(*door)
+                    })
+                    .collect();
+                points.extend([
+                    Point::new(0, bounds.top + 1),
+                    Point::new(0, bounds.bottom - 1),
+                ]);
+                points.sort_by_key(|point| point.y);
+                largest_gap(&points, false)
+            };
             while end - start > 2 {
                 if rng.int_bound(2) == 0 {
                     start += 1;
@@ -533,14 +581,25 @@ impl<C: SewerRoomContent> CavesRoomDispatcher<C> {
                 center_point.y as f32 + 0.5_f32,
             );
             let doors = room_doors(rooms, room);
-            let door_angles: Vec<f32> = doors
-                .iter()
-                .map(|(_, door)| {
+            let mut door_angles_stack = [0.0_f32; 16];
+            let mut door_angles_overflow = Vec::new();
+            let door_angles: &[f32] = if doors.len() <= 16 {
+                for (slot, &(_, door)) in door_angles_stack.iter_mut().zip(doors.iter()) {
+                    *slot = angle_between_points(
+                        center,
+                        (door.x as f32 + 0.5_f32, door.y as f32 + 0.5_f32),
+                    );
+                }
+                &door_angles_stack[..doors.len()]
+            } else {
+                door_angles_overflow.extend(doors.iter().map(|(_, door)| {
                     angle_between_points(center, (door.x as f32 + 0.5_f32, door.y as f32 + 0.5_f32))
-                })
-                .collect();
+                }));
+                &door_angles_overflow
+            };
 
-            let mut line_angles = Vec::new();
+            let mut line_angles_buf = [0.0_f32; 8];
+            let mut line_angles_len = 0_usize;
             for _ in 0..line_count {
                 let mut tries = 100_i32;
                 loop {
@@ -553,12 +612,14 @@ impl<C: SewerRoomContent> CavesRoomDispatcher<C> {
                                 15.0
                             }
                     });
-                    let clear_of_lines = line_angles.iter().all(|&existing| {
-                        angular_difference(line_angle, existing)
-                            > if line_count == 2 { 120.0 } else { 60.0 }
-                    });
+                    let clear_of_lines =
+                        line_angles_buf[..line_angles_len].iter().all(|&existing| {
+                            angular_difference(line_angle, existing)
+                                > if line_count == 2 { 120.0 } else { 60.0 }
+                        });
                     if clear_of_doors && clear_of_lines {
-                        line_angles.push(line_angle);
+                        line_angles_buf[line_angles_len] = line_angle;
+                        line_angles_len += 1;
                         break;
                     }
                     tries -= 1;
@@ -568,11 +629,12 @@ impl<C: SewerRoomContent> CavesRoomDispatcher<C> {
                 }
             }
 
+            let line_angles = &line_angles_buf[..line_angles_len];
             if line_angles.len() < 2 {
                 return;
             }
 
-            for &angle in &line_angles {
+            for &angle in line_angles {
                 let (mut dx, mut dy) = fissure_vector(angle);
                 let horizontal = dx.abs() >= dy.abs();
                 if horizontal {
@@ -647,7 +709,7 @@ impl<C: SewerRoomContent> CavesRoomDispatcher<C> {
                 let index = usize::try_from(rng.int_bound(2)).unwrap();
                 build_fissure_bridge(level, bounds, line_angles[index], center, 1, rng);
             } else {
-                for &angle in &line_angles {
+                for &angle in line_angles {
                     build_fissure_bridge(level, bounds, angle, center, category.room_value(), rng);
                 }
             }

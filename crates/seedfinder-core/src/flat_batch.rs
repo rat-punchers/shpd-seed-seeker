@@ -5,8 +5,8 @@ use bytemuck::Zeroable;
 
 use crate::catalog::ItemId;
 use crate::challenges::Challenges;
-use crate::city_boss_shop::generate_city_boss_shop;
-use crate::flat_abi::{FlatRunState, FlatWorldOut};
+use crate::city_boss_shop::generate_city_boss_shop_into;
+use crate::flat_abi::FlatWorldOut;
 use crate::flat_engine::floor::generate_regular_floor_gated;
 use crate::flat_engine::floor_support::{finalize_world_out, init_world_out, record_floor_out};
 use crate::flat_engine::{FlatFloorError, Tier1Pool};
@@ -83,9 +83,8 @@ fn run_stage_for_lane(
         let root = p.depth_stream.next_for_depth(u32::from(depth));
         rng.push(root);
         let meta = if depth == 20 {
-            let shop = generate_city_boss_shop(&mut p.run, &mut p.shop, &mut rng)?;
             pool.floor_items.clear();
-            pool.floor_items.extend(shop.world_items);
+            generate_city_boss_shop_into(&mut p.run, &mut p.shop, &mut rng, &mut pool.floor_items)?;
             None
         } else {
             let d = u32::from(depth);
@@ -203,25 +202,19 @@ pub fn generate_batch_flat_out(
         }
     };
     let tr = selected_trinket;
-    #[allow(clippy::large_stack_arrays)]
-    let mut states = [FlatRunState::zeroed(); BATCH_K];
+    let mut parts_buf = std::mem::take(&mut pool.batch_parts);
     for (chunk_idx, seed_chunk) in seeds.chunks(BATCH_K).enumerate() {
         let base = chunk_idx * BATCH_K;
         let out_chunk = &mut outs[base..base + seed_chunk.len()];
         let (mut active_mask, mut alchemy_mask) = (0_u32, 0_u32);
+        parts_buf.clear();
         for (i, &seed) in seed_chunk.iter().enumerate() {
             if out_chunk[i].is_err() {
                 out_chunk[i] = Ok(FlatWorldOut::zeroed());
             }
             let out = out_chunk[i].as_mut().expect("initialized Ok");
-            let parts = init_lane_out(seed, challenges, generate_vault, out);
-            match FlatRunState::from_parts(&parts) {
-                Ok(packed) => {
-                    states[i] = packed;
-                    active_mask |= 1_u32 << i;
-                }
-                Err(fb) => out_chunk[i] = Err(fb.into()),
-            }
+            parts_buf.push(init_lane_out(seed, challenges, generate_vault, out));
+            active_mask |= 1_u32 << i;
         }
         for &(lo, hi_max) in &REGION_STAGES {
             if lo > target || active_mask == 0 {
@@ -236,29 +229,25 @@ pub fn generate_batch_flat_out(
                     continue;
                 }
                 let mut alch = (alchemy_mask & bit) != 0;
-                let step =
-                    states[i]
-                        .to_parts()
-                        .map_err(FlatFloorError::from)
-                        .and_then(|mut parts| {
-                            run_stage_for_lane((lo, hi), tr, &mut parts, &mut alch, pool, out)?;
-                            if last_stage {
-                                finalize_world_out(parts.run.dungeon_seed, &parts.quests, out);
-                            } else {
-                                states[i] = FlatRunState::from_parts(&parts)?;
-                            }
-                            Ok(())
-                        });
+                let parts = &mut parts_buf[i];
+                let step = run_stage_for_lane((lo, hi), tr, parts, &mut alch, pool, out);
                 if alch {
                     alchemy_mask |= bit;
                 }
-                if let Err(err) = step {
-                    *slot = Err(err);
-                    active_mask &= !bit;
+                match step {
+                    Ok(()) if last_stage => {
+                        finalize_world_out(parts.run.dungeon_seed, &parts.quests, out);
+                    }
+                    Ok(()) => {}
+                    Err(err) => {
+                        *slot = Err(err);
+                        active_mask &= !bit;
+                    }
                 }
             }
         }
     }
+    pool.batch_parts = parts_buf;
 }
 
 /// Region-batched `K=32` generator returning canonical [`GeneratedWorld`] results.

@@ -8,9 +8,36 @@ use crate::flat_tables::{
     ROOM_ROLE_ENTRANCE, ROOM_ROLE_EXIT, flat_room_kind_and_role, flat_room_size_limits,
 };
 use crate::geometry::Rect;
-use crate::room::{DoorType, Room, SizeCategory};
+use crate::room::{DoorType, Room, RoomKind, SizeCategory};
 
 impl FlatRoomMeta {
+    #[inline]
+    #[must_use]
+    pub fn from_kind_and_cat(
+        kind: RoomKind,
+        size_category: Option<SizeCategory>,
+        aux_index: u32,
+    ) -> Self {
+        let (kind_id, role) = flat_room_kind_and_role(kind);
+        let size_cat = match size_category {
+            Some(SizeCategory::Normal) => 0_u32,
+            Some(SizeCategory::Large) => 1_u32,
+            Some(SizeCategory::Giant) => 2_u32,
+            None => 3_u32,
+        };
+        let (min_w, max_w, min_h, max_h) = flat_room_size_limits(kind, size_category, None);
+        Self {
+            bounds: [0; 4],
+            kind_cat_flags: u32::from(kind_id) | (u32::from(role) << 8) | (size_cat << 10),
+            dims_packed: u32::from(min_w)
+                | (u32::from(max_w) << 8)
+                | (u32::from(min_h) << 16)
+                | (u32::from(max_h) << 24),
+            dist_price_nb_conn: 1_u32 << 8,
+            aux_index,
+        }
+    }
+
     #[inline]
     #[must_use]
     pub fn from_room(room: &Room, aux_index: u32) -> Self {

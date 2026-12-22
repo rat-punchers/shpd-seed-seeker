@@ -3,26 +3,19 @@
 use bytemuck::Zeroable;
 
 use crate::builder::RegularLevelBuilder;
-use crate::caves_mobs::create_caves_mobs_flat;
-use crate::city_mobs::create_city_mobs_flat;
 use crate::flat_abi::{FlatWorldItem, FlatWorldOut, U64LoHi};
-use crate::flat_engine::floor_tier2::FlatSpatialRules;
+use crate::flat_engine::init_rooms::init_regular_rooms_into_scratch;
 use crate::flat_engine::{FlatFloorError, ImpCheck, Tier1Pool};
 use crate::flat_scratch::FlatFallback;
 use crate::floor_filters::RoomSet;
-use crate::halls_mobs::create_halls_mobs_flat;
-use crate::level::Level;
 use crate::level_prelude::{Feeling, LimitedDrops};
 use crate::model::WorldItem;
-use crate::prison_mobs::create_prison_mobs_flat;
 use crate::quests::QuestState;
-use crate::regular_level::init_regular_rooms_into;
 use crate::rng::RandomStack;
-use crate::room::{Room, RoomId, RoomKind, SpecialRoomKind};
-use crate::run::{GeneratorState, RunState};
+use crate::room::{Room, RoomKind, SpecialRoomKind};
+use crate::run::RunState;
 use crate::seed::DungeonSeed;
 use crate::sewer_floor::remap_floor_choice_groups;
-use crate::sewer_mob_placement::create_sewer_mobs_flat;
 use crate::shop::ShopRunState;
 use crate::special_consumable::is_consumable_special;
 use crate::special_equipment::is_equipment_special;
@@ -73,8 +66,9 @@ pub(crate) fn build_graph_into_pool(
     } else {
         RegularLevelBuilder::for_regular_level(rng)
     };
-    init_regular_rooms_into(
-        &mut pool.init_rooms,
+    init_regular_rooms_into_scratch(
+        &mut pool.builder_scratch,
+        region,
         run,
         limited,
         quests,
@@ -91,8 +85,8 @@ pub(crate) fn build_graph_into_pool(
     let mut shop_room = ForcedShopRoomState::default();
     if region == 0 {
         let mut noop = |_: &mut Room, _: &mut RandomStack| {};
-        builder.build_until_success_with_buffers(
-            &pool.init_rooms,
+        builder.build_until_success_from_scratch_with_buffers(
+            &mut pool.init_rooms,
             &mut pool.builder_scratch,
             &mut pool.builder_active_soa,
             &mut pool.builder_loop_soa,
@@ -110,8 +104,8 @@ pub(crate) fn build_graph_into_pool(
                 .expect("valid shop generation");
             room.set_shop_minimum_dimension(dim);
         };
-        builder.build_until_success_with_buffers(
-            &pool.init_rooms,
+        builder.build_until_success_from_scratch_with_buffers(
+            &mut pool.init_rooms,
             &mut pool.builder_scratch,
             &mut pool.builder_active_soa,
             &mut pool.builder_loop_soa,
@@ -125,65 +119,6 @@ pub(crate) fn build_graph_into_pool(
     let ent = pool.rooms.iter().position(Room::is_entrance).expect("ent");
     let exit = pool.rooms.iter().position(Room::is_exit).expect("exit");
     Ok(Some((ent, exit, shop_room)))
-}
-
-/// Static 5-region Tier-1 bitboard mob placement (zero `LevelFlags` allocation).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn run_mobs_flat(
-    region: usize,
-    lv: &mut Level,
-    rooms: &[Room],
-    anchors: (RoomId, RoomId, usize, usize),
-    rules: &FlatSpatialRules<'_>,
-    quests: &mut QuestState,
-    generator: &mut GeneratorState,
-    next_grp: u16,
-    rng: &mut RandomStack,
-) -> Result<Vec<WorldItem>, FlatFloorError> {
-    let (er, xr, ec, xc) = anchors;
-    let mut prison_rewards = Vec::new();
-    match region {
-        0 => {
-            create_sewer_mobs_flat(
-                lv,
-                rooms,
-                er,
-                xr,
-                ec,
-                xc,
-                rules,
-                &mut quests.ghost,
-                generator,
-                rng,
-            )?;
-        }
-        1 => {
-            prison_rewards = create_prison_mobs_flat(
-                lv,
-                rooms,
-                er,
-                xr,
-                ec,
-                xc,
-                rules,
-                &mut quests.wandmaker,
-                generator,
-                next_grp,
-                rng,
-            )?
-            .quest_rewards;
-        }
-        2 => {
-            let _ = create_caves_mobs_flat(lv, rooms, er, xr, ec, xc, rules, rng);
-        }
-        3 => {
-            let _ = create_city_mobs_flat(lv, rooms, er, xr, ec, xc, rules, rng);
-        }
-        _ => {
-            let _ = create_halls_mobs_flat(lv, rooms, er, xr, ec, xc, rules, rng);
-        }
-    }
-    Ok(prison_rewards)
 }
 
 #[inline]

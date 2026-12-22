@@ -32,6 +32,7 @@ use crate::room::{
     StandardRoomKind, room_doors,
 };
 use crate::run::{GeneratorCategory, GeneratorState};
+use crate::vault_rooms::SmallList;
 
 /// Item-generation and pending-prize operations invoked from room painters.
 /// Implementations must perform every underlying Generator draw before
@@ -124,7 +125,7 @@ impl SewerRoomContent for GeneratorRoomContent<'_> {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-struct RoomPaintState {
+pub(crate) struct RoomPaintState {
     patch_start: Option<usize>,
     bridge_space: Option<Rect>,
     bridge: Option<Rect>,
@@ -156,6 +157,19 @@ impl<C> SewerRoomDispatcher<C> {
     pub fn set_revealed_trap_chance(mut self, chance: f32) -> Self {
         self.revealed_trap_chance = chance;
         self
+    }
+
+    pub(crate) fn swap_scratch(
+        &mut self,
+        states: &mut Vec<RoomPaintState>,
+        patch_rows: &mut Vec<u64>,
+    ) {
+        self.states.clear();
+        self.patch_rows.clear();
+        states.clear();
+        patch_rows.clear();
+        std::mem::swap(&mut self.states, states);
+        std::mem::swap(&mut self.patch_rows, patch_rows);
     }
 
     fn ensure_state(&mut self, room: RoomId) -> &mut RoomPaintState {
@@ -812,12 +826,12 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
         doors_xy += div_i32(rooms[room].width() - rooms[room].height(), 2);
         let vertical_space = doors_xy > 0 || (doors_xy == 0 && rng.int_bound(2) == 0);
         let (space, bridge) = if vertical_space {
-            let mut points: Vec<Point> = doors
-                .iter()
-                .filter_map(|(_, door)| {
-                    (door.y == bounds.top || door.y == bounds.bottom).then_some(*door)
-                })
-                .collect();
+            let mut points = SmallList::<Point, 16>::new_with_fill(Point::new(0, 0));
+            for &(_, door) in &doors {
+                if door.y == bounds.top || door.y == bounds.bottom {
+                    points.push(door);
+                }
+            }
             points.push(Point::new(bounds.left + 1, 0));
             points.push(Point::new(bounds.right - 1, 0));
             points.sort_by_key(|point| point.x);
@@ -835,12 +849,12 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
             let bridge = Rect::new(space.left, bridge_y, space.right, bridge_y + 1);
             (space, bridge)
         } else {
-            let mut points: Vec<Point> = doors
-                .iter()
-                .filter_map(|(_, door)| {
-                    (door.x == bounds.left || door.x == bounds.right).then_some(*door)
-                })
-                .collect();
+            let mut points = SmallList::<Point, 16>::new_with_fill(Point::new(0, 0));
+            for &(_, door) in &doors {
+                if door.x == bounds.left || door.x == bounds.right {
+                    points.push(door);
+                }
+            }
             points.push(Point::new(0, bounds.top + 1));
             points.push(Point::new(0, bounds.bottom - 1));
             points.sort_by_key(|point| point.y);
@@ -1011,9 +1025,14 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
                 draw::draw_line(&mut level.map, start, middle, terrain::WATER);
                 draw::draw_line(&mut level.map, middle, end, terrain::WATER);
             }
-        } else {
-            let mut door_points: Vec<Point> = doors.iter().map(|(_, door)| *door).collect();
-            if door_points.len() == 2 {
+        } else if doors.len() <= 16 {
+            let mut to_fill = [Point::default(); 17];
+            let mut to_fill_len = 0_usize;
+            for &(_, door) in &doors {
+                to_fill[to_fill_len] = door;
+                to_fill_len += 1;
+            }
+            if to_fill_len == 2 {
                 let phantom = loop {
                     let point = if rng.int_bound(2) == 0 {
                         Point::new(
@@ -1047,10 +1066,55 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
                         break point;
                     }
                 };
-                door_points.push(phantom);
+                to_fill[to_fill_len] = phantom;
+                to_fill_len += 1;
             }
+            let bounds = rooms[room].bounds;
+            for point in &mut to_fill[..to_fill_len] {
+                if point.y == bounds.top {
+                    point.y += 2;
+                } else if point.y == bounds.bottom {
+                    point.y -= 2;
+                } else if point.x == bounds.left {
+                    point.x += 2;
+                } else {
+                    point.x -= 2;
+                }
+            }
+            let mut filled = [Point::default(); 17];
+            filled[0] = to_fill[0];
+            let mut filled_len = 1_usize;
+            to_fill.copy_within(1..to_fill_len, 0);
+            to_fill_len -= 1;
+            while to_fill_len > 0 {
+                let mut shortest = i32::MAX;
+                let mut selected = (Point::default(), Point::default(), 0_usize);
+                for &from in &filled[..filled_len] {
+                    for (index, &to) in to_fill[..to_fill_len].iter().enumerate() {
+                        let distance = perimeter_distance(&rooms[room], from, to, 2);
+                        if distance < shortest {
+                            shortest = distance;
+                            selected = (from, to, index);
+                        }
+                    }
+                }
+                fill_perimeter_between(
+                    &mut level.map,
+                    &rooms[room],
+                    selected.0,
+                    selected.1,
+                    2,
+                    terrain::WATER,
+                );
+                filled[filled_len] = selected.1;
+                filled_len += 1;
+                to_fill.copy_within(selected.2 + 1..to_fill_len, selected.2);
+                to_fill_len -= 1;
+            }
+        } else {
+            let mut door_points: Vec<Point> = doors.iter().map(|(_, door)| *door).collect();
             let mut points_to_fill: Vec<Point> = door_points
-                .into_iter()
+                .drain(..)
                 .map(|mut point| {
                     if point.y == rooms[room].bounds.top {
                         point.y += 2;
@@ -1228,7 +1292,7 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
             fill_room_margin(level, &rooms[room], 3, terrain::GRASS);
         }
         let center = rooms[room].center(rng);
-        let mut plant_points = Vec::new();
+        let mut plant_points = SmallList::<Point, 4>::new_with_fill(Point::new(0, 0));
         if rooms[room].width().max(rooms[room].height()) >= 9 {
             if rooms[room].width().min(rooms[room].height()) >= 11 {
                 draw::draw_line(
@@ -1243,7 +1307,7 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
                     Point::new(center.x, rooms[room].bounds.bottom - 2),
                     terrain::HIGH_GRASS,
                 );
-                plant_points.extend([
+                plant_points.extend_from_slice(&[
                     Point::new(center.x - 1, center.y - 1),
                     Point::new(center.x + 1, center.y - 1),
                     Point::new(center.x - 1, center.y + 1),
@@ -1258,7 +1322,7 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
                     Point::new(center.x, rooms[room].bounds.bottom - 2),
                     terrain::HIGH_GRASS,
                 );
-                plant_points.extend([
+                plant_points.extend_from_slice(&[
                     Point::new(center.x - 1, center.y),
                     Point::new(center.x + 1, center.y),
                 ]);
@@ -1269,7 +1333,7 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
                     Point::new(rooms[room].bounds.right - 2, center.y),
                     terrain::HIGH_GRASS,
                 );
-                plant_points.extend([
+                plant_points.extend_from_slice(&[
                     Point::new(center.x, center.y - 1),
                     Point::new(center.x, center.y + 1),
                 ]);
@@ -1277,7 +1341,7 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
         } else {
             plant_points.push(center);
         }
-        for point in plant_points {
+        for &point in &plant_points {
             let seed = loop {
                 let seed = self.content.random_seed_using_defaults(rng);
                 if seed != SeedKind::Firebloom {
@@ -1325,7 +1389,7 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
         fill_room(level, &rooms[room], terrain::WALL);
         fill_room_margin(level, &rooms[room], 1, terrain::CHASM);
         let bounds = rooms[room].bounds;
-        let mut platforms = Vec::new();
+        let mut platforms = SmallList::<Rect, 16>::new();
         split_platforms(
             Rect::new(
                 bounds.left + 2,
@@ -1336,7 +1400,7 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
             &mut platforms,
             rng,
         );
-        for platform in platforms {
+        for &platform in &platforms {
             draw::fill(
                 &mut level.map,
                 platform.left,
@@ -1728,7 +1792,7 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
     }
 }
 
-fn split_platforms(platform: Rect, output: &mut Vec<Rect>, rng: &mut RandomStack) {
+fn split_platforms(platform: Rect, output: &mut SmallList<Rect, 16>, rng: &mut RandomStack) {
     let area = (platform.width() + 1).wrapping_mul(platform.height() + 1);
     #[allow(clippy::cast_precision_loss)]
     let split_chance = (area - 25) as f32 / 11.0_f32;

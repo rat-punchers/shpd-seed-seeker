@@ -299,29 +299,27 @@ fn draw_order_from_generator<const N: usize>(generator: &GeneratorState) -> [Ite
 }
 
 pub(crate) fn expand_catalyst_offers(items: &mut Vec<WorldItem>, generator: &GeneratorState) {
-    if !items
+    let Some(first) = items
         .iter()
-        .any(|item| item.item == ItemId::TrinketCatalyst)
-    {
+        .position(|item| item.item == ItemId::TrinketCatalyst)
+    else {
         return;
-    }
+    };
     let offers = initial_offers_from_generator(generator);
-    *items = items
-        .drain(..)
-        .flat_map(|world_item| {
-            if world_item.item == ItemId::TrinketCatalyst {
-                offers
-                    .iter()
-                    .map(|&item| WorldItem {
-                        item,
-                        ..world_item.clone()
-                    })
-                    .collect()
-            } else {
-                vec![world_item]
-            }
-        })
-        .collect();
+    let mut idx = first;
+    while idx < items.len() {
+        if items[idx].item == ItemId::TrinketCatalyst {
+            let base = items[idx].clone();
+            let expanded = offers.map(|item| WorldItem {
+                item,
+                ..base.clone()
+            });
+            items.splice(idx..=idx, expanded);
+            idx += offers.len();
+        } else {
+            idx += 1;
+        }
+    }
 }
 
 #[cfg(test)]

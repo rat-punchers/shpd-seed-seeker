@@ -244,14 +244,6 @@ pub(crate) fn figure_eight_build_flat_attempt(
     )? {
         return Ok(FlatAttemptOutcome::Failed);
     }
-    builder.first_loop.clear();
-    builder
-        .first_loop
-        .extend(first_loop.as_slice().iter().map(|&id| usize::from(id)));
-    builder.second_loop.clear();
-    builder
-        .second_loop
-        .extend(second_loop.as_slice().iter().map(|&id| usize::from(id)));
     finish_flat_phase4(
         s,
         &active,

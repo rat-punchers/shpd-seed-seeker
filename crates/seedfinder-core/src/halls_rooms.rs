@@ -66,7 +66,7 @@ pub fn halls_trap_table() -> (Vec<TrapSpec>, Vec<f32>) {
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-struct HallsRoomPaintState {
+pub(crate) struct HallsRoomPaintState {
     patch_start: Option<usize>,
 }
 
@@ -92,6 +92,22 @@ impl<C> HallsRoomDispatcher<C> {
     pub fn set_revealed_trap_chance(mut self, chance: f32) -> Self {
         self.common = self.common.set_revealed_trap_chance(chance);
         self
+    }
+
+    pub(crate) fn swap_scratch(
+        &mut self,
+        common_states: &mut Vec<crate::sewer_rooms::RoomPaintState>,
+        common_patch_rows: &mut Vec<u64>,
+        states: &mut Vec<HallsRoomPaintState>,
+        patch_rows: &mut Vec<u64>,
+    ) {
+        self.common.swap_scratch(common_states, common_patch_rows);
+        self.states.clear();
+        self.patch_rows.clear();
+        states.clear();
+        patch_rows.clear();
+        std::mem::swap(&mut self.states, states);
+        std::mem::swap(&mut self.patch_rows, patch_rows);
     }
 
     #[must_use]

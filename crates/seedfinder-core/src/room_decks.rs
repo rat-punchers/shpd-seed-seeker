@@ -19,20 +19,41 @@ pub enum SelectedSpecialRoom {
 }
 
 /// Mutable copy of `SpecialRoom.floorSpecials` for one regular floor.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct FloorSpecialDeck {
-    rooms: Vec<SelectedSpecialRoom>,
+    rooms: [SelectedSpecialRoom; 20],
+    len: usize,
 }
+
+impl PartialEq for FloorSpecialDeck {
+    fn eq(&self, other: &Self) -> bool {
+        self.rooms() == other.rooms()
+    }
+}
+
+impl Eq for FloorSpecialDeck {}
 
 impl FloorSpecialDeck {
     #[must_use]
     pub fn rooms(&self) -> &[SelectedSpecialRoom] {
-        &self.rooms
+        &self.rooms[..self.len]
     }
 
     #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.rooms.is_empty()
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    fn retain(&mut self, mut keep: impl FnMut(SelectedSpecialRoom) -> bool) {
+        let mut write = 0_usize;
+        for read in 0..self.len {
+            let item = self.rooms[read];
+            if keep(item) {
+                self.rooms[write] = item;
+                write += 1;
+            }
+        }
+        self.len = write;
     }
 }
 
@@ -44,17 +65,25 @@ pub fn begin_special_floor(
     depth: i32,
     random: &mut RandomStack,
 ) -> FloorSpecialDeck {
-    let mut rooms: Vec<_> = state
-        .run_specials
-        .iter()
-        .copied()
-        .map(SelectedSpecialRoom::Scheduled)
-        .collect();
-    if limited_drops.laboratory_needed(depth, random) {
+    let mut rooms = [SelectedSpecialRoom::Laboratory; 20];
+    let lab = limited_drops.laboratory_needed(depth, random);
+    let offset = if lab {
         limited_drops.record_laboratory();
-        rooms.insert(0, SelectedSpecialRoom::Laboratory);
+        rooms[0] = SelectedSpecialRoom::Laboratory;
+        1_usize
+    } else {
+        0_usize
+    };
+    for (slot, &kind) in rooms[offset..offset + state.run_specials.len()]
+        .iter_mut()
+        .zip(&state.run_specials)
+    {
+        *slot = SelectedSpecialRoom::Scheduled(kind);
     }
-    FloorSpecialDeck { rooms }
+    FloorSpecialDeck {
+        rooms,
+        len: offset + state.run_specials.len(),
+    }
 }
 
 /// Mirrors one call to `SpecialRoom.createRoom` and mutates both the floor and
@@ -76,24 +105,23 @@ pub fn select_special_room(
         return SelectedSpecialRoom::Pit;
     }
 
-    if floor.rooms.contains(&SelectedSpecialRoom::Laboratory) {
+    if floor.rooms().contains(&SelectedSpecialRoom::Laboratory) {
         use_special_type(state, floor, SelectedSpecialRoom::Laboratory);
         return SelectedSpecialRoom::Laboratory;
     }
 
     if is_boss_depth(depth + 1) {
-        floor.rooms.retain(|room| {
-            *room
-                != SelectedSpecialRoom::Scheduled(SpecialRoomKind::Equipment(
-                    EquipmentSpecialRoom::WeakFloor,
-                ))
+        floor.retain(|room| {
+            room != SelectedSpecialRoom::Scheduled(SpecialRoomKind::Equipment(
+                EquipmentSpecialRoom::WeakFloor,
+            ))
         });
     }
 
     let mut index = random
         .chances(&[6.0, 3.0, 1.0])
         .expect("the special-room selection weights are positive");
-    while index >= floor.rooms.len() {
+    while index >= floor.len {
         index -= 1;
     }
     let selected = floor.rooms[index];
@@ -120,12 +148,12 @@ fn use_special_type(
     floor: &mut FloorSpecialDeck,
     selected: SelectedSpecialRoom,
 ) {
-    floor.rooms.retain(|room| *room != selected);
+    floor.retain(|room| room != selected);
     if uses_crystal_key(selected) {
-        floor.rooms.retain(|room| !uses_crystal_key(*room));
+        floor.retain(|room| !uses_crystal_key(room));
     }
     if spawns_potion(selected) {
-        floor.rooms.retain(|room| !spawns_potion(*room));
+        floor.retain(|room| !spawns_potion(room));
     }
 
     let SelectedSpecialRoom::Scheduled(kind) = selected else {

@@ -86,6 +86,14 @@ impl<C> CityRoomDispatcher<C> {
         self
     }
 
+    pub(crate) fn swap_scratch(
+        &mut self,
+        common_states: &mut Vec<crate::sewer_rooms::RoomPaintState>,
+        common_patch_rows: &mut Vec<u64>,
+    ) {
+        self.common.swap_scratch(common_states, common_patch_rows);
+    }
+
     #[must_use]
     pub const fn content(&self) -> &C {
         &self.common.content

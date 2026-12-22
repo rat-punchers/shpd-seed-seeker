@@ -1691,76 +1691,7 @@ impl Room {
 
     #[must_use]
     pub fn size_category_probabilities(&self) -> [f32; 3] {
-        let standard_kind = match self.kind {
-            RoomKind::Entrance(kind) | RoomKind::Exit(kind) | RoomKind::Standard(kind) => kind,
-            RoomKind::Quest(QuestRoomKind::RitualSite | QuestRoomKind::Blacksmith) => {
-                return [1.0, 0.0, 0.0];
-            }
-            _ => return [0.0; 3],
-        };
-
-        if matches!(self.kind, RoomKind::Entrance(_) | RoomKind::Exit(_)) {
-            match standard_kind {
-                StandardRoomKind::Ring
-                | StandardRoomKind::CircleBasin
-                | StandardRoomKind::CellBlock
-                | StandardRoomKind::CircleWall
-                | StandardRoomKind::LibraryRing
-                | StandardRoomKind::Ritual => return [0.0, 1.0, 0.0],
-                StandardRoomKind::Cave | StandardRoomKind::Chasm | StandardRoomKind::Ruins => {
-                    return [2.0, 1.0, 0.0];
-                }
-                StandardRoomKind::CavesFissure
-                | StandardRoomKind::Pillars
-                | StandardRoomKind::Statues => return [3.0, 1.0, 0.0],
-                _ => {}
-            }
-        }
-
-        match standard_kind {
-            StandardRoomKind::DiamondGoo
-            | StandardRoomKind::WalledGoo
-            | StandardRoomKind::ThinPillarsGoo
-            | StandardRoomKind::ThickPillarsGoo
-            | StandardRoomKind::MineLarge => [0.0, 1.0, 0.0],
-            StandardRoomKind::MineGiant => [0.0, 0.0, 1.0],
-            StandardRoomKind::SewerPipe => [3.0, 2.0, 1.0],
-            StandardRoomKind::Ring
-            | StandardRoomKind::Segmented
-            | StandardRoomKind::Pillars
-            | StandardRoomKind::CavesFissure
-            | StandardRoomKind::Statues => [9.0, 3.0, 1.0],
-            StandardRoomKind::CircleBasin
-            | StandardRoomKind::CellBlock
-            | StandardRoomKind::CircleWall
-            | StandardRoomKind::SegmentedLibrary
-            | StandardRoomKind::Skulls => [0.0, 3.0, 1.0],
-            StandardRoomKind::Cave
-            | StandardRoomKind::CirclePit
-            | StandardRoomKind::LibraryRing
-            | StandardRoomKind::Ruins
-            | StandardRoomKind::Chasm => [4.0, 2.0, 1.0],
-            StandardRoomKind::RegionDecoBridge
-            | StandardRoomKind::LibraryHall
-            | StandardRoomKind::Striped
-            | StandardRoomKind::Study => [2.0, 1.0, 0.0],
-            StandardRoomKind::Plants | StandardRoomKind::Aquarium => [3.0, 1.0, 0.0],
-            StandardRoomKind::Ritual | StandardRoomKind::Platform | StandardRoomKind::Fissure => {
-                [6.0, 3.0, 1.0]
-            }
-            StandardRoomKind::Burned | StandardRoomKind::Minefield => [4.0, 1.0, 0.0],
-            StandardRoomKind::SewerBossEntrance
-            | StandardRoomKind::SewerBossExit
-            | StandardRoomKind::WaterBridge
-            | StandardRoomKind::RegionDecoPatch
-            | StandardRoomKind::RegionDecoLine
-            | StandardRoomKind::ChasmBridge
-            | StandardRoomKind::Hallway
-            | StandardRoomKind::GrassyGrave
-            | StandardRoomKind::SuspiciousChest
-            | StandardRoomKind::MineEntrance
-            | StandardRoomKind::MineSmall => [1.0, 0.0, 0.0],
-        }
+        size_category_probabilities_for(self.kind)
     }
 
     #[inline]
@@ -2168,14 +2099,112 @@ fn standard_room_probabilities(depth: u32) -> [f32; 35] {
     probabilities
 }
 
-/// Selects and constructs a standard room using the exact v3.3.8 class table
-/// for Sewers, Prison, Caves, City, and Halls.
-pub fn create_standard_room(depth: u32, rng: &mut RandomStack) -> Room {
+/// Selects a standard room class without constructing a full [`Room`].
+pub(crate) fn draw_standard_kind(depth: u32, rng: &mut RandomStack) -> StandardRoomKind {
     let probabilities = standard_room_probabilities(depth);
     let index = rng
         .chances(&probabilities)
         .expect("standard-room table has positive weight");
-    Room::standard(STANDARD_ROOM_CLASSES[index], rng)
+    STANDARD_ROOM_CLASSES[index]
+}
+
+/// Selects a `SizeCategory` for `kind` in `min_ordinal..=max_ordinal`.
+pub(crate) fn draw_size_category(
+    kind: RoomKind,
+    min_ordinal: usize,
+    max_ordinal: usize,
+    rng: &mut RandomStack,
+) -> Option<SizeCategory> {
+    if min_ordinal > max_ordinal || min_ordinal >= 3 {
+        return None;
+    }
+    let max_ordinal = max_ordinal.min(2);
+    let mut probabilities = size_category_probabilities_for(kind);
+    for probability in &mut probabilities[..min_ordinal] {
+        *probability = 0.0;
+    }
+    for probability in &mut probabilities[max_ordinal + 1..] {
+        *probability = 0.0;
+    }
+    rng.chances(&probabilities).map(SizeCategory::from_ordinal)
+}
+
+#[must_use]
+pub(crate) fn size_category_probabilities_for(kind: RoomKind) -> [f32; 3] {
+    let standard_kind = match kind {
+        RoomKind::Entrance(k) | RoomKind::Exit(k) | RoomKind::Standard(k) => k,
+        RoomKind::Quest(QuestRoomKind::RitualSite | QuestRoomKind::Blacksmith) => {
+            return [1.0, 0.0, 0.0];
+        }
+        _ => return [0.0; 3],
+    };
+    if matches!(kind, RoomKind::Entrance(_) | RoomKind::Exit(_)) {
+        match standard_kind {
+            StandardRoomKind::Ring
+            | StandardRoomKind::CircleBasin
+            | StandardRoomKind::CellBlock
+            | StandardRoomKind::CircleWall
+            | StandardRoomKind::LibraryRing
+            | StandardRoomKind::Ritual => return [0.0, 1.0, 0.0],
+            StandardRoomKind::Cave | StandardRoomKind::Chasm | StandardRoomKind::Ruins => {
+                return [2.0, 1.0, 0.0];
+            }
+            StandardRoomKind::CavesFissure
+            | StandardRoomKind::Pillars
+            | StandardRoomKind::Statues => return [3.0, 1.0, 0.0],
+            _ => {}
+        }
+    }
+    match standard_kind {
+        StandardRoomKind::DiamondGoo
+        | StandardRoomKind::WalledGoo
+        | StandardRoomKind::ThinPillarsGoo
+        | StandardRoomKind::ThickPillarsGoo
+        | StandardRoomKind::MineLarge => [0.0, 1.0, 0.0],
+        StandardRoomKind::MineGiant => [0.0, 0.0, 1.0],
+        StandardRoomKind::SewerPipe => [3.0, 2.0, 1.0],
+        StandardRoomKind::Ring
+        | StandardRoomKind::Segmented
+        | StandardRoomKind::Pillars
+        | StandardRoomKind::CavesFissure
+        | StandardRoomKind::Statues => [9.0, 3.0, 1.0],
+        StandardRoomKind::CircleBasin
+        | StandardRoomKind::CellBlock
+        | StandardRoomKind::CircleWall
+        | StandardRoomKind::SegmentedLibrary
+        | StandardRoomKind::Skulls => [0.0, 3.0, 1.0],
+        StandardRoomKind::Cave
+        | StandardRoomKind::CirclePit
+        | StandardRoomKind::LibraryRing
+        | StandardRoomKind::Ruins
+        | StandardRoomKind::Chasm => [4.0, 2.0, 1.0],
+        StandardRoomKind::RegionDecoBridge
+        | StandardRoomKind::LibraryHall
+        | StandardRoomKind::Striped
+        | StandardRoomKind::Study => [2.0, 1.0, 0.0],
+        StandardRoomKind::Plants | StandardRoomKind::Aquarium => [3.0, 1.0, 0.0],
+        StandardRoomKind::Ritual | StandardRoomKind::Platform | StandardRoomKind::Fissure => {
+            [6.0, 3.0, 1.0]
+        }
+        StandardRoomKind::Burned | StandardRoomKind::Minefield => [4.0, 1.0, 0.0],
+        StandardRoomKind::SewerBossEntrance
+        | StandardRoomKind::SewerBossExit
+        | StandardRoomKind::WaterBridge
+        | StandardRoomKind::RegionDecoPatch
+        | StandardRoomKind::RegionDecoLine
+        | StandardRoomKind::ChasmBridge
+        | StandardRoomKind::Hallway
+        | StandardRoomKind::GrassyGrave
+        | StandardRoomKind::SuspiciousChest
+        | StandardRoomKind::MineEntrance
+        | StandardRoomKind::MineSmall => [1.0, 0.0, 0.0],
+    }
+}
+
+/// Selects and constructs a standard room using the exact v3.3.8 class table
+/// for Sewers, Prison, Caves, City, and Halls.
+pub fn create_standard_room(depth: u32, rng: &mut RandomStack) -> Room {
+    Room::standard(draw_standard_kind(depth, rng), rng)
 }
 
 fn transition_room_classes(depth: u32) -> [StandardRoomKind; 4] {
@@ -2215,7 +2244,7 @@ fn transition_room_classes(depth: u32) -> [StandardRoomKind; 4] {
 }
 
 /// `EntranceRoom.createEntrance()` across all five regular regions.
-pub fn create_entrance_room(depth: u32, rng: &mut RandomStack) -> Room {
+pub(crate) fn draw_entrance_kind(depth: u32, rng: &mut RandomStack) -> StandardRoomKind {
     let probabilities: &[f32] = match depth {
         1..=2 => &[4.0, 3.0, 0.0, 0.0],
         3..=26 => &[4.0, 3.0, 2.0, 1.0],
@@ -2224,11 +2253,14 @@ pub fn create_entrance_room(depth: u32, rng: &mut RandomStack) -> Room {
     let index = rng
         .chances(probabilities)
         .expect("entrance-room table has positive weight");
-    Room::entrance(transition_room_classes(depth)[index], rng)
+    transition_room_classes(depth)[index]
 }
 
-/// `ExitRoom.createExit()` across all five regular regions.
-pub fn create_exit_room(depth: u32, rng: &mut RandomStack) -> Room {
+pub fn create_entrance_room(depth: u32, rng: &mut RandomStack) -> Room {
+    Room::entrance(draw_entrance_kind(depth, rng), rng)
+}
+
+pub(crate) fn draw_exit_kind(depth: u32, rng: &mut RandomStack) -> StandardRoomKind {
     let probabilities: &[f32] = match depth {
         1 => &[4.0, 3.0, 0.0, 0.0],
         2..=26 => &[4.0, 3.0, 2.0, 1.0],
@@ -2237,7 +2269,12 @@ pub fn create_exit_room(depth: u32, rng: &mut RandomStack) -> Room {
     let index = rng
         .chances(probabilities)
         .expect("exit-room table has positive weight");
-    Room::exit(transition_room_classes(depth)[index], rng)
+    transition_room_classes(depth)[index]
+}
+
+/// `ExitRoom.createExit()` across all five regular regions.
+pub fn create_exit_room(depth: u32, rng: &mut RandomStack) -> Room {
+    Room::exit(draw_exit_kind(depth, rng), rng)
 }
 
 /// `ConnectionRoom.createRoom()` across all five regular regions.

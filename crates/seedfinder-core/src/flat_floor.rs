@@ -9,14 +9,14 @@ use crate::flat_engine::dispatch::{FlatCompositeDispatcher, FlatRegionRegular};
 use crate::flat_engine::floor_helpers::{
     append_quest_rewards, generate_vault_pooled_items, push_initial_prizes,
 };
-use crate::flat_engine::floor_support::{
-    build_graph_into_pool, finish_quest, run_mobs_flat, validate_rooms,
-};
+use crate::flat_engine::floor_support::{build_graph_into_pool, finish_quest, validate_rooms};
 use crate::flat_engine::floor_tier2::{
     FlatSpatialRules, create_items_tier2, paint_regular_floor_tier2, run_mobs_tier2,
 };
+use crate::flat_engine::mobs::run_mobs_flat_zero_alloc;
 use crate::flat_engine::painter::paint_regular_floor_flat;
 use crate::flat_engine::painter_doors::check_flat_bounds;
+use crate::flat_engine::placement::FlatRegularPlacement;
 use crate::flat_engine::{FlatFloorSummary, ImpCheck, Tier1Pool};
 use crate::flat_tables::REGION_CONFIGS;
 use crate::floor_filters::{CompiledFloorRequirement, RoomSet};
@@ -27,7 +27,6 @@ use crate::quest_rooms::QuestPaintState;
 use crate::quests::QuestState;
 use crate::regular_items::create_regular_items_into;
 use crate::regular_level::prepare_regular_floor_inline;
-use crate::regular_placement::PaintedRegularPlacement;
 use crate::rng::RandomStack;
 use crate::room::{QuestRoomKind, RoomKind};
 use crate::run::RunState;
@@ -141,7 +140,12 @@ pub(crate) fn generate_regular_floor_gated(
             prizes: sprizes,
         };
         let mut dispatch = FlatCompositeDispatcher {
-            regular: FlatRegionRegular::new(reg, content, rng.trinket.reveal_chance()),
+            regular: FlatRegionRegular::new_pooled(
+                reg,
+                content,
+                rng.trinket.reveal_chance(),
+                &mut pool.dispatcher_scratch,
+            ),
             generator: sgen,
             prizes: sprizes,
             equipment_events: &mut pool.equipment_events,
@@ -162,12 +166,14 @@ pub(crate) fn generate_regular_floor_gated(
                 .map_err(Into::into)
         };
         if let Err(err) = paint_res {
+            dispatch.regular.swap_scratch(&mut pool.dispatcher_scratch);
             finish_quest(reg, quests, false);
             return Err(err);
         }
         dispatch
             .regular
             .collect_bridge_spaces(pool.rooms.len(), &mut pool.bridge_spaces);
+        dispatch.regular.swap_scratch(&mut pool.dispatcher_scratch);
         let qs = std::mem::take(&mut dispatch.quest_state);
         drop(dispatch);
         let rem = prizes_cell.into_inner();
@@ -199,14 +205,14 @@ pub(crate) fn generate_regular_floor_gated(
         &mut run.generator,
         (er, xr, ec, xc),
     );
-    let (mut tier2_flags, prison_rewards) = if flat_ok {
+    let (mut tier2_flags, wandmaker_spawned) = if flat_ok {
         (
             None,
-            run_mobs_flat(reg, lv, rm, anc, &rules, quests, g, next_grp, rng)?,
+            run_mobs_flat_zero_alloc(reg, lv, rm, anc, &rules, quests, g, rng)?,
         )
     } else {
-        let (f, rw) = run_mobs_tier2(reg, lv, rm, anc, &rules, quests, g, next_grp, rng)?;
-        (Some(f), rw)
+        let (f, wm) = run_mobs_tier2(reg, lv, rm, anc, &rules, quests, g, next_grp, rng)?;
+        (Some(f), wm)
     };
 
     append_painted_room_items(&pool.level, depth, &mut pool.floor_items);
@@ -216,7 +222,7 @@ pub(crate) fn generate_regular_floor_gated(
         next_grp,
         run.generate_vault,
         quests,
-        prison_rewards,
+        wandmaker_spawned,
         &mut pool.floor_items,
     );
 
@@ -224,11 +230,12 @@ pub(crate) fn generate_regular_floor_gated(
     pool.regular_queue
         .extend(pool.special_prizes.iter().copied().map(special_to_regular));
     let before_reg = pool.floor_items.len();
-    let (lv, rm, q, fi, g, ch) = (
+    let (lv, rm, q, fi, ph, g, ch) = (
         &mut pool.level,
         &pool.rooms,
         &mut pool.regular_queue,
         &mut pool.floor_items,
+        &mut pool.placement_heaps,
         &mut run.generator,
         run.challenges,
     );
@@ -248,8 +255,7 @@ pub(crate) fn generate_regular_floor_gated(
         *q = res.final_queue;
         fi.extend(res.world_items);
     } else {
-        let mut pl = PaintedRegularPlacement::new_flat(lv, rm, &mut rules);
-        pl.set_record_attempts(false);
+        let mut pl = FlatRegularPlacement::new(lv, rm, &mut rules, ph);
         create_regular_items_into(rng, g, depth_u8, feeling, ch, q, fi, &mut pl)?;
     }
     let regular_item_count = pool.floor_items.len() - before_reg;

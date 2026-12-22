@@ -23,7 +23,7 @@ const RECIP_TABLE: [u32; MAX_DIM + 1] = {
 };
 
 /// Inline 64×64 bitboard state embedded directly on [`crate::level::Level`].
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub(crate) struct FloorBitboards {
     pub(crate) width: usize,
     pub(crate) height: usize,
@@ -43,6 +43,31 @@ pub(crate) struct FloorBitboards {
     pub(crate) entrance_excl_17x17: [u32; 17],
 }
 
+impl PartialEq for FloorBitboards {
+    fn eq(&self, o: &Self) -> bool {
+        if self.active != o.active {
+            return false;
+        }
+        if !self.active {
+            return true;
+        }
+        let h = self.height;
+        self.width == o.width
+            && h == o.height
+            && self.terrain_built == o.terrain_built
+            && self.heap[..h] == o.heap[..h]
+            && self.mob[..h] == o.mob[..h]
+            && self.trap[..h] == o.trap[..h]
+            && self.destructive_trap[..h] == o.destructive_trap[..h]
+            && self.plant[..h] == o.plant[..h]
+            && (!self.terrain_built
+                || (self.empty[..h] == o.empty[..h]
+                    && self.passable[..h] == o.passable[..h]
+                    && self.solid[..h] == o.solid[..h]
+                    && self.open_space[..h] == o.open_space[..h]))
+    }
+}
+impl Eq for FloorBitboards {}
 impl Default for FloorBitboards {
     fn default() -> Self {
         Self::new()
@@ -72,24 +97,31 @@ impl FloorBitboards {
         }
     }
 
-    /// Resets dimensions and clears all bitboards with zero heap allocations.
+    /// Marks bitboards inactive before `set_size` with zero memset overhead.
+    #[inline]
+    pub(crate) const fn deactivate(&mut self) {
+        self.active = false;
+        self.terrain_built = false;
+    }
+
+    /// Resets dimensions and clears only active occupancy bitboard rows
+    /// (`heap`/`mob`/`trap`/`destructive_trap`/`plant`); terrain bitboards
+    /// (`empty`/`passable`/`solid`/`open_space`) and 17×17 masks are fully
+    /// overwritten before read by `build_empty_rows`/`build_terrain_flags`/
+    /// `EntranceExclusion::from_flat_map`.
     pub(crate) fn reset(&mut self, width: usize, height: usize) {
         self.width = width;
         self.height = height;
         self.active = width > 0 && height > 0 && width <= MAX_DIM && height <= MAX_DIM;
         self.terrain_built = false;
         self.width_recip = if self.active { RECIP_TABLE[width] } else { 0 };
-        self.empty = [0; MAX_DIM];
-        self.passable = [0; MAX_DIM];
-        self.solid = [0; MAX_DIM];
-        self.open_space = [0; MAX_DIM];
-        self.heap = [0; MAX_DIM];
-        self.mob = [0; MAX_DIM];
-        self.trap = [0; MAX_DIM];
-        self.destructive_trap = [0; MAX_DIM];
-        self.plant = [0; MAX_DIM];
-        self.entrance_los_17x17 = [0; 17];
-        self.entrance_excl_17x17 = [0; 17];
+        if self.active {
+            self.heap[..height].fill(0);
+            self.mob[..height].fill(0);
+            self.trap[..height].fill(0);
+            self.destructive_trap[..height].fill(0);
+            self.plant[..height].fill(0);
+        }
     }
 
     #[inline]
@@ -146,47 +178,6 @@ impl FloorBitboards {
     }
 
     #[inline]
-    #[must_use]
-    pub(crate) fn has_heap(&self, cell: usize) -> bool {
-        self.test(&self.heap, cell)
-    }
-    #[inline]
-    #[must_use]
-    pub(crate) fn has_mob(&self, cell: usize) -> bool {
-        self.test(&self.mob, cell)
-    }
-    #[inline]
-    #[must_use]
-    pub(crate) fn has_trap(&self, cell: usize) -> bool {
-        self.test(&self.trap, cell)
-    }
-    #[inline]
-    #[must_use]
-    pub(crate) fn has_destructive_trap(&self, cell: usize) -> bool {
-        self.test(&self.destructive_trap, cell)
-    }
-    #[inline]
-    #[must_use]
-    pub(crate) fn has_plant(&self, cell: usize) -> bool {
-        self.test(&self.plant, cell)
-    }
-    #[inline]
-    #[must_use]
-    pub(crate) fn is_passable(&self, cell: usize) -> bool {
-        self.test(&self.passable, cell)
-    }
-    #[inline]
-    #[must_use]
-    pub(crate) fn is_solid(&self, cell: usize) -> bool {
-        self.test(&self.solid, cell)
-    }
-    #[inline]
-    #[must_use]
-    pub(crate) fn is_open_space(&self, cell: usize) -> bool {
-        self.test(&self.open_space, cell)
-    }
-
-    #[inline]
     pub(crate) fn for_each_mob_cell(&self, mut f: impl FnMut(usize)) {
         let width = self.width;
         for (y, &row_bits) in self.mob.iter().enumerate().take(self.height) {
@@ -203,16 +194,12 @@ impl FloorBitboards {
     /// Builds `empty`, `passable`, `solid`, and bit-parallel `open_space` rows
     /// in one tight pass over the `<= 4 KiB` `u8` map, matching
     /// [`crate::level_flags::LevelFlags::build_for_generation`] bit for bit
-    /// without touching `heap`/`mob`/`trap`/`destructive_trap`/`plant`.
-    #[allow(dead_code)]
+    /// without touching occupancy bitboards.
     pub(crate) fn build_terrain_flags(&mut self, map: &GridMap) {
         assert!(map.width >= 3 && map.height >= 3, "level map is too small");
         let width = usize::try_from(map.width).expect("positive map width");
         let height = usize::try_from(map.height).expect("positive map height");
-        assert!(
-            width <= MAX_DIM && height <= MAX_DIM,
-            "FloorBitboards requires width <= 64 && height <= 64"
-        );
+        assert!(width <= MAX_DIM && height <= MAX_DIM, "map exceeds 64x64");
         self.width = width;
         self.height = height;
         self.width_recip = RECIP_TABLE[width];
@@ -284,3 +271,28 @@ impl FloorBitboards {
         }
     }
 }
+
+macro_rules! floor_bit_getters {
+    ($($fn_name:ident => $field:ident),+ $(,)?) => {
+        impl FloorBitboards {
+            $(
+                #[inline]
+                #[must_use]
+                pub(crate) fn $fn_name(&self, cell: usize) -> bool {
+                    self.test(&self.$field, cell)
+                }
+            )+
+        }
+    };
+}
+
+floor_bit_getters!(
+    has_heap => heap,
+    has_mob => mob,
+    has_trap => trap,
+    has_destructive_trap => destructive_trap,
+    has_plant => plant,
+    is_passable => passable,
+    is_solid => solid,
+    is_open_space => open_space,
+);

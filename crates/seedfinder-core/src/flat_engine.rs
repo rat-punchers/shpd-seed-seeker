@@ -9,6 +9,8 @@ pub(crate) mod deco;
 pub(crate) mod deco_halls;
 #[path = "flat_dispatch.rs"]
 pub mod dispatch;
+#[path = "flat_dispatch_scratch.rs"]
+pub(crate) mod dispatch_scratch;
 #[path = "flat_floor.rs"]
 pub mod floor;
 #[path = "flat_floor_helpers.rs"]
@@ -17,12 +19,21 @@ pub(crate) mod floor_helpers;
 pub(crate) mod floor_support;
 #[path = "flat_floor_tier2.rs"]
 pub(crate) mod floor_tier2;
+#[cfg(test)]
+#[path = "flat_gated_tests.rs"]
+mod gated_tests;
+#[path = "flat_init_rooms.rs"]
+pub(crate) mod init_rooms;
+#[path = "flat_mobs.rs"]
+pub(crate) mod mobs;
 #[path = "flat_painter.rs"]
 pub mod painter;
 #[path = "flat_painter_doors.rs"]
 pub(crate) mod painter_doors;
 #[path = "flat_painter_traps.rs"]
 pub(crate) mod painter_traps;
+#[path = "flat_placement.rs"]
+pub(crate) mod placement;
 #[cfg(test)]
 #[path = "flat_floor_tests.rs"]
 mod tests;
@@ -41,13 +52,15 @@ use bytemuck::Zeroable;
 
 use crate::builder_simd::CollisionSoa;
 use crate::flat_abi::{FlatFloorScratch, FlatWorldOut};
-use crate::flat_scratch::{BuilderGraphScratch, FlatFallback};
-use crate::floor_filters::RoomSet;
+use crate::flat_engine::dispatch_scratch::FlatDispatcherScratch;
+use crate::flat_engine::placement::FlatPlacementHeap;
+use crate::flat_scratch::{BuilderGraphScratch, FlatFallback, FlatRunParts};
+use crate::floor_filters::{FloorRooms, RoomSet};
 use crate::generator::GeneratorError;
 use crate::geometry::Rect;
 use crate::level::Level;
 use crate::level_prelude::Feeling;
-use crate::model::WorldItem;
+use crate::model::{FloorFeeling, WorldItem};
 use crate::painter::PaintError;
 use crate::prison_mobs::PrisonMobsError;
 use crate::quest_rooms::QuestPaintEvent;
@@ -62,7 +75,9 @@ use crate::special_equipment::{SpecialItem, SpecialPaintEvent};
 use crate::special_forced::ForcedPaintEvent;
 use crate::trap_pool::TrapScratch;
 use crate::vault_floor::{VaultError, VaultHeap};
+use crate::vault_loot::VaultItem;
 use crate::vault_mobs::VaultMob;
+use crate::vault_rooms::VaultRoom;
 
 /// Error returned by the Tier-1 flat painter.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -159,20 +174,29 @@ pub struct Tier1Pool {
     pub(crate) builder_loop_soa: CollisionSoa,
     pub(crate) builder_colliding: Vec<u64>,
     pub(crate) trap_scratch: TrapScratch,
+    pub(crate) dispatcher_scratch: FlatDispatcherScratch,
     pub(crate) bridge_spaces: Vec<(RoomId, Rect)>,
     pub(crate) floor_items: Vec<WorldItem>,
     pub(crate) vault_items: Vec<WorldItem>,
     pub(crate) vault_heaps: Vec<VaultHeap>,
     pub(crate) vault_mobs: Vec<VaultMob>,
     pub(crate) vault_flame_traps: Vec<usize>,
+    pub(crate) vault_rooms: Vec<VaultRoom>,
+    pub(crate) vault_order: Vec<usize>,
+    pub(crate) vault_queue: Vec<VaultItem>,
     pub(crate) regular_queue: Vec<RegularItem>,
     pub(crate) special_prizes: Vec<SpecialItem>,
+    pub(crate) placement_heaps: Vec<FlatPlacementHeap>,
     pub(crate) equipment_events: Vec<SpecialPaintEvent>,
     pub(crate) consumable_events: Vec<ConsumablePaintEvent>,
     pub(crate) forced_events: Vec<ForcedPaintEvent>,
     pub(crate) secret_events: Vec<SecretPaintEvent>,
     pub(crate) quest_events: Vec<QuestPaintEvent>,
     pub(crate) batch_outs: Vec<Result<FlatWorldOut, FlatFloorError>>,
+    pub(crate) batch_parts: Vec<FlatRunParts>,
+    pub(crate) gated_items: Vec<WorldItem>,
+    pub(crate) gated_feelings: Vec<FloorFeeling>,
+    pub(crate) gated_floor_rooms: Vec<FloorRooms>,
 }
 
 impl Default for Tier1Pool {
@@ -196,20 +220,29 @@ impl Tier1Pool {
             builder_loop_soa: CollisionSoa::new(),
             builder_colliding: Vec::new(),
             trap_scratch: TrapScratch::default(),
+            dispatcher_scratch: FlatDispatcherScratch::new(),
             bridge_spaces: Vec::with_capacity(8),
-            floor_items: Vec::with_capacity(32),
+            floor_items: Vec::with_capacity(64),
             vault_items: Vec::with_capacity(32),
             vault_heaps: Vec::new(),
             vault_mobs: Vec::new(),
             vault_flame_traps: Vec::new(),
+            vault_rooms: Vec::with_capacity(21),
+            vault_order: Vec::with_capacity(21),
+            vault_queue: Vec::with_capacity(16),
             regular_queue: Vec::with_capacity(24),
             special_prizes: Vec::with_capacity(24),
+            placement_heaps: Vec::with_capacity(64),
             equipment_events: Vec::new(),
             consumable_events: Vec::new(),
             forced_events: Vec::new(),
             secret_events: Vec::new(),
             quest_events: Vec::new(),
             batch_outs: Vec::new(),
+            batch_parts: Vec::with_capacity(batch::BATCH_K),
+            gated_items: Vec::with_capacity(128),
+            gated_feelings: Vec::with_capacity(20),
+            gated_floor_rooms: Vec::with_capacity(20),
         }
     }
 

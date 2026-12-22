@@ -31,7 +31,10 @@ use crate::regular_items::{QueuedItemKind, RegularItem};
 use crate::rng::RandomStack;
 use crate::room::{DoorType, Room, RoomId, RoomKind, SpecialRoomKind};
 use crate::run::{GeneratorCategory, GeneratorState};
-use crate::shop::{DirectShopItem, ShopError, ShopRoomCache, ShopRunState, ShopStockItem};
+use crate::shop::{
+    DirectShopItem, ShopError, ShopRoomCache, ShopRunState, ShopStockItem,
+    generate_shop_inventory_buf,
+};
 
 /// `Document.ALCHEMY_GUIDE.pageNames()` insertion order in v3.3.8.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -154,18 +157,35 @@ pub trait ForcedLevelContext {
     fn has_heap(&self, cell: usize) -> bool;
     fn has_mob(&self, cell: usize) -> bool;
     fn record(&mut self, event: ForcedPaintEvent);
+    fn record_paint_events(&self) -> bool {
+        true
+    }
+    fn push_searchable_item(&mut self, _item: WorldItem) -> bool {
+        false
+    }
 }
 
 /// Adapter for the shared regular-painter [`Level`].
 pub struct ForcedLevelPaintContext<'a> {
     pub level: &'a mut Level,
     pub events: &'a mut Vec<ForcedPaintEvent>,
+    pub searchable_out: Option<&'a mut Vec<WorldItem>>,
 }
 
 impl<'a> ForcedLevelPaintContext<'a> {
     #[must_use]
     pub const fn new(level: &'a mut Level, events: &'a mut Vec<ForcedPaintEvent>) -> Self {
-        Self { level, events }
+        Self {
+            level,
+            events,
+            searchable_out: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_searchable_out(mut self, out: &'a mut Vec<WorldItem>) -> Self {
+        self.searchable_out = Some(out);
+        self
     }
 }
 
@@ -190,6 +210,19 @@ impl ForcedLevelContext for ForcedLevelPaintContext<'_> {
         self.level.has_mob(cell)
     }
 
+    fn record_paint_events(&self) -> bool {
+        self.level.record_paint_events
+    }
+
+    fn push_searchable_item(&mut self, item: WorldItem) -> bool {
+        if let Some(out) = self.searchable_out.as_deref_mut() {
+            out.push(item);
+            true
+        } else {
+            false
+        }
+    }
+
     fn record(&mut self, event: ForcedPaintEvent) {
         match &event {
             ForcedPaintEvent::Drop { cell, .. } => self.level.mark_heap(*cell),
@@ -198,7 +231,9 @@ impl ForcedLevelContext for ForcedLevelPaintContext<'_> {
             | ForcedPaintEvent::Blob { .. }
             | ForcedPaintEvent::PitFallCandidates(_) => {}
         }
-        self.events.push(event);
+        if self.level.record_paint_events {
+            self.events.push(event);
+        }
     }
 }
 
@@ -304,13 +339,74 @@ fn take_first_queued(
         .map(|index| items.remove(index))
 }
 
+#[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant)]
+enum ShopStockQueue {
+    Inline {
+        buf: [ShopStockItem; 32],
+        head: usize,
+        len: usize,
+    },
+    Heap(Vec<ShopStockItem>),
+}
+
+impl ShopStockQueue {
+    fn from_slice(items: &[ShopStockItem]) -> Self {
+        if items.len() <= 32 {
+            let mut buf = [const { ShopStockItem::Direct(DirectShopItem::Torch) }; 32];
+            buf[..items.len()].clone_from_slice(items);
+            Self::Inline {
+                buf,
+                head: 0,
+                len: items.len(),
+            }
+        } else {
+            Self::Heap(items.to_vec())
+        }
+    }
+
+    fn as_slice(&self) -> &[ShopStockItem] {
+        match self {
+            Self::Inline { buf, head, len } => &buf[*head..*len],
+            Self::Heap(vec) => vec.as_slice(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.as_slice().is_empty()
+    }
+
+    fn pop_front(&mut self) -> ShopStockItem {
+        match self {
+            Self::Inline { buf, head, len } => {
+                assert!(*head < *len, "ShopStockQueue::pop_front on empty queue");
+                let item = std::mem::replace(
+                    &mut buf[*head],
+                    ShopStockItem::Direct(DirectShopItem::Torch),
+                );
+                *head += 1;
+                item
+            }
+            Self::Heap(vec) => vec.remove(0),
+        }
+    }
+}
+
+impl PartialEq for ShopStockQueue {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+impl Eq for ShopStockQueue {}
+
 /// Java `ShopRoom.itemsToSpawn`: cached generation plus destructive paint
 /// progress.  The inner [`ShopRoomCache`] remains the single implementation of
 /// stock generation and child-stream shuffling.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ForcedShopRoomState {
     pub cache: ShopRoomCache,
-    items_to_spawn: Option<Vec<ShopStockItem>>,
+    items_to_spawn: Option<ShopStockQueue>,
 }
 
 impl ForcedShopRoomState {
@@ -319,9 +415,14 @@ impl ForcedShopRoomState {
     /// fixtures; ordinary generation should use [`Self::default`].
     #[must_use]
     pub fn with_items_to_spawn(items: Vec<ShopStockItem>) -> Self {
+        let queue = if items.len() <= 32 {
+            ShopStockQueue::from_slice(&items)
+        } else {
+            ShopStockQueue::Heap(items)
+        };
         Self {
             cache: ShopRoomCache::default(),
-            items_to_spawn: Some(items),
+            items_to_spawn: Some(queue),
         }
     }
 
@@ -331,17 +432,21 @@ impl ForcedShopRoomState {
         generator: &mut GeneratorState,
         depth: i32,
         run_state: &mut ShopRunState,
-    ) -> Result<&mut Vec<ShopStockItem>, ShopError> {
+    ) -> Result<&[ShopStockItem], ShopError> {
         if self.items_to_spawn.is_none() {
-            self.items_to_spawn = Some(
-                self.cache
-                    .items_to_spawn(random, generator, depth, run_state)?
-                    .items
-                    .clone(),
-            );
+            let queue = if let Some(inv) = self.cache.cached_inventory() {
+                ShopStockQueue::from_slice(&inv.items)
+            } else {
+                let mut buf = [const { ShopStockItem::Direct(DirectShopItem::Torch) }; 32];
+                let (len, _) =
+                    generate_shop_inventory_buf(random, generator, depth, run_state, &mut buf)?;
+                ShopStockQueue::Inline { buf, head: 0, len }
+            };
+            self.items_to_spawn = Some(queue);
         }
         self.items_to_spawn
-            .as_mut()
+            .as_ref()
+            .map(ShopStockQueue::as_slice)
             .ok_or(ShopError::CacheInvariant)
     }
 
@@ -393,7 +498,7 @@ impl ForcedShopRoomState {
 
     #[must_use]
     pub fn remaining_items(&self) -> Option<&[ShopStockItem]> {
-        self.items_to_spawn.as_deref()
+        self.items_to_spawn.as_ref().map(ShopStockQueue::as_slice)
     }
 }
 
@@ -541,7 +646,9 @@ where
             | ForcedItem::Shop(ShopStockItem::Generated(_) | ShopStockItem::Direct(_)) => None,
         };
         if let Some(world) = world {
-            self.report.searchable_items.push(world);
+            if !self.level.push_searchable_item(world.clone()) {
+                self.report.searchable_items.push(world);
+            }
         }
     }
 }
@@ -809,11 +916,13 @@ where
         ItemSource::Skeleton,
     );
 
-    let candidates = pit_fall_candidates_in(inputs.level, inputs.bounds);
-    inputs
-        .level
-        .record(ForcedPaintEvent::PitFallCandidates(candidates.clone()));
-    inputs.report.pit_fall_candidates = candidates;
+    if inputs.level.record_paint_events() {
+        let candidates = pit_fall_candidates_in(inputs.level, inputs.bounds);
+        inputs
+            .level
+            .record(ForcedPaintEvent::PitFallCandidates(candidates.clone()));
+        inputs.report.pit_fall_candidates = candidates;
+    }
     Ok(())
 }
 
@@ -858,7 +967,7 @@ where
     let mut current = entry_inset;
     let mut inset = 1_i32;
 
-    while let Some(item) = items.first().cloned() {
+    while !items.is_empty() {
         step_shop_clockwise(&mut current, inputs.bounds, inset);
         if current == entry_inset {
             if entry_inset.y == inputs.bounds.top.wrapping_add(inset) {
@@ -884,6 +993,7 @@ where
         if inputs.level.map().cells[cell] == terrain::HIGH_GRASS {
             inputs.level.map_mut().cells[cell] = terrain::GRASS;
         }
+        let item = items.pop_front();
         inputs.drop(
             cell,
             ForcedHeapKind::ForSale,
@@ -891,7 +1001,6 @@ where
             ForcedItem::Shop(item),
             ItemSource::Shop,
         );
-        items.remove(0);
     }
 
     if !items.is_empty() {
@@ -902,7 +1011,7 @@ where
                 && !inputs.level.has_heap(cell)
                 && !inputs.level.has_mob(cell)
             {
-                let item = items.remove(0);
+                let item = items.pop_front();
                 inputs.drop(
                     cell,
                     ForcedHeapKind::ForSale,
@@ -917,7 +1026,13 @@ where
         }
     }
 
-    inputs.report.shop_unplaced_items.clone_from(&items);
+    if inputs.level.record_paint_events() {
+        inputs.report.shop_unplaced_items.clear();
+        inputs
+            .report
+            .shop_unplaced_items
+            .extend_from_slice(items.as_slice());
+    }
     inputs.shop_room.items_to_spawn = Some(items);
 
     for index in 0..inputs.rooms[inputs.room].connected.len() {

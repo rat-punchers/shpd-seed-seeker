@@ -487,7 +487,7 @@ impl Level {
         self.plants_enabled = true;
         self.record_paint_events = !flat_mode;
         self.flat_mode = flat_mode;
-        self.bits.reset(0, 0);
+        self.bits.deactivate();
     }
 
     #[inline]

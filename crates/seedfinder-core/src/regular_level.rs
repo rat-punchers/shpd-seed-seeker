@@ -588,7 +588,7 @@ pub fn init_sewer_rooms(
     }
 }
 
-const fn graph_special_kind(selected: SelectedSpecialRoom) -> GraphSpecialRoom {
+pub(crate) const fn graph_special_kind(selected: SelectedSpecialRoom) -> GraphSpecialRoom {
     match selected {
         SelectedSpecialRoom::Laboratory => GraphSpecialRoom::Laboratory,
         SelectedSpecialRoom::Pit => GraphSpecialRoom::Pit,
@@ -620,7 +620,7 @@ const fn graph_special_kind(selected: SelectedSpecialRoom) -> GraphSpecialRoom {
     }
 }
 
-const fn graph_secret_kind(selected: RunSecretRoom) -> GraphSecretRoom {
+pub(crate) const fn graph_secret_kind(selected: RunSecretRoom) -> GraphSecretRoom {
     match selected {
         RunSecretRoom::Garden => GraphSecretRoom::Garden,
         RunSecretRoom::Laboratory => GraphSecretRoom::Laboratory,
