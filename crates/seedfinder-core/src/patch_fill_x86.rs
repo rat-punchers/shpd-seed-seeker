@@ -1,16 +1,22 @@
-//! Multi-Flip Lane Reuse AVX-512 (8-try) fill-rate correction with branchless
-//! `tzcnt` candidate bitmask extraction for `patch_fill::correct_fill_bits`.
+//! Multi-Flip Lane Reuse AVX-512 (8-try) fill-rate correction with register-only
+//! row gather, inlined 3×3 flip, and 5-op unsigned AVX-512F dirty-box updates.
 
-#![allow(unsafe_code)]
-#![allow(clippy::similar_names)]
+#![allow(
+    unsafe_code,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::similar_names
+)]
 
 use std::arch::x86_64::{
-    __m128i, __m256i, __m512i, _mm_cvtsi32_si128, _mm256_abs_epi32, _mm256_and_si256,
-    _mm256_castsi256_ps, _mm256_cmpgt_epi32, _mm256_movemask_ps, _mm256_set1_epi32,
-    _mm256_storeu_si256, _mm256_sub_epi32, _mm512_add_epi64, _mm512_and_si512,
-    _mm512_cmpge_epu64_mask, _mm512_cvtepi64_epi32, _mm512_load_si512, _mm512_mul_epu32,
-    _mm512_mullo_epi64, _mm512_set1_epi64, _mm512_setzero_si512, _mm512_srl_epi32,
-    _mm512_srl_epi64, _mm512_srli_epi64, _mm512_storeu_si512, _mm512_sub_epi32,
+    __m128i, __m512i, _mm_cvtsi32_si128, _mm_cvtsi128_si64, _mm512_add_epi64, _mm512_and_si512,
+    _mm512_castsi512_si128, _mm512_cmpge_epu64_mask, _mm512_cmple_epu64_mask, _mm512_cvtepi64_epi8,
+    _mm512_i64gather_epi64, _mm512_load_si512, _mm512_loadu_si512, _mm512_mask_cmple_epu64_mask,
+    _mm512_mask_mov_epi64, _mm512_maskz_loadu_epi64, _mm512_mul_epu32, _mm512_mullo_epi64,
+    _mm512_permutex2var_epi64, _mm512_permutexvar_epi64, _mm512_set1_epi64, _mm512_setzero_si512,
+    _mm512_sllv_epi64, _mm512_srl_epi32, _mm512_srl_epi64, _mm512_srli_epi64, _mm512_sub_epi32,
+    _mm512_sub_epi64, _mm512_test_epi64_mask,
 };
 
 use crate::patch_fill::{apply_flip_3x3, pick_cell_slow_bounds};
@@ -35,11 +41,9 @@ pub(crate) struct PatchFillParams {
 
 impl PatchFillParams {
     #[inline]
-    #[allow(clippy::cast_sign_loss)]
     pub(crate) fn new(width: i32, height: i32) -> Self {
         let (w, h) = ((width - 2) as u32, (height - 2) as u32);
-        let xb = SmallBound31::new(w);
-        let yb = SmallBound31::new(h);
+        let (xb, yb) = (SmallBound31::new(w), SmallBound31::new(h));
         Self {
             width,
             height,
@@ -55,171 +59,193 @@ impl PatchFillParams {
     }
 }
 
-const fn make_jump_tables(start: u64) -> ([u64; 8], [u64; 8]) {
-    let (mut ms, mut as_, mut i) = ([0_u64; 8], [0_u64; 8], 0);
+static JUMP_TABS: Align64<[[u64; 8]; 4]> = Align64({
+    let (mut t, mut i) = ([[0_u64; 8]; 4], 0);
     while i < 8 {
-        (ms[i], as_[i]) = lcg_jump_params(start + (i as u64) * 2);
+        let step = (i as u64) * 2;
+        (t[0][i], t[1][i]) = lcg_jump_params(1 + step);
+        (t[2][i], t[3][i]) = lcg_jump_params(2 + step);
         i += 1;
     }
-    (ms, as_)
-}
-
-const ODD_TABLES: ([u64; 8], [u64; 8]) = make_jump_tables(1);
-const EVEN_TABLES: ([u64; 8], [u64; 8]) = make_jump_tables(2);
-static ODD_M: Align64<[u64; 8]> = Align64(ODD_TABLES.0);
-static ODD_A: Align64<[u64; 8]> = Align64(ODD_TABLES.1);
-static EVEN_M: Align64<[u64; 8]> = Align64(EVEN_TABLES.0);
-static EVEN_A: Align64<[u64; 8]> = Align64(EVEN_TABLES.1);
+    t
+});
 const JUMP_16: (u64, u64) = lcg_jump_params(16);
 
 pub(crate) fn try_correct_fill_x86(
     rows: &mut [u64],
     p: PatchFillParams,
-    fill_difference: i32,
-    generator: &mut JavaRandom,
+    diff: i32,
+    rng: &mut JavaRandom,
 ) -> bool {
+    if p.width > 64 || p.height > 255 {
+        return false;
+    }
     #[cfg(all(target_feature = "avx512f", target_feature = "avx512dq"))]
     {
-        unsafe { correct_fill_avx512(rows, p, fill_difference, generator) };
+        unsafe { correct_fill_avx512(rows, p, diff, rng) };
         true
     }
     #[cfg(not(all(target_feature = "avx512f", target_feature = "avx512dq")))]
     {
         if is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512dq") {
-            unsafe { correct_fill_avx512(rows, p, fill_difference, generator) };
+            unsafe { correct_fill_avx512(rows, p, diff, rng) };
             return true;
         }
         if cfg!(target_feature = "avx2") || is_x86_feature_detected!("avx2") {
-            unsafe {
-                crate::patch_fill_avx2::correct_fill_avx2(rows, p, fill_difference, generator);
-            }
+            unsafe { crate::patch_fill_avx2::correct_fill_avx2(rows, p, diff, rng) };
             return true;
         }
         false
     }
 }
 
-#[inline]
-#[target_feature(enable = "avx512f,avx512dq")]
-unsafe fn avx512_rem_8(
-    b: __m512i,
-    pow2: bool,
-    v_p2: __m128i,
-    v_recip: __m512i,
-    v_bshift: __m128i,
-    v_div: __m512i,
-) -> __m512i {
-    if pow2 {
-        _mm512_srl_epi32(b, v_p2)
-    } else {
-        let q = _mm512_srl_epi64(_mm512_mul_epu32(b, v_recip), v_bshift);
-        _mm512_sub_epi32(b, _mm512_mul_epu32(q, v_div))
+struct Axis(bool, __m128i, __m512i, __m128i, __m512i, __m512i);
+
+impl Axis {
+    #[inline]
+    #[target_feature(enable = "avx512f,avx512dq")]
+    unsafe fn new(pow2: bool, shift: u32, rem: FastRem31, limit: u32) -> Self {
+        Self(
+            pow2,
+            _mm_cvtsi32_si128(shift as i32),
+            _mm512_set1_epi64(i64::from(rem.recip)),
+            _mm_cvtsi32_si128(rem.shift as i32),
+            _mm512_set1_epi64(i64::from(rem.divisor)),
+            _mm512_set1_epi64(i64::from(limit)),
+        )
+    }
+
+    #[inline]
+    #[target_feature(enable = "avx512f,avx512dq")]
+    unsafe fn rem_p1(&self, b: __m512i, one: __m512i) -> __m512i {
+        let r = if self.0 {
+            _mm512_srl_epi32(b, self.1)
+        } else {
+            let q = _mm512_srl_epi64(_mm512_mul_epu32(b, self.2), self.3);
+            _mm512_sub_epi32(b, _mm512_mul_epu32(q, self.4))
+        };
+        _mm512_add_epi64(r, one)
     }
 }
 
 #[inline]
-#[allow(clippy::cast_possible_truncation)]
-unsafe fn build_match_mask_8(rows: &[u64], xs: &[u32; 8], ys: &[u32; 8], xor_mask: u32) -> u32 {
-    // SAFETY: caller guarantees every `ys[k] in 1..=height-2` and `rows.len() == height`.
-    let raw = unsafe {
-        (((*rows.get_unchecked(ys[0] as usize) >> xs[0]) & 1) as u32)
-            | ((((*rows.get_unchecked(ys[1] as usize) >> xs[1]) & 1) as u32) << 1)
-            | ((((*rows.get_unchecked(ys[2] as usize) >> xs[2]) & 1) as u32) << 2)
-            | ((((*rows.get_unchecked(ys[3] as usize) >> xs[3]) & 1) as u32) << 3)
-            | ((((*rows.get_unchecked(ys[4] as usize) >> xs[4]) & 1) as u32) << 4)
-            | ((((*rows.get_unchecked(ys[5] as usize) >> xs[5]) & 1) as u32) << 5)
-            | ((((*rows.get_unchecked(ys[6] as usize) >> xs[6]) & 1) as u32) << 6)
-            | ((((*rows.get_unchecked(ys[7] as usize) >> xs[7]) & 1) as u32) << 7)
+#[target_feature(enable = "avx512f,avx512dq")]
+unsafe fn gather_rows_8(rows: &[u64], ry: __m512i) -> __m512i {
+    let (h, ptr) = (rows.len(), rows.as_ptr());
+    // SAFETY: each call bounds `o + n <= h`; every `ry` lane is in `1..=h - 2`.
+    let ld = |o: usize| unsafe { _mm512_loadu_si512(ptr.add(o).cast()) };
+    let ldm = |o: usize, n: usize| unsafe {
+        _mm512_maskz_loadu_epi64(((1_u16 << n) - 1) as u8, ptr.add(o).cast())
     };
-    raw ^ xor_mask
+    if h <= 8 {
+        _mm512_permutexvar_epi64(ry, ldm(0, h))
+    } else if h <= 16 {
+        _mm512_permutex2var_epi64(ld(0), ry, ldm(8, h - 8))
+    } else if h <= 32 {
+        let z = _mm512_setzero_si512();
+        let r3 = if h > 24 { ldm(24, h - 24) } else { z };
+        let lo = _mm512_permutex2var_epi64(ld(0), ry, ld(8));
+        let hi = _mm512_permutex2var_epi64(ldm(16, (h - 16).min(8)), ry, r3);
+        _mm512_mask_mov_epi64(lo, _mm512_test_epi64_mask(ry, _mm512_set1_epi64(16)), hi)
+    } else {
+        unsafe { _mm512_i64gather_epi64::<8>(ry, ptr.cast()) }
+    }
+}
+
+#[inline]
+unsafe fn flip_3x3(rows: &mut [u64], x: usize, y: usize, diff: i32, growing: bool) -> i32 {
+    let (sh, inv) = (x - 1, 0_u64.wrapping_sub(u64::from(growing)));
+    // SAFETY: caller asserts `1 <= y <= rows.len() - 2` and `1 <= x <= 62`.
+    let read = |i: usize| unsafe { *rows.get_unchecked(i) };
+    let [r0, r1, r2] = [read(y - 1), read(y), read(y + 1)];
+    let [m0, m1, m2] = [r0, r1, r2].map(|v| ((v ^ inv) >> sh) & 7);
+    let packed = (m0 | (m1 << 3) | (m2 << 6)) as u32;
+    let (total, rem) = (packed.count_ones(), diff.unsigned_abs());
+    let (keep, out) = if total <= rem {
+        let step = total as i32;
+        (
+            packed,
+            diff.wrapping_add(if growing { step } else { -step }),
+        )
+    } else {
+        let (mut keep, mut bits) = (0_u32, packed);
+        for _ in 0..rem {
+            let lsb = bits & bits.wrapping_neg();
+            keep |= lsb;
+            bits ^= lsb;
+        }
+        (keep, 0)
+    };
+    unsafe {
+        *rows.get_unchecked_mut(y - 1) = r0 ^ (u64::from(keep & 7) << sh);
+        *rows.get_unchecked_mut(y) = r1 ^ (u64::from((keep >> 3) & 7) << sh);
+        *rows.get_unchecked_mut(y + 1) = r2 ^ (u64::from((keep >> 6) & 7) << sh);
+    }
+    out
+}
+
+#[inline]
+#[target_feature(enable = "avx512f")]
+unsafe fn lane_state_512(v: __m512i, lane: usize) -> u64 {
+    let s = _mm512_permutexvar_epi64(_mm512_set1_epi64(lane as i64), v);
+    (_mm_cvtsi128_si64(_mm512_castsi512_si128(s)) as u64) & LCG_MASK
 }
 
 #[target_feature(enable = "avx512f,avx512dq")]
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    clippy::manual_div_ceil,
-    clippy::too_many_lines
-)]
+#[allow(clippy::manual_div_ceil, clippy::too_many_lines)]
 pub(crate) unsafe fn correct_fill_avx512(
     rows: &mut [u64],
     p: PatchFillParams,
-    mut fill_difference: i32,
+    mut diff: i32,
     generator: &mut JavaRandom,
 ) {
+    let height = p.height as usize;
+    assert!(p.width > 2 && p.width <= 64 && p.height > 2 && height <= 255 && rows.len() == height);
     let max_tries = (p.width.wrapping_mul(p.height) + 9) / 10;
-    let growing = fill_difference < 0;
-    let target_bit = u64::from(growing);
+    let growing = diff < 0;
     let xor_mask = if growing { 0_u32 } else { 0xFF_u32 };
 
     let v_m16 = _mm512_set1_epi64(JUMP_16.0 as i64);
     let v_a16 = _mm512_set1_epi64(JUMP_16.1 as i64);
     let v_mask31 = _mm512_set1_epi64(0x7FFF_FFFF);
     let v_one64 = _mm512_set1_epi64(1);
-    let v_two32 = _mm256_set1_epi32(2);
-    let v_x_p2 = _mm_cvtsi32_si128(p.x_shift as i32);
-    let v_x_recip = _mm512_set1_epi64(i64::from(p.x_rem.recip));
-    let v_x_bshift = _mm_cvtsi32_si128(p.x_rem.shift as i32);
-    let v_x_div = _mm512_set1_epi64(i64::from(p.x_rem.divisor));
-    let v_x_limit = _mm512_set1_epi64(i64::from(p.x_limit));
-    let v_y_p2 = _mm_cvtsi32_si128(p.y_shift as i32);
-    let v_y_recip = _mm512_set1_epi64(i64::from(p.y_rem.recip));
-    let v_y_bshift = _mm_cvtsi32_si128(p.y_rem.shift as i32);
-    let v_y_div = _mm512_set1_epi64(i64::from(p.y_rem.divisor));
-    let v_y_limit = _mm512_set1_epi64(i64::from(p.y_limit));
+    let v_two64 = _mm512_set1_epi64(2);
+    let ax = unsafe { Axis::new(p.x_pow2, p.x_shift, p.x_rem, p.x_limit) };
+    let ay = unsafe { Axis::new(p.y_pow2, p.y_shift, p.y_rem, p.y_limit) };
 
-    let (mut xs, mut ys) = ([0_u32; 8], [0_u32; 8]);
-    let (mut init_state, mut tries, mut need_seed, mut batch_idx) =
-        (generator.state(), 0_i32, true, 0_usize);
-    let zero512 = _mm512_setzero_si512();
-    let (mut prev_sy, mut sx, mut sy) = (zero512, zero512, zero512);
+    let (mut init_st, mut tries, mut need_seed, mut batch) = (generator.state(), 0_i32, true, 0);
+    let zero = _mm512_setzero_si512();
+    let (mut prev_sy, mut sx, mut sy) = (zero, zero, zero);
 
-    while fill_difference != 0 {
+    while diff != 0 {
         if need_seed {
-            let v_s = _mm512_set1_epi64(init_state as i64);
-            sx = _mm512_add_epi64(
-                _mm512_mullo_epi64(v_s, unsafe { _mm512_load_si512(ODD_M.0.as_ptr().cast()) }),
-                unsafe { _mm512_load_si512(ODD_A.0.as_ptr().cast()) },
-            );
-            sy = _mm512_add_epi64(
-                _mm512_mullo_epi64(v_s, unsafe { _mm512_load_si512(EVEN_M.0.as_ptr().cast()) }),
-                unsafe { _mm512_load_si512(EVEN_A.0.as_ptr().cast()) },
-            );
-            (batch_idx, need_seed) = (0, false);
+            let v_s = _mm512_set1_epi64(init_st as i64);
+            // SAFETY: `JUMP_TABS` is 64-byte aligned with four `[u64; 8]` rows.
+            let jt = |i: usize| unsafe { _mm512_load_si512(JUMP_TABS.0[i].as_ptr().cast()) };
+            sx = _mm512_add_epi64(_mm512_mullo_epi64(v_s, jt(0)), jt(1));
+            sy = _mm512_add_epi64(_mm512_mullo_epi64(v_s, jt(2)), jt(3));
+            (batch, need_seed) = (0, false);
         } else {
             prev_sy = sy;
             sx = _mm512_add_epi64(_mm512_mullo_epi64(sx, v_m16), v_a16);
             sy = _mm512_add_epi64(_mm512_mullo_epi64(sy, v_m16), v_a16);
-            batch_idx += 1;
+            batch += 1;
         }
-
         let bx = _mm512_and_si512(_mm512_srli_epi64::<17>(sx), v_mask31);
         let by = _mm512_and_si512(_mm512_srli_epi64::<17>(sy), v_mask31);
-        let rej_mask =
-            _mm512_cmpge_epu64_mask(bx, v_x_limit) | _mm512_cmpge_epu64_mask(by, v_y_limit);
+        let rej = _mm512_cmpge_epu64_mask(bx, ax.5) | _mm512_cmpge_epu64_mask(by, ay.5);
+        let (rx, ry) = unsafe { (ax.rem_p1(bx, v_one64), ay.rem_p1(by, v_one64)) };
 
-        let rx = _mm512_add_epi64(
-            unsafe { avx512_rem_8(bx, p.x_pow2, v_x_p2, v_x_recip, v_x_bshift, v_x_div) },
-            v_one64,
-        );
-        let ry = _mm512_add_epi64(
-            unsafe { avx512_rem_8(by, p.y_pow2, v_y_p2, v_y_recip, v_y_bshift, v_y_div) },
-            v_one64,
-        );
-        let rx32: __m256i = _mm512_cvtepi64_epi32(rx);
-        let ry32: __m256i = _mm512_cvtepi64_epi32(ry);
-        unsafe {
-            _mm256_storeu_si256(xs.as_mut_ptr().cast(), rx32);
-            _mm256_storeu_si256(ys.as_mut_ptr().cast(), ry32);
-        }
-
-        let limit_lanes = rej_mask.trailing_zeros() as usize;
+        let limit_lanes = rej.trailing_zeros() as usize;
         let valid_all = (1_u32 << limit_lanes) - 1;
         let mut lane = 0_usize;
 
         if limit_lanes > 0 {
-            let mut match_mask = unsafe { build_match_mask_8(rows, &xs, &ys, xor_mask) };
+            let gathered = unsafe { gather_rows_8(rows, ry) };
+            let bit_mask = _mm512_sllv_epi64(v_one64, rx);
+            let mut match_mask = u32::from(_mm512_test_epi64_mask(gathered, bit_mask)) ^ xor_mask;
+            let rx_p = _mm_cvtsi128_si64(_mm512_cvtepi64_epi8(rx)) as u64;
+            let ry_p = _mm_cvtsi128_si64(_mm512_cvtepi64_epi8(ry)) as u64;
             loop {
                 let valid_window = valid_all & !((1_u32 << lane) - 1);
                 let forced = lane + (max_tries - tries - 1).max(0) as usize;
@@ -230,65 +256,40 @@ pub(crate) unsafe fn correct_fill_avx512(
                     lane = limit_lanes;
                     break;
                 }
-                let hit_lane = next_mask.trailing_zeros() as usize;
-                let (hx, hy) = (xs[hit_lane], ys[hit_lane]);
-                fill_difference =
-                    apply_flip_3x3(rows, hx as usize, hy as usize, fill_difference, growing);
-                (tries, lane) = (0, hit_lane + 1);
-                if fill_difference == 0 {
-                    generator.set_state(unsafe { lane_state_512(sy, hit_lane) });
+                let hit = next_mask.trailing_zeros() as usize;
+                let hx = ((rx_p >> (hit * 8)) & 0xFF) as usize;
+                let hy = ((ry_p >> (hit * 8)) & 0xFF) as usize;
+                diff = unsafe { flip_3x3(rows, hx, hy, diff, growing) };
+                (tries, lane) = (0, hit + 1);
+                if diff == 0 {
+                    generator.set_state(unsafe { lane_state_512(sy, hit) });
                     return;
                 }
                 if lane >= limit_lanes {
                     break;
                 }
-                // `fill_difference != 0` sets all 9 cells in the 3x3 box to `target_bit`.
-                let in_x = _mm256_cmpgt_epi32(
-                    v_two32,
-                    _mm256_abs_epi32(_mm256_sub_epi32(rx32, _mm256_set1_epi32(hx as i32))),
-                );
-                let in_y = _mm256_cmpgt_epi32(
-                    v_two32,
-                    _mm256_abs_epi32(_mm256_sub_epi32(ry32, _mm256_set1_epi32(hy as i32))),
-                );
-                match_mask |=
-                    _mm256_movemask_ps(_mm256_castsi256_ps(_mm256_and_si256(in_x, in_y))) as u32;
+                let dx = _mm512_sub_epi64(rx, _mm512_set1_epi64((hx - 1) as i64));
+                let dy = _mm512_sub_epi64(ry, _mm512_set1_epi64((hy - 1) as i64));
+                let in_x = _mm512_cmple_epu64_mask(dx, v_two64);
+                match_mask |= u32::from(_mm512_mask_cmple_epu64_mask(in_x, dy, v_two64));
             }
         }
-
         if limit_lanes < 8 {
-            let cur_state = if lane > 0 {
-                unsafe { lane_state_512(sy, lane - 1) }
-            } else if batch_idx == 0 {
-                init_state
-            } else {
-                unsafe { lane_state_512(prev_sy, 7) }
+            let cur = match (lane, batch) {
+                (l, _) if l > 0 => unsafe { lane_state_512(sy, l - 1) },
+                (_, 0) => init_st,
+                _ => unsafe { lane_state_512(prev_sy, 7) },
             };
-            let (x, y, next_state) = pick_cell_slow_bounds(
-                rows,
-                p.width - 2,
-                p.height - 2,
-                target_bit,
-                tries,
-                max_tries,
-                cur_state,
-                generator,
-            );
-            fill_difference = apply_flip_3x3(rows, x, y, fill_difference, growing);
+            let (xw, yw, tb) = (p.width - 2, p.height - 2, u64::from(growing));
+            let (x, y, next) =
+                pick_cell_slow_bounds(rows, xw, yw, tb, tries, max_tries, cur, generator);
+            diff = apply_flip_3x3(rows, x, y, diff, growing);
             tries = 0;
-            if fill_difference == 0 {
-                generator.set_state(next_state);
+            if diff == 0 {
+                generator.set_state(next);
                 return;
             }
-            (init_state, need_seed) = (next_state, true);
+            (init_st, need_seed) = (next, true);
         }
     }
-}
-
-#[inline]
-#[target_feature(enable = "avx512f")]
-unsafe fn lane_state_512(v: __m512i, lane: usize) -> u64 {
-    let mut arr = [0_u64; 8];
-    unsafe { _mm512_storeu_si512(arr.as_mut_ptr().cast(), v) };
-    arr[lane] & LCG_MASK
 }

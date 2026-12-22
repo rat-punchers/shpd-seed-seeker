@@ -6,8 +6,9 @@
 //! while preserving `ShadowCaster`'s exact 1D index wrapping and out-of-bounds
 //! clear behavior when the entrance lies within 8 tiles of a map edge.
 
-use crate::geometry::{Point, Rect};
+use crate::geometry::{GridMap, Point, Rect, terrain};
 use crate::java_math::{ceil_f64_to_i32, floor_f64_to_i32};
+use crate::level::bitboards::FloorBitboards;
 use crate::level_flags::LevelFlags;
 
 const RADIUS: i32 = 8;
@@ -66,23 +67,7 @@ impl EntranceExclusion {
             walkable[(y - ey + RADIUS) as usize] = row_bits;
         }
 
-        let mut reach = [0_u32; BOX_SIZE];
-        reach[RADIUS as usize] = 1_u32 << (RADIUS as u32);
-        for step in 0..RADIUS as usize {
-            let (lo, hi) = ((RADIUS as usize) - step - 1, (RADIUS as usize) + step + 1);
-            let mut next = reach;
-            for r in lo..=hi {
-                let mut m = reach[r];
-                if r > 0 {
-                    m |= reach[r - 1];
-                }
-                if r + 1 < BOX_SIZE {
-                    m |= reach[r + 1];
-                }
-                next[r] = reach[r] | ((m | (m << 1) | (m >> 1)) & walkable[r]);
-            }
-            reach = next;
-        }
+        let mut reach = dilate_8(walkable);
 
         // 2. Exact `ShadowCaster::cast_shadow(..., 8)` into `fov_box`.
         let mut fov_box = [0_u32; BOX_SIZE];
@@ -93,7 +78,7 @@ impl EntranceExclusion {
             ey,
             width,
             height,
-            blocking: &flags.los_blocking,
+            blocking: SliceLos(&flags.los_blocking),
             fov_box: &mut fov_box,
             wrapped: &mut wrapped,
         };
@@ -107,6 +92,113 @@ impl EntranceExclusion {
         } else {
             wrapped.clear();
         }
+
+        Self {
+            ex,
+            ey,
+            box_mask: reach,
+            wrapped,
+        }
+    }
+
+    /// Computes the exact same 17×17 entrance exclusion directly from a `u8`
+    /// [`GridMap`] and its [`FloorBitboards`], populating
+    /// `bits.entrance_los_17x17` and `bits.entrance_excl_17x17` without
+    /// allocating a full-map `los_blocking` buffer.
+    #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
+    pub(crate) fn from_flat_map(
+        map: &GridMap,
+        entrance_cell: usize,
+        entrance_bounds: Rect,
+        bits: &mut FloorBitboards,
+    ) -> Self {
+        debug_assert!(bits.active && bits.terrain_built);
+        let width = map.width;
+        let height = map.height;
+        let width_usize = bits.width;
+        let height_usize = bits.height;
+        let (col, row) = bits.cell_xy(entrance_cell);
+        let ex = i32::try_from(col).expect("flat width <= 64");
+        let ey = i32::try_from(row).expect("flat height <= 64");
+
+        let (y_min, y_max) = ((ey - RADIUS).max(0), (ey + RADIUS).min(height - 1));
+        let (x_min, x_max) = ((ex - RADIUS).max(0), (ex + RADIUS).min(width - 1));
+        let x_shift_right = (ex - RADIUS).max(0) as u32;
+        let box_left_shift = (RADIUS - ex).max(0) as u32;
+        let x_count = (x_max - x_min + 1) as u32;
+        let box_x_mask = ((1_u32 << x_count) - 1) << box_left_shift;
+
+        let ent_x_lo = (entrance_bounds.left + 1).max(x_min);
+        let ent_x_hi = (entrance_bounds.right - 1).min(x_max);
+        let ent_x_mask = if ent_x_lo <= ent_x_hi {
+            let ent_count = (ent_x_hi - ent_x_lo + 1) as u32;
+            ((1_u32 << ent_count) - 1) << ((ent_x_lo - ex + RADIUS) as u32)
+        } else {
+            0
+        };
+
+        // 1. Exact 8-step BFS directly from `bits.solid` and `bits.passable`.
+        let mut walkable = [0_u32; BOX_SIZE];
+        let mut los_box = [0_u32; BOX_SIZE];
+        for y in y_min..=y_max {
+            let yu = y as usize;
+            let row_slot = (y - ey + RADIUS) as usize;
+            let not_solid = (((!bits.solid[yu]) >> x_shift_right) as u32) << box_left_shift;
+            let mut row_bits = not_solid & box_x_mask;
+            if y > entrance_bounds.top && y < entrance_bounds.bottom && ent_x_mask != 0 {
+                let pass = ((bits.passable[yu] >> x_shift_right) as u32) << box_left_shift;
+                row_bits |= pass & ent_x_mask;
+            }
+            walkable[row_slot] = row_bits;
+
+            if y == 0 || y == height - 1 {
+                los_box[row_slot] = box_x_mask;
+            } else {
+                let row_base = yu * width_usize;
+                let row_tiles = &map.cells[row_base..row_base + width_usize];
+                let mut los_bits = 0_u32;
+                for x in x_min..=x_max {
+                    let blocks = x == 0
+                        || x == width - 1
+                        || (terrain::flags(row_tiles[x as usize]) & terrain::LOS_BLOCKING != 0);
+                    los_bits |= u32::from(blocks) << ((x - ex + RADIUS) as u32);
+                }
+                los_box[row_slot] = los_bits;
+            }
+        }
+        bits.entrance_los_17x17 = los_box;
+
+        let mut reach = dilate_8(walkable);
+
+        // 2. Exact `ShadowCaster::cast_shadow(..., 8)` reading `los_box` directly.
+        let mut fov_box = [0_u32; BOX_SIZE];
+        fov_box[RADIUS as usize] = 1_u32 << (RADIUS as u32);
+        let mut wrapped = Vec::new();
+        let mut ctx = FovCtx {
+            ex,
+            ey,
+            width,
+            height,
+            blocking: FlatLos {
+                map,
+                width_usize,
+                height_usize,
+                los_box: &los_box,
+            },
+            fov_box: &mut fov_box,
+            wrapped: &mut wrapped,
+        };
+        if OCTANTS
+            .into_iter()
+            .all(|(mx, my, mxy)| scan_octant_8(&mut ctx, 1, 0.0, 1.0, mx, my, mxy).is_ok())
+        {
+            for r in 0..BOX_SIZE {
+                reach[r] |= fov_box[r];
+            }
+        } else {
+            wrapped.clear();
+        }
+        bits.entrance_excl_17x17 = reach;
 
         Self {
             ex,
@@ -131,12 +223,72 @@ impl EntranceExclusion {
     }
 }
 
-struct FovCtx<'a> {
+#[inline]
+#[allow(clippy::cast_sign_loss)]
+fn dilate_8(walkable: [u32; BOX_SIZE]) -> [u32; BOX_SIZE] {
+    let mut reach = [0_u32; BOX_SIZE];
+    reach[RADIUS as usize] = 1_u32 << (RADIUS as u32);
+    for step in 0..RADIUS as usize {
+        let (lo, hi) = ((RADIUS as usize) - step - 1, (RADIUS as usize) + step + 1);
+        let mut next = reach;
+        for r in lo..=hi {
+            let mut m = reach[r];
+            if r > 0 {
+                m |= reach[r - 1];
+            }
+            if r + 1 < BOX_SIZE {
+                m |= reach[r + 1];
+            }
+            next[r] = reach[r] | ((m | (m << 1) | (m >> 1)) & walkable[r]);
+        }
+        reach = next;
+    }
+    reach
+}
+
+trait LosLookup {
+    fn blocks(&self, index: usize, bx: u32, by: usize, in_bounds: bool) -> Result<bool, ()>;
+}
+
+struct SliceLos<'a>(&'a [bool]);
+
+impl LosLookup for SliceLos<'_> {
+    #[inline]
+    fn blocks(&self, index: usize, _bx: u32, _by: usize, _in_bounds: bool) -> Result<bool, ()> {
+        self.0.get(index).copied().ok_or(())
+    }
+}
+
+struct FlatLos<'a> {
+    map: &'a GridMap,
+    width_usize: usize,
+    height_usize: usize,
+    los_box: &'a [u32; BOX_SIZE],
+}
+
+impl LosLookup for FlatLos<'_> {
+    #[inline]
+    fn blocks(&self, index: usize, bx: u32, by: usize, in_bounds: bool) -> Result<bool, ()> {
+        if in_bounds {
+            return Ok((self.los_box[by] >> bx) & 1 != 0);
+        }
+        let &tile = self.map.cells.get(index).ok_or(())?;
+        let wx = index % self.width_usize;
+        let wy = index / self.width_usize;
+        Ok(wx == 0
+            || wx + 1 == self.width_usize
+            || wy == 0
+            || wy + 1 == self.height_usize
+            || (terrain::flags(tile) & terrain::LOS_BLOCKING != 0))
+    }
+}
+
+struct FovCtx<'a, L: LosLookup> {
     ex: i32,
     ey: i32,
     width: i32,
     height: i32,
-    blocking: &'a [bool],
+    blocking: L,
     fov_box: &'a mut [u32; BOX_SIZE],
     wrapped: &'a mut Vec<u32>,
 }
@@ -147,8 +299,8 @@ struct FovCtx<'a> {
     clippy::cast_possible_truncation,
     clippy::similar_names
 )]
-fn scan_octant_8(
-    ctx: &mut FovCtx<'_>,
+fn scan_octant_8<L: LosLookup>(
+    ctx: &mut FovCtx<'_, L>,
     mut row: i32,
     mut left_slope: f64,
     right_slope: f64,
@@ -195,15 +347,18 @@ fn scan_octant_8(
                 break;
             }
             let index = usize::try_from(cell).map_err(|_| ())?;
-            let blocks = *ctx.blocking.get(index).ok_or(())?;
             let (dx, dy) = if mirror_xy {
                 (mirror_y * row, mirror_x * column)
             } else {
                 (mirror_x * column, mirror_y * row)
             };
             let (cx, cy) = (ctx.ex + dx, ctx.ey + dy);
-            if cx >= 0 && cx < ctx.width && cy >= 0 && cy < ctx.height {
-                ctx.fov_box[(dy + RADIUS) as usize] |= 1_u32 << ((dx + RADIUS) as u32);
+            let in_bounds = cx >= 0 && cx < ctx.width && cy >= 0 && cy < ctx.height;
+            let bx = (dx + RADIUS) as u32;
+            let by = (dy + RADIUS) as usize;
+            let blocks = ctx.blocking.blocks(index, bx, by, in_bounds)?;
+            if in_bounds {
+                ctx.fov_box[by] |= 1_u32 << bx;
             } else {
                 ctx.wrapped.push(index as u32);
             }

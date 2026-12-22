@@ -15,6 +15,8 @@
 // use the typed factories below rather than supplying unchecked game data.
 #![allow(clippy::missing_panics_doc)]
 
+use std::ops::{Deref, DerefMut};
+
 use crate::geometry::{Point, Rect};
 use crate::java_math::{div_i32, rem_i32};
 use crate::rng::RandomStack;
@@ -263,6 +265,121 @@ const ALL_STANDARD_KINDS: [StandardRoomKind; 44] = [
     StandardRoomKind::ThickPillarsGoo,
 ];
 
+const ALL_CONNECTION_KINDS: [ConnectionRoomKind; 7] = [
+    ConnectionRoomKind::Tunnel,
+    ConnectionRoomKind::Bridge,
+    ConnectionRoomKind::Perimeter,
+    ConnectionRoomKind::Walkway,
+    ConnectionRoomKind::RingTunnel,
+    ConnectionRoomKind::RingBridge,
+    ConnectionRoomKind::Maze,
+];
+
+const ALL_SPECIAL_KINDS: [SpecialRoomKind; 23] = [
+    SpecialRoomKind::WeakFloor,
+    SpecialRoomKind::Crypt,
+    SpecialRoomKind::Pool,
+    SpecialRoomKind::Armory,
+    SpecialRoomKind::Sentry,
+    SpecialRoomKind::Statue,
+    SpecialRoomKind::CrystalVault,
+    SpecialRoomKind::CrystalChoice,
+    SpecialRoomKind::Sacrifice,
+    SpecialRoomKind::Runestone,
+    SpecialRoomKind::Garden,
+    SpecialRoomKind::Library,
+    SpecialRoomKind::Storage,
+    SpecialRoomKind::Treasury,
+    SpecialRoomKind::MagicWell,
+    SpecialRoomKind::ToxicGas,
+    SpecialRoomKind::MagicalFire,
+    SpecialRoomKind::Traps,
+    SpecialRoomKind::CrystalPath,
+    SpecialRoomKind::Laboratory,
+    SpecialRoomKind::Pit,
+    SpecialRoomKind::Shop,
+    SpecialRoomKind::DemonSpawner,
+];
+
+const ALL_SECRET_KINDS: [SecretRoomKind; 14] = [
+    SecretRoomKind::Garden,
+    SecretRoomKind::Laboratory,
+    SecretRoomKind::Library,
+    SecretRoomKind::Larder,
+    SecretRoomKind::Well,
+    SecretRoomKind::Runestone,
+    SecretRoomKind::Artillery,
+    SecretRoomKind::ChestChasm,
+    SecretRoomKind::Honeypot,
+    SecretRoomKind::Hoard,
+    SecretRoomKind::Maze,
+    SecretRoomKind::Summoning,
+    SecretRoomKind::Mine,
+    SecretRoomKind::RatKing,
+];
+
+const ALL_QUEST_KINDS: [QuestRoomKind; 5] = [
+    QuestRoomKind::MassGrave,
+    QuestRoomKind::RitualSite,
+    QuestRoomKind::RotGarden,
+    QuestRoomKind::Blacksmith,
+    QuestRoomKind::AmbitiousImp,
+];
+
+/// Inverse of `crate::flat_tables::flat_room_kind_and_role`.
+#[inline]
+#[must_use]
+pub(crate) const fn room_kind_from_flat(flat_kind: u8, role: u8) -> Option<RoomKind> {
+    if flat_kind < 44 {
+        let kind = ALL_STANDARD_KINDS[flat_kind as usize];
+        match role {
+            0 => Some(RoomKind::Standard(kind)),
+            1 => Some(RoomKind::Entrance(kind)),
+            2 => Some(RoomKind::Exit(kind)),
+            _ => None,
+        }
+    } else if flat_kind < 51 {
+        Some(RoomKind::Connection(
+            ALL_CONNECTION_KINDS[(flat_kind - 44) as usize],
+        ))
+    } else if flat_kind < 74 {
+        Some(RoomKind::Special(
+            ALL_SPECIAL_KINDS[(flat_kind - 51) as usize],
+        ))
+    } else if flat_kind < 88 {
+        Some(RoomKind::Secret(
+            ALL_SECRET_KINDS[(flat_kind - 74) as usize],
+        ))
+    } else if flat_kind < 93 {
+        Some(RoomKind::Quest(ALL_QUEST_KINDS[(flat_kind - 88) as usize]))
+    } else {
+        None
+    }
+}
+
+const _: () = {
+    let mut i = 0;
+    while i < ALL_CONNECTION_KINDS.len() {
+        assert!(ALL_CONNECTION_KINDS[i] as usize == i);
+        i += 1;
+    }
+    let mut i = 0;
+    while i < ALL_SPECIAL_KINDS.len() {
+        assert!(ALL_SPECIAL_KINDS[i] as usize == i);
+        i += 1;
+    }
+    let mut i = 0;
+    while i < ALL_SECRET_KINDS.len() {
+        assert!(ALL_SECRET_KINDS[i] as usize == i);
+        i += 1;
+    }
+    let mut i = 0;
+    while i < ALL_QUEST_KINDS.len() {
+        assert!(ALL_QUEST_KINDS[i] as usize == i);
+        i += 1;
+    }
+};
+
 const fn max_u8(a: u8, b: u8) -> u8 {
     if a > b { a } else { b }
 }
@@ -454,8 +571,797 @@ pub struct RoomConnection {
     pub door: Option<Door>,
 }
 
+const INLINE_NEIGHBOUR_CAP: usize = 32;
+const INLINE_CONN_CAP: usize = 16;
+const HIGH_ID_FLAG: u8 = 0x80;
+const LEN_MASK: u8 = 0x7F;
+const EMPTY_CONNECTION: RoomConnection = RoomConnection {
+    room: 0,
+    door: None,
+};
+
+/// Zero-heap inline neighbour list with O(1) `u64` membership mask and
+/// heap-backed overflow only if `len > 32`.
+#[derive(Debug)]
+#[allow(clippy::box_collection)] // 8 B niche pointer vs 24 B Option<Vec> keeps Room compact.
+pub struct InlineRoomIds {
+    buf: [RoomId; INLINE_NEIGHBOUR_CAP],
+    len: u8,
+    mask: u64,
+    overflow: Option<Box<Vec<RoomId>>>,
+}
+
+impl Default for InlineRoomIds {
+    #[inline]
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Clone for InlineRoomIds {
+    #[inline]
+    fn clone(&self) -> Self {
+        let mut out = Self {
+            buf: [0; INLINE_NEIGHBOUR_CAP],
+            len: self.len,
+            mask: self.mask,
+            overflow: self.overflow.clone(),
+        };
+        if self.overflow.is_none() {
+            let n = usize::from(self.len & LEN_MASK);
+            out.buf[..n].copy_from_slice(&self.buf[..n]);
+        }
+        out
+    }
+
+    #[inline]
+    fn clone_from(&mut self, source: &Self) {
+        self.len = source.len;
+        self.mask = source.mask;
+        if let Some(src_ov) = &source.overflow {
+            if let Some(dst_ov) = &mut self.overflow {
+                dst_ov.clone_from(src_ov);
+            } else {
+                self.overflow = Some(src_ov.clone());
+            }
+        } else {
+            let n = usize::from(source.len & LEN_MASK);
+            if n > 0 {
+                self.buf[..n].copy_from_slice(&source.buf[..n]);
+            }
+            if self.overflow.is_some() {
+                self.overflow = None;
+            }
+        }
+    }
+}
+
+impl PartialEq for InlineRoomIds {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+impl Eq for InlineRoomIds {}
+
+impl InlineRoomIds {
+    #[inline]
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            buf: [0; INLINE_NEIGHBOUR_CAP],
+            len: 0,
+            mask: 0,
+            overflow: None,
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn as_slice(&self) -> &[RoomId] {
+        if let Some(ov) = &self.overflow {
+            ov.as_slice()
+        } else {
+            &self.buf[..usize::from(self.len & LEN_MASK)]
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn len(&self) -> usize {
+        if let Some(ov) = &self.overflow {
+            ov.len()
+        } else {
+            usize::from(self.len & LEN_MASK)
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn mask(&self) -> u64 {
+        self.mask
+    }
+
+    /// O(1) membership test via `mask` for all `id < 64`.
+    #[inline]
+    #[must_use]
+    pub fn contains(&self, id: &RoomId) -> bool {
+        let id = *id;
+        if id < 64 {
+            (self.mask & (1_u64 << id)) != 0
+        } else if (self.len & HIGH_ID_FLAG) == 0 {
+            false
+        } else {
+            self.as_slice().contains(&id)
+        }
+    }
+
+    #[inline]
+    pub fn iter(&self) -> std::slice::Iter<'_, RoomId> {
+        self.as_slice().iter()
+    }
+
+    #[inline]
+    pub fn push(&mut self, id: RoomId) {
+        if id < 64 {
+            self.mask |= 1_u64 << id;
+        } else {
+            self.len |= HIGH_ID_FLAG;
+        }
+        if let Some(ov) = &mut self.overflow {
+            ov.push(id);
+            return;
+        }
+        let n = usize::from(self.len & LEN_MASK);
+        if n < INLINE_NEIGHBOUR_CAP {
+            self.buf[n] = id;
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                self.len = (self.len & HIGH_ID_FLAG) | ((n + 1) as u8);
+            }
+        } else {
+            let mut v = Vec::with_capacity(INLINE_NEIGHBOUR_CAP * 2);
+            v.extend_from_slice(&self.buf);
+            v.push(id);
+            self.overflow = Some(Box::new(v));
+        }
+    }
+
+    #[inline]
+    pub fn pop(&mut self) -> Option<RoomId> {
+        let popped = if let Some(ov) = &mut self.overflow {
+            ov.pop()
+        } else {
+            let n = usize::from(self.len & LEN_MASK);
+            if n == 0 {
+                return None;
+            }
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                self.len = (self.len & HIGH_ID_FLAG) | ((n - 1) as u8);
+            }
+            Some(self.buf[n - 1])
+        };
+        if popped.is_some() {
+            self.recompute_mask();
+        }
+        popped
+    }
+
+    #[inline]
+    pub fn clear(&mut self) {
+        self.len = 0;
+        self.mask = 0;
+        if self.overflow.is_some() {
+            self.overflow = None;
+        }
+    }
+
+    pub fn retain<F: FnMut(&RoomId) -> bool>(&mut self, mut keep: F) {
+        if let Some(ov) = &mut self.overflow {
+            ov.retain(keep);
+        } else {
+            let n = usize::from(self.len & LEN_MASK);
+            let mut write = 0_usize;
+            for read in 0..n {
+                let id = self.buf[read];
+                if keep(&id) {
+                    self.buf[write] = id;
+                    write += 1;
+                }
+            }
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                self.len = (self.len & HIGH_ID_FLAG) | (write as u8);
+            }
+        }
+        self.recompute_mask();
+    }
+
+    pub(crate) fn remap(&mut self, map: &[usize]) {
+        if let Some(ov) = &mut self.overflow {
+            for id in ov.iter_mut() {
+                *id = map[*id];
+                debug_assert_ne!(*id, usize::MAX);
+            }
+        } else {
+            let n = usize::from(self.len & LEN_MASK);
+            for id in &mut self.buf[..n] {
+                *id = map[*id];
+                debug_assert_ne!(*id, usize::MAX);
+            }
+        }
+        self.recompute_mask();
+    }
+
+    #[inline]
+    pub(crate) fn set_from_u8_slice(&mut self, ids: &[u8], mask: u64) {
+        if ids.len() <= INLINE_NEIGHBOUR_CAP {
+            if self.overflow.is_some() {
+                self.overflow = None;
+            }
+            for (dst, &id) in self.buf.iter_mut().zip(ids) {
+                *dst = usize::from(id);
+            }
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                self.len = ids.len() as u8;
+            }
+            self.mask = mask;
+        } else {
+            self.clear();
+            for &id in ids {
+                self.push(usize::from(id));
+            }
+        }
+    }
+
+    fn recompute_mask(&mut self) {
+        let mut mask = 0_u64;
+        let mut high = 0_u8;
+        for &id in self.as_slice() {
+            if id < 64 {
+                mask |= 1_u64 << id;
+            } else {
+                high = HIGH_ID_FLAG;
+            }
+        }
+        self.mask = mask;
+        self.len = (self.len & LEN_MASK) | high;
+    }
+}
+
+impl Deref for InlineRoomIds {
+    type Target = [RoomId];
+
+    #[inline]
+    fn deref(&self) -> &[RoomId] {
+        self.as_slice()
+    }
+}
+
+impl<'a> IntoIterator for &'a InlineRoomIds {
+    type Item = &'a RoomId;
+    type IntoIter = std::slice::Iter<'a, RoomId>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.as_slice().iter()
+    }
+}
+
+impl From<&[RoomId]> for InlineRoomIds {
+    fn from(slice: &[RoomId]) -> Self {
+        let mut out = Self::new();
+        for &id in slice {
+            out.push(id);
+        }
+        out
+    }
+}
+
+impl From<Vec<RoomId>> for InlineRoomIds {
+    fn from(vec: Vec<RoomId>) -> Self {
+        Self::from(vec.as_slice())
+    }
+}
+
+impl FromIterator<RoomId> for InlineRoomIds {
+    fn from_iter<T: IntoIterator<Item = RoomId>>(iter: T) -> Self {
+        let mut out = Self::new();
+        for id in iter {
+            out.push(id);
+        }
+        out
+    }
+}
+
+/// Zero-heap inline connection list with O(1) `u64` room-id membership mask
+/// and heap-backed overflow only if `len > 16`.
+#[derive(Debug)]
+#[allow(clippy::box_collection)] // 8 B niche pointer vs 24 B Option<Vec> keeps Room compact.
+pub struct InlineConnections {
+    buf: [RoomConnection; INLINE_CONN_CAP],
+    len: u8,
+    mask: u64,
+    overflow: Option<Box<Vec<RoomConnection>>>,
+}
+
+impl Default for InlineConnections {
+    #[inline]
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Clone for InlineConnections {
+    #[inline]
+    fn clone(&self) -> Self {
+        let mut out = Self {
+            buf: [EMPTY_CONNECTION; INLINE_CONN_CAP],
+            len: self.len,
+            mask: self.mask,
+            overflow: self.overflow.clone(),
+        };
+        if self.overflow.is_none() {
+            let n = usize::from(self.len & LEN_MASK);
+            out.buf[..n].copy_from_slice(&self.buf[..n]);
+        }
+        out
+    }
+
+    #[inline]
+    fn clone_from(&mut self, source: &Self) {
+        self.len = source.len;
+        self.mask = source.mask;
+        if let Some(src_ov) = &source.overflow {
+            if let Some(dst_ov) = &mut self.overflow {
+                dst_ov.clone_from(src_ov);
+            } else {
+                self.overflow = Some(src_ov.clone());
+            }
+        } else {
+            let n = usize::from(source.len & LEN_MASK);
+            if n > 0 {
+                self.buf[..n].copy_from_slice(&source.buf[..n]);
+            }
+            if self.overflow.is_some() {
+                self.overflow = None;
+            }
+        }
+    }
+}
+
+impl PartialEq for InlineConnections {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+impl Eq for InlineConnections {}
+
+impl InlineConnections {
+    #[inline]
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            buf: [EMPTY_CONNECTION; INLINE_CONN_CAP],
+            len: 0,
+            mask: 0,
+            overflow: None,
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn as_slice(&self) -> &[RoomConnection] {
+        if let Some(ov) = &self.overflow {
+            ov.as_slice()
+        } else {
+            &self.buf[..usize::from(self.len & LEN_MASK)]
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn as_mut_slice(&mut self) -> &mut [RoomConnection] {
+        if let Some(ov) = &mut self.overflow {
+            ov.as_mut_slice()
+        } else {
+            &mut self.buf[..usize::from(self.len & LEN_MASK)]
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn len(&self) -> usize {
+        if let Some(ov) = &self.overflow {
+            ov.len()
+        } else {
+            usize::from(self.len & LEN_MASK)
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn mask(&self) -> u64 {
+        self.mask
+    }
+
+    /// O(1) membership test via `mask` for all `room < 64`.
+    #[inline]
+    #[must_use]
+    pub fn contains_room(&self, room: RoomId) -> bool {
+        if room < 64 {
+            (self.mask & (1_u64 << room)) != 0
+        } else if (self.len & HIGH_ID_FLAG) == 0 {
+            false
+        } else {
+            self.as_slice().iter().any(|entry| entry.room == room)
+        }
+    }
+
+    #[inline]
+    pub fn iter(&self) -> std::slice::Iter<'_, RoomConnection> {
+        self.as_slice().iter()
+    }
+
+    #[inline]
+    pub fn iter_mut(&mut self) -> std::slice::IterMut<'_, RoomConnection> {
+        self.as_mut_slice().iter_mut()
+    }
+
+    #[inline]
+    pub fn push(&mut self, entry: RoomConnection) {
+        if entry.room < 64 {
+            self.mask |= 1_u64 << entry.room;
+        } else {
+            self.len |= HIGH_ID_FLAG;
+        }
+        if let Some(ov) = &mut self.overflow {
+            ov.push(entry);
+            return;
+        }
+        let n = usize::from(self.len & LEN_MASK);
+        if n < INLINE_CONN_CAP {
+            self.buf[n] = entry;
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                self.len = (self.len & HIGH_ID_FLAG) | ((n + 1) as u8);
+            }
+        } else {
+            let mut v = Vec::with_capacity(INLINE_CONN_CAP * 2);
+            v.extend_from_slice(&self.buf);
+            v.push(entry);
+            self.overflow = Some(Box::new(v));
+        }
+    }
+
+    #[inline]
+    pub fn pop(&mut self) -> Option<RoomConnection> {
+        let popped = if let Some(ov) = &mut self.overflow {
+            ov.pop()
+        } else {
+            let n = usize::from(self.len & LEN_MASK);
+            if n == 0 {
+                return None;
+            }
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                self.len = (self.len & HIGH_ID_FLAG) | ((n - 1) as u8);
+            }
+            Some(self.buf[n - 1])
+        };
+        if popped.is_some() {
+            self.recompute_mask();
+        }
+        popped
+    }
+
+    #[inline]
+    pub fn clear(&mut self) {
+        self.len = 0;
+        self.mask = 0;
+        if self.overflow.is_some() {
+            self.overflow = None;
+        }
+    }
+
+    pub fn retain<F: FnMut(&RoomConnection) -> bool>(&mut self, mut keep: F) {
+        if let Some(ov) = &mut self.overflow {
+            ov.retain(keep);
+        } else {
+            let n = usize::from(self.len & LEN_MASK);
+            let mut write = 0_usize;
+            for read in 0..n {
+                let entry = self.buf[read];
+                if keep(&entry) {
+                    self.buf[write] = entry;
+                    write += 1;
+                }
+            }
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                self.len = (self.len & HIGH_ID_FLAG) | (write as u8);
+            }
+        }
+        self.recompute_mask();
+    }
+
+    pub(crate) fn remap(&mut self, map: &[usize]) {
+        for entry in self.as_mut_slice() {
+            entry.room = map[entry.room];
+            debug_assert_ne!(entry.room, usize::MAX);
+        }
+        self.recompute_mask();
+    }
+
+    #[inline]
+    pub(crate) fn set_from_u8_rooms(&mut self, rooms: &[u8], mask: u64) {
+        if rooms.len() <= INLINE_CONN_CAP {
+            if self.overflow.is_some() {
+                self.overflow = None;
+            }
+            for (dst, &room) in self.buf.iter_mut().zip(rooms) {
+                *dst = RoomConnection {
+                    room: usize::from(room),
+                    door: None,
+                };
+            }
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                self.len = rooms.len() as u8;
+            }
+            self.mask = mask;
+        } else {
+            self.clear();
+            for &room in rooms {
+                self.push(RoomConnection {
+                    room: usize::from(room),
+                    door: None,
+                });
+            }
+        }
+    }
+
+    fn recompute_mask(&mut self) {
+        let mut mask = 0_u64;
+        let mut high = 0_u8;
+        for entry in self.as_slice() {
+            if entry.room < 64 {
+                mask |= 1_u64 << entry.room;
+            } else {
+                high = HIGH_ID_FLAG;
+            }
+        }
+        self.mask = mask;
+        self.len = (self.len & LEN_MASK) | high;
+    }
+}
+
+impl Deref for InlineConnections {
+    type Target = [RoomConnection];
+
+    #[inline]
+    fn deref(&self) -> &[RoomConnection] {
+        self.as_slice()
+    }
+}
+
+impl DerefMut for InlineConnections {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut [RoomConnection] {
+        self.as_mut_slice()
+    }
+}
+
+impl<'a> IntoIterator for &'a InlineConnections {
+    type Item = &'a RoomConnection;
+    type IntoIter = std::slice::Iter<'a, RoomConnection>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.as_slice().iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut InlineConnections {
+    type Item = &'a mut RoomConnection;
+    type IntoIter = std::slice::IterMut<'a, RoomConnection>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.as_mut_slice().iter_mut()
+    }
+}
+
+impl From<&[RoomConnection]> for InlineConnections {
+    fn from(slice: &[RoomConnection]) -> Self {
+        let mut out = Self::new();
+        for &entry in slice {
+            out.push(entry);
+        }
+        out
+    }
+}
+
+impl From<Vec<RoomConnection>> for InlineConnections {
+    fn from(vec: Vec<RoomConnection>) -> Self {
+        Self::from(vec.as_slice())
+    }
+}
+
+impl FromIterator<RoomConnection> for InlineConnections {
+    fn from_iter<T: IntoIterator<Item = RoomConnection>>(iter: T) -> Self {
+        let mut out = Self::new();
+        for entry in iter {
+            out.push(entry);
+        }
+        out
+    }
+}
+
+/// Stack-inline `Copy` door list replacing per-room `room_doors() -> Vec` allocations.
+#[derive(Clone, Copy, Debug)]
+pub struct SmallDoors {
+    buf: [(RoomId, Point); INLINE_CONN_CAP],
+    len: u8,
+}
+
+impl Default for SmallDoors {
+    #[inline]
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PartialEq for SmallDoors {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+impl Eq for SmallDoors {}
+
+impl SmallDoors {
+    #[inline]
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            buf: [(0, Point::new(0, 0)); INLINE_CONN_CAP],
+            len: 0,
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn as_slice(&self) -> &[(RoomId, Point)] {
+        &self.buf[..usize::from(self.len)]
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.len as usize
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    #[inline]
+    pub fn push(&mut self, item: (RoomId, Point)) {
+        let n = usize::from(self.len);
+        assert!(n < INLINE_CONN_CAP, "SmallDoors capacity (16) exceeded");
+        self.buf[n] = item;
+        #[allow(clippy::cast_possible_truncation)]
+        {
+            self.len = (n + 1) as u8;
+        }
+    }
+
+    /// Collects all placed door `(neighbour, point)` pairs from `room` with zero heap allocations.
+    #[inline]
+    #[must_use]
+    pub fn from_room(room: &Room) -> Self {
+        let mut doors = Self::new();
+        for entry in &room.connected {
+            let point = entry.door.expect("door is placed before painting").point;
+            doors.push((entry.room, point));
+        }
+        doors
+    }
+}
+
+impl Deref for SmallDoors {
+    type Target = [(RoomId, Point)];
+
+    #[inline]
+    fn deref(&self) -> &[(RoomId, Point)] {
+        self.as_slice()
+    }
+}
+
+/// By-value iterator over [`SmallDoors`].
+#[derive(Clone, Debug)]
+pub struct SmallDoorsIter {
+    doors: SmallDoors,
+    idx: usize,
+}
+
+impl Iterator for SmallDoorsIter {
+    type Item = (RoomId, Point);
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        let len = usize::from(self.doors.len);
+        if self.idx < len {
+            let item = self.doors.buf[self.idx];
+            self.idx += 1;
+            Some(item)
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let rem = usize::from(self.doors.len).saturating_sub(self.idx);
+        (rem, Some(rem))
+    }
+}
+
+impl ExactSizeIterator for SmallDoorsIter {}
+
+impl IntoIterator for SmallDoors {
+    type Item = (RoomId, Point);
+    type IntoIter = SmallDoorsIter;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        SmallDoorsIter {
+            doors: self,
+            idx: 0,
+        }
+    }
+}
+
+impl<'a> IntoIterator for &'a SmallDoors {
+    type Item = &'a (RoomId, Point);
+    type IntoIter = std::slice::Iter<'a, (RoomId, Point)>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.as_slice().iter()
+    }
+}
+
+/// Zero-allocation stack-inline helper collecting placed doors for `rooms[room]`.
+#[inline]
+#[must_use]
+pub fn room_doors(rooms: &[Room], room: RoomId) -> SmallDoors {
+    SmallDoors::from_room(&rooms[room])
+}
+
 /// Positioned room state used by builders and, later, painters.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub struct Room {
     pub bounds: Rect,
     pub kind: RoomKind,
@@ -467,11 +1373,39 @@ pub struct Room {
     /// consumes the parent RNG at the same point as Java.
     pub minimum_dimension_override: Option<i32>,
     /// Java `ArrayList` order, including no duplicates.
-    pub neighbours: Vec<RoomId>,
+    pub neighbours: InlineRoomIds,
     /// Java `LinkedHashMap` key order.
-    pub connected: Vec<RoomConnection>,
+    pub connected: InlineConnections,
     pub distance: i32,
     pub price: i32,
+}
+
+impl Clone for Room {
+    #[inline]
+    fn clone(&self) -> Self {
+        Self {
+            bounds: self.bounds,
+            kind: self.kind,
+            size_category: self.size_category,
+            minimum_dimension_override: self.minimum_dimension_override,
+            neighbours: self.neighbours.clone(),
+            connected: self.connected.clone(),
+            distance: self.distance,
+            price: self.price,
+        }
+    }
+
+    #[inline]
+    fn clone_from(&mut self, source: &Self) {
+        self.bounds = source.bounds;
+        self.kind = source.kind;
+        self.size_category = source.size_category;
+        self.minimum_dimension_override = source.minimum_dimension_override;
+        self.neighbours.clone_from(&source.neighbours);
+        self.connected.clone_from(&source.connected);
+        self.distance = source.distance;
+        self.price = source.price;
+    }
 }
 
 impl Room {
@@ -499,8 +1433,8 @@ impl Room {
             kind,
             size_category,
             minimum_dimension_override: None,
-            neighbours: Vec::new(),
-            connected: Vec::new(),
+            neighbours: InlineRoomIds::new(),
+            connected: InlineConnections::new(),
             distance: 0,
             price: 1,
         }
@@ -1058,80 +1992,118 @@ impl Room {
     /// Point-specific connection rules. RNG is intentionally explicit:
     /// `SentryRoom.canConnect` calls `center()` in a way that can consume a
     /// draw for the unused coordinate.
+    #[inline]
     pub fn can_connect_point(&self, point: Point, rng: &mut RandomStack) -> bool {
-        if matches!(self.kind, RoomKind::Quest(QuestRoomKind::RitualSite))
-            && point.y == self.bounds.top
-            && (point.x == self.bounds.left + 3 || point.x == self.bounds.left + 6)
-        {
-            return false;
-        }
-        // MassGraveRoom (v4.0.0) replaces the edge test entirely and draws the
-        // unused `center()` y jitter on every call.
-        if matches!(self.kind, RoomKind::Quest(QuestRoomKind::MassGrave)) {
-            let center = self.center(rng);
-            return point.x.wrapping_sub(center.x).abs() <= 2;
-        }
-        // BlacksmithRoom (v4.0.0) only admits its two top corners on the top
-        // wall and nothing on the row below it.
-        if matches!(self.kind, RoomKind::Quest(QuestRoomKind::Blacksmith)) {
-            if point.y == self.bounds.top
-                && point.x != self.bounds.left.wrapping_add(1)
-                && point.x != self.bounds.right.wrapping_sub(1)
-            {
-                return false;
-            }
-            if point.y == self.bounds.top.wrapping_add(1) {
-                return false;
-            }
-        }
-
-        let on_vertical = point.x == self.bounds.left || point.x == self.bounds.right;
-        let on_horizontal = point.y == self.bounds.top || point.y == self.bounds.bottom;
-        if on_vertical == on_horizontal {
-            return false;
-        }
-
-        match self.kind {
-            RoomKind::Standard(StandardRoomKind::SewerPipe)
-            | RoomKind::Secret(SecretRoomKind::Well) => {
-                (point.x > self.bounds.left.wrapping_add(1)
-                    && point.x < self.bounds.right.wrapping_sub(1))
-                    || (point.y > self.bounds.top.wrapping_add(1)
-                        && point.y < self.bounds.bottom.wrapping_sub(1))
-            }
-            RoomKind::Special(SpecialRoomKind::Sentry) => {
-                if rem_i32(self.width(), 2) == 1 && point.x == self.center(rng).x {
-                    return false;
-                }
-                if rem_i32(self.height(), 2) == 1 && point.y == self.center(rng).y {
-                    return false;
-                }
-                true
-            }
-            RoomKind::Special(SpecialRoomKind::CrystalPath) => {
-                #[allow(clippy::cast_precision_loss)]
-                let center_x =
-                    self.bounds.right as f32 - (self.width().wrapping_sub(1) as f32) / 2.0;
-                #[allow(clippy::cast_precision_loss)]
-                let center_y =
-                    self.bounds.bottom as f32 - (self.height().wrapping_sub(1) as f32) / 2.0;
-                #[allow(clippy::cast_precision_loss)]
-                let x_distance = (point.x as f32 - center_x).abs();
-                #[allow(clippy::cast_precision_loss)]
-                let y_distance = (point.y as f32 - center_y).abs();
-                x_distance < 1.0 || y_distance < 1.0
-            }
-            _ => true,
-        }
+        can_connect_point_for_kind(self.kind, self.bounds, point, rng)
     }
 
+    #[inline]
     #[must_use]
     pub fn connection_to(&self, room: RoomId) -> Option<&RoomConnection> {
+        if !self.connected.contains_room(room) {
+            return None;
+        }
         self.connected.iter().find(|entry| entry.room == room)
     }
 
+    #[inline]
     pub fn connection_to_mut(&mut self, room: RoomId) -> Option<&mut RoomConnection> {
+        if !self.connected.contains_room(room) {
+            return None;
+        }
         self.connected.iter_mut().find(|entry| entry.room == room)
+    }
+}
+
+#[inline]
+fn rect_room_center(bounds: Rect, rng: &mut RandomStack) -> Point {
+    let x_jitter = if rem_i32(bounds.right.wrapping_sub(bounds.left), 2) == 1 {
+        rng.int_bound(2)
+    } else {
+        0
+    };
+    let y_jitter = if rem_i32(bounds.bottom.wrapping_sub(bounds.top), 2) == 1 {
+        rng.int_bound(2)
+    } else {
+        0
+    };
+    Point::new(
+        div_i32(bounds.left.wrapping_add(bounds.right), 2).wrapping_add(x_jitter),
+        div_i32(bounds.top.wrapping_add(bounds.bottom), 2).wrapping_add(y_jitter),
+    )
+}
+
+/// Shared point-specific connection rule used by both [`Room::can_connect_point`]
+/// and the flat builder engine.
+pub(crate) fn can_connect_point_for_kind(
+    kind: RoomKind,
+    bounds: Rect,
+    point: Point,
+    rng: &mut RandomStack,
+) -> bool {
+    if matches!(kind, RoomKind::Quest(QuestRoomKind::RitualSite))
+        && point.y == bounds.top
+        && (point.x == bounds.left + 3 || point.x == bounds.left + 6)
+    {
+        return false;
+    }
+    // MassGraveRoom (v4.0.0) replaces the edge test entirely and draws the
+    // unused `center()` y jitter on every call.
+    if matches!(kind, RoomKind::Quest(QuestRoomKind::MassGrave)) {
+        let center = rect_room_center(bounds, rng);
+        return point.x.wrapping_sub(center.x).abs() <= 2;
+    }
+    // BlacksmithRoom (v4.0.0) only admits its two top corners on the top
+    // wall and nothing on the row below it.
+    if matches!(kind, RoomKind::Quest(QuestRoomKind::Blacksmith)) {
+        if point.y == bounds.top
+            && point.x != bounds.left.wrapping_add(1)
+            && point.x != bounds.right.wrapping_sub(1)
+        {
+            return false;
+        }
+        if point.y == bounds.top.wrapping_add(1) {
+            return false;
+        }
+    }
+
+    let on_vertical = point.x == bounds.left || point.x == bounds.right;
+    let on_horizontal = point.y == bounds.top || point.y == bounds.bottom;
+    if on_vertical == on_horizontal {
+        return false;
+    }
+
+    match kind {
+        RoomKind::Standard(StandardRoomKind::SewerPipe)
+        | RoomKind::Secret(SecretRoomKind::Well) => {
+            (point.x > bounds.left.wrapping_add(1) && point.x < bounds.right.wrapping_sub(1))
+                || (point.y > bounds.top.wrapping_add(1) && point.y < bounds.bottom.wrapping_sub(1))
+        }
+        RoomKind::Special(SpecialRoomKind::Sentry) => {
+            let width = bounds.width().wrapping_add(1);
+            let height = bounds.height().wrapping_add(1);
+            if rem_i32(width, 2) == 1 && point.x == rect_room_center(bounds, rng).x {
+                return false;
+            }
+            if rem_i32(height, 2) == 1 && point.y == rect_room_center(bounds, rng).y {
+                return false;
+            }
+            true
+        }
+        RoomKind::Special(SpecialRoomKind::CrystalPath) => {
+            let width = bounds.width().wrapping_add(1);
+            let height = bounds.height().wrapping_add(1);
+            #[allow(clippy::cast_precision_loss)]
+            let center_x = bounds.right as f32 - (width.wrapping_sub(1) as f32) / 2.0;
+            #[allow(clippy::cast_precision_loss)]
+            let center_y = bounds.bottom as f32 - (height.wrapping_sub(1) as f32) / 2.0;
+            #[allow(clippy::cast_precision_loss)]
+            let x_distance = (point.x as f32 - center_x).abs();
+            #[allow(clippy::cast_precision_loss)]
+            let y_distance = (point.y as f32 - center_y).abs();
+            x_distance < 1.0 || y_distance < 1.0
+        }
+        _ => true,
     }
 }
 

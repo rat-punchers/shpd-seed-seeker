@@ -12,9 +12,9 @@
 //! cell and includes it in the final high-grass cleanup.
 
 use crate::entrance_guard::EntranceExclusion;
-use crate::geometry::{Point, terrain};
+use crate::geometry::Point;
 use crate::level::Level;
-use crate::level_flags::LevelFlags;
+use crate::level_flags::{FloorFlagsRef, LevelFlags, trample_mob_grass};
 use crate::rng::RandomStack;
 use crate::room::{Room, RoomId};
 use crate::sewer_mob_placement::RoomCharacterRules;
@@ -239,12 +239,81 @@ pub fn create_caves_mobs<R: RoomCharacterRules>(
     rules: &R,
     random: &mut RandomStack,
 ) -> CavesMobsResult {
+    create_caves_mobs_inner(
+        level,
+        Some(flags),
+        rooms,
+        entrance_room,
+        exit_room,
+        entrance_cell,
+        exit_cell,
+        rules,
+        random,
+    )
+}
+
+#[allow(dead_code, clippy::too_many_arguments)]
+pub(crate) fn create_caves_mobs_flat<R: RoomCharacterRules>(
+    level: &mut Level,
+    rooms: &[Room],
+    entrance_room: RoomId,
+    exit_room: RoomId,
+    entrance_cell: usize,
+    exit_cell: usize,
+    rules: &R,
+    random: &mut RandomStack,
+) -> CavesMobsResult {
+    if !level.bits.active {
+        let mut flags = LevelFlags::build_for_generation(&level.map);
+        return create_caves_mobs_inner(
+            level,
+            Some(&mut flags),
+            rooms,
+            entrance_room,
+            exit_room,
+            entrance_cell,
+            exit_cell,
+            rules,
+            random,
+        );
+    }
+    if !level.bits.terrain_built {
+        level.bits.build_terrain_flags(&level.map);
+    }
+    create_caves_mobs_inner(
+        level,
+        None,
+        rooms,
+        entrance_room,
+        exit_room,
+        entrance_cell,
+        exit_cell,
+        rules,
+        random,
+    )
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn create_caves_mobs_inner<R: RoomCharacterRules>(
+    level: &mut Level,
+    flags: Option<&mut LevelFlags>,
+    rooms: &[Room],
+    entrance_room: RoomId,
+    exit_room: RoomId,
+    entrance_cell: usize,
+    exit_cell: usize,
+    rules: &R,
+    random: &mut RandomStack,
+) -> CavesMobsResult {
     assert!((11..=14).contains(&level.depth), "Caves depths are 11..=14");
-    assert_eq!(flags.passable.len(), level.len(), "flag/map size mismatch");
+    if let Some(flags) = flags.as_deref() {
+        assert_eq!(flags.passable.len(), level.len(), "flag/map size mismatch");
+    } else {
+        debug_assert!(level.bits.active && level.bits.terrain_built);
+    }
     assert!(entrance_room < rooms.len() && exit_room < rooms.len());
     assert!(entrance_cell < level.len() && exit_cell < level.len());
 
-    let mut occupied = level.mob_cells.clone();
     let requested_count = caves_mob_limit(
         level.depth,
         level.feeling == crate::level_prelude::Feeling::Large,
@@ -270,13 +339,21 @@ pub fn create_caves_mobs<R: RoomCharacterRules>(
     );
     random.shuffle_list(&mut standard_rooms);
 
-    let entrance_exclusion = EntranceExclusion::build(
-        level.width(),
-        level.height(),
-        entrance_cell,
-        rooms[entrance_room].bounds,
-        flags,
-    );
+    let entrance_exclusion = match flags.as_deref() {
+        Some(flags) => EntranceExclusion::build(
+            level.width(),
+            level.height(),
+            entrance_cell,
+            rooms[entrance_room].bounds,
+            flags,
+        ),
+        None => EntranceExclusion::from_flat_map(
+            &level.map,
+            entrance_cell,
+            rooms[entrance_room].bounds,
+            &mut level.bits,
+        ),
+    };
 
     let mut queue = CavesMobQueue::default();
     let requested = usize::try_from(requested_count).unwrap_or_default();
@@ -294,39 +371,49 @@ pub fn create_caves_mobs<R: RoomCharacterRules>(
         let room = standard_rooms[room_index];
         room_index += 1;
 
-        if let Some(cell) = try_place_mob(
-            level,
-            flags,
-            rooms,
-            room,
-            exit_cell,
-            rules,
-            mob,
-            &entrance_exclusion,
-            &occupied,
-            random,
-        ) {
+        let maybe_cell = {
+            let flags_ref = match flags.as_deref() {
+                Some(flags) => FloorFlagsRef::Legacy(flags),
+                None => FloorFlagsRef::Flat(&level.bits),
+            };
+            try_place_mob(
+                level,
+                flags_ref,
+                rooms,
+                room,
+                exit_cell,
+                rules,
+                mob,
+                &entrance_exclusion,
+                random,
+            )
+        };
+        if let Some(cell) = maybe_cell {
             spawning.remove(0);
-            occupied[cell] = true;
             level.mark_mob(cell);
             placed.push(PlacedCavesMob { mob, cell });
 
             if level.depth > 1 && !spawning.is_empty() && random.int_bound(4) == 0 {
                 let second = spawning[0];
-                if let Some(second_cell) = try_place_mob(
-                    level,
-                    flags,
-                    rooms,
-                    room,
-                    exit_cell,
-                    rules,
-                    second,
-                    &entrance_exclusion,
-                    &occupied,
-                    random,
-                ) {
+                let maybe_second = {
+                    let flags_ref = match flags.as_deref() {
+                        Some(flags) => FloorFlagsRef::Legacy(flags),
+                        None => FloorFlagsRef::Flat(&level.bits),
+                    };
+                    try_place_mob(
+                        level,
+                        flags_ref,
+                        rooms,
+                        room,
+                        exit_cell,
+                        rules,
+                        second,
+                        &entrance_exclusion,
+                        random,
+                    )
+                };
+                if let Some(second_cell) = maybe_second {
                     spawning.remove(0);
-                    occupied[second_cell] = true;
                     level.mark_mob(second_cell);
                     placed.push(PlacedCavesMob {
                         mob: second,
@@ -339,17 +426,7 @@ pub fn create_caves_mobs<R: RoomCharacterRules>(
 
     // Java iterates the complete Level.mobs set here, including room-painted
     // actors such as Blacksmith and any mobs created by special rooms.
-    for (cell, &is_occupied) in occupied.iter().enumerate() {
-        if is_occupied
-            && matches!(
-                level.map.cells[cell],
-                terrain::HIGH_GRASS | terrain::FURROWED_GRASS
-            )
-        {
-            level.map.cells[cell] = terrain::GRASS;
-            flags.los_blocking[cell] = false;
-        }
-    }
+    trample_mob_grass(level, flags);
 
     CavesMobsResult {
         requested_count,
@@ -361,14 +438,13 @@ pub fn create_caves_mobs<R: RoomCharacterRules>(
 #[allow(clippy::too_many_arguments)]
 fn try_place_mob<R: RoomCharacterRules>(
     level: &Level,
-    flags: &LevelFlags,
+    flags: FloorFlagsRef<'_>,
     rooms: &[Room],
     room: RoomId,
     exit_cell: usize,
     rules: &R,
     mob: ConstructedCavesMob,
     entrance_exclusion: &EntranceExclusion,
-    occupied: &[bool],
     random: &mut RandomStack,
 ) -> Option<usize> {
     let mut tries = 30_i32;
@@ -376,15 +452,15 @@ fn try_place_mob<R: RoomCharacterRules>(
         let point = random_room_point(&rooms[room], 1, random);
         let cell = level.point_to_cell(point);
         tries -= 1;
-        let invalid = occupied[cell]
+        let invalid = level.has_mob(cell)
             || entrance_exclusion.is_blocked(point, cell)
-            || !flags.passable[cell]
-            || flags.solid[cell]
+            || !flags.passable(cell)
+            || flags.solid(cell)
             || !rules.can_place_character(level, rooms, room, point)
             || cell == exit_cell
-            || level.traps.iter().any(|trap| trap.cell == cell)
-            || level.plants.iter().any(|plant| plant.cell == cell)
-            || (!flags.open_space[cell] && mob.kind.is_large());
+            || level.has_trap(cell)
+            || level.has_plant(cell)
+            || (!flags.open_space(cell) && mob.kind.is_large());
         // Java decrements before the loop condition and then also requires
         // `tries >= 0` before accepting. Its 31st draw is consumed but cannot
         // succeed.
@@ -407,7 +483,7 @@ fn random_room_point(room: &Room, margin: i32, random: &mut RandomStack) -> Poin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geometry::Rect;
+    use crate::geometry::{Rect, terrain};
     use crate::level_prelude::Feeling;
     use crate::room::{RoomKind, SizeCategory, StandardRoomKind};
 
@@ -699,5 +775,47 @@ mod tests {
         assert_eq!(level.map.cells[182], terrain::GRASS);
         assert!(!flags.los_blocking[182]);
         assert_eq!(next, -1_682_492_321_092_770_821);
+    }
+
+    #[test]
+    fn flat_mode_matches_legacy_level_flags_for_caves_mobs() {
+        for (depth, seed, large, blacksmith) in [
+            (11, 123, false, false),
+            (13, 9_876, true, false),
+            (14, 54_321, false, true),
+        ] {
+            let (expected, expected_next, expected_level, _) =
+                spatial_fixture(depth, seed, large, blacksmith);
+            let (init_level, _, rooms) = synthetic_floor(depth, large, blacksmith);
+            let mut flat_level = Level::new(depth, init_level.feeling);
+            flat_level.reset_for_floor(depth, init_level.feeling, true);
+            flat_level.set_size(init_level.map.width, init_level.map.height);
+            flat_level.map.cells.copy_from_slice(&init_level.map.cells);
+            flat_level.room_order.clone_from(&init_level.room_order);
+            if blacksmith {
+                flat_level.mark_mob(182);
+            }
+            assert!(flat_level.passable.is_empty());
+            assert!(flat_level.mob_cells.is_empty());
+
+            let mut random = RandomStack::with_base_seed(0);
+            random.push(seed);
+            let actual = create_caves_mobs_flat(
+                &mut flat_level,
+                &rooms,
+                0,
+                3,
+                105,
+                539,
+                &SyntheticCavesRules,
+                &mut random,
+            );
+            assert_eq!(actual, expected, "depth={depth} seed={seed}");
+            assert_eq!(random.long(), expected_next);
+            assert_eq!(flat_level.map.cells, expected_level.map.cells);
+            for cell in 0..expected_level.len() {
+                assert_eq!(flat_level.has_mob(cell), expected_level.has_mob(cell));
+            }
+        }
     }
 }

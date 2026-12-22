@@ -22,7 +22,9 @@ use crate::painter::{
     set_shared_door_type, setup_room_patch_bits, standard_can_merge,
 };
 use crate::rng::{FastBound, RandomStack};
-use crate::room::{ConnectionRoomKind, DoorType, Room, RoomId, RoomKind, StandardRoomKind};
+use crate::room::{
+    ConnectionRoomKind, DoorType, Room, RoomId, RoomKind, StandardRoomKind, room_doors,
+};
 use crate::run::GeneratorCategory;
 use crate::sewer_rooms::{SewerRoomContent, SewerRoomDispatcher};
 
@@ -210,7 +212,7 @@ impl<C: SewerRoomContent> RoomPaintDispatch for HallsRoomDispatcher<C> {
         room: RoomId,
         other: RoomId,
         point: Point,
-        merge_terrain: i32,
+        merge_terrain: u8,
     ) -> bool {
         halls_can_merge(
             Some(&self.common),
@@ -230,7 +232,7 @@ impl<C: SewerRoomContent> RoomPaintDispatch for HallsRoomDispatcher<C> {
         room: RoomId,
         other: RoomId,
         merge: Rect,
-        merge_terrain: i32,
+        merge_terrain: u8,
     ) {
         if is_shared_room(rooms[room].kind) || is_halls_connection(rooms[room].kind) {
             self.common
@@ -551,7 +553,7 @@ impl<C: SewerRoomContent> HallsRoomDispatcher<C> {
             let point = random_room_point(&rooms[room], 2, rng);
             let cell = level.point_to_cell(point);
             let valid = if tries > 0 {
-                !obstacle.blocks(level.map.cells[cell]) && !level.mob_cells[cell]
+                !obstacle.blocks(level.map.cells[cell]) && !level.has_mob(cell)
             } else {
                 let cell_i32 = i32::try_from(cell).expect("map exceeds Java int");
                 [-level.width(), -1, 1, level.width()]
@@ -561,7 +563,7 @@ impl<C: SewerRoomContent> HallsRoomDispatcher<C> {
                             .expect("transition is within the room perimeter");
                         obstacle.fallback_open(level.map.cells[neighbour])
                     })
-                    && !level.mob_cells[cell]
+                    && !level.has_mob(cell)
             };
             tries = tries.wrapping_sub(1);
             if valid {
@@ -593,14 +595,14 @@ enum PatchObstacle {
 }
 
 impl PatchObstacle {
-    const fn blocks(self, tile: i32) -> bool {
+    const fn blocks(self, tile: u8) -> bool {
         match self {
             Self::Wall => tile == terrain::WALL,
             Self::Chasm => tile == terrain::CHASM,
         }
     }
 
-    const fn fallback_open(self, tile: i32) -> bool {
+    const fn fallback_open(self, tile: u8) -> bool {
         match self {
             Self::Wall => tile != terrain::WALL && tile != terrain::REGION_DECO,
             Self::Chasm => tile != terrain::CHASM,
@@ -814,7 +816,7 @@ impl RoomPaintDispatch for HallsDecorationMergeDispatch {
         room: RoomId,
         other: RoomId,
         point: Point,
-        merge_terrain: i32,
+        merge_terrain: u8,
     ) -> bool {
         halls_can_merge::<crate::sewer_rooms::GeneratorRoomContent>(
             None,
@@ -834,7 +836,7 @@ impl RoomPaintDispatch for HallsDecorationMergeDispatch {
         room: RoomId,
         other: RoomId,
         merge: Rect,
-        merge_terrain: i32,
+        merge_terrain: u8,
     ) {
         halls_merge(level, rooms, room, other, merge, merge_terrain);
     }
@@ -847,7 +849,7 @@ fn halls_can_merge<C: SewerRoomContent>(
     room: RoomId,
     other: RoomId,
     point: Point,
-    merge_terrain: i32,
+    merge_terrain: u8,
 ) -> bool {
     match rooms[room].kind {
         kind if is_ruins_family(kind) => true,
@@ -879,7 +881,7 @@ fn halls_merge(
     room: RoomId,
     other: RoomId,
     merge: Rect,
-    merge_terrain: i32,
+    merge_terrain: u8,
 ) {
     let room_kind = rooms[room].kind;
     let other_kind = rooms[other].kind;
@@ -929,7 +931,7 @@ fn halls_patch_fill(room: &Room) -> f32 {
     0.30 + scale as f32 / 1024.0
 }
 
-fn clear_neighbours8(level: &mut Level, cell: usize, tile: i32) {
+fn clear_neighbours8(level: &mut Level, cell: usize, tile: u8) {
     let width = level.width();
     let cell = i32::try_from(cell).expect("map exceeds Java int");
     for offset in [
@@ -954,29 +956,9 @@ fn random_room_point(room: &Room, margin: i32, rng: &mut RandomStack) -> Point {
     )
 }
 
-fn room_doors(rooms: &[Room], room: RoomId) -> Vec<(RoomId, Point)> {
-    rooms[room]
-        .connected
-        .iter()
-        .map(|connection| {
-            (
-                connection.room,
-                connection
-                    .door
-                    .expect("room door is placed before paint")
-                    .point,
-            )
-        })
-        .collect()
-}
-
 fn set_all_doors(rooms: &mut [Room], room: RoomId, door_type: DoorType) {
-    let neighbours: Vec<_> = rooms[room]
-        .connected
-        .iter()
-        .map(|connection| connection.room)
-        .collect();
-    for neighbour in neighbours {
+    for index in 0..rooms[room].connected.len() {
+        let neighbour = rooms[room].connected[index].room;
         set_shared_door_type(rooms, room, neighbour, door_type);
     }
 }
@@ -1109,17 +1091,16 @@ mod tests {
         let bounds = room.bounds;
         let first_door = Door::new(Point::new(bounds.left, bounds.top + 2));
         let second_door = Door::new(Point::new(bounds.right, bounds.bottom - 2));
-        room.connected = vec![
-            RoomConnection {
-                room: 1,
-                door: Some(first_door),
-            },
-            RoomConnection {
-                room: 2,
-                door: Some(second_door),
-            },
-        ];
-        room.neighbours = vec![1, 2];
+        room.connected.push(RoomConnection {
+            room: 1,
+            door: Some(first_door),
+        });
+        room.connected.push(RoomConnection {
+            room: 2,
+            door: Some(second_door),
+        });
+        room.neighbours.push(1);
+        room.neighbours.push(2);
         let mut first = Room::connection(ConnectionRoomKind::Tunnel);
         first.bounds = Rect::new(bounds.left - 2, bounds.top, bounds.left, bounds.bottom);
         first.connected.push(RoomConnection {

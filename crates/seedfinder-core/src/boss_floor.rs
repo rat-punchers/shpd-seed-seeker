@@ -312,7 +312,7 @@ impl RoomPaintDispatch for BossDispatch<'_> {
         room: usize,
         other: usize,
         p: Point,
-        tile: i32,
+        tile: u8,
     ) -> bool {
         if is_goo(rooms[room].kind) || rooms[room].is_secret() {
             false
@@ -426,9 +426,11 @@ fn caves(rng: &mut RandomStack, challenges: Challenges) -> Level {
         }
     }
 }
+const SKIP_TILE: u8 = u8::MAX;
+
 fn mirrored(
     level: &mut Level,
-    tiles: &[i32],
+    tiles: &[u8],
     size: usize,
     left: usize,
     top: usize,
@@ -436,7 +438,7 @@ fn mirrored(
     bottom: usize,
 ) {
     for (i, &tile) in tiles.iter().enumerate() {
-        if tile < 0 {
+        if tile == SKIP_TILE {
             continue;
         }
         let x = i % size;
@@ -454,67 +456,69 @@ fn mirrored(
 
 // Preserve the upstream row layout so the mirrored templates are reviewable.
 #[rustfmt::skip]
-const ENTRANCES: [[i32; 64]; 4] = {
+const ENTRANCES: [[u8; 64]; 4] = {
     use t::{WALL as W, EMPTY as E};
+    const X: u8 = SKIP_TILE;
     [
         [
-            -1, -1, -1, -1, -1, -1, -1, -1,
-            -1, -1, -1, -1, -1, -1, -1, -1,
-            -1, -1, -1, -1, W, E, W, W,
-            -1, -1, -1, W, W, E, W, W,
-            -1, -1, W, W, E, E, E, E,
-            -1, -1, E, E, E, W, W, E,
-            -1, -1, W, W, E, W, E, E,
-            -1, -1, W, W, E, E, E, E,
+            X, X, X, X, X, X, X, X,
+            X, X, X, X, X, X, X, X,
+            X, X, X, X, W, E, W, W,
+            X, X, X, W, W, E, W, W,
+            X, X, W, W, E, E, E, E,
+            X, X, E, E, E, W, W, E,
+            X, X, W, W, E, W, E, E,
+            X, X, W, W, E, E, E, E,
         ],
         [
-            -1, -1, -1, -1, -1, -1, -1, -1,
-            -1, -1, -1, -1, -1, -1, -1, -1,
-            -1, -1, -1, -1, -1, E, E, E,
-            -1, -1, -1, W, E, W, W, E,
-            -1, -1, -1, E, E, E, E, E,
-            -1, -1, E, W, E, W, W, E,
-            -1, -1, E, W, E, W, E, E,
-            -1, -1, E, E, E, E, E, E,
+            X, X, X, X, X, X, X, X,
+            X, X, X, X, X, X, X, X,
+            X, X, X, X, X, E, E, E,
+            X, X, X, W, E, W, W, E,
+            X, X, X, E, E, E, E, E,
+            X, X, E, W, E, W, W, E,
+            X, X, E, W, E, W, E, E,
+            X, X, E, E, E, E, E, E,
         ],
         [
-            -1, -1, -1, -1, -1, -1, -1, -1,
-            -1, -1, -1, -1, -1, -1, -1, -1,
-            -1, -1, -1, -1, -1, -1, -1, -1,
-            -1, -1, -1, W, W, E, W, W,
-            -1, -1, -1, W, W, E, W, W,
-            -1, -1, -1, E, E, E, E, E,
-            -1, -1, -1, W, W, E, W, E,
-            -1, -1, -1, W, W, E, E, E,
+            X, X, X, X, X, X, X, X,
+            X, X, X, X, X, X, X, X,
+            X, X, X, X, X, X, X, X,
+            X, X, X, W, W, E, W, W,
+            X, X, X, W, W, E, W, W,
+            X, X, X, E, E, E, E, E,
+            X, X, X, W, W, E, W, E,
+            X, X, X, W, W, E, E, E,
         ],
         [
-            -1, -1, -1, -1, -1, -1, -1, -1,
-            -1, -1, -1, -1, -1, -1, -1, E,
-            -1, -1, -1, -1, -1, -1, W, E,
-            -1, -1, -1, -1, -1, W, W, E,
-            -1, -1, -1, -1, W, W, W, E,
-            -1, -1, -1, W, W, W, W, E,
-            -1, -1, W, W, W, W, E, E,
-            -1, E, E, E, E, E, E, E,
+            X, X, X, X, X, X, X, X,
+            X, X, X, X, X, X, X, E,
+            X, X, X, X, X, X, W, E,
+            X, X, X, X, X, W, W, E,
+            X, X, X, X, W, W, W, E,
+            X, X, X, W, W, W, W, E,
+            X, X, W, W, W, W, E, E,
+            X, E, E, E, E, E, E, E,
         ],
     ]
 };
 
 #[rustfmt::skip]
-const CORNERS: [[i32; 100]; 4] = {
+const CORNERS: [[u8; 100]; 4] = {
     use t::{WALL as W, EMPTY as E, EMPTY_SP as S};
+    const X: u8 = SKIP_TILE;
     [
         [
             W, W, W, W, W, W, W, W, W, W,
             W, S, S, S, E, E, E, W, W, W,
             W, S, S, S, W, W, E, E, W, W,
             W, S, S, S, W, W, W, E, E, W,
-            W, E, W, W, W, W, W, W, E, -1,
-            W, E, W, W, W, W, W, -1, -1, -1,
-            W, E, E, W, W, W, -1, -1, -1, -1,
-            W, W, E, E, W, -1, -1, -1, -1, -1,
-            W, W, W, E, E, -1, -1, -1, -1, -1,
-            W, W, W, W, -1, -1, -1, -1, -1, -1,
+            W, E, W, W, W, W, W, W, E, X,
+            W, E, W, W, W, W, W, X, X, X,
+            W, E, E, W, W, W, X, X, X, X,
+            W, W, E, E, W, X, X, X, X, X,
+            W, W, W, E, E, X, X, X, X, X,
+            W, W, W, W, X, X, X, X, X, X,
         ],
         [
             W, W, W, W, W, W, W, W, W, W,
@@ -522,35 +526,35 @@ const CORNERS: [[i32; 100]; 4] = {
             W, S, S, S, E, E, E, E, E, W,
             W, S, S, S, W, W, W, W, E, E,
             W, W, E, W, W, W, W, W, W, E,
-            W, W, E, W, W, W, W, -1, -1, -1,
-            W, W, E, W, W, W, -1, -1, -1, -1,
-            W, W, E, W, W, -1, -1, -1, -1, -1,
-            W, W, E, E, W, -1, -1, -1, -1, -1,
-            W, W, W, E, E, -1, -1, -1, -1, -1,
+            W, W, E, W, W, W, W, X, X, X,
+            W, W, E, W, W, W, X, X, X, X,
+            W, W, E, W, W, X, X, X, X, X,
+            W, W, E, E, W, X, X, X, X, X,
+            W, W, W, E, E, X, X, X, X, X,
         ],
         [
             W, W, W, W, W, W, W, W, W, W,
             W, S, S, S, W, W, W, W, W, W,
             W, S, S, S, E, E, E, E, W, W,
             W, S, S, S, W, W, W, E, W, W,
-            W, W, E, W, W, W, W, E, W, -1,
-            W, W, E, W, W, W, W, E, E, -1,
-            W, W, E, W, W, W, -1, -1, -1, -1,
-            W, W, E, E, E, E, -1, -1, -1, -1,
-            W, W, W, W, W, E, -1, -1, -1, -1,
-            W, W, W, W, -1, -1, -1, -1, -1, -1,
+            W, W, E, W, W, W, W, E, W, X,
+            W, W, E, W, W, W, W, E, E, X,
+            W, W, E, W, W, W, X, X, X, X,
+            W, W, E, E, E, E, X, X, X, X,
+            W, W, W, W, W, E, X, X, X, X,
+            W, W, W, W, X, X, X, X, X, X,
         ],
         [
             W, W, W, W, W, W, W, W, W, W,
             W, S, S, S, W, W, W, W, W, W,
             W, S, S, S, E, E, E, W, W, W,
             W, S, S, S, W, W, E, W, W, W,
-            W, W, E, W, W, W, E, W, W, -1,
-            W, W, E, W, W, W, E, E, -1, -1,
-            W, W, E, E, E, E, E, -1, -1, -1,
-            W, W, W, W, W, E, -1, -1, -1, -1,
-            W, W, W, W, W, -1, -1, -1, -1, -1,
-            W, W, W, W, -1, -1, -1, -1, -1, -1,
+            W, W, E, W, W, W, E, W, W, X,
+            W, W, E, W, W, W, E, E, X, X,
+            W, W, E, E, E, E, E, X, X, X,
+            W, W, W, W, W, E, X, X, X, X,
+            W, W, W, W, W, X, X, X, X, X,
+            W, W, W, W, X, X, X, X, X, X,
         ],
     ]
 };

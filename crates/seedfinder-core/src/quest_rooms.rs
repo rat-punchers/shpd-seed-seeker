@@ -197,11 +197,11 @@ impl QuestLevelContext for QuestLevelPaintContext<'_> {
     }
 
     fn has_heap(&self, cell: usize) -> bool {
-        self.level.heap_cells[cell]
+        self.level.has_heap(cell)
     }
 
     fn has_mob(&self, cell: usize) -> bool {
-        self.level.mob_cells[cell]
+        self.level.has_mob(cell)
     }
 
     fn record(&mut self, event: QuestPaintEvent) {
@@ -313,12 +313,8 @@ where
     }
 
     fn set_all_doors(&mut self, door_type: DoorType) {
-        let neighbours: Vec<RoomId> = self.rooms[self.room]
-            .connected
-            .iter()
-            .map(|connection| connection.room)
-            .collect();
-        for neighbour in neighbours {
+        for index in 0..self.rooms[self.room].connected.len() {
+            let neighbour = self.rooms[self.room].connected[index].room;
             set_shared_door_type(self.rooms, self.room, neighbour, door_type);
         }
     }
@@ -463,7 +459,7 @@ fn inclusive_height(bounds: Rect) -> i32 {
     bounds.bottom.wrapping_sub(bounds.top).wrapping_add(1)
 }
 
-fn fill_room<L: QuestLevelContext>(level: &mut L, bounds: Rect, value: i32) {
+fn fill_room<L: QuestLevelContext>(level: &mut L, bounds: Rect, value: u8) {
     draw::fill(
         level.map_mut(),
         bounds.left,
@@ -474,7 +470,7 @@ fn fill_room<L: QuestLevelContext>(level: &mut L, bounds: Rect, value: i32) {
     );
 }
 
-fn fill_room_margin<L: QuestLevelContext>(level: &mut L, bounds: Rect, margin: i32, value: i32) {
+fn fill_room_margin<L: QuestLevelContext>(level: &mut L, bounds: Rect, margin: i32, value: u8) {
     draw::fill(
         level.map_mut(),
         bounds.left.wrapping_add(margin),

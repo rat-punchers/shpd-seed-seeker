@@ -185,11 +185,11 @@ impl SpecialLevelContext for LevelPaintContext<'_> {
     }
 
     fn has_heap(&self, cell: usize) -> bool {
-        self.level.heap_cells[cell]
+        self.level.has_heap(cell)
     }
 
     fn has_mob(&self, cell: usize) -> bool {
-        self.level.mob_cells[cell]
+        self.level.has_mob(cell)
     }
 
     fn record(&mut self, event: SpecialPaintEvent) {
@@ -622,7 +622,7 @@ pub const fn is_equipment_special(kind: SpecialRoomKind) -> bool {
     )
 }
 
-fn fill_room<L: SpecialLevelContext>(level: &mut L, bounds: Rect, value: i32) {
+fn fill_room<L: SpecialLevelContext>(level: &mut L, bounds: Rect, value: u8) {
     draw::fill(
         level.map_mut(),
         bounds.left,
@@ -633,7 +633,7 @@ fn fill_room<L: SpecialLevelContext>(level: &mut L, bounds: Rect, value: i32) {
     );
 }
 
-fn fill_room_margin<L: SpecialLevelContext>(level: &mut L, bounds: Rect, margin: i32, value: i32) {
+fn fill_room_margin<L: SpecialLevelContext>(level: &mut L, bounds: Rect, margin: i32, value: u8) {
     draw::fill(
         level.map_mut(),
         bounds.left.wrapping_add(margin),
@@ -2009,7 +2009,7 @@ where
     Ok(())
 }
 
-fn fill_temporary_room<L: SpecialLevelContext>(level: &mut L, room: Rect, value: i32) {
+fn fill_temporary_room<L: SpecialLevelContext>(level: &mut L, room: Rect, value: u8) {
     draw::fill(
         level.map_mut(),
         room.left,

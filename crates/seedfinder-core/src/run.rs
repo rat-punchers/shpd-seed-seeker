@@ -478,7 +478,7 @@ pub struct ProbabilityDeck {
 }
 
 impl ProbabilityDeck {
-    fn from_slice(values: &[f32]) -> Self {
+    pub(crate) fn from_slice(values: &[f32]) -> Self {
         assert!(values.len() <= MAX_GENERATOR_CATEGORY_ITEMS);
         let mut result = [0.0; MAX_GENERATOR_CATEGORY_ITEMS];
         result[..values.len()].copy_from_slice(values);

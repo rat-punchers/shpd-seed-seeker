@@ -20,7 +20,7 @@ use crate::vault_mobs::{VaultMobClass, VaultMobKind, random_tier_two_enemy};
 use crate::vault_rooms::{DoorType, VaultRoom, VaultRoomKind, set_shared_door_type};
 use crate::vault_sentries::VaultSentryPattern;
 
-fn fill_room(state: &mut VaultLevelState, room: &VaultRoom, value: i32) {
+fn fill_room(state: &mut VaultLevelState, room: &VaultRoom, value: u8) {
     draw::fill(
         &mut state.level.map,
         room.bounds.left,
@@ -31,7 +31,7 @@ fn fill_room(state: &mut VaultLevelState, room: &VaultRoom, value: i32) {
     );
 }
 
-fn fill_room_margin(state: &mut VaultLevelState, room: &VaultRoom, margin: i32, value: i32) {
+fn fill_room_margin(state: &mut VaultLevelState, room: &VaultRoom, margin: i32, value: u8) {
     draw::fill(
         &mut state.level.map,
         room.bounds.left + margin,
@@ -49,7 +49,7 @@ fn fill_room_margins(
     top: i32,
     right: i32,
     bottom: i32,
-    value: i32,
+    value: u8,
 ) {
     draw::fill(
         &mut state.level.map,
@@ -61,12 +61,7 @@ fn fill_room_margins(
     );
 }
 
-fn fill_ellipse_room_margin(
-    state: &mut VaultLevelState,
-    room: &VaultRoom,
-    margin: i32,
-    value: i32,
-) {
+fn fill_ellipse_room_margin(state: &mut VaultLevelState, room: &VaultRoom, margin: i32, value: u8) {
     draw::fill_ellipse(
         &mut state.level.map,
         room.bounds.left + margin,
@@ -79,7 +74,7 @@ fn fill_ellipse_room_margin(
 
 /// `Painter.fill(level, rect, value)` for an `EmptyRoom` helper rectangle,
 /// whose virtual `width()`/`height()` are inclusive.
-fn fill_inclusive_rect(state: &mut VaultLevelState, rect: Rect, value: i32) {
+fn fill_inclusive_rect(state: &mut VaultLevelState, rect: Rect, value: u8) {
     draw::fill(
         &mut state.level.map,
         rect.left,
@@ -90,32 +85,32 @@ fn fill_inclusive_rect(state: &mut VaultLevelState, rect: Rect, value: i32) {
     );
 }
 
-fn fill(state: &mut VaultLevelState, x: i32, y: i32, width: i32, height: i32, value: i32) {
+fn fill(state: &mut VaultLevelState, x: i32, y: i32, width: i32, height: i32, value: u8) {
     draw::fill(&mut state.level.map, x, y, width, height, value);
 }
 
-fn fill_diamond(state: &mut VaultLevelState, x: i32, y: i32, width: i32, height: i32, value: i32) {
+fn fill_diamond(state: &mut VaultLevelState, x: i32, y: i32, width: i32, height: i32, value: u8) {
     draw::fill_diamond(&mut state.level.map, x, y, width, height, value);
 }
 
-fn set_xy(state: &mut VaultLevelState, x: i32, y: i32, value: i32) {
+fn set_xy(state: &mut VaultLevelState, x: i32, y: i32, value: u8) {
     state.level.map.set(x, y, value);
 }
 
-fn set_cell(state: &mut VaultLevelState, cell: i32, value: i32) {
+fn set_cell(state: &mut VaultLevelState, cell: i32, value: u8) {
     let cell = usize::try_from(cell).expect("painted cell lies on the map");
     state.level.map.cells[cell] = value;
 }
 
-fn set_point(state: &mut VaultLevelState, point: Point, value: i32) {
+fn set_point(state: &mut VaultLevelState, point: Point, value: u8) {
     state.level.map.set_point(point, value);
 }
 
-fn draw_inside(state: &mut VaultLevelState, room: &VaultRoom, from: Point, count: i32, value: i32) {
+fn draw_inside(state: &mut VaultLevelState, room: &VaultRoom, from: Point, count: i32, value: u8) {
     draw::draw_inside(&mut state.level.map, room.bounds, from, count, value);
 }
 
-fn draw_line(state: &mut VaultLevelState, from: Point, to: Point, value: i32) {
+fn draw_line(state: &mut VaultLevelState, from: Point, to: Point, value: u8) {
     draw::draw_line(&mut state.level.map, from, to, value);
 }
 
@@ -127,7 +122,7 @@ fn as_cell(cell: i32) -> usize {
     usize::try_from(cell).expect("cell lies on the map")
 }
 
-fn map_at(state: &VaultLevelState, cell: i32) -> i32 {
+fn map_at(state: &VaultLevelState, cell: i32) -> u8 {
     state.level.map.cells[as_cell(cell)]
 }
 
@@ -279,8 +274,8 @@ fn paint_entrance(
     set_xy(state, c.x - 3, c.y + 3, terrain::WALL);
     set_xy(state, c.x + 3, c.y + 3, terrain::WALL);
 
-    let neighbours: Vec<usize> = this.connected.iter().map(|entry| entry.room).collect();
-    for neighbour in neighbours {
+    for entry in &this.connected {
+        let neighbour = entry.room;
         set_shared_door_type(rooms, room, neighbour, DoorType::Regular);
         let door = rooms[room]
             .connection_to(neighbour)
@@ -718,8 +713,8 @@ fn paint_hallway(
     let center_cell = state.point_to_cell(c);
     state.add_mob(enemy, center_cell);
 
-    let neighbours: Vec<usize> = this.connected.iter().map(|entry| entry.room).collect();
-    for neighbour in neighbours {
+    for entry in &this.connected {
+        let neighbour = entry.room;
         set_shared_door_type(rooms, room, neighbour, DoorType::Regular);
         let door = rooms[room]
             .connection_to(neighbour)
@@ -874,8 +869,8 @@ fn paint_circle(
     state.add_mob(VaultMobKind::Sentry, cell);
     let width = state.width();
     state.record_sentry(|| VaultSentryPattern::circle(cell, width, pattern));
-    let neighbours: Vec<usize> = this.connected.iter().map(|entry| entry.room).collect();
-    for neighbour in neighbours {
+    for entry in &this.connected {
+        let neighbour = entry.room;
         set_shared_door_type(rooms, room, neighbour, DoorType::Regular);
         let door = rooms[room]
             .connection_to(neighbour)
@@ -926,8 +921,8 @@ fn paint_lasers(
     let b = this.bounds;
     fill_room(state, &this, terrain::WALL);
     fill_room_margin(state, &this, 2, terrain::EMPTY);
-    let neighbours: Vec<usize> = this.connected.iter().map(|entry| entry.room).collect();
-    for neighbour in neighbours {
+    for entry in &this.connected {
+        let neighbour = entry.room;
         let door = rooms[room]
             .connection_to(neighbour)
             .and_then(|entry| entry.door)

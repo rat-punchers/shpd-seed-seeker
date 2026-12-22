@@ -184,7 +184,7 @@ impl RoomPaintDispatch for MineDispatch {
         room: usize,
         _: usize,
         point: Point,
-        _: i32,
+        _: u8,
     ) -> bool {
         rooms[room].is_standard() && painter::standard_can_merge(level, rooms, room, point)
     }
@@ -196,7 +196,7 @@ fn random_point(room: &Room, margin: i32, rng: &mut RandomStack) -> Point {
         rng.int_range(room.bounds.top + margin, room.bounds.bottom - margin),
     )
 }
-fn ellipse(level: &mut Level, room: &Room, margin: i32, tile: i32) {
+fn ellipse(level: &mut Level, room: &Room, margin: i32, tile: u8) {
     draw::fill_ellipse(
         &mut level.map,
         room.bounds.left + margin,
@@ -270,7 +270,7 @@ fn paint_mine_room(
                 .iter()
                 .any(|&d| level.map.cells[offset(pos, d)] != t::WALL)
                 || (rooms[room].width() == 7 && rooms[room].height() == 7);
-            if !level.mob_cells[pos] && valid {
+            if !level.has_mob(pos) && valid {
                 break pos;
             }
         };
@@ -523,16 +523,14 @@ fn generate_gold(
     target: i32,
     rng: &mut RandomStack,
 ) {
-    let mut remaining = target
-        - i32::try_from(
-            level
-                .map
-                .cells
-                .iter()
-                .filter(|&&tile| tile == t::WALL_DECO)
-                .count(),
-        )
-        .unwrap();
+    #[allow(clippy::naive_bytecount)]
+    let existing = level
+        .map
+        .cells
+        .iter()
+        .filter(|&&tile| tile == t::WALL_DECO)
+        .count();
+    let mut remaining = target - i32::try_from(existing).unwrap();
     let neighbours = PathFinder::new(level.width(), level.height()).neighbours4;
     loop {
         rng.shuffle_list(order);
@@ -651,7 +649,7 @@ fn populate(
         }
     }
     for pos in 0..level.len() {
-        if level.mob_cells[pos] {
+        if level.has_mob(pos) {
             trample(level, &mut flags, pos);
         }
     }
@@ -699,13 +697,13 @@ fn place_mob(
     for attempt in 0..31 {
         let pos = level.point_to_cell(random_point(room, 1, rng));
         if attempt < 30
-            && !level.mob_cells[pos]
+            && !level.has_mob(pos)
             && !fov[pos]
             && distance[pos] == i32::MAX
             && flags.passable[pos]
             && !flags.solid[pos]
-            && !level.traps.iter().any(|t| t.cell == pos)
-            && !level.plants.iter().any(|p| p.cell == pos)
+            && !level.has_trap(pos)
+            && !level.has_plant(pos)
         {
             level.record_actor(pos, actor);
             return true;
@@ -728,11 +726,7 @@ fn drop_cell(
             .copied()
             .ok_or(MiningError::NoDropCell)?;
         let pos = level.point_to_cell(random_point(&rooms[room], 1, rng));
-        if flags.passable[pos]
-            && !flags.solid[pos]
-            && !level.heap_cells[pos]
-            && !level.mob_cells[pos]
-        {
+        if flags.passable[pos] && !flags.solid[pos] && !level.has_heap(pos) && !level.has_mob(pos) {
             return Ok(pos);
         }
     }
@@ -769,12 +763,7 @@ mod tests {
                 &TrinketEffects::default(),
             )
             .unwrap();
-            let hash = mine
-                .level
-                .map
-                .cells
-                .iter()
-                .fold(1_i32, |h, &v| h.wrapping_mul(31).wrapping_add(v));
+            let hash = mine.level.java_map_hash();
             assert_eq!(
                 json!(hash),
                 row["hash"],

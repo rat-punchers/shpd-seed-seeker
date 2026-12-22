@@ -972,7 +972,7 @@ impl RoomPaintDispatch for CityCompositeDispatcher<'_, '_, '_> {
         room: RoomId,
         other: RoomId,
         point: Point,
-        merge_terrain: i32,
+        merge_terrain: u8,
     ) -> bool {
         match rooms[room].kind {
             RoomKind::Quest(_) => quest_can_merge(level, rooms, room, point),
@@ -990,7 +990,7 @@ impl RoomPaintDispatch for CityCompositeDispatcher<'_, '_, '_> {
         room: RoomId,
         other: RoomId,
         merge: Rect,
-        merge_terrain: i32,
+        merge_terrain: u8,
     ) {
         if matches!(rooms[room].kind, RoomKind::Quest(_) | RoomKind::Special(_)) {
             draw::fill_rect(&mut level.map, merge, merge_terrain);

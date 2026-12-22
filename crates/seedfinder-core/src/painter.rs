@@ -104,7 +104,7 @@ pub trait RoomPaintDispatch {
         _room: RoomId,
         _other: RoomId,
         _point: Point,
-        _merge_terrain: i32,
+        _merge_terrain: u8,
     ) -> bool {
         false
     }
@@ -118,7 +118,7 @@ pub trait RoomPaintDispatch {
         _room: RoomId,
         _other: RoomId,
         merge: Rect,
-        merge_terrain: i32,
+        merge_terrain: u8,
     ) {
         draw::fill_rect(&mut level.map, merge, merge_terrain);
     }
@@ -164,7 +164,7 @@ pub fn standard_can_merge(level: &Level, rooms: &[Room], room: RoomId, point: Po
 
 /// Fill an inclusive room rectangle. `Room.width()`/`height()` are one larger
 /// than the underlying `Rect` helpers used by generic drawing routines.
-pub fn fill_room(level: &mut Level, room: &Room, value: i32) {
+pub fn fill_room(level: &mut Level, room: &Room, value: u8) {
     draw::fill(
         &mut level.map,
         room.bounds.left,
@@ -177,7 +177,7 @@ pub fn fill_room(level: &mut Level, room: &Room, value: i32) {
 
 /// Fill an inclusive room rectangle after removing an equal margin from all
 /// four sides. Java dispatches `Rect.width()` virtually to `Room.width()`.
-pub fn fill_room_margin(level: &mut Level, room: &Room, margin: i32, value: i32) {
+pub fn fill_room_margin(level: &mut Level, room: &Room, margin: i32, value: u8) {
     draw::fill(
         &mut level.map,
         room.bounds.left.wrapping_add(margin),
@@ -1510,7 +1510,7 @@ impl RegularPainter {
         } else {
             self.trap_count
         };
-        if rng.skip_cosmetics {
+        if rng.skip_cosmetics || level.use_flat_bits() {
             if total <= 0 {
                 return;
             }
@@ -1794,7 +1794,7 @@ pub fn merge_rooms<D: RoomPaintDispatch>(
     room: RoomId,
     neighbour: RoomId,
     start: Option<Point>,
-    merge_terrain: i32,
+    merge_terrain: u8,
     dispatch: &mut D,
     rng: &mut RandomStack,
 ) -> bool {
@@ -1818,7 +1818,7 @@ fn merge_rooms_dyn(
     room: RoomId,
     neighbour: RoomId,
     start: Option<Point>,
-    merge_terrain: i32,
+    merge_terrain: u8,
     dispatch: &mut dyn RoomPaintDispatch,
     rng: &mut RandomStack,
 ) -> bool {
@@ -2243,7 +2243,7 @@ mod tests {
                 _room: RoomId,
                 _other: RoomId,
                 _point: Point,
-                _merge_terrain: i32,
+                _merge_terrain: u8,
             ) -> bool {
                 true
             }

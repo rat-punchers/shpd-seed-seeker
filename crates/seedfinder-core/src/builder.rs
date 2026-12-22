@@ -26,6 +26,8 @@ use crate::builder_simd::{
     CollisionSoa, FILTER_OUT_SLACK, MAX_EXACTLY_ORDERED_SQUARE,
     filter_and_distance_keys_half_space_soa, filter_and_distance_keys_soa, sort_collision_keys,
 };
+use crate::flat_abi::FlatBuilderGraph;
+use crate::flat_scratch::{BuilderGraphScratch, FlatFallback};
 use crate::geometry::{Point, Rect};
 use crate::java_math::{f32_to_i32, round_f32, round_f64};
 use crate::rng::{JUMP_32, LCG_MASK, RandomStack};
@@ -33,6 +35,38 @@ use crate::room::{
     ConnectionRoomKind, Direction, Room, RoomId, add_neighbour, clear_all_connections,
     clear_connections, connect_rooms, create_connection_room,
 };
+
+#[path = "flat_builder_abi.rs"]
+pub(crate) mod flat_abi;
+#[cfg(test)]
+#[path = "flat_builder_abi_tests.rs"]
+mod flat_abi_tests;
+#[path = "flat_builder_branch.rs"]
+pub(crate) mod flat_branch;
+#[path = "flat_builder_core.rs"]
+pub(crate) mod flat_core;
+#[path = "flat_builder_driver.rs"]
+pub(crate) mod flat_driver;
+#[path = "flat_builder_fig8.rs"]
+pub(crate) mod flat_fig8;
+#[path = "flat_builder_graph.rs"]
+pub(crate) mod flat_graph;
+#[path = "flat_builder_loop.rs"]
+pub(crate) mod flat_loop;
+#[path = "flat_builder_pool.rs"]
+pub(crate) mod flat_pool;
+#[path = "flat_builder_post.rs"]
+pub(crate) mod flat_post;
+#[cfg(test)]
+#[path = "flat_builder_tests.rs"]
+mod flat_tests;
+
+pub use flat_abi::{
+    BUILDER_KIND_FIGURE_EIGHT, BUILDER_KIND_LOOP, GRAPH_STATUS_BUILD_FAILED,
+    GRAPH_STATUS_NEEDS_CPU_FALLBACK, GRAPH_STATUS_OK, export_flat_builder_graph,
+    export_flat_builder_graph_from_rooms, flush_scratch_to_rooms, rooms_from_flat_builder_graph,
+};
+pub use flat_post::build_distance_map_flat;
 
 const ANGLE_FACTOR: f64 = 180.0 / std::f64::consts::PI;
 const DEG_TO_RAD: f64 = std::f64::consts::PI / 180.0;
@@ -42,7 +76,7 @@ const DEFAULT_PATH_TUNNEL: &[f32] = &[2.0, 2.0, 1.0];
 const DEFAULT_BRANCH_TUNNEL: &[f32] = &[1.0, 1.0, 0.0];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct PointF {
+pub(crate) struct PointF {
     x: f32,
     y: f32,
 }
@@ -1215,21 +1249,11 @@ fn exact_target_y(angle: f32, previous_center: PointF, target_x: f32, half_h: f3
 }
 
 #[inline]
-fn place_room_core<F>(
-    rooms: &mut [Room],
-    previous: RoomId,
+pub(crate) fn compute_place_start(
     previous_bounds: Rect,
     previous_center: PointF,
-    next: RoomId,
-    max_size: i32,
     angle: f32,
-    rng: &mut RandomStack,
-    shop_size_hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
-    find_space: F,
-) -> bool
-where
-    F: FnOnce(Point, &[Room], i32, Direction, &mut RandomStack) -> Rect,
-{
+) -> (f32, Direction, Point, f64, bool) {
     let angle = normalize_angle_360(angle);
 
     let deg = if angle < 90.0 {
@@ -1304,6 +1328,171 @@ where
         );
     }
 
+    (angle, direction, start, slope_or_inv, is_fast)
+}
+
+#[inline]
+pub(crate) fn apply_place_bounds(
+    previous_bounds: Rect,
+    previous_center: PointF,
+    space: Rect,
+    direction: Direction,
+    angle: f32,
+    slope_or_inv: f64,
+    is_fast: bool,
+    bounds: &mut Rect,
+) {
+    let w_span = bounds.width();
+    let h_span = bounds.height();
+    match direction {
+        Direction::Top => {
+            #[allow(clippy::cast_precision_loss)]
+            let target_y = previous_bounds.top as f32 - h_span as f32 / 2.0;
+            #[allow(clippy::cast_precision_loss)]
+            let half_w = w_span as f32 / 2.0;
+            let x = if is_fast {
+                let tx = f64::from(previous_center.x)
+                    + (f64::from(target_y) - f64::from(previous_center.y)) * slope_or_inv;
+                if tx.abs() < 1000.0 && !near_half_int(tx - f64::from(half_w), 1e-3) {
+                    #[allow(clippy::cast_possible_truncation)]
+                    round_f32((tx as f32) - half_w)
+                } else {
+                    exact_target_x(angle, previous_center, target_y, half_w)
+                }
+            } else {
+                exact_target_x(angle, previous_center, target_y, half_w)
+            };
+            bounds.set_pos(x, previous_bounds.top.wrapping_sub(h_span));
+        }
+        Direction::Bottom => {
+            #[allow(clippy::cast_precision_loss)]
+            let target_y = previous_bounds.bottom as f32 + h_span as f32 / 2.0;
+            #[allow(clippy::cast_precision_loss)]
+            let half_w = w_span as f32 / 2.0;
+            let x = if is_fast {
+                let tx = f64::from(previous_center.x)
+                    + (f64::from(target_y) - f64::from(previous_center.y)) * slope_or_inv;
+                if tx.abs() < 1000.0 && !near_half_int(tx - f64::from(half_w), 1e-3) {
+                    #[allow(clippy::cast_possible_truncation)]
+                    round_f32((tx as f32) - half_w)
+                } else {
+                    exact_target_x(angle, previous_center, target_y, half_w)
+                }
+            } else {
+                exact_target_x(angle, previous_center, target_y, half_w)
+            };
+            bounds.set_pos(x, previous_bounds.bottom);
+        }
+        Direction::Right => {
+            #[allow(clippy::cast_precision_loss)]
+            let target_x = previous_bounds.right as f32 + w_span as f32 / 2.0;
+            #[allow(clippy::cast_precision_loss)]
+            let half_h = h_span as f32 / 2.0;
+            let y = if is_fast {
+                let ty = f64::from(previous_center.y)
+                    + (f64::from(target_x) - f64::from(previous_center.x)) * slope_or_inv;
+                if ty.abs() < 1000.0 && !near_half_int(ty - f64::from(half_h), 1e-3) {
+                    #[allow(clippy::cast_possible_truncation)]
+                    round_f32((ty as f32) - half_h)
+                } else {
+                    exact_target_y(angle, previous_center, target_x, half_h)
+                }
+            } else {
+                exact_target_y(angle, previous_center, target_x, half_h)
+            };
+            bounds.set_pos(previous_bounds.right, y);
+        }
+        Direction::Left => {
+            #[allow(clippy::cast_precision_loss)]
+            let target_x = previous_bounds.left as f32 - w_span as f32 / 2.0;
+            #[allow(clippy::cast_precision_loss)]
+            let half_h = h_span as f32 / 2.0;
+            let y = if is_fast {
+                let ty = f64::from(previous_center.y)
+                    + (f64::from(target_x) - f64::from(previous_center.x)) * slope_or_inv;
+                if ty.abs() < 1000.0 && !near_half_int(ty - f64::from(half_h), 1e-3) {
+                    #[allow(clippy::cast_possible_truncation)]
+                    round_f32((ty as f32) - half_h)
+                } else {
+                    exact_target_y(angle, previous_center, target_x, half_h)
+                }
+            } else {
+                exact_target_y(angle, previous_center, target_x, half_h)
+            };
+            bounds.set_pos(previous_bounds.left.wrapping_sub(w_span), y);
+        }
+        Direction::All => unreachable!(),
+    }
+
+    if matches!(direction, Direction::Top | Direction::Bottom) {
+        if bounds.right < previous_bounds.left.wrapping_add(2) {
+            bounds.shift(
+                previous_bounds
+                    .left
+                    .wrapping_add(2)
+                    .wrapping_sub(bounds.right),
+                0,
+            );
+        } else if bounds.left > previous_bounds.right.wrapping_sub(2) {
+            bounds.shift(
+                previous_bounds
+                    .right
+                    .wrapping_sub(2)
+                    .wrapping_sub(bounds.left),
+                0,
+            );
+        }
+
+        if bounds.right > space.right {
+            bounds.shift(space.right.wrapping_sub(bounds.right), 0);
+        } else if bounds.left < space.left {
+            bounds.shift(space.left.wrapping_sub(bounds.left), 0);
+        }
+    } else {
+        if bounds.bottom < previous_bounds.top.wrapping_add(2) {
+            bounds.shift(
+                0,
+                previous_bounds
+                    .top
+                    .wrapping_add(2)
+                    .wrapping_sub(bounds.bottom),
+            );
+        } else if bounds.top > previous_bounds.bottom.wrapping_sub(2) {
+            bounds.shift(
+                0,
+                previous_bounds
+                    .bottom
+                    .wrapping_sub(2)
+                    .wrapping_sub(bounds.top),
+            );
+        }
+
+        if bounds.bottom > space.bottom {
+            bounds.shift(0, space.bottom.wrapping_sub(bounds.bottom));
+        } else if bounds.top < space.top {
+            bounds.shift(0, space.top.wrapping_sub(bounds.top));
+        }
+    }
+}
+
+#[inline]
+fn place_room_core<F>(
+    rooms: &mut [Room],
+    previous: RoomId,
+    previous_bounds: Rect,
+    previous_center: PointF,
+    next: RoomId,
+    max_size: i32,
+    angle: f32,
+    rng: &mut RandomStack,
+    shop_size_hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
+    find_space: F,
+) -> bool
+where
+    F: FnOnce(Point, &[Room], i32, Direction, &mut RandomStack) -> Rect,
+{
+    let (angle, direction, start, slope_or_inv, is_fast) =
+        compute_place_start(previous_bounds, previous_center, angle);
     let space = find_space(start, rooms, max_size, direction, rng);
     if rooms[next].is_shop() {
         shop_size_hook(&mut rooms[next], rng);
@@ -1315,147 +1504,16 @@ where
     ) {
         return false;
     }
-
-    match direction {
-        Direction::Top => {
-            #[allow(clippy::cast_precision_loss)]
-            let target_y =
-                previous_bounds.top as f32 - rooms[next].height().wrapping_sub(1) as f32 / 2.0;
-            #[allow(clippy::cast_precision_loss)]
-            let half_w = rooms[next].width().wrapping_sub(1) as f32 / 2.0;
-            let x = if is_fast {
-                let tx = f64::from(previous_center.x)
-                    + (f64::from(target_y) - f64::from(previous_center.y)) * slope_or_inv;
-                if tx.abs() < 1000.0 && !near_half_int(tx - f64::from(half_w), 1e-3) {
-                    #[allow(clippy::cast_possible_truncation)]
-                    round_f32((tx as f32) - half_w)
-                } else {
-                    exact_target_x(angle, previous_center, target_y, half_w)
-                }
-            } else {
-                exact_target_x(angle, previous_center, target_y, half_w)
-            };
-            let y = previous_bounds
-                .top
-                .wrapping_sub(rooms[next].height().wrapping_sub(1));
-            rooms[next].set_position(x, y);
-        }
-        Direction::Bottom => {
-            #[allow(clippy::cast_precision_loss)]
-            let target_y =
-                previous_bounds.bottom as f32 + rooms[next].height().wrapping_sub(1) as f32 / 2.0;
-            #[allow(clippy::cast_precision_loss)]
-            let half_w = rooms[next].width().wrapping_sub(1) as f32 / 2.0;
-            let x = if is_fast {
-                let tx = f64::from(previous_center.x)
-                    + (f64::from(target_y) - f64::from(previous_center.y)) * slope_or_inv;
-                if tx.abs() < 1000.0 && !near_half_int(tx - f64::from(half_w), 1e-3) {
-                    #[allow(clippy::cast_possible_truncation)]
-                    round_f32((tx as f32) - half_w)
-                } else {
-                    exact_target_x(angle, previous_center, target_y, half_w)
-                }
-            } else {
-                exact_target_x(angle, previous_center, target_y, half_w)
-            };
-            rooms[next].set_position(x, previous_bounds.bottom);
-        }
-        Direction::Right => {
-            #[allow(clippy::cast_precision_loss)]
-            let target_x =
-                previous_bounds.right as f32 + rooms[next].width().wrapping_sub(1) as f32 / 2.0;
-            #[allow(clippy::cast_precision_loss)]
-            let half_h = rooms[next].height().wrapping_sub(1) as f32 / 2.0;
-            let y = if is_fast {
-                let ty = f64::from(previous_center.y)
-                    + (f64::from(target_x) - f64::from(previous_center.x)) * slope_or_inv;
-                if ty.abs() < 1000.0 && !near_half_int(ty - f64::from(half_h), 1e-3) {
-                    #[allow(clippy::cast_possible_truncation)]
-                    round_f32((ty as f32) - half_h)
-                } else {
-                    exact_target_y(angle, previous_center, target_x, half_h)
-                }
-            } else {
-                exact_target_y(angle, previous_center, target_x, half_h)
-            };
-            rooms[next].set_position(previous_bounds.right, y);
-        }
-        Direction::Left => {
-            #[allow(clippy::cast_precision_loss)]
-            let target_x =
-                previous_bounds.left as f32 - rooms[next].width().wrapping_sub(1) as f32 / 2.0;
-            #[allow(clippy::cast_precision_loss)]
-            let half_h = rooms[next].height().wrapping_sub(1) as f32 / 2.0;
-            let y = if is_fast {
-                let ty = f64::from(previous_center.y)
-                    + (f64::from(target_x) - f64::from(previous_center.x)) * slope_or_inv;
-                if ty.abs() < 1000.0 && !near_half_int(ty - f64::from(half_h), 1e-3) {
-                    #[allow(clippy::cast_possible_truncation)]
-                    round_f32((ty as f32) - half_h)
-                } else {
-                    exact_target_y(angle, previous_center, target_x, half_h)
-                }
-            } else {
-                exact_target_y(angle, previous_center, target_x, half_h)
-            };
-            let x = previous_bounds
-                .left
-                .wrapping_sub(rooms[next].width().wrapping_sub(1));
-            rooms[next].set_position(x, y);
-        }
-        Direction::All => unreachable!(),
-    }
-
-    if matches!(direction, Direction::Top | Direction::Bottom) {
-        if rooms[next].bounds.right < previous_bounds.left.wrapping_add(2) {
-            rooms[next].shift(
-                previous_bounds
-                    .left
-                    .wrapping_add(2)
-                    .wrapping_sub(rooms[next].bounds.right),
-                0,
-            );
-        } else if rooms[next].bounds.left > previous_bounds.right.wrapping_sub(2) {
-            rooms[next].shift(
-                previous_bounds
-                    .right
-                    .wrapping_sub(2)
-                    .wrapping_sub(rooms[next].bounds.left),
-                0,
-            );
-        }
-
-        if rooms[next].bounds.right > space.right {
-            rooms[next].shift(space.right.wrapping_sub(rooms[next].bounds.right), 0);
-        } else if rooms[next].bounds.left < space.left {
-            rooms[next].shift(space.left.wrapping_sub(rooms[next].bounds.left), 0);
-        }
-    } else {
-        if rooms[next].bounds.bottom < previous_bounds.top.wrapping_add(2) {
-            rooms[next].shift(
-                0,
-                previous_bounds
-                    .top
-                    .wrapping_add(2)
-                    .wrapping_sub(rooms[next].bounds.bottom),
-            );
-        } else if rooms[next].bounds.top > previous_bounds.bottom.wrapping_sub(2) {
-            rooms[next].shift(
-                0,
-                previous_bounds
-                    .bottom
-                    .wrapping_sub(2)
-                    .wrapping_sub(rooms[next].bounds.top),
-            );
-        }
-
-        if rooms[next].bounds.bottom > space.bottom {
-            rooms[next].shift(0, space.bottom.wrapping_sub(rooms[next].bounds.bottom));
-        } else if rooms[next].bounds.top < space.top {
-            rooms[next].shift(0, space.top.wrapping_sub(rooms[next].bounds.top));
-        }
-    }
-
+    apply_place_bounds(
+        previous_bounds,
+        previous_center,
+        space,
+        direction,
+        angle,
+        slope_or_inv,
+        is_fast,
+        &mut rooms[next].bounds,
+    );
     connect_rooms(rooms, next, previous, rng)
 }
 
@@ -1520,15 +1578,9 @@ fn compact_to_active_order(rooms: &mut Vec<Room>, active: &[RoomId], remap: &mut
     for &old in active {
         let src = &mut rooms[old];
         let mut neighbours = std::mem::take(&mut src.neighbours);
-        for neighbour in &mut neighbours {
-            *neighbour = remap[*neighbour];
-            debug_assert_ne!(*neighbour, usize::MAX);
-        }
+        neighbours.remap(remap);
         let mut connected = std::mem::take(&mut src.connected);
-        for connection in &mut connected {
-            connection.room = remap[connection.room];
-            debug_assert_ne!(connection.room, usize::MAX);
-        }
+        connected.remap(remap);
         compacted.push(Room {
             bounds: src.bounds,
             kind: src.kind,
@@ -1872,8 +1924,57 @@ fn target_angle_fast(
     )
 }
 
-impl Builder for LoopBuilder {
-    fn build_with_shop_size_hook(
+impl LoopBuilder {
+    /// Runs a single attempt directly over a caller-owned [`BuilderGraphScratch`]
+    /// (zero heap allocations on retries).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FlatFallback`] when the room graph exceeds flat capacity (`>48`
+    /// rooms or `>16` neighbours/connections per room), leaving `rng` restored so
+    /// the caller can transparently fall back to legacy `Vec<Room>` building.
+    pub fn build_with_scratch(
+        &mut self,
+        scratch: &mut BuilderGraphScratch,
+        depth: u32,
+        rng: &mut RandomStack,
+        shop_size_hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
+    ) -> Result<bool, FlatFallback> {
+        flat_driver::run_single_with_scratch(
+            flat_driver::BuilderMut::Loop(self),
+            scratch,
+            depth,
+            rng,
+            shop_size_hook,
+        )
+    }
+
+    /// Exports the current [`BuilderGraphScratch`] into the 1:1 PR 3 WGSL
+    /// [`FlatBuilderGraph`] ABI.
+    #[must_use]
+    pub fn export_flat_graph(
+        &self,
+        scratch: &BuilderGraphScratch,
+        rng_state: u64,
+        depth: u32,
+        build_ok: bool,
+        needs_cpu_fallback: bool,
+        attempts: u32,
+    ) -> FlatBuilderGraph {
+        export_flat_builder_graph(
+            scratch,
+            rng_state,
+            depth,
+            BUILDER_KIND_LOOP,
+            self.curve_intensity,
+            self.curve_offset,
+            build_ok,
+            needs_cpu_fallback,
+            attempts,
+        )
+    }
+
+    pub(crate) fn build_legacy_with_shop_size_hook(
         &mut self,
         rooms: &mut Vec<Room>,
         depth: u32,
@@ -2056,6 +2157,24 @@ impl Builder for LoopBuilder {
     }
 }
 
+impl Builder for LoopBuilder {
+    fn build_with_shop_size_hook(
+        &mut self,
+        rooms: &mut Vec<Room>,
+        depth: u32,
+        rng: &mut RandomStack,
+        shop_size_hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
+    ) -> bool {
+        flat_driver::run_single_flat(
+            flat_driver::BuilderMut::Loop(self),
+            rooms,
+            depth,
+            rng,
+            shop_size_hook,
+        )
+    }
+}
+
 #[inline]
 fn angle_toward_center(center: Option<PointF>, room_center: PointF) -> Option<f32> {
     let center = center?;
@@ -2188,8 +2307,57 @@ impl FigureEightBuilder {
     }
 }
 
-impl Builder for FigureEightBuilder {
-    fn build_with_shop_size_hook(
+impl FigureEightBuilder {
+    /// Runs a single attempt directly over a caller-owned [`BuilderGraphScratch`]
+    /// (zero heap allocations on retries).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FlatFallback`] when the room graph exceeds flat capacity (`>48`
+    /// rooms or `>16` neighbours/connections per room), leaving `rng` and
+    /// `landmark_room` restored for transparent legacy fallback.
+    pub fn build_with_scratch(
+        &mut self,
+        scratch: &mut BuilderGraphScratch,
+        depth: u32,
+        rng: &mut RandomStack,
+        shop_size_hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
+    ) -> Result<bool, FlatFallback> {
+        flat_driver::run_single_with_scratch(
+            flat_driver::BuilderMut::FigureEight(self),
+            scratch,
+            depth,
+            rng,
+            shop_size_hook,
+        )
+    }
+
+    /// Exports the current [`BuilderGraphScratch`] into the 1:1 PR 3 WGSL
+    /// [`FlatBuilderGraph`] ABI.
+    #[must_use]
+    pub fn export_flat_graph(
+        &self,
+        scratch: &BuilderGraphScratch,
+        rng_state: u64,
+        depth: u32,
+        build_ok: bool,
+        needs_cpu_fallback: bool,
+        attempts: u32,
+    ) -> FlatBuilderGraph {
+        export_flat_builder_graph(
+            scratch,
+            rng_state,
+            depth,
+            BUILDER_KIND_FIGURE_EIGHT,
+            self.curve_intensity,
+            self.curve_offset,
+            build_ok,
+            needs_cpu_fallback,
+            attempts,
+        )
+    }
+
+    pub(crate) fn build_legacy_with_shop_size_hook(
         &mut self,
         rooms: &mut Vec<Room>,
         depth: u32,
@@ -2494,6 +2662,24 @@ impl Builder for FigureEightBuilder {
     }
 }
 
+impl Builder for FigureEightBuilder {
+    fn build_with_shop_size_hook(
+        &mut self,
+        rooms: &mut Vec<Room>,
+        depth: u32,
+        rng: &mut RandomStack,
+        shop_size_hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
+    ) -> bool {
+        flat_driver::run_single_flat(
+            flat_driver::BuilderMut::FigureEight(self),
+            rooms,
+            depth,
+            rng,
+            shop_size_hook,
+        )
+    }
+}
+
 fn loop_center(rooms: &[Room], loop_rooms: &[RoomId]) -> PointF {
     let mut center = PointF::default();
     for &room in loop_rooms {
@@ -2559,6 +2745,125 @@ impl RegularLevelBuilder {
         match self {
             Self::Loop(_) => BuilderKind::Loop,
             Self::FigureEight(_) => BuilderKind::FigureEight,
+        }
+    }
+
+    /// Runs a single attempt over a caller-owned [`BuilderGraphScratch`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FlatFallback`] if the graph exceeds flat scratch capacity.
+    pub fn build_with_scratch(
+        &mut self,
+        scratch: &mut BuilderGraphScratch,
+        depth: u32,
+        rng: &mut RandomStack,
+        shop_size_hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
+    ) -> Result<bool, FlatFallback> {
+        match self {
+            Self::Loop(b) => b.build_with_scratch(scratch, depth, rng, shop_size_hook),
+            Self::FigureEight(b) => b.build_with_scratch(scratch, depth, rng, shop_size_hook),
+        }
+    }
+
+    /// Runs the full retry loop on a reusable [`BuilderGraphScratch`] using
+    /// 4-store `reset_for_retry()`, flushing into `out_rooms` once on success.
+    ///
+    /// Returns `(attempts, stayed_flat)` with transparent lossless fallback to
+    /// legacy `Vec<Room>` building if an extreme seed exceeds flat capacity.
+    pub fn build_until_success_with_scratch(
+        &mut self,
+        initial_rooms: &[Room],
+        scratch: &mut BuilderGraphScratch,
+        out_rooms: &mut Vec<Room>,
+        depth: u32,
+        rng: &mut RandomStack,
+        shop_size_hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
+    ) -> (u32, bool) {
+        flat_driver::build_until_success_flat(
+            self,
+            initial_rooms,
+            scratch,
+            out_rooms,
+            depth,
+            rng,
+            shop_size_hook,
+        )
+    }
+
+    /// Runs the full retry loop directly on caller-owned `BuilderGraphScratch`
+    /// and SIMD collision buffers with zero TLS `mem::take`.
+    pub(crate) fn build_until_success_with_buffers(
+        &mut self,
+        initial_rooms: &[Room],
+        scratch: &mut BuilderGraphScratch,
+        active_soa: &mut CollisionSoa,
+        loop_soa: &mut CollisionSoa,
+        colliding: &mut Vec<u64>,
+        out_rooms: &mut Vec<Room>,
+        depth: u32,
+        rng: &mut RandomStack,
+        shop_size_hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
+    ) -> (u32, bool) {
+        flat_driver::build_until_success_flat_with_soa(
+            self,
+            initial_rooms,
+            scratch,
+            active_soa,
+            loop_soa,
+            colliding,
+            out_rooms,
+            depth,
+            rng,
+            shop_size_hook,
+        )
+    }
+
+    /// Exports the built [`BuilderGraphScratch`] into the 1:1 PR 3 WGSL
+    /// [`FlatBuilderGraph`] ABI.
+    #[must_use]
+    pub fn export_flat_graph(
+        &self,
+        scratch: &BuilderGraphScratch,
+        rng_state: u64,
+        depth: u32,
+        build_ok: bool,
+        needs_cpu_fallback: bool,
+        attempts: u32,
+    ) -> FlatBuilderGraph {
+        match self {
+            Self::Loop(b) => b.export_flat_graph(
+                scratch,
+                rng_state,
+                depth,
+                build_ok,
+                needs_cpu_fallback,
+                attempts,
+            ),
+            Self::FigureEight(b) => b.export_flat_graph(
+                scratch,
+                rng_state,
+                depth,
+                build_ok,
+                needs_cpu_fallback,
+                attempts,
+            ),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn build_legacy_with_shop_size_hook(
+        &mut self,
+        rooms: &mut Vec<Room>,
+        depth: u32,
+        rng: &mut RandomStack,
+        shop_size_hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
+    ) -> bool {
+        match self {
+            Self::Loop(b) => b.build_legacy_with_shop_size_hook(rooms, depth, rng, shop_size_hook),
+            Self::FigureEight(b) => {
+                b.build_legacy_with_shop_size_hook(rooms, depth, rng, shop_size_hook)
+            }
         }
     }
 }

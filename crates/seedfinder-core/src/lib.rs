@@ -35,6 +35,13 @@ pub mod engine_info;
 mod entrance_guard;
 pub mod equipment;
 pub mod feasibility;
+pub mod flat_abi;
+#[cfg(test)]
+mod flat_abi_tests;
+pub mod flat_engine;
+pub mod flat_gpu_luts;
+pub mod flat_scratch;
+pub mod flat_tables;
 pub mod floor_filters;
 pub mod generator;
 pub mod geometry;

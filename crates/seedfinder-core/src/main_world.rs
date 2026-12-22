@@ -4,25 +4,152 @@
 //! their prefixes. This module is the stable search/JNI entry point and makes
 //! the four boss-floor boundaries explicit.
 
+use std::cell::Cell;
 use std::fmt;
 
-use crate::caves_floor::{CanonicalCavesWorldGenerator, CavesFloorError, generate_caves_world};
+use crate::caves_floor::{CavesFloorError, CavesPaintError};
 use crate::challenges::Challenges;
 use crate::city_boss_shop::generate_city_boss_shop;
-use crate::city_floor::{CanonicalCityWorldGenerator, CityFloorError, generate_city_world};
-use crate::halls_floor::{CanonicalHallsWorldGenerator, HallsFloorError, generate_halls_world};
+use crate::city_floor::{CityFloorError, CityPaintError};
+use crate::flat_engine::floor::generate_regular_floor_gated;
+use crate::flat_engine::floor_helpers::generate_vault_pooled_items;
+use crate::flat_engine::{FlatFloorError, Tier1Pool, generate_batch_flat};
+use crate::halls_floor::{HallsFloorError, HallsPaintError};
 use crate::level_prelude::LimitedDrops;
 use crate::model::{FloorFeeling, GeneratedWorld};
-use crate::prison_floor::{CanonicalPrisonWorldGenerator, PrisonFloorError, generate_prison_world};
-use crate::quests::QuestState;
+use crate::prison_floor::{PrisonFloorError, PrisonPaintError};
+use crate::quests::{QuestError, QuestState};
 use crate::rng::{DepthSeedStream, RandomStack};
 use crate::run::RunState;
 use crate::search::{FloorGate, WorldGenerator};
 use crate::seed::DungeonSeed;
-use crate::sewer_floor::{
-    CanonicalSewerWorldGenerator, SewerFloorError, generate_sewer_world, remap_floor_choice_groups,
-};
+use crate::sewer_floor::{SewerFloorError, SewerPaintError, remap_floor_choice_groups};
 use crate::shop::ShopRunState;
+
+thread_local! {
+    static TIER1_POOL: Cell<Option<Box<Tier1Pool>>> = const { Cell::new(None) };
+}
+
+struct Tier1PoolGuard(Option<Box<Tier1Pool>>);
+
+impl Tier1PoolGuard {
+    #[inline]
+    fn acquire() -> Self {
+        TIER1_POOL.with(|cell| {
+            Self(Some(
+                cell.take().unwrap_or_else(|| Box::new(Tier1Pool::new())),
+            ))
+        })
+    }
+
+    #[inline]
+    fn get_mut(&mut self) -> &mut Tier1Pool {
+        self.0.as_deref_mut().expect("Tier1Pool present")
+    }
+}
+
+impl Drop for Tier1PoolGuard {
+    #[inline]
+    fn drop(&mut self) {
+        if let Some(pool) = self.0.take() {
+            TIER1_POOL.with(|cell| cell.set(Some(pool)));
+        }
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn map_flat_floor_error(depth: u32, err: FlatFloorError) -> MainWorldError {
+    let reg = (depth.saturating_sub(1)) / 5;
+    match err {
+        FlatFloorError::InvalidDepth(d) => MainWorldError::InvalidMaximumDepth(d),
+        FlatFloorError::Shop(e) => MainWorldError::Halls(HallsFloorError::BossShop(e)),
+        FlatFloorError::Vault(e) => MainWorldError::City(CityFloorError::Vault(e)),
+        FlatFloorError::SewerMobs(e) => MainWorldError::Sewer(SewerFloorError::Mobs(e)),
+        FlatFloorError::PrisonMobs(e) => MainWorldError::Prison(PrisonFloorError::Mobs(e)),
+        FlatFloorError::RegularItems(e) => match reg {
+            0 => MainWorldError::Sewer(SewerFloorError::Items(e)),
+            1 => MainWorldError::Prison(PrisonFloorError::Items(e)),
+            2 => MainWorldError::Caves(CavesFloorError::Items(e)),
+            3 => MainWorldError::City(CityFloorError::Items(e)),
+            _ => MainWorldError::Halls(HallsFloorError::Items(e)),
+        },
+        FlatFloorError::Paint(e) => match reg {
+            0 => MainWorldError::Sewer(SewerFloorError::Paint(SewerPaintError::Painter(e))),
+            1 => MainWorldError::Prison(PrisonFloorError::Paint(PrisonPaintError::Painter(e))),
+            2 => MainWorldError::Caves(CavesFloorError::Paint(CavesPaintError::Painter(e))),
+            3 => MainWorldError::City(CityFloorError::Paint(CityPaintError::Painter(e))),
+            _ => MainWorldError::Halls(HallsFloorError::Paint(HallsPaintError::Painter(e))),
+        },
+        FlatFloorError::UnsupportedRoom(k) => match reg {
+            0 => MainWorldError::Sewer(SewerFloorError::Paint(SewerPaintError::UnsupportedRoom(k))),
+            1 => MainWorldError::Prison(PrisonFloorError::Paint(
+                PrisonPaintError::UnsupportedRoom(k),
+            )),
+            2 => MainWorldError::Caves(CavesFloorError::Paint(CavesPaintError::UnsupportedRoom(k))),
+            3 => MainWorldError::City(CityFloorError::Paint(CityPaintError::UnsupportedRoom(k))),
+            _ => MainWorldError::Halls(HallsFloorError::Paint(HallsPaintError::UnsupportedRoom(k))),
+        },
+        FlatFloorError::Generator(e) => match reg {
+            0 => MainWorldError::Sewer(SewerFloorError::Paint(SewerPaintError::Generator(e))),
+            1 => MainWorldError::Prison(PrisonFloorError::Paint(PrisonPaintError::Quest(
+                QuestError::Generator(e),
+            ))),
+            2 => MainWorldError::Caves(CavesFloorError::Paint(CavesPaintError::Quest(
+                QuestError::Generator(e),
+            ))),
+            3 => MainWorldError::City(CityFloorError::Paint(CityPaintError::Quest(
+                QuestError::Generator(e),
+            ))),
+            _ => MainWorldError::Halls(HallsFloorError::Paint(HallsPaintError::Quest(
+                QuestError::Generator(e),
+            ))),
+        },
+        FlatFloorError::Quest(e) => match reg {
+            1 => MainWorldError::Prison(PrisonFloorError::Paint(PrisonPaintError::Quest(e))),
+            2 => MainWorldError::Caves(CavesFloorError::Paint(CavesPaintError::Quest(e))),
+            3 => MainWorldError::City(CityFloorError::Paint(CityPaintError::Quest(e))),
+            _ => MainWorldError::Halls(HallsFloorError::Paint(HallsPaintError::Quest(e))),
+        },
+        FlatFloorError::Fallback(fb) => {
+            unreachable!("Tier-1 floor driver falls back per floor; unexpected {fb}")
+        }
+    }
+}
+
+fn generate_batch_tier1(
+    seeds: &[DungeonSeed],
+    max_depth: u8,
+    challenges: Challenges,
+) -> Vec<GeneratedWorld> {
+    assert!(
+        (1..=24).contains(&max_depth),
+        "CanonicalMainWorldGenerator accepts depths 1..=24"
+    );
+    if seeds.len() < 4 {
+        return seeds
+            .iter()
+            .copied()
+            .map(|seed| {
+                generate_ungated_world_flat(seed, max_depth, challenges, None)
+                    .expect("validated Tier-1 batch satisfies canonical invariants")
+            })
+            .collect();
+    }
+    let mut guard = Tier1PoolGuard::acquire();
+    let results = generate_batch_flat(seeds, max_depth, challenges, None, true, guard.get_mut());
+    drop(guard);
+    seeds
+        .iter()
+        .copied()
+        .zip(results)
+        .map(|(seed, res)| match res {
+            Ok(world) => world,
+            Err(_) => generate_ungated_world_flat(seed, max_depth, challenges, None)
+                .expect("validated Tier-1 batch satisfies canonical invariants"),
+        })
+        .collect()
+}
 
 /// Exact version-pinned generator used by production search sessions.
 #[derive(Clone, Copy, Debug, Default)]
@@ -49,14 +176,7 @@ impl WorldGenerator for ConfiguredMainWorldGenerator {
     }
 
     fn generate_batch(&self, seeds: &[DungeonSeed], max_depth: u8) -> Vec<GeneratedWorld> {
-        if self.challenges == Challenges::NONE {
-            return CanonicalMainWorldGenerator.generate_batch(seeds, max_depth);
-        }
-        seeds
-            .iter()
-            .copied()
-            .map(|seed| self.generate(seed, max_depth))
-            .collect()
+        generate_batch_tier1(seeds, max_depth, self.challenges)
     }
 
     fn generate_batch_gated(
@@ -86,31 +206,7 @@ impl WorldGenerator for CanonicalMainWorldGenerator {
     }
 
     fn generate_batch(&self, seeds: &[DungeonSeed], max_depth: u8) -> Vec<GeneratedWorld> {
-        assert!(
-            (1..=24).contains(&max_depth),
-            "CanonicalMainWorldGenerator accepts depths 1..=24"
-        );
-        match max_depth {
-            1..=4 => CanonicalSewerWorldGenerator.generate_batch(seeds, max_depth),
-            5 => CanonicalSewerWorldGenerator.generate_batch(seeds, 4),
-            6..=9 => CanonicalPrisonWorldGenerator.generate_batch(seeds, max_depth),
-            10 => CanonicalPrisonWorldGenerator.generate_batch(seeds, 9),
-            11..=14 => CanonicalCavesWorldGenerator.generate_batch(seeds, max_depth),
-            15 => CanonicalCavesWorldGenerator.generate_batch(seeds, 14),
-            16..=19 => CanonicalCityWorldGenerator.generate_batch(seeds, max_depth),
-            20 => {
-                let mut worlds = CanonicalHallsWorldGenerator.generate_batch(seeds, 21);
-                for world in &mut worlds {
-                    world.items.retain(|item| item.depth <= 20);
-                    world.feelings.retain(|floor| floor.depth <= 20);
-                    world.floor_rooms.retain(|floor| floor.depth <= 20);
-                    world.artifact_decks.retain(|floor| floor.depth <= 20);
-                }
-                worlds
-            }
-            21..=24 => CanonicalHallsWorldGenerator.generate_batch(seeds, max_depth),
-            _ => unreachable!("depth was validated above"),
-        }
+        generate_batch_tier1(seeds, max_depth, Challenges::NONE)
     }
 
     fn generate_batch_gated(
@@ -151,25 +247,7 @@ pub fn generate_main_world(
     seed: DungeonSeed,
     maximum_depth: u8,
 ) -> Result<GeneratedWorld, MainWorldError> {
-    match maximum_depth {
-        1..=4 => generate_sewer_world(seed, maximum_depth).map_err(MainWorldError::Sewer),
-        5 => generate_sewer_world(seed, 4).map_err(MainWorldError::Sewer),
-        6..=9 => generate_prison_world(seed, maximum_depth).map_err(MainWorldError::Prison),
-        10 => generate_prison_world(seed, 9).map_err(MainWorldError::Prison),
-        11..=14 => generate_caves_world(seed, maximum_depth).map_err(MainWorldError::Caves),
-        15 => generate_caves_world(seed, 14).map_err(MainWorldError::Caves),
-        16..=19 => generate_city_world(seed, maximum_depth).map_err(MainWorldError::City),
-        20 => {
-            let mut world = generate_halls_world(seed, 21).map_err(MainWorldError::Halls)?;
-            world.items.retain(|item| item.depth <= 20);
-            world.feelings.retain(|floor| floor.depth <= 20);
-            world.floor_rooms.retain(|floor| floor.depth <= 20);
-            world.artifact_decks.retain(|floor| floor.depth <= 20);
-            Ok(world)
-        }
-        21..=24 => generate_halls_world(seed, maximum_depth).map_err(MainWorldError::Halls),
-        _ => Err(MainWorldError::InvalidMaximumDepth(maximum_depth)),
-    }
+    generate_ungated_world_flat(seed, maximum_depth, Challenges::NONE, None)
 }
 
 /// Challenge-aware form of [`generate_main_world`].
@@ -178,40 +256,35 @@ pub fn generate_main_world(
 ///
 /// Returns [`MainWorldError`] when `maximum_depth` is outside `1..=24` or a
 /// regional generator rejects its inputs.
-///
-/// # Panics
-///
-/// Panics only if the ungated generation pipeline abandons a world, which the
-/// open gate makes unreachable.
 pub fn generate_main_world_with_challenges(
     seed: DungeonSeed,
     maximum_depth: u8,
     challenges: Challenges,
 ) -> Result<GeneratedWorld, MainWorldError> {
-    struct OpenGate;
-    impl FloorGate for OpenGate {
-        fn continue_after_floor(
-            &self,
-            _completed_depth: u8,
-            _items: &[crate::model::WorldItem],
-            _quests: &crate::quests::QuestSummary,
-        ) -> bool {
-            true
-        }
-    }
-    generate_main_world_gated_with_challenges(seed, maximum_depth, challenges, &OpenGate)
-        .map(|world| world.expect("open gate never abandons a world"))
+    generate_ungated_world_flat(seed, maximum_depth, challenges, None)
 }
 
 /// Generate with a chosen initial offer at +3, activated after the first brewing opportunity.
 /// The caller validates the identity against the seed's initial offers.
 ///
-/// # Panics
-/// Panics if the internal open gate unexpectedly abandons generation.
-///
 /// # Errors
 /// Returns the same depth and generation errors as `generate_main_world`.
 pub fn generate_main_world_with_trinket(
+    seed: DungeonSeed,
+    maximum_depth: u8,
+    challenges: Challenges,
+    selected: Option<crate::catalog::ItemId>,
+) -> Result<GeneratedWorld, MainWorldError> {
+    generate_ungated_world_flat(seed, maximum_depth, challenges, selected)
+}
+
+/// Reference Tier-2 world generator (using legacy regional painters + `LevelFlags`)
+/// exposed for differential parity testing against the Tier-1 flat engine.
+///
+/// # Errors
+/// Returns the same depth and generation errors as [`generate_main_world`].
+#[doc(hidden)]
+pub fn generate_main_world_reference(
     seed: DungeonSeed,
     maximum_depth: u8,
     challenges: Challenges,
@@ -231,8 +304,16 @@ pub fn generate_main_world_with_trinket(
             true
         }
     }
-    generate_main_world_gated_with_challenges(seed, maximum_depth, challenges, &OpenGate(selected))
-        .map(|world| world.expect("open gate never abandons a world"))
+    generate_main_world_observed(
+        seed,
+        maximum_depth,
+        challenges,
+        &OpenGate(selected),
+        ObservedProfile::Scout,
+        crate::journal::JournalProfile::default(),
+        &mut NoObserver,
+    )
+    .map(|world| world.expect("open gate never abandons a world"))
 }
 
 /// Regular (non-boss) depths generated for a prefix through `target`.
@@ -356,7 +437,6 @@ impl FloorObserver for NoObserver {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ObservedProfile {
     /// Loot scouting: the same world as `generate_main_world_with_trinket`.
-    #[cfg_attr(not(feature = "json-query"), allow(dead_code))] // Used by the seed report.
     Scout,
     /// Level maps: an obtainable earlier-floor hourglass is taken, so later
     /// shops stock its sand (`docs/level-map-format.md`).
@@ -390,7 +470,7 @@ pub(crate) fn generate_main_world_observed(
     )
 }
 
-/// Sequential gated composite over the canonical per-region floor generators.
+/// Sequential gated composite over the Tier-1 flat floor driver.
 /// `target` must already be boss-mapped (never 5, 10, or 15).
 #[allow(clippy::too_many_lines)]
 fn generate_gated_world(
@@ -400,29 +480,337 @@ fn generate_gated_world(
     gate: &dyn FloorGate,
 ) -> Result<Option<GeneratedWorld>, MainWorldError> {
     let deferred = gate.deferred_vault_plan(target);
-    let result = generate_gated_world_attempt(
-        seed,
-        target,
-        challenges,
-        gate,
-        deferred,
-        None,
-        &mut NoObserver,
-    );
+    let result = generate_gated_world_flat_attempt(seed, target, challenges, gate, deferred);
     if deferred.is_some() && result.is_err() {
         // Delaying a vault can change which regional error is encountered
         // first. Discard the entire attempt and reproduce the eager result.
-        return generate_gated_world_attempt(
-            seed,
-            target,
-            challenges,
-            gate,
-            None,
-            None,
-            &mut NoObserver,
-        );
+        return generate_gated_world_flat_attempt(seed, target, challenges, gate, None);
     }
     result
+}
+
+#[allow(clippy::too_many_lines)]
+fn generate_ungated_world_flat(
+    seed: DungeonSeed,
+    maximum_depth: u8,
+    challenges: Challenges,
+    selected_trinket: Option<crate::catalog::ItemId>,
+) -> Result<GeneratedWorld, MainWorldError> {
+    if !(1..=24).contains(&maximum_depth) {
+        return Err(MainWorldError::InvalidMaximumDepth(maximum_depth));
+    }
+    let target = effective_regular_depth(maximum_depth);
+    let dungeon_seed = i64::try_from(seed.value()).expect("base-26 seed range fits Java long");
+    let mut run = RunState::with_challenges_for_search(dungeon_seed, challenges);
+    run.generate_vault = true;
+    let mut limited_drops = LimitedDrops::default();
+    let mut quests = QuestState::new();
+    let mut shop_run = ShopRunState::default();
+    let mut random = RandomStack::with_base_seed(0);
+    random.skip_cosmetics = true;
+    let initial_artifact_category = *run
+        .generator
+        .category(crate::run::GeneratorCategory::Artifact);
+    let mut artifact_dropped = [(0_u8, 0_i32); 25];
+    let mut artifact_dropped_len = 1_usize;
+    let cap_floors = usize::from(target).min(20);
+    let mut items = Vec::with_capacity(cap_floors * 6);
+    let mut feelings = Vec::with_capacity(cap_floors);
+    let mut floor_rooms = Vec::with_capacity(cap_floors);
+    let mut next_choice_group = 0_u16;
+    let mut alchemy_available = false;
+    let mut depth_seeds = DepthSeedStream::new(dungeon_seed);
+    let mut pool_guard = Tier1PoolGuard::acquire();
+    let pool = pool_guard.get_mut();
+
+    for depth in regular_depths(target) {
+        let root = depth_seeds.next_for_depth(depth);
+        random.push(root);
+        let completed = u8::try_from(depth).expect("main-path depths fit u8");
+        if depth == 20 {
+            let shop = generate_city_boss_shop(&mut run, &mut shop_run, &mut random)
+                .map_err(|error| MainWorldError::Halls(HallsFloorError::BossShop(error)))?;
+            pool.floor_items.clear();
+            pool.floor_items.extend(shop.world_items);
+        } else {
+            let summary = generate_regular_floor_gated(
+                &mut run,
+                &mut limited_drops,
+                &mut quests,
+                &mut shop_run,
+                depth,
+                None,
+                None,
+                pool,
+                &mut random,
+                true,
+            )
+            .map_err(|err| map_flat_floor_error(depth, err))?
+            .expect("ungated flat floor never rejects");
+            if selected_trinket.is_some() && !alchemy_available && summary.alchemy_available {
+                alchemy_available = true;
+            }
+            floor_rooms.push(crate::floor_filters::FloorRooms {
+                depth: completed,
+                rooms: summary.rooms,
+            });
+            feelings.push(FloorFeeling {
+                depth: completed,
+                feeling: summary.feeling,
+            });
+        }
+        random.pop();
+        if selected_trinket.is_some()
+            && random.trinket.selected.is_none()
+            && alchemy_available
+            && limited_drops.trinket_catalyst_dropped
+        {
+            random.trinket = crate::trinkets::TrinketEffects::new(selected_trinket, dungeon_seed);
+        }
+        next_choice_group = remap_floor_choice_groups(&mut pool.floor_items, next_choice_group);
+        artifact_dropped[artifact_dropped_len] = (
+            completed,
+            run.generator
+                .category(crate::run::GeneratorCategory::Artifact)
+                .dropped,
+        );
+        artifact_dropped_len += 1;
+        items.append(&mut pool.floor_items);
+    }
+    let initial_artifact_order =
+        crate::artifacts::ArtifactDeck::capture_order(&initial_artifact_category);
+    let artifact_decks = artifact_dropped[..artifact_dropped_len]
+        .iter()
+        .map(|&(depth, dropped)| {
+            let start = usize::try_from(dropped.max(0))
+                .unwrap_or(usize::MAX)
+                .min(initial_artifact_order.len());
+            crate::artifacts::ArtifactDeck {
+                depth,
+                order: initial_artifact_order[start..].to_vec(),
+            }
+        })
+        .collect();
+    Ok(GeneratedWorld {
+        seed,
+        items,
+        floor_rooms,
+        artifact_decks,
+        feelings,
+        quests: quests.summary(),
+        ring_gems: RunState::ring_gems_for_seed(dungeon_seed),
+    })
+}
+
+#[allow(clippy::too_many_lines)]
+fn generate_gated_world_flat_attempt(
+    seed: DungeonSeed,
+    target: u8,
+    challenges: Challenges,
+    gate: &dyn FloorGate,
+    deferred: Option<&crate::feasibility::QueryPlan>,
+) -> Result<Option<GeneratedWorld>, MainWorldError> {
+    let dungeon_seed = i64::try_from(seed.value()).expect("base-26 seed range fits Java long");
+    if !gate.continue_before_run_init(dungeon_seed) {
+        return Ok(None);
+    }
+    let mut pending_vault = None;
+    let mut run = RunState::with_challenges_for_search(dungeon_seed, challenges);
+    run.generate_vault = gate.wants_vault_treasure();
+    let selected_trinket = gate.selected_trinket_for_run(seed, &run);
+    let mut preflight = if let Some(plan) = gate.preflight_plan() {
+        let Ok(state) =
+            crate::feasibility::SeedPreflight::init(plan, &run, Some(selected_trinket), false)
+        else {
+            return Ok(None);
+        };
+        state
+    } else {
+        if !gate.continue_after_run_init(&run) {
+            return Ok(None);
+        }
+        None
+    };
+    let mut limited_drops = LimitedDrops::default();
+    let mut quests = QuestState::new();
+    let mut shop_run = ShopRunState::default();
+    let mut random = RandomStack::with_base_seed(0);
+    random.skip_cosmetics = true;
+    let initial_artifact_category = *run
+        .generator
+        .category(crate::run::GeneratorCategory::Artifact);
+    let mut artifact_dropped = [(0_u8, 0_i32); 25];
+    let mut artifact_dropped_len = 1_usize;
+    let cap_floors = usize::from(target).min(20);
+    let mut items = Vec::with_capacity(cap_floors * 6);
+    let mut feelings = Vec::with_capacity(cap_floors);
+    let mut floor_rooms = Vec::with_capacity(cap_floors);
+    let mut next_choice_group = 0_u16;
+    let mut alchemy_available = false;
+    let mut depth_seeds = DepthSeedStream::new(dungeon_seed);
+    let mut pool_guard = Tier1PoolGuard::acquire();
+    let pool = pool_guard.get_mut();
+
+    for depth in regular_depths(target) {
+        let root = depth_seeds.next_for_depth(depth);
+        random.push(root);
+        let completed = u8::try_from(depth).expect("main-path depths fit u8");
+        if depth == 20 {
+            let shop = generate_city_boss_shop(&mut run, &mut shop_run, &mut random)
+                .map_err(|error| MainWorldError::Halls(HallsFloorError::BossShop(error)))?;
+            pool.floor_items.clear();
+            pool.floor_items.extend(shop.world_items);
+        } else {
+            let wanted_vault = run.generate_vault;
+            let is_city = (16..=19).contains(&depth);
+            if is_city && deferred.is_some() {
+                run.generate_vault = false;
+            }
+            let quests_before = quests.summary();
+            let imp_check_fn = |options: &[crate::quests::ImpRewardOption]| {
+                preflight.as_ref().is_none_or(|pf| {
+                    pf.continue_after_imp_roll(completed, options, &items, quests_before)
+                })
+            };
+            let imp_check = (is_city && preflight.is_some())
+                .then_some(&imp_check_fn as &dyn Fn(&[crate::quests::ImpRewardOption]) -> bool);
+            let floor_res = generate_regular_floor_gated(
+                &mut run,
+                &mut limited_drops,
+                &mut quests,
+                &mut shop_run,
+                depth,
+                gate.floor_requirement(completed),
+                imp_check,
+                pool,
+                &mut random,
+                true,
+            );
+            run.generate_vault = wanted_vault;
+            let Some(summary) = floor_res.map_err(|err| map_flat_floor_error(depth, err))? else {
+                return Ok(None);
+            };
+            if is_city
+                && deferred.is_some()
+                && wanted_vault
+                && quests.imp.depth == Some(completed)
+                && quests.imp.room_accessible
+            {
+                debug_assert!(pending_vault.is_none());
+                pending_vault = Some(PendingVault {
+                    depth: completed,
+                    trinket: random.trinket.clone(),
+                    insertion_index: items.len() + pool.floor_items.len()
+                        - summary.regular_item_count,
+                    global_group: summary
+                        .paint_next_choice_group
+                        .checked_add(next_choice_group)
+                        .expect("canonical world choice groups fit u16"),
+                });
+                #[cfg(test)]
+                deferred_vault_tests::fault(1)?;
+            }
+            if selected_trinket.is_some() && !alchemy_available && summary.alchemy_available {
+                alchemy_available = true;
+            }
+            floor_rooms.push(crate::floor_filters::FloorRooms {
+                depth: completed,
+                rooms: summary.rooms,
+            });
+            feelings.push(FloorFeeling {
+                depth: completed,
+                feeling: summary.feeling,
+            });
+        }
+        #[cfg(test)]
+        deferred_vault_tests::record_state(
+            completed,
+            &run,
+            &limited_drops,
+            &quests,
+            &shop_run,
+            &random,
+        );
+        random.pop();
+        if selected_trinket.is_some()
+            && random.trinket.selected.is_none()
+            && alchemy_available
+            && limited_drops.trinket_catalyst_dropped
+        {
+            random.trinket = crate::trinkets::TrinketEffects::new(selected_trinket, dungeon_seed);
+        }
+        next_choice_group = remap_floor_choice_groups(&mut pool.floor_items, next_choice_group);
+        artifact_dropped[artifact_dropped_len] = (
+            completed,
+            run.generator
+                .category(crate::run::GeneratorCategory::Artifact)
+                .dropped,
+        );
+        artifact_dropped_len += 1;
+        items.append(&mut pool.floor_items);
+        if completed < target {
+            let summary = quests.summary();
+            if !gate.continue_after_floor(completed, &items, &summary) {
+                return Ok(None);
+            }
+            if let Some(pf) = preflight.as_mut()
+                && !pf.continue_after_floor(
+                    completed,
+                    &run,
+                    &items,
+                    summary,
+                    pending_vault.as_ref().map(|v| v.depth),
+                )
+            {
+                return Ok(None);
+            }
+        }
+    }
+    if let Some(pending) = pending_vault {
+        let plan = deferred.expect("only opted-in gates defer vaults");
+        if !plan.viable_with_pending_vault(target, &items, quests.summary(), Some(pending.depth)) {
+            return Ok(None);
+        }
+        #[cfg(test)]
+        deferred_vault_tests::fault(2)?;
+        generate_vault_pooled_items(
+            dungeon_seed,
+            pending.depth,
+            challenges,
+            &pending.trinket,
+            pending.global_group,
+            crate::city_floor::VAULT_FIRST_OPTION,
+            pool,
+        )
+        .map_err(|error| MainWorldError::City(CityFloorError::Vault(error)))?;
+        items.splice(
+            pending.insertion_index..pending.insertion_index,
+            pool.vault_items.drain(..),
+        );
+    }
+    let initial_artifact_order =
+        crate::artifacts::ArtifactDeck::capture_order(&initial_artifact_category);
+    let artifact_decks = artifact_dropped[..artifact_dropped_len]
+        .iter()
+        .map(|&(depth, dropped)| {
+            let start = usize::try_from(dropped.max(0))
+                .unwrap_or(usize::MAX)
+                .min(initial_artifact_order.len());
+            crate::artifacts::ArtifactDeck {
+                depth,
+                order: initial_artifact_order[start..].to_vec(),
+            }
+        })
+        .collect();
+    Ok(Some(GeneratedWorld {
+        seed,
+        items,
+        floor_rooms,
+        artifact_decks,
+        feelings,
+        quests: quests.summary(),
+        ring_gems: RunState::ring_gems_for_seed(dungeon_seed),
+    }))
 }
 
 struct PendingVault {

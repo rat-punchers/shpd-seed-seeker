@@ -1,5 +1,6 @@
 use super::EntranceExclusion;
-use crate::geometry::{PathFinder, Point, Rect, cast_shadow};
+use crate::geometry::{GridMap, PathFinder, Point, Rect, cast_shadow, terrain};
+use crate::level::bitboards::FloorBitboards;
 use crate::level_flags::LevelFlags;
 use crate::rng::JavaRandom;
 
@@ -65,6 +66,69 @@ fn entrance_exclusion_matches_cast_shadow_and_pathfinder_on_edges_and_interior()
                     actual.is_blocked(Point::new(x, y), cell),
                     expected,
                     "case={case}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[allow(clippy::cast_sign_loss)]
+fn entrance_exclusion_from_flat_map_matches_build_on_edges_and_64x64() {
+    let tiles = [
+        terrain::EMPTY,
+        terrain::WALL,
+        terrain::DOOR,
+        terrain::HIGH_GRASS,
+        terrain::CHASM,
+        terrain::WATER,
+        terrain::STATUE,
+        terrain::BOOKSHELF,
+        terrain::LOCKED_DOOR,
+        terrain::CRYSTAL_DOOR,
+    ];
+    let mut rng = JavaRandom::new(0xF1A7_E477);
+    let mut bits = FloorBitboards::new();
+    for case in 0..256 {
+        let (width, height) = if case % 16 == 0 {
+            (64, 64)
+        } else {
+            (rng.next_i32_bound(56) + 9, rng.next_i32_bound(56) + 9)
+        };
+        let mut map = GridMap::new(width, height, terrain::WALL);
+        let tile_count = i32::try_from(tiles.len()).expect("small tile table");
+        for cell in &mut map.cells {
+            let idx = usize::try_from(rng.next_i32_bound(tile_count)).expect("non-negative");
+            *cell = tiles[idx];
+        }
+        let flags = LevelFlags::build_for_generation(&map);
+        bits.reset(width as usize, height as usize);
+        bits.build_terrain_flags(&map);
+        let (ex, ey) = match case % 8 {
+            0 => (0, 0),
+            1 => (width - 1, height - 1),
+            2 => (2, height / 2),
+            3 => (width - 2, 1),
+            4 => (width / 2, 0),
+            5 => (width - 1, height / 2),
+            _ => (rng.next_i32_bound(width), rng.next_i32_bound(height)),
+        };
+        let entrance_cell = (ey * width + ex) as usize;
+        let ent_bounds = Rect::new(
+            (ex - 3).max(0),
+            (ey - 3).max(0),
+            (ex + 3).min(width - 1),
+            (ey + 3).min(height - 1),
+        );
+        let legacy = EntranceExclusion::build(width, height, entrance_cell, ent_bounds, &flags);
+        let flat = EntranceExclusion::from_flat_map(&map, entrance_cell, ent_bounds, &mut bits);
+        for y in 0..height {
+            for x in 0..width {
+                let cell = (y * width + x) as usize;
+                assert_eq!(
+                    flat.is_blocked(Point::new(x, y), cell),
+                    legacy.is_blocked(Point::new(x, y), cell),
+                    "case={case} {width}x{height} ent=({ex},{ey}) pt=({x},{y})"
                 );
             }
         }
