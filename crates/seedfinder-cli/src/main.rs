@@ -1,6 +1,10 @@
 #[global_allocator]
 static GLOBAL_ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+mod gpu_config;
+#[cfg(feature = "gpu")]
+mod gpu_eval;
+mod gpu_search;
 mod json_output;
 mod scout;
 
@@ -27,6 +31,9 @@ use shpd_seedfinder_core::query::{
 use shpd_seedfinder_core::search::{SearchOptions, SearchProgress, search_parallel};
 use shpd_seedfinder_core::seed::{DungeonSeed, TOTAL_SEEDS};
 
+use gpu_config::{GpuMode, GpuOptions};
+use gpu_search::PreparedGpuPreflight;
+
 const DEFAULT_BENCHMARK_SEEDS: u64 = 10_000;
 const SEARCH_CHUNK_SIZE: usize = 4;
 const SEARCH_WINDOW_SEEDS: u64 = 4_096;
@@ -37,6 +44,7 @@ struct BenchmarkOptions {
     workers: Option<NonZeroUsize>,
     items: Option<PathBuf>,
     random_start: bool,
+    gpu: GpuOptions,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -48,12 +56,14 @@ enum Command {
         output: Option<PathBuf>,
         json: bool,
         random_start: bool,
+        gpu: GpuOptions,
     },
     Scout {
         seed: shpd_seedfinder_core::seed::DungeonSeed,
         items: Option<PathBuf>,
         output: Option<PathBuf>,
     },
+    GpuInfo,
     Help,
     Version,
 }
@@ -192,12 +202,14 @@ fn main() -> ExitCode {
             output,
             json,
             random_start,
+            gpu,
         } => match search_command(
             &items,
             workers,
             output.as_deref(),
             json,
             random_start,
+            gpu,
             &progress,
         ) {
             Ok(statistics) => {
@@ -217,6 +229,16 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("seed-seeker: scout failed: {error}");
+                ExitCode::FAILURE
+            }
+        },
+        Command::GpuInfo => match gpu_config::format_gpu_info() {
+            Ok(report) => {
+                print!("{report}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("seed-seeker: gpu-info failed: {error}");
                 ExitCode::FAILURE
             }
         },
@@ -241,6 +263,7 @@ fn parse_args(arguments: impl IntoIterator<Item = String>) -> Result<Command, St
         match arguments.first().map(String::as_str) {
             None | Some("--help" | "-h") => return Ok(Command::Help),
             Some("--version" | "-V") => return Ok(Command::Version),
+            Some("--gpu-info") => return Ok(Command::GpuInfo),
             _ => {}
         }
     }
@@ -252,6 +275,7 @@ fn parse_args(arguments: impl IntoIterator<Item = String>) -> Result<Command, St
     let mut output = None;
     let mut json = false;
     let mut random_start = false;
+    let mut gpu = GpuOptions::default();
     let mut index = 0;
     while index < arguments.len() {
         match arguments[index].as_str() {
@@ -316,6 +340,52 @@ fn parse_args(arguments: impl IntoIterator<Item = String>) -> Result<Command, St
             }
             "--json" => parse_flag(&mut json, "--json")?,
             "--random-start" => parse_flag(&mut random_start, "--random-start")?,
+            "--no-gpu" => {
+                if gpu.mode.is_some() {
+                    return Err("--gpu and --no-gpu may only be specified once".to_owned());
+                }
+                gpu.mode = Some(GpuMode::Off);
+            }
+            "--gpu" => {
+                if gpu.mode.is_some() {
+                    return Err("--gpu and --no-gpu may only be specified once".to_owned());
+                }
+                let mode = if arguments
+                    .get(index + 1)
+                    .is_some_and(|arg| !arg.starts_with('-'))
+                {
+                    index += 1;
+                    GpuMode::parse(&arguments[index])?
+                } else {
+                    GpuMode::On
+                };
+                gpu.mode = Some(mode);
+            }
+            arg if arg.starts_with("--gpu=") => {
+                if gpu.mode.is_some() {
+                    return Err("--gpu and --no-gpu may only be specified once".to_owned());
+                }
+                gpu.mode = Some(GpuMode::parse(&arg["--gpu=".len()..])?);
+            }
+            "--gpu-batch" => {
+                if gpu.batch_size.is_some() {
+                    return Err("--gpu-batch may only be specified once".to_owned());
+                }
+                index += 1;
+                let value = arguments
+                    .get(index)
+                    .ok_or_else(|| "--gpu-batch requires a positive integer".to_owned())?;
+                gpu.batch_size = Some(gpu_config::parse_gpu_batch(value)?);
+            }
+            arg if arg.starts_with("--gpu-batch=") => {
+                if gpu.batch_size.is_some() {
+                    return Err("--gpu-batch may only be specified once".to_owned());
+                }
+                gpu.batch_size = Some(gpu_config::parse_gpu_batch(&arg["--gpu-batch=".len()..])?);
+            }
+            "--gpu-info" => {
+                return Err("--gpu-info cannot be combined with other options".to_owned());
+            }
             "--help" | "-h" | "--version" | "-V" => {
                 return Err("help and version cannot be combined with other options".to_owned());
             }
@@ -325,9 +395,14 @@ fn parse_args(arguments: impl IntoIterator<Item = String>) -> Result<Command, St
     }
 
     if let Some(seed) = scout_seed {
-        if benchmark_seeds.is_some() || workers.is_some() || json || random_start {
+        if benchmark_seeds.is_some()
+            || workers.is_some()
+            || json
+            || random_start
+            || gpu != GpuOptions::default()
+        {
             return Err(
-                "--daily and --scout cannot be combined with --benchmark, --workers, --json or --random-start"
+                "--daily and --scout cannot be combined with --benchmark, --workers, --json, --random-start or --gpu options"
                     .to_owned(),
             );
         }
@@ -349,6 +424,7 @@ fn parse_args(arguments: impl IntoIterator<Item = String>) -> Result<Command, St
             workers,
             items,
             random_start,
+            gpu,
         }));
     }
     if let Some(items) = items {
@@ -358,9 +434,10 @@ fn parse_args(arguments: impl IntoIterator<Item = String>) -> Result<Command, St
             output,
             json,
             random_start,
+            gpu,
         });
     }
-    Err("--workers and --random-start require --benchmark or --items".to_owned())
+    Err("--workers, --random-start and --gpu options require --benchmark or --items".to_owned())
 }
 
 fn parse_flag(flag: &mut bool, name: &str) -> Result<(), String> {
@@ -391,10 +468,11 @@ fn help() -> &'static str {
     concat!(
         "Seed Seeker command-line tools\n\n",
         "Usage:\n",
-        "  seed-seeker --items FILE [--random-start] [--workers WORKERS] [--output FILE [--json]]\n",
-        "  seed-seeker [--items FILE] --benchmark [SEEDS] [--random-start] [--workers WORKERS]\n",
+        "  seed-seeker --items FILE [--gpu [MODE]] [--random-start] [--workers WORKERS] [--output FILE [--json]]\n",
+        "  seed-seeker [--items FILE] --benchmark [SEEDS] [--gpu [MODE]] [--random-start] [--workers WORKERS]\n",
         "  seed-seeker --daily [YYYY-MM-DD] [--items FILE] [--output FILE]\n",
-        "  seed-seeker --scout CODE [--items FILE] [--output FILE]\n\n",
+        "  seed-seeker --scout CODE [--items FILE] [--output FILE]\n",
+        "  seed-seeker --gpu-info\n\n",
         "Options:\n",
         "      --daily [YYYY-MM-DD]  Scout a daily run [default: today in UTC]\n",
         "      --scout CODE          Scout a nine-letter seed code\n",
@@ -402,6 +480,11 @@ fn help() -> &'static str {
         "                            [default: 10000]\n",
         "  -i, --items FILE          Read search requirements from a JSON file\n",
         "      --workers WORKERS     Number of search workers [default: available CPUs]\n",
+        "      --gpu [MODE]          Stage-A GPU preflight: auto, on, off, metal, vulkan, dx12\n",
+        "                            [default: auto; bare --gpu means on; env: SEEDFINDER_GPU]\n",
+        "      --no-gpu              Disable GPU preflight (alias for --gpu off)\n",
+        "      --gpu-batch SEEDS     Seeds per GPU dispatch [default: 524288 iGPU / 1048576 dGPU]\n",
+        "      --gpu-info            List detected Metal/Vulkan/DX12 GPU adapters and exit\n",
         "      --random-start        Start at a random seed [default: AAA-AAA-AAA]\n",
         "                            Advance by 1, wrapping after ZZZ-ZZZ-ZZZ\n",
         "  -o, --output FILE         Write matching seeds to a file (replaces existing)\n",
@@ -428,6 +511,46 @@ fn benchmark_command(
         .unwrap_or_else(SearchOptions::available_parallelism);
     let start_seed = search_start(benchmark.random_start);
     let generator = CanonicalMainWorldGenerator::with_challenges(query.challenges);
+    let plan = QueryPlan::analyze(&query);
+    if let Some(gpu) = PreparedGpuPreflight::prepare(&plan, query.challenges, benchmark.gpu)? {
+        let stats = gpu.run_search(
+            &generator,
+            &query,
+            &plan,
+            workers,
+            start_seed,
+            benchmark.seeds,
+            usize::MAX,
+            progress,
+            |_| Ok(()),
+        )?;
+        #[allow(clippy::cast_precision_loss)]
+        let throughput = if stats.elapsed.is_zero() {
+            0.0
+        } else {
+            stats.tested as f64 / stats.elapsed.as_secs_f64()
+        };
+        return Ok(format!(
+            concat!(
+                "Seed Seeker benchmark (Shattered Pixel Dungeon {shpd_version})\n",
+                "Workers: {workers}\n",
+                "Preflight: GPU · {gpu_summary} · {pruned:.1}% pruned\n",
+                "Seeds tested: {tested}\n",
+                "Matches: {matches}\n",
+                "Elapsed: {elapsed:.3} s\n",
+                "Throughput: {throughput:.0} seeds/s",
+            ),
+            shpd_version = SHPD_VERSION,
+            workers = workers,
+            gpu_summary = gpu.summary_line(),
+            pruned = stats.pruned_percent(),
+            tested = stats.tested,
+            matches = stats.matches,
+            elapsed = stats.elapsed.as_secs_f64(),
+            throughput = throughput,
+        ));
+    }
+
     let mut matches = 0;
     let mut elapsed = std::time::Duration::ZERO;
     for range in search_ranges(start_seed, benchmark.seeds, TOTAL_SEEDS)
@@ -482,6 +605,7 @@ fn search_command(
     output: Option<&Path>,
     json: bool,
     random_start: bool,
+    gpu_options: GpuOptions,
     progress: &SearchProgress,
 ) -> Result<SearchStatistics, String> {
     let query = load_query(items)?;
@@ -499,18 +623,26 @@ fn search_command(
         };
         eprintln!("{bold}Seed Seeker v{}{reset}", env!("CARGO_PKG_VERSION"));
     }
+    let plan = QueryPlan::analyze(&query);
+    let gpu = PreparedGpuPreflight::prepare(&plan, query.challenges, gpu_options)?;
     let start_seed = search_start(random_start);
     if json {
-        return json_output::search(
-            &Arc::new(CanonicalMainWorldGenerator::with_challenges(
-                query.challenges,
-            )),
-            &query,
-            workers,
-            output.ok_or("--json requires --output FILE")?,
-            start_seed,
-            progress,
-        );
+        let path = output.ok_or("--json requires --output FILE")?;
+        let generator = CanonicalMainWorldGenerator::with_challenges(query.challenges);
+        return if let Some(gpu) = gpu {
+            json_output::search_gpu(
+                &gpu, &generator, &query, &plan, workers, path, start_seed, progress,
+            )
+        } else {
+            json_output::search(
+                &Arc::new(generator),
+                &query,
+                workers,
+                path,
+                start_seed,
+                progress,
+            )
+        };
     }
     let started = Instant::now();
     let stdout = io::stdout();
@@ -521,7 +653,7 @@ fn search_command(
         )),
         None => Box::new(io::BufWriter::new(stdout.lock())),
     };
-    if QueryPlan::analyze(&query).is_unsatisfiable() {
+    if plan.is_unsatisfiable() {
         eprintln!(
             "seed-seeker: no seed can satisfy this query within depth {}; nothing to search",
             query.max_depth
@@ -533,6 +665,18 @@ fn search_command(
         });
     }
     print_search_preamble(&query);
+    if let Some(gpu) = gpu {
+        return run_gpu_text_search(
+            &gpu,
+            &query,
+            &plan,
+            workers,
+            start_seed,
+            &mut *output,
+            started,
+            progress,
+        );
+    }
     let mut matches = 0;
     for range in search_ranges(start_seed, TOTAL_SEEDS, SEARCH_WINDOW_SEEDS)
         .take_while(|_| !progress.is_cancelled())
@@ -564,6 +708,45 @@ fn search_command(
         // The same progress object spans every window; its count is cumulative.
         seeds: progress.tested(),
         matches,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_gpu_text_search(
+    gpu: &PreparedGpuPreflight,
+    query: &SearchQuery,
+    plan: &QueryPlan,
+    workers: NonZeroUsize,
+    start_seed: DungeonSeed,
+    output: &mut dyn io::Write,
+    started: Instant,
+    progress: &SearchProgress,
+) -> Result<SearchStatistics, String> {
+    eprintln!("GPU preflight: {}", gpu.summary_line());
+    let generator = CanonicalMainWorldGenerator::with_challenges(query.challenges);
+    let stats = gpu.run_search(
+        &generator,
+        query,
+        plan,
+        workers,
+        start_seed,
+        TOTAL_SEEDS,
+        usize::MAX,
+        progress,
+        |seeds| {
+            for seed in seeds {
+                writeln!(output, "{seed}")
+                    .map_err(|error| format!("could not write matching seed: {error}"))?;
+            }
+            output
+                .flush()
+                .map_err(|error| format!("could not flush matching seeds: {error}"))
+        },
+    )?;
+    Ok(SearchStatistics {
+        elapsed: started.elapsed(),
+        seeds: stats.tested,
+        matches: stats.matches,
     })
 }
 
@@ -667,7 +850,8 @@ mod tests {
     use shpd_seedfinder_core::seed::{DungeonSeed, TOTAL_SEEDS};
 
     use super::{
-        BenchmarkOptions, Command, SearchStatistics, help, parse_args, search_ranges, search_start,
+        BenchmarkOptions, Command, GpuMode, GpuOptions, SearchStatistics, help, parse_args,
+        search_ranges, search_start,
     };
 
     fn benchmark(seeds: u64, workers: Option<usize>) -> Command {
@@ -676,6 +860,7 @@ mod tests {
             workers: workers.and_then(NonZeroUsize::new),
             items: None,
             random_start: false,
+            gpu: GpuOptions::default(),
         })
     }
 
@@ -732,6 +917,7 @@ mod tests {
                 output: None,
                 json: false,
                 random_start: false,
+                gpu: GpuOptions::default(),
             })
         );
         assert_eq!(
@@ -742,6 +928,7 @@ mod tests {
                 output: None,
                 json: false,
                 random_start: false,
+                gpu: GpuOptions::default(),
             })
         );
     }
@@ -760,6 +947,7 @@ mod tests {
                 workers: None,
                 items: Some(PathBuf::from("requirements.json")),
                 random_start: false,
+                gpu: GpuOptions::default(),
             }))
         );
     }
@@ -784,6 +972,7 @@ mod tests {
                     output: Some(PathBuf::from("results.json")),
                     json: true,
                     random_start: false,
+                    gpu: GpuOptions::default(),
                 })
             );
         }
@@ -795,6 +984,7 @@ mod tests {
                 output: Some(PathBuf::from("seeds.txt")),
                 json: false,
                 random_start: false,
+                gpu: GpuOptions::default(),
             })
         );
     }
@@ -858,6 +1048,7 @@ mod tests {
             Some(&output),
             true,
             false,
+            GpuOptions::default(),
             &SearchProgress::default(),
         )
         .unwrap();
@@ -884,6 +1075,7 @@ mod tests {
             Some(&output),
             true,
             true,
+            GpuOptions::default(),
             &SearchProgress::default(),
         )
         .unwrap();
@@ -910,6 +1102,7 @@ mod tests {
                     Some(&items),
                     json,
                     true,
+                    GpuOptions::default(),
                     &SearchProgress::default(),
                 )
                 .is_err()
@@ -981,6 +1174,10 @@ mod tests {
         assert!(help().contains("-b, --benchmark"));
         assert!(help().contains("-i, --items FILE"));
         assert!(help().contains("--workers WORKERS"));
+        assert!(help().contains("--gpu [MODE]"));
+        assert!(help().contains("--no-gpu"));
+        assert!(help().contains("--gpu-batch SEEDS"));
+        assert!(help().contains("--gpu-info"));
         assert!(help().contains("--output FILE"));
         assert!(help().contains("--json"));
         assert!(help().contains("Ctrl+C"));
@@ -1028,6 +1225,7 @@ mod tests {
                         workers: Some(NonZeroUsize::MIN),
                         items: None,
                         random_start,
+                        gpu: GpuOptions::default(),
                     },
                     &progress,
                 )
@@ -1059,6 +1257,7 @@ mod tests {
             Some(&output),
             false,
             false,
+            GpuOptions::default(),
             &progress,
         )
         .unwrap();
@@ -1082,6 +1281,7 @@ mod tests {
                     output: None,
                     json: false,
                     random_start: true,
+                    gpu: GpuOptions::default(),
                 })
             );
         }
@@ -1118,7 +1318,103 @@ mod tests {
                     workers: NonZeroUsize::new(2),
                     items: None,
                     random_start: true,
+                    gpu: GpuOptions::default(),
                 }))
+            );
+        }
+    }
+
+    #[test]
+    fn gpu_flags_parse_modes_batches_info_and_reject_conflicts() {
+        assert_eq!(parse_args(["--gpu-info".to_owned()]), Ok(Command::GpuInfo));
+        assert_eq!(
+            parse_args(["--gpu", "-i", "q.json", "--gpu-batch", "32768"].map(str::to_owned)),
+            Ok(Command::Search {
+                items: PathBuf::from("q.json"),
+                workers: None,
+                output: None,
+                json: false,
+                random_start: false,
+                gpu: GpuOptions {
+                    mode: Some(GpuMode::On),
+                    batch_size: Some(32_768),
+                },
+            })
+        );
+        assert_eq!(
+            parse_args(["-b", "64", "--gpu=vulkan", "--gpu-batch=4096"].map(str::to_owned)),
+            Ok(Command::Benchmark(BenchmarkOptions {
+                seeds: 64,
+                workers: None,
+                items: None,
+                random_start: false,
+                gpu: GpuOptions {
+                    mode: Some(GpuMode::Vulkan),
+                    batch_size: Some(4_096),
+                },
+            }))
+        );
+        assert_eq!(
+            parse_args(["-i", "q.json", "--no-gpu"].map(str::to_owned)),
+            Ok(Command::Search {
+                items: PathBuf::from("q.json"),
+                workers: None,
+                output: None,
+                json: false,
+                random_start: false,
+                gpu: GpuOptions {
+                    mode: Some(GpuMode::Off),
+                    batch_size: None,
+                },
+            })
+        );
+        assert_eq!(
+            parse_args(["-i", "q.json", "--gpu", "metal"].map(str::to_owned)),
+            Ok(Command::Search {
+                items: PathBuf::from("q.json"),
+                workers: None,
+                output: None,
+                json: false,
+                random_start: false,
+                gpu: GpuOptions {
+                    mode: Some(GpuMode::Metal),
+                    batch_size: None,
+                },
+            })
+        );
+        assert_eq!(
+            parse_args(["-i", "q.json", "--gpu", "dx12"].map(str::to_owned)),
+            Ok(Command::Search {
+                items: PathBuf::from("q.json"),
+                workers: None,
+                output: None,
+                json: false,
+                random_start: false,
+                gpu: GpuOptions {
+                    mode: Some(GpuMode::Dx12),
+                    batch_size: None,
+                },
+            })
+        );
+        for bad in [
+            vec!["--gpu"],
+            vec!["--no-gpu"],
+            vec!["--gpu-batch", "4096"],
+            vec!["--gpu-info", "--help"],
+            vec!["--gpu-info", "-b"],
+            vec!["-i", "q.json", "--gpu", "cuda"],
+            vec!["-i", "q.json", "--gpu=opencl"],
+            vec!["-i", "q.json", "--gpu", "--no-gpu"],
+            vec!["-i", "q.json", "--no-gpu", "--no-gpu"],
+            vec!["-i", "q.json", "--gpu-batch", "0"],
+            vec!["-i", "q.json", "--gpu-batch=999999999"],
+            vec!["-i", "q.json", "--gpu-batch"],
+            vec!["--daily", "--gpu"],
+            vec!["--scout", "ABC-DEF-GHI", "--no-gpu"],
+        ] {
+            assert!(
+                parse_args(bad.iter().map(|value| (*value).to_owned())).is_err(),
+                "expected error for {bad:?}"
             );
         }
     }

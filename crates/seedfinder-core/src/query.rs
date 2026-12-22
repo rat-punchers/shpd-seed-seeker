@@ -209,6 +209,10 @@ impl EffectSet {
     pub const fn count(self) -> u8 {
         self.mask.count_ones() as u8
     }
+
+    pub(crate) const fn raw_mask(self) -> u32 {
+        self.mask
+    }
 }
 
 const fn effect_family(effect: Effect) -> ItemKind {

@@ -5,39 +5,90 @@ use std::borrow::Cow;
 
 use crate::buffers::GpuLutBuffers;
 
+/// Preferred native GPU graphics/compute API for `wgpu` initialization.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum GpuBackendPreference {
+    /// Probe Metal, Vulkan, and DX12 (honoring `SEEDFINDER_GPU_BACKEND` if set).
+    #[default]
+    Auto,
+    Metal,
+    Vulkan,
+    Dx12,
+}
+
+impl GpuBackendPreference {
+    /// Parses a backend name (`auto`, `metal`, `vulkan`/`vk`, `dx12`/`d3d12`).
+    ///
+    /// # Errors
+    /// Returns [`GpuError::InvalidBackend`] for unrecognized values.
+    pub fn parse_name(raw: &str) -> Result<Self, GpuError> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "" | "auto" => Ok(Self::Auto),
+            "metal" => Ok(Self::Metal),
+            "vulkan" | "vk" => Ok(Self::Vulkan),
+            "dx12" | "d3d12" => Ok(Self::Dx12),
+            _ => Err(GpuError::InvalidBackend(raw.to_owned())),
+        }
+    }
+
+    /// Canonical lowercase CLI/env name for this preference.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Metal => "metal",
+            Self::Vulkan => "vulkan",
+            Self::Dx12 => "dx12",
+        }
+    }
+
+    fn resolve_wgpu_backends(self) -> Result<wgpu::Backends, GpuError> {
+        let all = wgpu::Backends::METAL | wgpu::Backends::VULKAN | wgpu::Backends::DX12;
+        match self {
+            Self::Auto => match std::env::var("SEEDFINDER_GPU_BACKEND") {
+                Ok(raw) if !raw.trim().is_empty() => match Self::parse_name(&raw)? {
+                    Self::Auto => Ok(all),
+                    explicit => explicit.resolve_wgpu_backends(),
+                },
+                _ => Ok(all),
+            },
+            Self::Metal => Ok(wgpu::Backends::METAL),
+            Self::Vulkan => Ok(wgpu::Backends::VULKAN),
+            Self::Dx12 => Ok(wgpu::Backends::DX12),
+        }
+    }
+}
+
 /// Errors raised while probing, initializing, or executing on a GPU backend.
 #[derive(Debug)]
 pub enum GpuError {
-    /// No compatible Metal, Vulkan, or DX12 GPU adapter was found.
     NoAdapter,
-    /// `SEEDFINDER_GPU_BACKEND` contained an unsupported backend name.
     InvalidBackend(String),
-    /// Adapter existed, but `request_device` failed.
     RequestDevice(String),
-    /// Buffer mapping or readback failed.
     BufferReadback(String),
-    /// WGSL parsing or `naga` validation failed.
     ShaderValidation(String),
 }
 
 impl fmt::Display for GpuError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NoAdapter => write!(f, "no compatible Metal/Vulkan/DX12 GPU adapter found"),
-            Self::InvalidBackend(val) => write!(
-                f,
-                "invalid SEEDFINDER_GPU_BACKEND={val:?} (expected metal, vulkan, or dx12)"
-            ),
-            Self::RequestDevice(msg) => write!(f, "wgpu request_device failed: {msg}"),
-            Self::BufferReadback(msg) => write!(f, "GPU buffer readback failed: {msg}"),
-            Self::ShaderValidation(msg) => write!(f, "WGSL validation failed: {msg}"),
+            Self::NoAdapter => write!(f, "no compatible Metal/Vulkan/DX12 hardware GPU found"),
+            Self::InvalidBackend(v) => {
+                write!(
+                    f,
+                    "invalid GPU backend {v:?} (use auto, metal, vulkan, dx12)"
+                )
+            }
+            Self::RequestDevice(m) => write!(f, "wgpu request_device failed: {m}"),
+            Self::BufferReadback(m) => write!(f, "GPU buffer readback failed: {m}"),
+            Self::ShaderValidation(m) => write!(f, "WGSL validation failed: {m}"),
         }
     }
 }
 
 impl std::error::Error for GpuError {}
 
-/// Static metadata and compute limits reported by the active GPU adapter.
+/// Static metadata and compute limits reported by a GPU adapter.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GpuDeviceInfo {
     pub adapter_name: String,
@@ -49,6 +100,21 @@ pub struct GpuDeviceInfo {
     pub max_buffer_size: u64,
     pub max_storage_buffer_binding_size: u64,
     pub max_compute_invocations_per_workgroup: u32,
+}
+
+impl GpuDeviceInfo {
+    #[must_use]
+    pub fn is_discrete(&self) -> bool {
+        self.device_type.eq_ignore_ascii_case("DiscreteGpu")
+    }
+    #[must_use]
+    pub fn is_hardware(&self) -> bool {
+        !self.device_type.eq_ignore_ascii_case("Cpu")
+    }
+    #[must_use]
+    pub fn short_label(&self) -> String {
+        format!("{} ({})", self.adapter_name, self.backend)
+    }
 }
 
 impl fmt::Display for GpuDeviceInfo {
@@ -72,28 +138,11 @@ impl fmt::Display for GpuDeviceInfo {
     }
 }
 
-/// Returns `true` when `SEEDFINDER_REQUIRE_GPU=1` (or `true`) is set,
-/// instructing hardware tests to fail instead of skipping on headless hosts.
+/// Returns `true` when `SEEDFINDER_REQUIRE_GPU=1` (or `true`) is set.
 #[must_use]
 pub fn require_gpu_env() -> bool {
     std::env::var("SEEDFINDER_REQUIRE_GPU")
         .is_ok_and(|val| val == "1" || val.eq_ignore_ascii_case("true"))
-}
-
-fn parse_backend_override() -> Result<wgpu::Backends, GpuError> {
-    let Ok(raw) = std::env::var("SEEDFINDER_GPU_BACKEND") else {
-        return Ok(wgpu::Backends::METAL | wgpu::Backends::VULKAN | wgpu::Backends::DX12);
-    };
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Ok(wgpu::Backends::METAL | wgpu::Backends::VULKAN | wgpu::Backends::DX12);
-    }
-    match trimmed.to_ascii_lowercase().as_str() {
-        "metal" => Ok(wgpu::Backends::METAL),
-        "vulkan" | "vk" => Ok(wgpu::Backends::VULKAN),
-        "dx12" | "d3d12" => Ok(wgpu::Backends::DX12),
-        _ => Err(GpuError::InvalidBackend(raw)),
-    }
 }
 
 fn build_device_info(info: &wgpu::AdapterInfo, limits: &wgpu::Limits) -> GpuDeviceInfo {
@@ -110,8 +159,7 @@ fn build_device_info(info: &wgpu::AdapterInfo, limits: &wgpu::Limits) -> GpuDevi
     }
 }
 
-/// Live `wgpu` compute context owning the device, queue, adapter metadata, and
-/// pre-uploaded single-source-of-truth read-only [`GpuLutBuffers`].
+/// Live `wgpu` compute context owning the device, queue, metadata, and LUTs.
 pub struct GpuContext {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
@@ -127,45 +175,52 @@ impl fmt::Debug for GpuContext {
     }
 }
 
-impl GpuContext {
-    /// Probes Metal, Vulkan, or DX12 (honoring `SEEDFINDER_GPU_BACKEND`),
-    /// returning `Ok(None)` cleanly on headless CI hosts without a GPU adapter.
-    ///
-    /// # Errors
-    /// Returns [`GpuError::InvalidBackend`] when `SEEDFINDER_GPU_BACKEND` is
-    /// invalid, or [`GpuError::RequestDevice`] when an adapter is present but
-    /// device creation fails.
-    pub fn try_new() -> Result<Option<Self>, GpuError> {
-        let backends = parse_backend_override()?;
-        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        desc.backends = backends;
-        let instance = wgpu::Instance::new(desc);
+fn create_instance(
+    pref: GpuBackendPreference,
+) -> Result<(wgpu::Instance, wgpu::Backends), GpuError> {
+    let backends = pref.resolve_wgpu_backends()?;
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    desc.backends = backends;
+    Ok((wgpu::Instance::new(desc), backends))
+}
 
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            ..wgpu::RequestAdapterOptions::default()
-        }));
-        let Ok(adapter) = adapter else {
+impl GpuContext {
+    /// Lists all discovered Metal/Vulkan/DX12 adapters matching `pref`.
+    /// # Errors
+    /// Returns [`GpuError::InvalidBackend`] when `pref` or `SEEDFINDER_GPU_BACKEND` is invalid.
+    pub fn enumerate_adapters(pref: GpuBackendPreference) -> Result<Vec<GpuDeviceInfo>, GpuError> {
+        let (instance, backends) = create_instance(pref)?;
+        let adapters = pollster::block_on(instance.enumerate_adapters(backends));
+        Ok(adapters
+            .into_iter()
+            .map(|a| build_device_info(&a.get_info(), &a.limits()))
+            .collect())
+    }
+
+    /// Probes Metal/Vulkan/DX12 honoring `pref`; returns `Ok(None)` without hardware GPU.
+    /// # Errors
+    /// Returns [`GpuError::InvalidBackend`] or [`GpuError::RequestDevice`].
+    pub fn try_new_with_backend(pref: GpuBackendPreference) -> Result<Option<Self>, GpuError> {
+        let (instance, _) = create_instance(pref)?;
+        let Ok(adapter) =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                ..wgpu::RequestAdapterOptions::default()
+            }))
+        else {
             return Ok(None);
         };
-
         let adapter_info = adapter.get_info();
-        // Software adapters (e.g. WARP) are slower than the CPU and can crash.
         if adapter_info.device_type == wgpu::DeviceType::Cpu {
             return Ok(None);
         }
-        let adapter_limits = adapter.limits();
-        let mut limits =
-            wgpu::Limits::downlevel_defaults().using_resolution(adapter_limits.clone());
-        limits.max_compute_workgroup_storage_size =
-            adapter_limits.max_compute_workgroup_storage_size;
-        limits.max_buffer_size = adapter_limits.max_buffer_size;
-        limits.max_storage_buffer_binding_size = adapter_limits.max_storage_buffer_binding_size;
-        limits.max_compute_invocations_per_workgroup =
-            adapter_limits.max_compute_invocations_per_workgroup;
-        limits.max_compute_workgroups_per_dimension =
-            adapter_limits.max_compute_workgroups_per_dimension;
-
+        let al = adapter.limits();
+        let mut limits = wgpu::Limits::downlevel_defaults().using_resolution(al.clone());
+        limits.max_compute_workgroup_storage_size = al.max_compute_workgroup_storage_size;
+        limits.max_buffer_size = al.max_buffer_size;
+        limits.max_storage_buffer_binding_size = al.max_storage_buffer_binding_size;
+        limits.max_compute_invocations_per_workgroup = al.max_compute_invocations_per_workgroup;
+        limits.max_compute_workgroups_per_dimension = al.max_compute_workgroups_per_dimension;
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("shpd-seedfinder-gpu"),
             required_features: wgpu::Features::empty(),
@@ -178,9 +233,7 @@ impl GpuContext {
             trace: wgpu::Trace::Off,
         }))
         .map_err(|err| GpuError::RequestDevice(err.to_string()))?;
-
-        let active_limits = device.limits();
-        let info = build_device_info(&adapter_info, &active_limits);
+        let info = build_device_info(&adapter_info, &device.limits());
         let luts = GpuLutBuffers::new(&device);
         Ok(Some(Self {
             device,
@@ -190,18 +243,28 @@ impl GpuContext {
         }))
     }
 
-    /// Creates a live [`GpuContext`], returning [`GpuError::NoAdapter`] if no
-    /// compatible GPU adapter is available.
-    ///
+    /// Probes Metal, Vulkan, or DX12 (honoring `SEEDFINDER_GPU_BACKEND`).
+    /// # Errors
+    /// Propagates [`Self::try_new_with_backend`] errors.
+    pub fn try_new() -> Result<Option<Self>, GpuError> {
+        Self::try_new_with_backend(GpuBackendPreference::Auto)
+    }
+
+    /// Creates a live [`GpuContext`] for `pref`, failing if no hardware GPU exists.
+    /// # Errors
+    /// Propagates [`Self::try_new_with_backend`] errors or returns [`GpuError::NoAdapter`].
+    pub fn new_with_backend(pref: GpuBackendPreference) -> Result<Self, GpuError> {
+        Self::try_new_with_backend(pref)?.ok_or(GpuError::NoAdapter)
+    }
+
+    /// Creates a live [`GpuContext`], failing if no hardware GPU exists.
     /// # Errors
     /// Propagates [`Self::try_new`] errors or returns [`GpuError::NoAdapter`].
     pub fn new() -> Result<Self, GpuError> {
-        Self::try_new()?.ok_or(GpuError::NoAdapter)
+        Self::new_with_backend(GpuBackendPreference::Auto)
     }
 
-    /// Compiles a WGSL source string into a [`wgpu::ComputePipeline`] with the
-    /// given bind-group layouts (`bind_group_layouts[0]` is typically
-    /// `&self.luts.bind_group_layout`).
+    /// Compiles a WGSL source string into a [`wgpu::ComputePipeline`].
     #[must_use]
     pub fn create_compute_pipeline(
         &self,
@@ -216,13 +279,12 @@ impl GpuContext {
                 label: Some(label),
                 source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(wgsl_source)),
             });
-        let layout_opts: Vec<Option<&wgpu::BindGroupLayout>> =
-            bind_group_layouts.iter().copied().map(Some).collect();
+        let bgl: Vec<_> = bind_group_layouts.iter().copied().map(Some).collect();
         let layout = self
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
-                bind_group_layouts: &layout_opts,
+                bind_group_layouts: &bgl,
                 immediate_size: 0,
             });
         self.device

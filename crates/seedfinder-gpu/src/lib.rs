@@ -16,7 +16,7 @@ pub use buffers::{
     create_storage_init, create_storage_init_bytes, create_storage_rw, pack_lut_tables_bytes,
     read_back_slice, read_back_with_staging,
 };
-pub use device::{GpuContext, GpuDeviceInfo, GpuError, require_gpu_env};
+pub use device::{GpuBackendPreference, GpuContext, GpuDeviceInfo, GpuError, require_gpu_env};
 pub use preflight::{GpuPreflightPipeline, GpuPreflightResult};
 pub use shader::{
     ABI_TYPES_WGSL, DF64_WGSL, LCG48_WGSL, WgslBundle, validate_wgsl_module, validate_wgsl_source,

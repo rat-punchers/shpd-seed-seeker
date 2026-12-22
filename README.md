@@ -95,6 +95,14 @@ Searches print one matching seed per line to stdout. Pass `--output FILE` (`-o`)
 seed-seeker --items requirements.json --json --output results.json
 ```
 
+Stage-A GPU preflight acceleration (Metal, Vulkan, or DX12) activates automatically when a hardware GPU is detected and the query uses trinkets, early-deck, floor-feeling, quest, or Vault-24 filters:
+
+```sh
+seed-seeker --gpu-info
+seed-seeker --items requirements.json --gpu vulkan --gpu-batch 262144
+seed-seeker --items requirements.json --no-gpu
+```
+
 Scout today's UTC daily run, a date, or a seed (see [docs/daily-runs.md](docs/daily-runs.md)):
 
 ```sh

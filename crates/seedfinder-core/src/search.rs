@@ -164,6 +164,10 @@ impl SearchProgress {
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
     }
+
+    pub fn record_tested(&self, count: u64) {
+        self.tested.fetch_add(count, Ordering::Relaxed);
+    }
 }
 
 /// Results and measured throughput for a completed or cancelled search.

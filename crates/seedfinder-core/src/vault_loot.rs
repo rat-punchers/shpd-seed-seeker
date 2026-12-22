@@ -817,6 +817,20 @@ pub(crate) fn tier_refill_could_match(
     req: &Requirement,
     initial_24: &[VaultEquipment; 24],
 ) -> bool {
+    tier_refill_could_match_with(tier, req, |id| initial_24.iter().any(|eq| eq.item == id))
+}
+
+/// Seed-independent conservative check for whether a refilled `setup_tier(tier)`
+/// batch could match `req` under any initial 24-item vault state.
+pub(crate) fn tier_refill_could_match_any(tier: u8, req: &Requirement) -> bool {
+    tier_refill_could_match_with(tier, req, |_| false)
+}
+
+fn tier_refill_could_match_with(
+    tier: u8,
+    req: &Requirement,
+    in_initial: impl Fn(ItemId) -> bool,
+) -> bool {
     if req.trinket_transmutations > 0
         || req.artifact_transmutations > 0
         || req
@@ -826,7 +840,6 @@ pub(crate) fn tier_refill_could_match(
         return false;
     }
     let t = usize::from(tier);
-    let in_initial = |id: ItemId| initial_24.iter().any(|eq| eq.item == id);
     let enchant_possible = match req.effect {
         EffectRequirement::Any => true,
         EffectRequirement::OneOf(set) => {

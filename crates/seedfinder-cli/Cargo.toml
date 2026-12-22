@@ -10,10 +10,15 @@ rust-version.workspace = true
 name = "seed-seeker"
 path = "src/main.rs"
 
+[features]
+default = ["gpu"]
+gpu = ["dep:shpd-seedfinder-gpu"]
+
 [dependencies]
 ctrlc = { version = "3.5", features = ["termination"] }
 mimalloc = "0.1.52"
 shpd-seedfinder-core = { path = "../seedfinder-core", features = ["json-query"] }
+shpd-seedfinder-gpu = { path = "../seedfinder-gpu", optional = true }
 tempfile = "3"
 
 [lints]
