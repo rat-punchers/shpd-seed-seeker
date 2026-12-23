@@ -323,6 +323,11 @@ impl ShopRoomCache {
     pub const fn is_generated(&self) -> bool {
         self.inventory.is_some()
     }
+
+    #[must_use]
+    pub(crate) const fn cached_inventory(&self) -> Option<&ShopInventory> {
+        self.inventory.as_ref()
+    }
 }
 
 /// Shop-generation failures.
@@ -385,6 +390,32 @@ pub fn generate_shop_inventory(
     run_state: &mut ShopRunState,
 ) -> Result<ShopInventory, ShopError> {
     let depth_u8 = u8::try_from(depth).map_err(|_| ShopError::UnsupportedDepth(depth))?;
+    let mut buf = [const { ShopStockItem::Direct(DirectShopItem::Torch) }; 32];
+    let (len, shuffle_seed) =
+        generate_shop_inventory_buf(random, generator, depth, run_state, &mut buf)?;
+    Ok(ShopInventory {
+        depth: depth_u8,
+        items: buf[..len].to_vec(),
+        shuffle_seed,
+    })
+}
+
+/// Zero-allocation stack-buffered shop stock generator.
+#[allow(clippy::too_many_lines)]
+pub(crate) fn generate_shop_inventory_buf(
+    random: &mut RandomStack,
+    generator: &mut GeneratorState,
+    depth: i32,
+    run_state: &mut ShopRunState,
+    buf: &mut [ShopStockItem; 32],
+) -> Result<(usize, i64), ShopError> {
+    #[inline]
+    fn push(buf: &mut [ShopStockItem; 32], len: &mut usize, item: ShopStockItem) {
+        buf[*len] = item;
+        *len += 1;
+    }
+
+    let depth_u8 = u8::try_from(depth).map_err(|_| ShopError::UnsupportedDepth(depth))?;
     let (weapon_category, missile_category, armor) = match depth {
         6 => (
             GeneratorCategory::WeaponTier2,
@@ -409,54 +440,86 @@ pub fn generate_shop_inventory(
         _ => return Err(ShopError::UnsupportedDepth(depth)),
     };
 
-    let mut items = Vec::with_capacity(if depth >= 20 { 22 } else { 20 });
-    items.push(searchable(armor, depth_u8));
+    let mut len = 0_usize;
+    push(buf, &mut len, searchable(armor, depth_u8));
     if depth >= 20 {
-        items.extend([
-            ShopStockItem::Direct(DirectShopItem::Torch),
-            ShopStockItem::Direct(DirectShopItem::Torch),
-            ShopStockItem::Direct(DirectShopItem::Torch),
-        ]);
+        for _ in 0..3 {
+            push(buf, &mut len, ShopStockItem::Direct(DirectShopItem::Torch));
+        }
     }
 
     let weapon = expect_equipment(random_category(random, generator, weapon_category, depth)?)?;
-    items.push(searchable(weapon.item, depth_u8));
+    push(buf, &mut len, searchable(weapon.item, depth_u8));
 
     let missile = expect_missile(random_category(random, generator, missile_category, depth)?)?;
     let missile_item = missile
         .kind
         .item_id()
         .ok_or(ShopError::UnsearchableMissile(missile.kind))?;
-    items.push(searchable(missile_item, depth_u8));
+    push(buf, &mut len, searchable(missile_item, depth_u8));
 
-    items.push(random_searchable_tipped_dart(random, depth_u8)?);
-    items.push(ShopStockItem::Direct(DirectShopItem::Alchemize {
-        quantity: random.int_range(2, 3),
-    }));
+    push(
+        buf,
+        &mut len,
+        random_searchable_tipped_dart(random, depth_u8)?,
+    );
+    push(
+        buf,
+        &mut len,
+        ShopStockItem::Direct(DirectShopItem::Alchemize {
+            quantity: random.int_range(2, 3),
+        }),
+    );
 
     if let Some(bag) = run_state.bags.choose() {
-        items.push(ShopStockItem::Direct(DirectShopItem::Bag(bag)));
+        push(
+            buf,
+            &mut len,
+            ShopStockItem::Direct(DirectShopItem::Bag(bag)),
+        );
     }
 
-    items.push(ShopStockItem::Direct(DirectShopItem::PotionOfHealing));
-    items.push(ShopStockItem::Generated(random_using_defaults(
-        random,
-        generator,
-        GeneratorCategory::Potion,
-        depth,
-    )?));
-    items.push(ShopStockItem::Generated(random_using_defaults(
-        random,
-        generator,
-        GeneratorCategory::Potion,
-        depth,
-    )?));
+    push(
+        buf,
+        &mut len,
+        ShopStockItem::Direct(DirectShopItem::PotionOfHealing),
+    );
+    push(
+        buf,
+        &mut len,
+        ShopStockItem::Generated(random_using_defaults(
+            random,
+            generator,
+            GeneratorCategory::Potion,
+            depth,
+        )?),
+    );
+    push(
+        buf,
+        &mut len,
+        ShopStockItem::Generated(random_using_defaults(
+            random,
+            generator,
+            GeneratorCategory::Potion,
+            depth,
+        )?),
+    );
 
-    items.extend([
+    push(
+        buf,
+        &mut len,
         ShopStockItem::Direct(DirectShopItem::ScrollOfIdentify),
+    );
+    push(
+        buf,
+        &mut len,
         ShopStockItem::Direct(DirectShopItem::ScrollOfRemoveCurse),
+    );
+    push(
+        buf,
+        &mut len,
         ShopStockItem::Direct(DirectShopItem::ScrollOfMagicMapping),
-    ]);
+    );
 
     for _ in 0..2 {
         let category = if random.int_bound(2) == 0 {
@@ -464,40 +527,54 @@ pub fn generate_shop_inventory(
         } else {
             GeneratorCategory::Scroll
         };
-        items.push(ShopStockItem::Generated(random_using_defaults(
-            random, generator, category, depth,
-        )?));
+        push(
+            buf,
+            &mut len,
+            ShopStockItem::Generated(random_using_defaults(random, generator, category, depth)?),
+        );
     }
 
-    items.extend([
+    push(
+        buf,
+        &mut len,
         ShopStockItem::Direct(DirectShopItem::SmallRation),
+    );
+    push(
+        buf,
+        &mut len,
         ShopStockItem::Direct(DirectShopItem::SmallRation),
-    ]);
-    items.push(match random.int_bound(4) {
-        0 => ShopStockItem::Generated(crate::generator::plain_bomb()),
-        1 | 2 => ShopStockItem::Generated(GeneratedItem::Bomb(BombKind::DoubleBomb)),
-        _ => ShopStockItem::Direct(DirectShopItem::Honeypot),
-    });
-    items.extend([
-        ShopStockItem::Direct(DirectShopItem::Ankh),
+    );
+    push(
+        buf,
+        &mut len,
+        match random.int_bound(4) {
+            0 => ShopStockItem::Generated(crate::generator::plain_bomb()),
+            1 | 2 => ShopStockItem::Generated(GeneratedItem::Bomb(BombKind::DoubleBomb)),
+            _ => ShopStockItem::Direct(DirectShopItem::Honeypot),
+        },
+    );
+    push(buf, &mut len, ShopStockItem::Direct(DirectShopItem::Ankh));
+    push(
+        buf,
+        &mut len,
         ShopStockItem::Direct(DirectShopItem::StoneOfAugmentation),
-    ]);
+    );
 
-    append_hourglass_bags(&mut items, depth, &mut run_state.hourglass);
-    items.push(generate_rare(random, generator, depth, depth_u8)?);
+    append_hourglass_bags(buf, &mut len, depth, &mut run_state.hourglass);
+    push(
+        buf,
+        &mut len,
+        generate_rare(random, generator, depth, depth_u8)?,
+    );
 
     // This child generator prevents stock size/content from perturbing the
     // remaining level stream. The seed draw itself is observable and retained.
     let shuffle_seed = random.long();
     random.push(shuffle_seed);
-    random.shuffle_list(&mut items);
+    random.shuffle_list(&mut buf[..len]);
     random.pop();
 
-    Ok(ShopInventory {
-        depth: depth_u8,
-        items,
-        shuffle_seed,
-    })
+    Ok((len, shuffle_seed))
 }
 
 fn searchable(item: ItemId, depth: u8) -> ShopStockItem {
@@ -587,7 +664,8 @@ fn generate_rare(
 }
 
 fn append_hourglass_bags(
-    items: &mut Vec<ShopStockItem>,
+    buf: &mut [ShopStockItem; 32],
+    len: &mut usize,
     depth: i32,
     hourglass: &mut ShopHourglassState,
 ) {
@@ -604,7 +682,8 @@ fn append_hourglass_bags(
     #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
     let count = ((5 - *sand_bags) as f32 * fraction).ceil() as i32;
     for _ in 0..count.max(0) {
-        items.push(ShopStockItem::Direct(DirectShopItem::HourglassSandBag));
+        buf[*len] = ShopStockItem::Direct(DirectShopItem::HourglassSandBag);
+        *len += 1;
         *sand_bags += 1;
     }
 }

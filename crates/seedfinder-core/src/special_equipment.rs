@@ -154,6 +154,12 @@ pub trait SpecialLevelContext {
     fn has_heap(&self, cell: usize) -> bool;
     fn has_mob(&self, cell: usize) -> bool;
     fn record(&mut self, event: SpecialPaintEvent);
+    fn record_paint_events(&self) -> bool {
+        true
+    }
+    fn push_searchable_item(&mut self, _item: WorldItem) -> bool {
+        false
+    }
 }
 
 /// Adapter for the shared regular-painter [`Level`] plus an external special
@@ -162,12 +168,23 @@ pub trait SpecialLevelContext {
 pub struct LevelPaintContext<'a> {
     pub level: &'a mut Level,
     pub events: &'a mut Vec<SpecialPaintEvent>,
+    pub searchable_out: Option<&'a mut Vec<WorldItem>>,
 }
 
 impl<'a> LevelPaintContext<'a> {
     #[must_use]
     pub const fn new(level: &'a mut Level, events: &'a mut Vec<SpecialPaintEvent>) -> Self {
-        Self { level, events }
+        Self {
+            level,
+            events,
+            searchable_out: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_searchable_out(mut self, out: &'a mut Vec<WorldItem>) -> Self {
+        self.searchable_out = Some(out);
+        self
     }
 }
 
@@ -192,6 +209,19 @@ impl SpecialLevelContext for LevelPaintContext<'_> {
         self.level.has_mob(cell)
     }
 
+    fn record_paint_events(&self) -> bool {
+        self.level.record_paint_events
+    }
+
+    fn push_searchable_item(&mut self, item: WorldItem) -> bool {
+        if let Some(out) = self.searchable_out.as_deref_mut() {
+            out.push(item);
+            true
+        } else {
+            false
+        }
+    }
+
     fn record(&mut self, event: SpecialPaintEvent) {
         match &event {
             SpecialPaintEvent::Drop { cell, .. } => self.level.mark_heap(*cell),
@@ -200,7 +230,9 @@ impl SpecialLevelContext for LevelPaintContext<'_> {
             | SpecialPaintEvent::Blob { .. }
             | SpecialPaintEvent::Feature { .. } => {}
         }
-        self.events.push(event);
+        if self.level.record_paint_events {
+            self.events.push(event);
+        }
     }
 }
 
@@ -476,16 +508,21 @@ where
         &mut self,
         cell: usize,
         kind: SpecialMobKind,
-        carried: Vec<SpecialReward>,
+        carried: &[SpecialReward],
         source: ItemSource,
     ) {
-        for reward in &carried {
+        for reward in carried {
             self.record_searchable(reward.item, source, reward.accessibility);
         }
+        let carried_vec = if self.level.record_paint_events() {
+            carried.to_vec()
+        } else {
+            Vec::new()
+        };
         self.level.record(SpecialPaintEvent::Mob {
             cell,
             kind,
-            carried,
+            carried: carried_vec,
         });
     }
 
@@ -516,7 +553,9 @@ where
     ) {
         let depth = u8::try_from(self.level.depth()).expect("dungeon depth fits search model");
         if let Some(world_item) = searchable_world_item(item, depth, source, accessibility) {
-            self.report.searchable_items.push(world_item);
+            if !self.level.push_searchable_item(world_item.clone()) {
+                self.report.searchable_items.push(world_item);
+            }
         }
     }
 }
@@ -1181,7 +1220,7 @@ where
             } else {
                 SpecialMobKind::Piranha
             },
-            Vec::new(),
+            &[],
             ItemSource::Heap,
         );
     }
@@ -1546,7 +1585,7 @@ where
         SpecialMobKind::Sentry {
             initial_charge_delay_bits: charge_delay.to_bits(),
         },
-        Vec::new(),
+        &[],
         ItemSource::Heap,
     );
 
@@ -1630,7 +1669,7 @@ where
     inputs.random.push(child_seed);
     let carried = generate_statue_equipment(inputs, armored);
     inputs.random.pop();
-    let carried = carried?;
+    let (carried_buf, carried_len) = carried?;
     let source = if armored {
         ItemSource::ArmoredStatue
     } else {
@@ -1644,7 +1683,7 @@ where
         } else {
             SpecialMobKind::Statue
         },
-        carried,
+        &carried_buf[..carried_len],
         source,
     );
     Ok(())
@@ -1653,7 +1692,7 @@ where
 fn generate_statue_equipment<L, G, P>(
     inputs: &mut PaintInputs<'_, L, G, P>,
     armored: bool,
-) -> Result<Vec<SpecialReward>, GeneratorError>
+) -> Result<([SpecialReward; 2], usize), GeneratorError>
 where
     L: SpecialLevelContext,
     G: SpecialGeneratorContext,
@@ -1665,21 +1704,24 @@ where
     })?;
     force_good_weapon_enchantment(&mut weapon, inputs.random);
 
-    let mut carried = vec![SpecialReward {
+    let first = SpecialReward {
         item: weapon,
         accessibility: Accessibility::Independent,
-    }];
+    };
+    let mut carried = [first, first];
+    let mut len = 1_usize;
     if armored {
         let mut armor = inputs.generate(SpecialGeneratorRequest::Armor {
             floor_set: inputs.floor_set(),
         })?;
         force_good_armor_glyph(&mut armor, inputs.random);
-        carried.push(SpecialReward {
+        carried[1] = SpecialReward {
             item: armor,
             accessibility: Accessibility::Independent,
-        });
+        };
+        len = 2;
     }
-    Ok(carried)
+    Ok((carried, len))
 }
 
 fn paint_crystal_vault<L, G, P>(inputs: &mut PaintInputs<'_, L, G, P>) -> Result<(), GeneratorError>
@@ -1755,7 +1797,7 @@ where
             SpecialMobKind::CrystalMimic {
                 stealthy: is_stealthy_mimic(inputs.prizes),
             },
-            vec![SpecialReward {
+            &[SpecialReward {
                 item: second,
                 accessibility: Accessibility::Independent,
             }],

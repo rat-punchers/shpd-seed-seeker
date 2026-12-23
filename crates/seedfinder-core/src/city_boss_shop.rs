@@ -9,7 +9,10 @@
 use crate::model::WorldItem;
 use crate::rng::RandomStack;
 use crate::run::RunState;
-use crate::shop::{ShopError, ShopInventory, ShopRunState, generate_shop_inventory};
+use crate::shop::{
+    DirectShopItem, ShopError, ShopInventory, ShopRunState, ShopStockItem, generate_shop_inventory,
+    generate_shop_inventory_buf,
+};
 
 /// Exact initially generated content of the depth-20 Imp shop.
 #[derive(Clone, Debug, PartialEq)]
@@ -44,6 +47,26 @@ pub fn generate_city_boss_shop(
         inventory,
         world_items,
     })
+}
+
+/// Zero-allocation depth-20 Imp shop generator appending searchable items
+/// directly into `out`.
+pub(crate) fn generate_city_boss_shop_into(
+    run: &mut RunState,
+    shop_run: &mut ShopRunState,
+    random: &mut RandomStack,
+    out: &mut Vec<WorldItem>,
+) -> Result<(), ShopError> {
+    let mut buf = [const { ShopStockItem::Direct(DirectShopItem::Torch) }; 32];
+    let (len, _) = generate_shop_inventory_buf(random, &mut run.generator, 20, shop_run, &mut buf)?;
+    for item in &mut buf[..len] {
+        if let ShopStockItem::Searchable(world) =
+            std::mem::replace(item, ShopStockItem::Direct(DirectShopItem::Torch))
+        {
+            out.push(world);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

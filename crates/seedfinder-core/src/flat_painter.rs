@@ -14,7 +14,7 @@ use crate::flat_tables::{
 };
 use crate::geometry::{Point, terrain};
 use crate::level::{Feeling, Level};
-use crate::painter::{PaintError, generate_patch_bits_into, synchronize_room_doors};
+use crate::painter::{PaintError, generate_patch_bits_into};
 use crate::rng::RandomStack;
 use crate::room::{Room, RoomId, RoomKind};
 use crate::trap_pool::TrapScratch;
@@ -57,7 +57,11 @@ pub(crate) fn paint_regular_floor_flat<D: FlatPaintDispatch>(
         }
         place_doors_flat(rooms, room, rng)?;
         dispatch.paint_room(lv, rooms, room, rng);
-        synchronize_room_doors(rooms, room);
+        #[cfg(debug_assertions)]
+        for entry in &rooms[room].connected {
+            let rev = rooms[entry.room].connection_to(room).and_then(|c| c.door);
+            debug_assert_eq!(entry.door, rev, "asymmetric room door after paint_room");
+        }
     }
     paint_doors_flat(lv, rooms, order, dispatch, rng);
 

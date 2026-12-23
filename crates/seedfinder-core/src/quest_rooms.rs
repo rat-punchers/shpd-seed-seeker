@@ -31,6 +31,7 @@ use crate::regular_items::{QueuedItemKind, RegularItem};
 use crate::rng::RandomStack;
 use crate::room::{DoorType, QuestRoomKind, Room, RoomId, RoomKind, SpecialRoomKind};
 use crate::run::{GeneratorCategory, GeneratorState};
+use crate::vault_rooms::SmallList;
 
 const BLACKSMITH_CATEGORIES: [GeneratorCategory; 3] = [
     GeneratorCategory::Armor,
@@ -168,18 +169,35 @@ pub trait QuestLevelContext {
     fn has_heap(&self, cell: usize) -> bool;
     fn has_mob(&self, cell: usize) -> bool;
     fn record(&mut self, event: QuestPaintEvent);
+    fn record_paint_events(&self) -> bool {
+        true
+    }
+    fn push_searchable_item(&mut self, _item: WorldItem) -> bool {
+        false
+    }
 }
 
 /// Adapter for the shared regular-painter `Level` plus a typed event stream.
 pub struct QuestLevelPaintContext<'a> {
     pub level: &'a mut Level,
     pub events: &'a mut Vec<QuestPaintEvent>,
+    pub searchable_out: Option<&'a mut Vec<WorldItem>>,
 }
 
 impl<'a> QuestLevelPaintContext<'a> {
     #[must_use]
     pub const fn new(level: &'a mut Level, events: &'a mut Vec<QuestPaintEvent>) -> Self {
-        Self { level, events }
+        Self {
+            level,
+            events,
+            searchable_out: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_searchable_out(mut self, out: &'a mut Vec<WorldItem>) -> Self {
+        self.searchable_out = Some(out);
+        self
     }
 }
 
@@ -204,6 +222,19 @@ impl QuestLevelContext for QuestLevelPaintContext<'_> {
         self.level.has_mob(cell)
     }
 
+    fn record_paint_events(&self) -> bool {
+        self.level.record_paint_events
+    }
+
+    fn push_searchable_item(&mut self, item: WorldItem) -> bool {
+        if let Some(out) = self.searchable_out.as_deref_mut() {
+            out.push(item);
+            true
+        } else {
+            false
+        }
+    }
+
     fn record(&mut self, event: QuestPaintEvent) {
         match &event {
             QuestPaintEvent::Drop { cell, .. } => self.level.mark_heap(*cell),
@@ -223,7 +254,9 @@ impl QuestLevelContext for QuestLevelPaintContext<'_> {
             | QuestPaintEvent::Transition(_)
             | QuestPaintEvent::Feature { .. } => {}
         }
-        self.events.push(event);
+        if self.level.record_paint_events {
+            self.events.push(event);
+        }
     }
 }
 
@@ -339,7 +372,9 @@ where
                 QuestHeapKind::Heap => ItemSource::Heap,
                 QuestHeapKind::Skeleton => ItemSource::Skeleton,
             };
-            self.report.searchable_items.push(world_item);
+            if !self.level.push_searchable_item(world_item.clone()) {
+                self.report.searchable_items.push(world_item);
+            }
         }
         self.level.record(QuestPaintEvent::Drop {
             cell,
@@ -741,6 +776,13 @@ where
     let entrance = inputs.entrance().point;
     draw::set_point(inputs.level.map_mut(), entrance, terrain::LOCKED_DOOR);
     let entry_cell = point_to_cell(inputs.level, entrance);
+    let bounds = inputs.bounds;
+    let bw = usize::try_from(bounds.right - bounds.left + 1).expect("positive width");
+    let bh = usize::try_from(bounds.bottom - bounds.top + 1).expect("positive height");
+    if bw * bh <= ROT_STACK_MAX {
+        paint_rot_garden_stack(inputs, entrance, entry_cell, bw, bh);
+        return;
+    }
     let mut finder = PathFinder::new(inputs.level.map().width, inputs.level.map().height);
 
     let (mut passable, candidates) = loop {
@@ -909,6 +951,230 @@ fn offset_cell(cell: usize, offset: i32) -> usize {
     .expect("generated room neighbour is inside the level")
 }
 
+const ROT_STACK_MAX: usize = 400;
+
+fn rot_local_bfs(
+    bw: usize,
+    bh: usize,
+    start: usize,
+    passable: &[bool],
+    dist: &mut [i32],
+    queue: &mut [u16],
+) {
+    let n = bw * bh;
+    dist[..n].fill(i32::MAX);
+    dist[start] = 0;
+    queue[0] = u16::try_from(start).expect("rot local fits u16");
+    let (mut head, mut tail) = (0_usize, 1_usize);
+    while head < tail {
+        let cur = usize::from(queue[head]);
+        head += 1;
+        let next_d = dist[cur].wrapping_add(1);
+        let (cx, cy) = (cur % bw, cur / bw);
+        let x0 = cx.saturating_sub(1);
+        let x1 = (cx + 1).min(bw - 1);
+        let y0 = cy.saturating_sub(1);
+        let y1 = (cy + 1).min(bh - 1);
+        for ny in y0..=y1 {
+            let row = ny * bw;
+            for nx in x0..=x1 {
+                let nb = row + nx;
+                if nb != cur && passable[nb] && dist[nb] > next_d {
+                    dist[nb] = next_d;
+                    queue[tail] = u16::try_from(nb).expect("rot local fits u16");
+                    tail += 1;
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+fn paint_rot_garden_stack<L, G, P>(
+    inputs: &mut PaintInputs<'_, L, G, P>,
+    entrance: Point,
+    entry_cell: usize,
+    bw: usize,
+    bh: usize,
+) where
+    L: QuestLevelContext,
+    G: QuestGeneratorContext,
+    P: QuestPrizeContext,
+{
+    let bounds = inputs.bounds;
+    let n = bw * bh;
+    let entry_local = usize::try_from(entrance.y - bounds.top).expect("in bounds") * bw
+        + usize::try_from(entrance.x - bounds.left).expect("in bounds");
+    let mut passable = [false; ROT_STACK_MAX];
+    let mut dist = [i32::MAX; ROT_STACK_MAX];
+    let mut queue = [0_u16; ROT_STACK_MAX];
+    let mut candidates = [0_usize; ROT_STACK_MAX];
+
+    let cand_len = loop {
+        fill_room_margin(inputs.level, bounds, 1, terrain::HIGH_GRASS);
+        for _ in 0..12 {
+            let point = random_room_point(bounds, 1, inputs.random);
+            draw::set_point(inputs.level.map_mut(), point, terrain::WALL);
+        }
+        for _ in 0..8 {
+            let point = random_room_point(bounds, 2, inputs.random);
+            draw::set_point(inputs.level.map_mut(), point, terrain::WALL);
+        }
+        for _ in 0..4 {
+            let point = random_room_point(bounds, 3, inputs.random);
+            draw::set_point(inputs.level.map_mut(), point, terrain::WALL);
+        }
+        draw::draw_inside(
+            inputs.level.map_mut(),
+            bounds,
+            entrance,
+            3,
+            terrain::HIGH_GRASS,
+        );
+
+        let map_w = usize::try_from(inputs.level.map().width).expect("positive width");
+        let base_x = usize::try_from(bounds.left).expect("nonneg left");
+        let base_y = usize::try_from(bounds.top).expect("nonneg top");
+        for ly in 0..bh {
+            let map_row = (base_y + ly) * map_w + base_x;
+            let loc_row = ly * bw;
+            for lx in 0..bw {
+                passable[loc_row + lx] = inputs.level.map().cells[map_row + lx] != terrain::WALL;
+            }
+        }
+        rot_local_bfs(bw, bh, entry_local, &passable, &mut dist, &mut queue);
+
+        let mut clen = 0_usize;
+        let mut open_cells = 0_usize;
+        for lx in 0..bw {
+            for ly in 0..bh {
+                let local = ly * bw + lx;
+                let cell = (base_y + ly) * map_w + (base_x + lx);
+                if dist[local] != i32::MAX {
+                    open_cells += 1;
+                    if dist[local] >= 7 {
+                        candidates[clen] = local;
+                        clen += 1;
+                    }
+                } else if inputs.level.map().cells[cell] == terrain::HIGH_GRASS {
+                    inputs.level.map_mut().cells[cell] = terrain::WALL;
+                }
+            }
+        }
+        inputs.random.shuffle_list(&mut candidates[..clen]);
+        let mut closest = 7_i32;
+        while clen > 5 {
+            let mut idx = 0_usize;
+            while idx < clen && clen > 5 {
+                if dist[candidates[idx]] == closest {
+                    candidates.copy_within(idx + 1..clen, idx);
+                    clen -= 1;
+                } else {
+                    idx += 1;
+                }
+            }
+            closest += 1;
+        }
+        if clen > 0 && open_cells >= 35 {
+            break clen;
+        }
+    };
+
+    let heart_index = usize::try_from(
+        inputs
+            .random
+            .int_bound(i32::try_from(cand_len).expect("candidate count fits Java int")),
+    )
+    .expect("Random.Int is non-negative");
+    let heart_local = candidates[heart_index];
+    let map_w = usize::try_from(inputs.level.map().width).expect("positive width");
+    let base_x = usize::try_from(bounds.left).expect("nonneg left");
+    let base_y = usize::try_from(bounds.top).expect("nonneg top");
+    let heart_cell = (base_y + heart_local / bw) * map_w + (base_x + heart_local % bw);
+    place_plant(inputs, heart_cell, QuestMobKind::RotHeart);
+
+    let w_i32 = inputs.level.map().width;
+    let neighbours9 = [
+        -w_i32 - 1,
+        -w_i32,
+        -w_i32 + 1,
+        -1,
+        0,
+        1,
+        w_i32 - 1,
+        w_i32,
+        w_i32 + 1,
+    ];
+    let mut new_passable = [false; ROT_STACK_MAX];
+    new_passable[..n].copy_from_slice(&passable[..n]);
+    for _ in 1..=6 {
+        let mut tries = 50;
+        let placement = loop {
+            let point = random_room_point(bounds, 1, inputs.random);
+            let cell = point_to_cell(inputs.level, point);
+            tries -= 1;
+            if tries <= 0 {
+                break None;
+            }
+            if inputs.level.map().cells[cell] != terrain::HIGH_GRASS {
+                continue;
+            }
+            if neighbours9
+                .iter()
+                .any(|&off| inputs.level.has_mob(offset_cell(cell, off)))
+            {
+                continue;
+            }
+            let lx = usize::try_from(point.x - bounds.left).expect("in bounds");
+            let ly = usize::try_from(point.y - bounds.top).expect("in bounds");
+            let local = ly * bw + lx;
+            new_passable[local] = false;
+            if level_distance(inputs.level.map(), cell, heart_cell) > 2 {
+                new_passable[local - bw] = false;
+                new_passable[local - 1] = false;
+                new_passable[local + 1] = false;
+                new_passable[local + bw] = false;
+            } else {
+                for dy in [ly - 1, ly, ly + 1] {
+                    for dx in [lx - 1, lx, lx + 1] {
+                        new_passable[dy * bw + dx] = false;
+                    }
+                }
+            }
+            rot_local_bfs(bw, bh, heart_local, &new_passable, &mut dist, &mut queue);
+            if dist[entry_local] == i32::MAX {
+                new_passable[..n].copy_from_slice(&passable[..n]);
+            } else {
+                passable[..n].copy_from_slice(&new_passable[..n]);
+                break Some(cell);
+            }
+        };
+        let Some(cell) = placement else {
+            break;
+        };
+        place_plant(inputs, cell, QuestMobKind::RotLasher);
+    }
+
+    let circle8 = [
+        -w_i32 - 1,
+        -w_i32,
+        -w_i32 + 1,
+        1,
+        w_i32 + 1,
+        w_i32,
+        w_i32 - 1,
+        -1,
+    ];
+    for index in (0..circle8.len()).step_by(2) {
+        let diagonal = offset_cell(heart_cell, circle8[index]);
+        if inputs.level.map().cells[diagonal] != terrain::WALL {
+            let cardinal = offset_cell(heart_cell, circle8[index + 1]);
+            inputs.level.map_mut().cells[cardinal] = terrain::HIGH_GRASS;
+        }
+    }
+    let _ = entry_cell;
+}
+
 fn level_distance(map: &GridMap, first: usize, second: usize) -> i32 {
     let first = map.cell_to_point(first);
     let second = map.cell_to_point(second);
@@ -939,11 +1205,10 @@ where
         terrain::REGION_DECO_ALT,
     );
     inputs.set_all_doors(DoorType::Regular);
-    let doors: Vec<Point> = inputs.rooms[inputs.room]
-        .connected
-        .iter()
-        .map(|connection| connection.door.expect("validated door").point)
-        .collect();
+    let mut doors = SmallList::<Point, 16>::new_with_fill(Point::new(0, 0));
+    for connection in &inputs.rooms[inputs.room].connected {
+        doors.push(connection.door.expect("validated door").point);
+    }
     for &door in &doors {
         draw::draw_inside(inputs.level.map_mut(), bounds, door, 1, terrain::EMPTY);
     }
@@ -979,7 +1244,7 @@ where
     // The mine entrance sits in one of the two top corners; a door on the top
     // wall forces it to the opposite corner.
     let mut entrance_on_left = inputs.random.int_bound(2) == 0;
-    for door in doors {
+    for &door in &doors {
         if door.y <= bounds.top + 2 {
             if door.x <= bounds.left + 1 {
                 entrance_on_left = false;

@@ -30,6 +30,7 @@ use crate::room::{
 };
 use crate::sewer_rooms::SewerRoomDispatcher;
 pub use crate::sewer_rooms::{GeneratorRoomContent, SewerRoomContent};
+use crate::vault_rooms::SmallList;
 
 /// The exact regular-Prison trap table from `PrisonLevel`.
 #[must_use]
@@ -60,7 +61,7 @@ pub fn prison_trap_table() -> (Vec<TrapSpec>, Vec<f32>) {
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-struct PrisonRoomPaintState {
+pub(crate) struct PrisonRoomPaintState {
     bridge_space: Option<Rect>,
     bridge: Option<Rect>,
 }
@@ -90,6 +91,18 @@ impl<C> PrisonRoomDispatcher<C> {
     pub fn set_revealed_trap_chance(mut self, chance: f32) -> Self {
         self.common = self.common.set_revealed_trap_chance(chance);
         self
+    }
+
+    pub(crate) fn swap_scratch(
+        &mut self,
+        common_states: &mut Vec<crate::sewer_rooms::RoomPaintState>,
+        common_patch_rows: &mut Vec<u64>,
+        states: &mut Vec<PrisonRoomPaintState>,
+    ) {
+        self.common.swap_scratch(common_states, common_patch_rows);
+        self.states.clear();
+        states.clear();
+        std::mem::swap(&mut self.states, states);
     }
 
     #[must_use]
@@ -546,16 +559,14 @@ impl<C: SewerRoomContent> PrisonRoomDispatcher<C> {
         doors_xy += div_i32(current.width() - current.height(), 2);
 
         let (space, bridge) = if doors_xy > 0 || (doors_xy == 0 && rng.int_bound(2) == 0) {
-            let mut points: Vec<Point> = doors
-                .iter()
-                .filter_map(|(_, door)| {
-                    (door.y == bounds.top || door.y == bounds.bottom).then_some(*door)
-                })
-                .collect();
-            points.extend([
-                Point::new(bounds.left + 1, 0),
-                Point::new(bounds.right - 1, 0),
-            ]);
+            let mut points = SmallList::<Point, 16>::new_with_fill(Point::new(0, 0));
+            for &(_, door) in &doors {
+                if door.y == bounds.top || door.y == bounds.bottom {
+                    points.push(door);
+                }
+            }
+            points.push(Point::new(bounds.left + 1, 0));
+            points.push(Point::new(bounds.right - 1, 0));
             points.sort_by_key(|point| point.x);
             let (mut start, mut end) = largest_gap(&points, true);
             let maximum = if current.width() >= 7 { 2 } else { 1 };
@@ -570,16 +581,14 @@ impl<C: SewerRoomContent> PrisonRoomDispatcher<C> {
             let y = rng.normal_int_range(space.top + 1, space.bottom - 2);
             (space, Rect::new(space.left, y, space.right, y + 1))
         } else {
-            let mut points: Vec<Point> = doors
-                .iter()
-                .filter_map(|(_, door)| {
-                    (door.x == bounds.left || door.x == bounds.right).then_some(*door)
-                })
-                .collect();
-            points.extend([
-                Point::new(0, bounds.top + 1),
-                Point::new(0, bounds.bottom - 1),
-            ]);
+            let mut points = SmallList::<Point, 16>::new_with_fill(Point::new(0, 0));
+            for &(_, door) in &doors {
+                if door.x == bounds.left || door.x == bounds.right {
+                    points.push(door);
+                }
+            }
+            points.push(Point::new(0, bounds.top + 1));
+            points.push(Point::new(0, bounds.bottom - 1));
             points.sort_by_key(|point| point.y);
             let (mut start, mut end) = largest_gap(&points, false);
             let maximum = if current.height() >= 7 { 2 } else { 1 };
@@ -1269,109 +1278,7 @@ const fn neighbours8(width: i32) -> [i32; 8] {
 }
 
 fn paint_perimeter(level: &mut Level, rooms: &[Room], room: RoomId, floor: u8) {
-    let mut points_to_fill: Vec<Point> = room_doors(rooms, room)
-        .into_iter()
-        .map(|(_, mut point)| {
-            if point.y == rooms[room].bounds.top {
-                point.y += 1;
-            } else if point.y == rooms[room].bounds.bottom {
-                point.y -= 1;
-            } else if point.x == rooms[room].bounds.left {
-                point.x += 1;
-            } else {
-                point.x -= 1;
-            }
-            point
-        })
-        .collect();
-    let mut points_filled = vec![points_to_fill.remove(0)];
-    while !points_to_fill.is_empty() {
-        let mut shortest = i32::MAX;
-        let mut selected = (Point::default(), Point::default(), 0_usize);
-        for &from in &points_filled {
-            for (index, &to) in points_to_fill.iter().enumerate() {
-                let distance = perimeter_distance(&rooms[room], from, to);
-                if distance < shortest {
-                    shortest = distance;
-                    selected = (from, to, index);
-                }
-            }
-        }
-        fill_perimeter_between(&mut level.map, &rooms[room], selected.0, selected.1, floor);
-        points_filled.push(selected.1);
-        points_to_fill.remove(selected.2);
-    }
-}
-
-fn space_between(first: i32, second: i32) -> i32 {
-    first.wrapping_sub(second).abs().wrapping_sub(1)
-}
-
-fn perimeter_distance(room: &Room, first: Point, second: Point) -> i32 {
-    let bounds = room.bounds;
-    if ((first.x == bounds.left + 1 || first.x == bounds.right - 1) && first.y == second.y)
-        || ((first.y == bounds.top + 1 || first.y == bounds.bottom - 1) && first.x == second.x)
-    {
-        return space_between(first.x, second.x).max(space_between(first.y, second.y));
-    }
-    (space_between(bounds.left, first.x) + space_between(bounds.left, second.x))
-        .min(space_between(bounds.right, first.x) + space_between(bounds.right, second.x))
-        + (space_between(bounds.top, first.y) + space_between(bounds.top, second.y))
-            .min(space_between(bounds.bottom, first.y) + space_between(bounds.bottom, second.y))
-        - 1
-}
-
-fn fill_perimeter_between(
-    map: &mut crate::geometry::GridMap,
-    room: &Room,
-    from: Point,
-    to: Point,
-    floor: u8,
-) {
-    let bounds = room.bounds;
-    if ((from.x == bounds.left + 1 || from.x == bounds.right - 1) && from.x == to.x)
-        || ((from.y == bounds.top + 1 || from.y == bounds.bottom - 1) && from.y == to.y)
-    {
-        draw::fill(
-            map,
-            from.x.min(to.x),
-            from.y.min(to.y),
-            space_between(from.x, to.x) + 2,
-            space_between(from.y, to.y) + 2,
-            floor,
-        );
-        return;
-    }
-    let corners = [
-        Point::new(bounds.left + 1, bounds.top + 1),
-        Point::new(bounds.right - 1, bounds.top + 1),
-        Point::new(bounds.right - 1, bounds.bottom - 1),
-        Point::new(bounds.left + 1, bounds.bottom - 1),
-    ];
-    for corner in corners {
-        if (corner.x == from.x || corner.y == from.y) && (corner.x == to.x || corner.y == to.y) {
-            draw::draw_line(map, from, corner, floor);
-            draw::draw_line(map, corner, to, floor);
-            return;
-        }
-    }
-    let side = if from.y == bounds.top + 1 || from.y == bounds.bottom - 1 {
-        if space_between(bounds.left, from.x) + space_between(bounds.left, to.x)
-            <= space_between(bounds.right, from.x) + space_between(bounds.right, to.x)
-        {
-            Point::new(bounds.left + 1, bounds.top + div_i32(room.height(), 2))
-        } else {
-            Point::new(bounds.right - 1, bounds.top + div_i32(room.height(), 2))
-        }
-    } else if space_between(bounds.top, from.y) + space_between(bounds.top, to.y)
-        <= space_between(bounds.bottom, from.y) + space_between(bounds.bottom, to.y)
-    {
-        Point::new(bounds.left + div_i32(room.width(), 2), bounds.top + 1)
-    } else {
-        Point::new(bounds.left + div_i32(room.width(), 2), bounds.bottom - 1)
-    };
-    fill_perimeter_between(map, room, from, side, floor);
-    fill_perimeter_between(map, room, side, to, floor);
+    crate::sewer_rooms::paint_perimeter(level, rooms, room, floor);
 }
 
 fn is_bridge_kind(kind: RoomKind) -> bool {

@@ -13,7 +13,6 @@ use crate::halls_mobs::create_halls_mobs;
 use crate::halls_rooms::HallsPainter;
 use crate::level::{Feeling, Level, PlacedTrap};
 use crate::level_flags::LevelFlags;
-use crate::model::WorldItem;
 use crate::painter::{PaintError, RoomPaintDispatch, SewerPainter};
 use crate::prison_mobs::create_prison_mobs;
 use crate::prison_rooms::PrisonPainter;
@@ -173,7 +172,7 @@ pub(crate) fn paint_regular_floor_tier2<D: FlatPaintDispatch>(
     }
 }
 
-/// Cold single-floor Tier-2 mob placement returning built `LevelFlags` + Prison quest rewards.
+/// Cold single-floor Tier-2 mob placement returning built `LevelFlags` + Wandmaker spawn flag.
 #[cold]
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
@@ -187,10 +186,10 @@ pub(crate) fn run_mobs_tier2(
     generator: &mut GeneratorState,
     next_grp: u16,
     rng: &mut RandomStack,
-) -> Result<(LevelFlags, Vec<WorldItem>), FlatFloorError> {
+) -> Result<(LevelFlags, bool), FlatFloorError> {
     let (ent_room, exit_room, ent_c, exit_c) = anchors;
     let mut flags = LevelFlags::build_for_generation(&lv.map);
-    let mut rewards = Vec::new();
+    let mut wandmaker_spawned = false;
     match region {
         0 => {
             create_sewer_mobs(
@@ -222,7 +221,7 @@ pub(crate) fn run_mobs_tier2(
                 next_grp,
                 rng,
             )?;
-            rewards = res.quest_rewards;
+            wandmaker_spawned = res.wandmaker_cell.is_some();
         }
         2 => {
             let _ = create_caves_mobs(
@@ -240,7 +239,7 @@ pub(crate) fn run_mobs_tier2(
             );
         }
     }
-    Ok((flags, rewards))
+    Ok((flags, wandmaker_spawned))
 }
 
 /// Cold single-floor Tier-2 regular item placement using `LevelFlags`.

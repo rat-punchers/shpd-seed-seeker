@@ -44,14 +44,13 @@ impl BuilderMut<'_> {
     fn run_flat(
         &mut self,
         scratch: &mut BuilderGraphScratch,
-        active_soa: &mut CollisionSoa,
-        loop_soa: &mut CollisionSoa,
-        colliding: &mut Vec<u64>,
+        soa: (&mut CollisionSoa, &mut CollisionSoa, &mut Vec<u64>),
         depth: u32,
         rng: &mut RandomStack,
         hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
         shop_out: &mut Option<u8>,
     ) -> Result<FlatAttemptOutcome, FlatFallback> {
+        let (active_soa, loop_soa, colliding) = soa;
         match self {
             Self::Loop(b) => loop_build_flat_attempt(
                 b, scratch, active_soa, loop_soa, colliding, depth, rng, hook, shop_out,
@@ -83,8 +82,7 @@ pub(crate) fn run_single_flat(
     rng: &mut RandomStack,
     hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
 ) -> bool {
-    let saved_rng = rng.current_generator().state();
-    let saved_lm = builder.saved_landmark();
+    let (saved_rng, saved_lm) = (rng.current_generator().state(), builder.saved_landmark());
     let mut guard = FlatPoolGuard::acquire();
     let pool = guard.get_mut();
     if pool.scratch.init_from_rooms(rooms).is_err() {
@@ -92,17 +90,12 @@ pub(crate) fn run_single_flat(
         return builder.run_legacy(rooms, depth, rng, hook);
     }
     let mut shop_out = None;
-    let res = builder.run_flat(
-        &mut pool.scratch,
+    let soa = (
         &mut pool.active_soa,
         &mut pool.loop_soa,
         &mut pool.colliding,
-        depth,
-        rng,
-        hook,
-        &mut shop_out,
     );
-    match res {
+    match builder.run_flat(&mut pool.scratch, soa, depth, rng, hook, &mut shop_out) {
         Ok(FlatAttemptOutcome::Built) => {
             flush_scratch_to_rooms(&pool.scratch, rooms);
             true
@@ -114,8 +107,13 @@ pub(crate) fn run_single_flat(
             false
         }
         Ok(FlatAttemptOutcome::LegacyTail { active }) => {
-            let extra = builder.extra_chance();
-            finish_legacy_tail(&pool.scratch, active.as_slice(), rooms, extra, rng);
+            finish_legacy_tail(
+                &pool.scratch,
+                active.as_slice(),
+                rooms,
+                builder.extra_chance(),
+                rng,
+            );
             true
         }
         Err(_) => {
@@ -138,16 +136,12 @@ pub(crate) fn run_single_with_scratch(
     let mut guard = FlatPoolGuard::acquire();
     let pool = guard.get_mut();
     let mut shop_out = None;
-    match builder.run_flat(
-        scratch,
+    let soa = (
         &mut pool.active_soa,
         &mut pool.loop_soa,
         &mut pool.colliding,
-        depth,
-        rng,
-        hook,
-        &mut shop_out,
-    ) {
+    );
+    match builder.run_flat(scratch, soa, depth, rng, hook, &mut shop_out) {
         Ok(FlatAttemptOutcome::Built) => Ok(true),
         Ok(FlatAttemptOutcome::Failed) => Ok(false),
         Ok(FlatAttemptOutcome::LegacyTail { .. }) => {
@@ -176,7 +170,8 @@ pub(crate) fn build_until_success_flat(
     let pool = guard.get_mut();
     build_until_success_flat_with_soa(
         builder,
-        initial_rooms,
+        Some(initial_rooms),
+        None,
         scratch,
         &mut pool.active_soa,
         &mut pool.loop_soa,
@@ -189,10 +184,12 @@ pub(crate) fn build_until_success_flat(
 }
 
 /// Same as [`build_until_success_flat`], reusing caller-owned SIMD collision
-/// buffers with zero TLS `mem::take`.
+/// buffers with zero TLS `mem::take`. When `initial_rooms` is `None`, `scratch`
+/// is already preloaded and `fallback_init` is materialized only on fallback.
 pub(crate) fn build_until_success_flat_with_soa(
     builder: &mut RegularLevelBuilder,
-    initial_rooms: &[Room],
+    initial_rooms: Option<&[Room]>,
+    mut fallback_init: Option<&mut Vec<Room>>,
     scratch: &mut BuilderGraphScratch,
     active_soa: &mut CollisionSoa,
     loop_soa: &mut CollisionSoa,
@@ -207,7 +204,10 @@ pub(crate) fn build_until_success_flat_with_soa(
         RegularLevelBuilder::FigureEight(f) => BuilderMut::FigureEight(f),
     };
     let mut attempts = 0_u32;
-    let mut flat_ok = scratch.init_from_rooms(initial_rooms).is_ok();
+    let mut flat_ok = match initial_rooms {
+        Some(src) => scratch.init_from_rooms(src).is_ok(),
+        None => true,
+    };
     let shop_init = flat_ok
         .then(|| {
             (0..usize::from(scratch.base_room_count))
@@ -221,6 +221,7 @@ pub(crate) fn build_until_success_flat_with_soa(
                 })
         })
         .flatten();
+    let mut fallback_ready = false;
     loop {
         attempts = attempts.wrapping_add(1);
         if flat_ok {
@@ -230,29 +231,16 @@ pub(crate) fn build_until_success_flat_with_soa(
             }
             let (saved_rng, saved_lm) = (rng.current_generator().state(), b.saved_landmark());
             let mut shop_out = None;
-            match b.run_flat(
-                scratch,
-                active_soa,
-                loop_soa,
-                colliding,
-                depth,
-                rng,
-                hook,
-                &mut shop_out,
-            ) {
+            let soa = (&mut *active_soa, &mut *loop_soa, &mut *colliding);
+            match b.run_flat(scratch, soa, depth, rng, hook, &mut shop_out) {
                 Ok(FlatAttemptOutcome::Built) => {
                     flush_scratch_to_rooms(scratch, out_rooms);
                     return (attempts, true);
                 }
                 Ok(FlatAttemptOutcome::Failed) => continue,
                 Ok(FlatAttemptOutcome::LegacyTail { active }) => {
-                    finish_legacy_tail(
-                        scratch,
-                        active.as_slice(),
-                        out_rooms,
-                        b.extra_chance(),
-                        rng,
-                    );
+                    let extra = b.extra_chance();
+                    finish_legacy_tail(scratch, active.as_slice(), out_rooms, extra, rng);
                     return (attempts, false);
                 }
                 Err(_) => {
@@ -262,31 +250,40 @@ pub(crate) fn build_until_success_flat_with_soa(
                 }
             }
         }
-        out_rooms.clone_from_slice_cleared(initial_rooms);
+        let src: &[Room] = if let Some(s) = initial_rooms {
+            s
+        } else {
+            let buf = fallback_init.as_deref_mut().expect("fallback_init buffer");
+            if !fallback_ready {
+                if let Some((i, kcf, dims)) = shop_init {
+                    scratch.rooms[i].kind_cat_flags = kcf;
+                    scratch.rooms[i].dims_packed = dims;
+                }
+                scratch.reset_for_retry();
+                flush_scratch_to_rooms(scratch, buf);
+                fallback_ready = true;
+            }
+            buf.as_slice()
+        };
+        clone_rooms_cleared(out_rooms, src);
         if b.run_legacy(out_rooms, depth, rng, hook) {
             return (attempts, false);
         }
     }
 }
 
-trait CloneRoomsExt {
-    fn clone_from_slice_cleared(&mut self, src: &[Room]);
-}
-
-impl CloneRoomsExt for Vec<Room> {
-    fn clone_from_slice_cleared(&mut self, src: &[Room]) {
-        let common = self.len().min(src.len());
-        for i in 0..common {
-            self[i].clone_from(&src[i]);
-            self[i].neighbours.clear();
-            self[i].connected.clear();
-        }
-        self.truncate(src.len());
-        for room in &src[common..] {
-            let mut copy = room.clone();
-            copy.neighbours.clear();
-            copy.connected.clear();
-            self.push(copy);
-        }
+fn clone_rooms_cleared(dst: &mut Vec<Room>, src: &[Room]) {
+    let common = dst.len().min(src.len());
+    for i in 0..common {
+        dst[i].clone_from(&src[i]);
+        dst[i].neighbours.clear();
+        dst[i].connected.clear();
+    }
+    dst.truncate(src.len());
+    for room in &src[common..] {
+        let mut copy = room.clone();
+        copy.neighbours.clear();
+        copy.connected.clear();
+        dst.push(copy);
     }
 }

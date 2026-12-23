@@ -17,7 +17,7 @@ use crate::rng::RandomStack;
 use crate::vault_floor::{VaultHeapKind, VaultLevelState};
 use crate::vault_loot::{PrizeFilter, VaultItem};
 use crate::vault_mobs::{VaultMobClass, VaultMobKind, random_tier_two_enemy};
-use crate::vault_rooms::{DoorType, VaultRoom, VaultRoomKind, set_shared_door_type};
+use crate::vault_rooms::{DoorType, SmallList, VaultRoom, VaultRoomKind, set_shared_door_type};
 use crate::vault_sentries::VaultSentryPattern;
 
 fn fill_room(state: &mut VaultLevelState, room: &VaultRoom, value: u8) {
@@ -148,12 +148,12 @@ fn doors_regular(rooms: &mut [VaultRoom], room: usize) {
     }
 }
 
-fn door_points(rooms: &[VaultRoom], room: usize) -> Vec<Point> {
-    rooms[room]
-        .connected
-        .iter()
-        .map(|entry| entry.door.expect("doors are placed before painting").point)
-        .collect()
+fn door_points(rooms: &[VaultRoom], room: usize) -> SmallList<Point, 8> {
+    let mut points = SmallList::new_with_fill(Point::new(0, 0));
+    for entry in &rooms[room].connected {
+        points.push(entry.door.expect("doors are placed before painting").point);
+    }
+    points
 }
 
 fn entrance_door(rooms: &[VaultRoom], room: usize) -> Point {
@@ -265,7 +265,7 @@ fn paint_entrance(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     fill_room(state, &this, terrain::WALL);
     fill_room_margin(state, &this, 2, terrain::EMPTY);
     let c = this.center();
@@ -372,7 +372,7 @@ fn create_room_enemy(
         .connected
         .iter()
         .any(|entry| rooms[entry.room].is_entrance());
-    let mut rejected = Vec::new();
+    let mut rejected = SmallList::<VaultMobClass, 16>::new_with_fill(VaultMobClass::Skeleton);
     let enemy = loop {
         let enemy = state.mob_deck.create_mob(random);
         if next_to_entry && !enemy.is_tier_one() {
@@ -381,7 +381,7 @@ fn create_room_enemy(
             break enemy;
         }
     };
-    for class in rejected {
+    for &class in &rejected {
         state.mob_deck.return_mob(class);
     }
     enemy
@@ -394,7 +394,7 @@ fn paint_ring(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     fill_room(state, &this, terrain::WALL);
     fill_room_margin(state, &this, 1, terrain::EMPTY);
     fill_room_margin(state, &this, 4, terrain::WALL);
@@ -423,7 +423,7 @@ fn paint_ring(
 
 #[inline(never)]
 fn paint_cross(state: &mut VaultLevelState, rooms: &mut [VaultRoom], room: usize) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     fill_room(state, &this, terrain::WALL);
     fill_room_margins(state, &this, 4, 1, 4, 1, terrain::EMPTY);
     fill_room_margins(state, &this, 1, 4, 1, 4, terrain::EMPTY);
@@ -442,7 +442,7 @@ fn paint_quadrants(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     fill_room(state, &this, terrain::WALL);
     fill_room_margin(state, &this, 1, terrain::EMPTY);
     let c = this.center();
@@ -454,22 +454,19 @@ fn paint_quadrants(
     set_point(state, c, terrain::STATUE);
     doors_regular(rooms, room);
 
-    let mut spawn_positions = vec![
+    let mut spawn_positions = SmallList::<Point, 4>::new_with_fill(Point::new(0, 0));
+    spawn_positions.extend_from_slice(&[
         Point::new(b.left + 2, b.top + 2),
         Point::new(b.right - 2, b.top + 2),
         Point::new(b.right - 2, b.bottom - 2),
         Point::new(b.left + 2, b.bottom - 2),
-    ];
+    ]);
     let doors = door_points(rooms, room);
-    for candidate in spawn_positions.clone() {
-        for door in &doors {
-            if Point::distance(candidate, *door) <= 3.0 {
-                if let Some(index) = spawn_positions.iter().position(|p| *p == candidate) {
-                    spawn_positions.remove(index);
-                }
-            }
-        }
-    }
+    spawn_positions.retain(|&candidate| {
+        doors
+            .iter()
+            .all(|&door| Point::distance(candidate, door) > 3.0)
+    });
     if spawn_positions.is_empty() {
         return;
     }
@@ -500,7 +497,7 @@ fn paint_rings(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     let b = this.bounds;
     fill_room(state, &this, terrain::WALL);
     fill_room_margin(state, &this, 1, terrain::EMPTY);
@@ -514,7 +511,7 @@ fn paint_rings(
         .connected
         .iter()
         .any(|entry| rooms[entry.room].is_entrance());
-    let mut to_return = Vec::new();
+    let mut to_return = SmallList::<VaultMobClass, 16>::new_with_fill(VaultMobClass::Skeleton);
     let enemy = loop {
         let enemy = state.mob_deck.create_mob(random);
         if enemy.is_large() || (next_to_entry && !enemy.is_tier_one()) {
@@ -549,7 +546,7 @@ fn paint_rings(
             i32::try_from(state.point_to_cell(Point::new(b.left + dx, b.top + dy))).unwrap();
     }
     random.shuffle_array(&mut wander);
-    for class in to_return {
+    for &class in &to_return {
         state.mob_deck.return_mob(class);
     }
 }
@@ -561,7 +558,7 @@ fn paint_enemy_center(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     let b = this.bounds;
     fill_room(state, &this, terrain::WALL);
     fill_room_margin(state, &this, 1, terrain::EMPTY);
@@ -626,7 +623,7 @@ fn paint_hallway(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     let b = this.bounds;
     let wide = this.wide();
     fill_room(state, &this, terrain::WALL);
@@ -684,20 +681,16 @@ fn paint_hallway(
 
     let c = this.center();
     let width = state.width();
-    let mut loot_positions = if wide {
-        vec![b.left + 2 + c.y * width, b.right - 2 + c.y * width]
+    let mut loot_positions = SmallList::<i32, 2>::new();
+    if wide {
+        loot_positions.extend_from_slice(&[b.left + 2 + c.y * width, b.right - 2 + c.y * width]);
     } else {
-        vec![c.x + (b.top + 2) * width, c.x + (b.bottom - 2) * width]
-    };
-    for door in door_points(rooms, room) {
+        loot_positions
+            .extend_from_slice(&[c.x + (b.top + 2) * width, c.x + (b.bottom - 2) * width]);
+    }
+    for &door in &door_points(rooms, room) {
         let door_cell = i32::try_from(state.point_to_cell(door)).unwrap();
-        for candidate in loot_positions.clone() {
-            if state.distance(candidate, door_cell) <= 6 {
-                if let Some(index) = loot_positions.iter().position(|p| *p == candidate) {
-                    loot_positions.remove(index);
-                }
-            }
-        }
+        loot_positions.retain(|&candidate| state.distance(candidate, door_cell) > 6);
     }
     if loot_positions.is_empty() {
         loot_positions.push(i32::try_from(state.point_to_cell(c)).unwrap());
@@ -808,7 +801,7 @@ fn paint_long_rings(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     fill_room(state, &this, terrain::WALL);
     fill_room_margin(state, &this, 1, terrain::EMPTY);
     fill_room_margin(state, &this, 4, terrain::WALL);
@@ -857,7 +850,7 @@ fn paint_circle(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     fill_room(state, &this, terrain::WALL);
     fill_room_margin(state, &this, 2, terrain::EMPTY);
     fill_room_margins(state, &this, 4, 1, 4, 1, terrain::EMPTY);
@@ -888,7 +881,7 @@ fn paint_alternating_fire(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     let b = this.bounds;
     fill_room(state, &this, terrain::WALL);
     fill_room_margin(state, &this, 1, terrain::EMPTY);
@@ -917,7 +910,7 @@ fn paint_lasers(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     let b = this.bounds;
     fill_room(state, &this, terrain::WALL);
     fill_room_margin(state, &this, 2, terrain::EMPTY);
@@ -1001,7 +994,7 @@ fn paint_tokens(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     let b = this.bounds;
     fill_room(state, &this, terrain::WALL);
     let c = this.center();
@@ -1113,7 +1106,7 @@ fn paint_tokens(
         drop_heap(state, consumable, left_cell);
     }
 
-    let mut to_return: Vec<VaultMobClass> = Vec::new();
+    let mut to_return = SmallList::<VaultMobClass, 16>::new_with_fill(VaultMobClass::Skeleton);
     let enemy = loop {
         let enemy = state.mob_deck.create_mob(random);
         if enemy.is_large() {
@@ -1133,7 +1126,7 @@ fn paint_tokens(
     let index = random_index(4, random);
     let cell = state.point_to_cell(wander[index]);
     state.add_mob(enemy, cell);
-    for class in to_return {
+    for &class in &to_return {
         state.mob_deck.return_mob(class);
     }
 }
@@ -1145,7 +1138,7 @@ fn paint_simple_enemy_treasure(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     let b = this.bounds;
     fill_room(state, &this, terrain::WALL);
     fill_room_margin(state, &this, 1, terrain::EMPTY);
@@ -1191,7 +1184,7 @@ fn paint_simple_enemy_treasure(
             )
         }
     };
-    let mut to_return = Vec::new();
+    let mut to_return = SmallList::<VaultMobClass, 16>::new_with_fill(VaultMobClass::Skeleton);
     let enemy = loop {
         let enemy = state.mob_deck.create_mob(random);
         if enemy.is_tier_one() {
@@ -1200,7 +1193,7 @@ fn paint_simple_enemy_treasure(
             break enemy;
         }
     };
-    for class in to_return {
+    for &class in &to_return {
         state.mob_deck.return_mob(class);
     }
     let tier = enemy.treasure_tier(2);
@@ -1219,27 +1212,33 @@ fn fill_flame_group(
     random: &mut RandomStack,
 ) {
     let width = state.width();
-    let mut prior_offsets: Vec<i32> = Vec::new();
+    let mut prior_mask = 0_u8;
     let rows_first = matches!(direction, 0 | 2);
-    let outer: Vec<i32> = if rows_first {
-        (space.top..=space.bottom).collect()
+    let (outer_start, outer_end) = if rows_first {
+        (space.top, space.bottom)
     } else {
-        (space.left..=space.right).collect()
+        (space.left, space.right)
     };
-    for line in outer {
+    let (inner_start, inner_end, inner_rev) = match direction {
+        0 => (space.left, space.right, true),
+        2 => (space.left, space.right, false),
+        1 => (space.top, space.bottom, true),
+        _ => (space.top, space.bottom, false),
+    };
+    let inner_count = (inner_end - inner_start + 1).max(0);
+    for line in outer_start..=outer_end {
         let offset = loop {
             let offset = random.int_bound(5);
-            if !prior_offsets.contains(&offset) {
+            if (prior_mask & (1_u8 << offset)) == 0 {
                 break offset;
             }
         };
-        let inner: Vec<i32> = match direction {
-            0 => (space.left..=space.right).rev().collect(),
-            2 => (space.left..=space.right).collect(),
-            1 => (space.top..=space.bottom).rev().collect(),
-            _ => (space.top..=space.bottom).collect(),
-        };
-        for (delay, step) in inner.into_iter().enumerate() {
+        for delay in 0..inner_count {
+            let step = if inner_rev {
+                inner_end - delay
+            } else {
+                inner_start + delay
+            };
             let cell = if rows_first {
                 step + width * line
             } else {
@@ -1252,7 +1251,7 @@ fn fill_flame_group(
                 2,
             );
         }
-        prior_offsets.push(offset);
+        prior_mask |= 1_u8 << offset;
     }
 }
 
@@ -1263,7 +1262,7 @@ fn paint_flame_path(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     let b = this.bounds;
     fill_room(state, &this, terrain::WALL);
     let entrance = entrance_door(rooms, room);
@@ -1380,7 +1379,7 @@ fn paint_laser_treasure_common(
     random: &mut RandomStack,
     hard: bool,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     let b = this.bounds;
     fill_room(state, &this, terrain::WALL);
     let entrance = entrance_door(rooms, room);
@@ -1395,18 +1394,26 @@ fn paint_laser_treasure_common(
     let item_place = if entrance.x != b.left && entrance.x != b.right {
         let area_left = gate(b.left + inset, entrance.x - 2, b.right - 4 - inset);
         fill(state, area_left, b.top + 1, 5, 9, area_terrain);
-        let (rows, item_place): (Vec<i32>, Rect) = if entrance.y == b.top {
+        let (rev, item_place) = if entrance.y == b.top {
             (
-                (b.top + 2..b.bottom - 1).rev().collect(),
+                true,
                 Rect::new(area_left, b.bottom - 1, area_left + 4, b.bottom - 1),
             )
         } else {
             (
-                (b.top + 2..b.bottom - 1).collect(),
+                false,
                 Rect::new(area_left, b.top + 1, area_left + 4, b.top + 1),
             )
         };
-        for y in rows {
+        let row_start = b.top + 2;
+        let row_end = b.bottom - 1;
+        let row_count = (row_end - row_start).max(0);
+        for step in 0..row_count {
+            let y = if rev {
+                row_end - 1 - step
+            } else {
+                row_start + step
+            };
             let first = area_left - laser_offset + width * y;
             set_cell(state, first, terrain::PEDESTAL);
             state.add_mob(VaultMobKind::Laser, as_cell(first));
@@ -1443,18 +1450,26 @@ fn paint_laser_treasure_common(
     } else {
         let area_top = gate(b.top + inset, entrance.y - 2, b.bottom - 4 - inset);
         fill(state, b.left + 1, area_top, 9, 5, area_terrain);
-        let (columns, item_place): (Vec<i32>, Rect) = if entrance.x == b.left {
+        let (rev, item_place) = if entrance.x == b.left {
             (
-                (b.left + 2..b.right - 1).rev().collect(),
+                true,
                 Rect::new(b.right - 1, area_top, b.right - 1, area_top + 4),
             )
         } else {
             (
-                (b.left + 2..b.right - 1).collect(),
+                false,
                 Rect::new(b.left + 1, area_top, b.left + 1, area_top + 4),
             )
         };
-        for x in columns {
+        let col_start = b.left + 2;
+        let col_end = b.right - 1;
+        let col_count = (col_end - col_start).max(0);
+        for step in 0..col_count {
+            let x = if rev {
+                col_end - 1 - step
+            } else {
+                col_start + step
+            };
             let first = x + width * (area_top - laser_offset);
             set_cell(state, first, terrain::PEDESTAL);
             state.add_mob(VaultMobKind::Laser, as_cell(first));
@@ -1564,7 +1579,7 @@ fn paint_circle_scan_treasure(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     let b = this.bounds;
     fill_room(state, &this, terrain::WALL);
     fill_room_margin(state, &this, 2, terrain::EMPTY);
@@ -1708,7 +1723,7 @@ fn paint_single_enemy_treasure(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     let b = this.bounds;
     fill_room(state, &this, terrain::WALL);
     fill_ellipse_room_margin(state, &this, 3, terrain::EMPTY);
@@ -1755,7 +1770,7 @@ fn paint_bookcase_treasure(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     let b = this.bounds;
     fill_room(state, &this, terrain::WALL);
     let entrance = entrance_door(rooms, room);
@@ -1823,7 +1838,7 @@ fn paint_flames_treasure(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     let b = this.bounds;
     fill_room(state, &this, terrain::WALL);
     fill_ellipse_room_margin(state, &this, 2, terrain::EMPTY);
@@ -1894,7 +1909,7 @@ fn paint_many_scans(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     let b = this.bounds;
     fill_room(state, &this, terrain::WALL);
     fill_room_margin(state, &this, 1, terrain::EMPTY_SP);
@@ -1943,7 +1958,7 @@ fn paint_multiple_enemy_treasure(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     let b = this.bounds;
     fill_room(state, &this, terrain::WALL);
     let entrance = entrance_door(rooms, room);
@@ -2002,7 +2017,7 @@ fn paint_final(
     room: usize,
     random: &mut RandomStack,
 ) {
-    let this = rooms[room].clone();
+    let this = rooms[room].clone_for_paint();
     let b = this.bounds;
     fill_room(state, &this, terrain::WALL);
     fill_ellipse_room_margin(state, &this, 5, terrain::EMPTY_SP);
@@ -2046,32 +2061,34 @@ fn paint_final(
     set_point(state, locked_door, terrain::LOCKED_DOOR);
     fill_inclusive_rect(state, entry, terrain::CUSTOM_DECO_EMPTY);
     let width = state.width();
-    let mut treasure_spots: Vec<i32> = Vec::with_capacity(7);
+    let mut treasure_spots = [0_i32; 7];
     // Room.width()/height() are inclusive on these EmptyRoom helpers.
     if entry.width() + 1 > entry.height() + 1 {
         for dx in [1, 3, 7, 9] {
             set_xy(state, entry.left + dx, entry.top + 1, terrain::REGION_DECO);
         }
-        for dx in [1, 3, 5, 7, 9, 11, 13] {
-            treasure_spots.push(treasure.left + dx + (treasure.top + 1) * width);
+        for (slot, dx) in treasure_spots.iter_mut().zip([1, 3, 5, 7, 9, 11, 13]) {
+            *slot = treasure.left + dx + (treasure.top + 1) * width;
         }
     } else {
         for dy in [1, 3, 7, 9] {
             set_xy(state, entry.left + 1, entry.top + dy, terrain::REGION_DECO);
         }
-        for dy in [1, 3, 5, 7, 9, 11, 13] {
-            treasure_spots.push(treasure.left + 1 + (treasure.top + dy) * width);
+        for (slot, dy) in treasure_spots.iter_mut().zip([1, 3, 5, 7, 9, 11, 13]) {
+            *slot = treasure.left + 1 + (treasure.top + dy) * width;
         }
     }
     fill_inclusive_rect(state, treasure, terrain::EMPTY_SP);
     for &cell in &treasure_spots {
         set_cell(state, cell, terrain::PEDESTAL);
     }
-    let statue_cell = treasure_spots.remove(3);
+    let statue_cell = treasure_spots[3];
+    treasure_spots.copy_within(4..7, 3);
     drop_heap(state, VaultItem::ImpStatue, statue_cell);
-    random.shuffle_list(&mut treasure_spots);
-    for index in 0..6_u8 {
-        let cell = treasure_spots.remove(0);
-        drop_heap(state, VaultItem::ImpRewardOption(index), cell);
+    let reward_spots = &mut treasure_spots[..6];
+    random.shuffle_list(reward_spots);
+    for (index, &cell) in reward_spots.iter().enumerate() {
+        #[allow(clippy::cast_possible_truncation)]
+        drop_heap(state, VaultItem::ImpRewardOption(index as u8), cell);
     }
 }

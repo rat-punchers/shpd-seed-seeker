@@ -29,6 +29,7 @@ use crate::model::ItemSource;
 use crate::query::{EffectRequirement, Requirement};
 use crate::rng::RandomStack;
 use crate::run::{GeneratorCategory, PotionKind, ScrollKind};
+use crate::vault_rooms::SmallList;
 
 pub(crate) const EXCLUDED_WANDS: [ItemId; 3] = [
     ItemId::WandRegrowth,
@@ -262,13 +263,18 @@ fn select_ignoring<T: Copy + PartialEq>(
     table: &[T],
     ignore: Option<T>,
 ) -> T {
-    let candidates: Vec<T> = table
+    let count = table
+        .iter()
+        .filter(|&&candidate| Some(candidate) != ignore)
+        .count();
+    let bound = i32::try_from(count).expect("rarity table fits Java int");
+    let pick = usize::try_from(random.int_bound(bound)).expect("Random.Int is non-negative");
+    table
         .iter()
         .copied()
-        .filter(|candidate| Some(*candidate) != ignore)
-        .collect();
-    let bound = i32::try_from(candidates.len()).expect("rarity table fits Java int");
-    candidates[usize::try_from(random.int_bound(bound)).expect("Random.Int is non-negative")]
+        .filter(|&candidate| Some(candidate) != ignore)
+        .nth(pick)
+        .expect("pick is within candidate count")
 }
 
 /// `Generator.randomUsingDefaults(cat)` for a fixed-table category:
@@ -348,12 +354,23 @@ const ARMOR_CLASSES: [ItemId; 4] = [
 
 /// `VaultLevel.equipmentLoot`, `lowerTierIdx`, `higherTierIdx`, and the
 /// `generatedClasses` duplicate-rejection set.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VaultEquipmentLoot {
     tiers: [Option<[Option<VaultEquipment>; 6]>; 4],
     lower_tier_index: usize,
     higher_tier_index: usize,
-    generated_classes: Vec<ItemId>,
+    generated_classes: SmallList<ItemId, 32>,
+}
+
+impl Default for VaultEquipmentLoot {
+    fn default() -> Self {
+        Self {
+            tiers: [None; 4],
+            lower_tier_index: 0,
+            higher_tier_index: 0,
+            generated_classes: SmallList::new_with_fill(ItemId::LeatherArmor),
+        }
+    }
 }
 
 impl VaultEquipmentLoot {
@@ -542,53 +559,97 @@ impl VaultEquipmentLoot {
 /// 0–2) followed by the unseeded-shuffled remainder.
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct ConsumableList {
-    remaining: Vec<VaultItem>,
+    items: [VaultItem; 5],
+    head: u8,
+    len: u8,
     refills: u8,
 }
 
+impl ConsumableList {
+    const fn new() -> Self {
+        Self {
+            items: [VaultItem::Dart; 5],
+            head: 0,
+            len: 0,
+            refills: 0,
+        }
+    }
+
+    const fn is_empty(&self) -> bool {
+        self.head >= self.len
+    }
+
+    fn push(&mut self, item: VaultItem) {
+        self.items[usize::from(self.len)] = item;
+        self.len += 1;
+    }
+
+    fn pop_front(&mut self) -> VaultItem {
+        let item = self.items[usize::from(self.head)];
+        self.head += 1;
+        item
+    }
+}
+
 /// `VaultLevel.consumableLoot`.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VaultConsumables {
     lists: Option<[ConsumableList; 4]>,
     /// Seeded `Random.oneOf` picks made while building each list, in Java
     /// order, for diagnostics; their placement inside the shuffled list is
     /// not reproducible.
     pub rolled: Vec<(u8, VaultConsumable)>,
+    record_rolled: bool,
+}
+
+impl Default for VaultConsumables {
+    fn default() -> Self {
+        Self {
+            lists: None,
+            rolled: Vec::new(),
+            record_rolled: true,
+        }
+    }
 }
 
 impl VaultConsumables {
+    #[must_use]
+    pub(crate) const fn without_rolled() -> Self {
+        Self {
+            lists: None,
+            rolled: Vec::new(),
+            record_rolled: false,
+        }
+    }
+
     /// `VaultLevel.setupConsumables()`: every empty list is rebuilt.
     fn setup(&mut self, random: &mut RandomStack) {
-        let lists = self.lists.get_or_insert_with(|| {
-            std::array::from_fn(|_| ConsumableList {
-                remaining: Vec::new(),
-                refills: 0,
-            })
-        });
+        let lists = self
+            .lists
+            .get_or_insert_with(|| std::array::from_fn(|_| ConsumableList::new()));
         for tier in 0..4_u8 {
             let list = &mut lists[usize::from(tier)];
-            if !list.remaining.is_empty() {
+            if !list.is_empty() {
                 continue;
             }
             let picks = roll_consumable_tier(tier, random);
-            self.rolled
-                .extend(picks.iter().map(|consumable| (tier, *consumable)));
+            if self.record_rolled {
+                self.rolled
+                    .extend(picks.iter().map(|consumable| (tier, *consumable)));
+            }
             let refill = list.refills;
             list.refills = list.refills.wrapping_add(1);
+            list.head = 0;
+            list.len = 0;
             let shuffled_count: u8 = if tier == 3 { 5 } else { 4 };
             if tier < 3 {
-                list.remaining
-                    .push(VaultItem::Consumable(VaultConsumable::Potion(
-                        PotionKind::Healing,
-                    )));
+                list.push(VaultItem::Consumable(VaultConsumable::Potion(
+                    PotionKind::Healing,
+                )));
             }
-            list.remaining.extend(
-                (0..shuffled_count).map(|slot| VaultItem::ShuffledConsumable {
-                    tier,
-                    refill,
-                    slot,
-                }),
-            );
+            for slot in 0..shuffled_count {
+                list.push(VaultItem::ShuffledConsumable { tier, refill, slot });
+            }
         }
     }
 
@@ -597,12 +658,12 @@ impl VaultConsumables {
         if self
             .lists
             .as_ref()
-            .is_none_or(|lists| lists[tier].remaining.is_empty())
+            .is_none_or(|lists| lists[tier].is_empty())
         {
             self.setup(random);
         }
         let lists = self.lists.as_mut().expect("setup created the lists");
-        lists[tier].remaining.remove(0)
+        lists[tier].pop_front()
     }
 }
 

@@ -2,6 +2,7 @@
 
 use crate::caves_rooms::CavesRoomDispatcher;
 use crate::city_rooms::CityRoomDispatcher;
+use crate::flat_engine::dispatch_scratch::FlatDispatcherScratch;
 use crate::geometry::{Point, Rect, painter as draw};
 use crate::halls_rooms::HallsRoomDispatcher;
 use crate::level::Level;
@@ -78,14 +79,21 @@ pub(crate) enum FlatRegionRegular<'a, 'g> {
 }
 
 impl<'a, 'g> FlatRegionRegular<'a, 'g> {
-    pub(crate) fn new(region: usize, content: SharedSewerContent<'a, 'g>, reveal: f32) -> Self {
-        match region {
+    pub(crate) fn new_pooled(
+        region: usize,
+        content: SharedSewerContent<'a, 'g>,
+        reveal: f32,
+        scratch: &mut FlatDispatcherScratch,
+    ) -> Self {
+        let mut reg = match region {
             0 => Self::Sewer(SewerRoomDispatcher::new(content).set_revealed_trap_chance(reveal)),
             1 => Self::Prison(PrisonRoomDispatcher::new(content).set_revealed_trap_chance(reveal)),
             2 => Self::Caves(CavesRoomDispatcher::new(content).set_revealed_trap_chance(reveal)),
             3 => Self::City(CityRoomDispatcher::new(content).set_revealed_trap_chance(reveal)),
             _ => Self::Halls(HallsRoomDispatcher::new(content).set_revealed_trap_chance(reveal)),
-        }
+        };
+        reg.swap_scratch(scratch);
+        reg
     }
 
     pub(crate) fn collect_bridge_spaces(&self, count: usize, out: &mut Vec<(RoomId, Rect)>) {
@@ -139,8 +147,9 @@ impl FlatPaintDispatch for FlatCompositeDispatcher<'_, '_, '_, '_> {
                 fwd_reg!(&mut self.regular, paint_room(lv, rooms, room, rng));
             }
             RoomKind::Secret(_) => {
-                let mut ctx = SecretLevelPaintContext::new(lv, self.secret_events);
-                let SecretPaintOutcome::Painted(rep) = paint_secret_room(
+                let mut ctx = SecretLevelPaintContext::new(lv, self.secret_events)
+                    .with_searchable_out(self.world_items);
+                let SecretPaintOutcome::Painted(_) = paint_secret_room(
                     &mut ctx,
                     rooms,
                     room,
@@ -151,11 +160,11 @@ impl FlatPaintDispatch for FlatCompositeDispatcher<'_, '_, '_, '_> {
                 .expect("valid secret room") else {
                     unreachable!()
                 };
-                self.world_items.extend(rep.searchable_items);
             }
             RoomKind::Quest(_) | RoomKind::Special(SpecialRoomKind::DemonSpawner) => {
-                let mut ctx = QuestLevelPaintContext::new(lv, self.quest_events);
-                let QuestPaintOutcome::Painted(rep) = paint_quest_room(
+                let mut ctx = QuestLevelPaintContext::new(lv, self.quest_events)
+                    .with_searchable_out(self.world_items);
+                let QuestPaintOutcome::Painted(_) = paint_quest_room(
                     &mut ctx,
                     rooms,
                     room,
@@ -167,11 +176,11 @@ impl FlatPaintDispatch for FlatCompositeDispatcher<'_, '_, '_, '_> {
                 .expect("valid quest room") else {
                     unreachable!()
                 };
-                self.world_items.extend(rep.searchable_items);
             }
             RoomKind::Special(_) => {
-                let mut ctx = LevelPaintContext::new(lv, self.equipment_events);
-                if let SpecialPaintOutcome::Painted(rep) = paint_equipment_special(
+                let mut ctx = LevelPaintContext::new(lv, self.equipment_events)
+                    .with_searchable_out(self.world_items);
+                if let SpecialPaintOutcome::Painted(_) = paint_equipment_special(
                     &mut ctx,
                     rooms,
                     room,
@@ -181,11 +190,11 @@ impl FlatPaintDispatch for FlatCompositeDispatcher<'_, '_, '_, '_> {
                 )
                 .expect("valid equipment room")
                 {
-                    self.world_items.extend(rep.searchable_items);
                     return;
                 }
-                let mut ctx = ConsumableLevelPaintContext::new(lv, self.consumable_events);
-                if let ConsumablePaintOutcome::Painted(rep) = paint_consumable_special(
+                let mut ctx = ConsumableLevelPaintContext::new(lv, self.consumable_events)
+                    .with_searchable_out(self.world_items);
+                if let ConsumablePaintOutcome::Painted(_) = paint_consumable_special(
                     &mut ctx,
                     rooms,
                     room,
@@ -195,12 +204,12 @@ impl FlatPaintDispatch for FlatCompositeDispatcher<'_, '_, '_, '_> {
                 )
                 .expect("valid consumable room")
                 {
-                    self.world_items.extend(rep.searchable_items);
                     return;
                 }
                 let mut item_gen = self.generator.0.borrow_mut();
-                let mut ctx = ForcedLevelPaintContext::new(lv, self.forced_events);
-                let ForcedPaintOutcome::Painted(rep) = paint_forced_special(
+                let mut ctx = ForcedLevelPaintContext::new(lv, self.forced_events)
+                    .with_searchable_out(self.world_items);
+                let ForcedPaintOutcome::Painted(_) = paint_forced_special(
                     &mut ctx,
                     rooms,
                     room,
@@ -213,7 +222,6 @@ impl FlatPaintDispatch for FlatCompositeDispatcher<'_, '_, '_, '_> {
                 .expect("valid forced room") else {
                     unreachable!()
                 };
-                self.world_items.extend(rep.searchable_items);
             }
         }
     }

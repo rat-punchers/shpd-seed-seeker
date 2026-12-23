@@ -255,6 +255,12 @@ pub trait ConsumableLevelContext {
     fn has_plant(&self, cell: usize) -> bool;
     fn well_water_override(&self, room: RoomId) -> Option<WellWaterKind>;
     fn record(&mut self, event: ConsumablePaintEvent);
+    fn record_paint_events(&self) -> bool {
+        true
+    }
+    fn push_searchable_item(&mut self, _item: WorldItem) -> bool {
+        false
+    }
 }
 
 /// Adapter for the shared painter Level plus an external typed event stream.
@@ -262,6 +268,9 @@ pub struct ConsumableLevelPaintContext<'a> {
     pub level: &'a mut Level,
     pub events: &'a mut Vec<ConsumablePaintEvent>,
     pub well_overrides: &'a [(RoomId, WellWaterKind)],
+    pub searchable_out: Option<&'a mut Vec<WorldItem>>,
+    plant_cells: [usize; 16],
+    plant_count: usize,
 }
 
 impl<'a> ConsumableLevelPaintContext<'a> {
@@ -271,12 +280,21 @@ impl<'a> ConsumableLevelPaintContext<'a> {
             level,
             events,
             well_overrides: &[],
+            searchable_out: None,
+            plant_cells: [0; 16],
+            plant_count: 0,
         }
     }
 
     #[must_use]
     pub const fn with_well_overrides(mut self, overrides: &'a [(RoomId, WellWaterKind)]) -> Self {
         self.well_overrides = overrides;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_searchable_out(mut self, out: &'a mut Vec<WorldItem>) -> Self {
+        self.searchable_out = Some(out);
         self
     }
 }
@@ -304,6 +322,7 @@ impl ConsumableLevelContext for ConsumableLevelPaintContext<'_> {
 
     fn has_plant(&self, cell: usize) -> bool {
         self.level.has_plant(cell)
+            || self.plant_cells[..self.plant_count].contains(&cell)
             || self.events.iter().any(|event| {
                 matches!(event, ConsumablePaintEvent::Plant { cell: at, .. } if *at == cell)
             })
@@ -313,6 +332,19 @@ impl ConsumableLevelContext for ConsumableLevelPaintContext<'_> {
         self.well_overrides
             .iter()
             .find_map(|(at, kind)| (*at == room).then_some(*kind))
+    }
+
+    fn record_paint_events(&self) -> bool {
+        self.level.record_paint_events
+    }
+
+    fn push_searchable_item(&mut self, item: WorldItem) -> bool {
+        if let Some(out) = self.searchable_out.as_deref_mut() {
+            out.push(item);
+            true
+        } else {
+            false
+        }
     }
 
     fn record(&mut self, event: ConsumablePaintEvent) {
@@ -328,19 +360,33 @@ impl ConsumableLevelContext for ConsumableLevelPaintContext<'_> {
                 self.level.map.cells[*cell] = terrain::GRASS;
             }
         }
+        let mut tracked_plant = false;
         match &event {
             ConsumablePaintEvent::Drop { cell, .. } => self.level.mark_heap(*cell),
             ConsumablePaintEvent::Mimic { cell, .. } => self.level.mark_mob(*cell),
             ConsumablePaintEvent::Plant {
                 cell,
                 kind: ConsumablePlantKind::Sungrass,
-            } => self.level.plant(generator::SeedKind::Sungrass, *cell),
+            } => {
+                self.level.plant(generator::SeedKind::Sungrass, *cell);
+                tracked_plant = true;
+            }
+            ConsumablePaintEvent::Plant { cell, .. } => {
+                if !self.level.record_paint_events && self.plant_count < self.plant_cells.len() {
+                    self.plant_cells[self.plant_count] = *cell;
+                    self.plant_count += 1;
+                    tracked_plant = true;
+                }
+            }
             ConsumablePaintEvent::SpawnItem(_)
-            | ConsumablePaintEvent::Plant { .. }
             | ConsumablePaintEvent::Blob { .. }
             | ConsumablePaintEvent::Trap { .. } => {}
         }
-        self.events.push(event);
+        if self.level.record_paint_events
+            || (matches!(event, ConsumablePaintEvent::Plant { .. }) && !tracked_plant)
+        {
+            self.events.push(event);
+        }
     }
 }
 
@@ -445,17 +491,21 @@ where
         });
     }
 
-    fn mimic(&mut self, cell: usize, items: Vec<ConsumableItem>) {
-        let carried: Vec<_> = items
-            .into_iter()
-            .map(|item| {
-                self.record_searchable(item, ItemSource::Mimic, Accessibility::Independent);
-                ConsumableReward {
+    fn mimic(&mut self, cell: usize, items: &[ConsumableItem]) {
+        for &item in items {
+            self.record_searchable(item, ItemSource::Mimic, Accessibility::Independent);
+        }
+        let carried = if self.level.record_paint_events() {
+            items
+                .iter()
+                .map(|&item| ConsumableReward {
                     item,
                     access: ConsumableAccess::Independent,
-                }
-            })
-            .collect();
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         self.level
             .record(ConsumablePaintEvent::Mimic { cell, carried });
     }
@@ -467,11 +517,14 @@ where
         accessibility: Accessibility,
     ) {
         if item == ConsumableItem::Special(SpecialItem::Paint(PaintItem::TrinketCatalyst)) {
-            self.report.searchable_items.push(WorldItem::catalyst(
+            let world = WorldItem::catalyst(
                 u8::try_from(self.level.depth()).expect("dungeon depth fits u8"),
                 source,
                 accessibility,
-            ));
+            );
+            if !self.level.push_searchable_item(world.clone()) {
+                self.report.searchable_items.push(world);
+            }
         }
         let ConsumableItem::Special(SpecialItem::Paint(PaintItem::Generated(item))) = item else {
             return;
@@ -487,7 +540,9 @@ where
             )
         });
         if let Some(world) = world {
-            self.report.searchable_items.push(world);
+            if !self.level.push_searchable_item(world.clone()) {
+                self.report.searchable_items.push(world);
+            }
         }
     }
 }
@@ -984,15 +1039,17 @@ where
             && inputs.random.float() < mimic_chance
         {
             let reward = mimic_reward(inputs)?;
-            let mut items = vec![item.into(), reward.into()];
+            let first: ConsumableItem = item.into();
+            let second: ConsumableItem = reward.into();
+            let mut items = [first, second, second];
+            let mut items_len = 2_usize;
             if inputs.random.trinket.is(crate::catalog::ItemId::MimicTooth) {
-                items.push(
-                    inputs
-                        .generate(SpecialGeneratorRequest::DefaultOverall)?
-                        .into(),
-                );
+                items[2] = inputs
+                    .generate(SpecialGeneratorRequest::DefaultOverall)?
+                    .into();
+                items_len = 3;
             }
-            inputs.mimic(cell, items);
+            inputs.mimic(cell, &items[..items_len]);
         } else {
             inputs.drop(
                 cell,
@@ -1074,16 +1131,18 @@ where
     let center = room_center(inputs.bounds, inputs.random);
     draw::set_point(inputs.level.map_mut(), center, terrain::STATUE);
 
-    for x in inputs.bounds.left..=inputs.bounds.right {
-        for y in inputs.bounds.top..=inputs.bounds.bottom {
-            let cell = point_to_cell(inputs.level, Point::new(x, y));
-            if inputs.level.map().cells[cell] == terrain::EMPTY {
-                inputs.report.placement.toxic_gas_cells.push(cell);
-                inputs.level.record(ConsumablePaintEvent::Blob {
-                    cell,
-                    kind: ConsumableBlobKind::ToxicGas,
-                    volume: 30,
-                });
+    if inputs.level.record_paint_events() {
+        for x in inputs.bounds.left..=inputs.bounds.right {
+            for y in inputs.bounds.top..=inputs.bounds.bottom {
+                let cell = point_to_cell(inputs.level, Point::new(x, y));
+                if inputs.level.map().cells[cell] == terrain::EMPTY {
+                    inputs.report.placement.toxic_gas_cells.push(cell);
+                    inputs.level.record(ConsumablePaintEvent::Blob {
+                        cell,
+                        kind: ConsumableBlobKind::ToxicGas,
+                        volume: 30,
+                    });
+                }
             }
         }
     }
@@ -1113,12 +1172,16 @@ where
         draw::set(inputs.level.map_mut(), cell, terrain::INACTIVE_TRAP);
     }
 
-    let mut gold_positions = Vec::with_capacity(8);
-    while gold_positions.len() < 8 {
+    let mut gold_positions = [0_usize; 8];
+    let mut gold_len = 0_usize;
+    while gold_len < 8 {
         let point = random_room_point(inputs.bounds, 2, inputs.random);
         let cell = point_to_cell(inputs.level, point);
-        if inputs.level.map().cells[cell] != terrain::STATUE && !gold_positions.contains(&cell) {
-            gold_positions.push(cell);
+        if inputs.level.map().cells[cell] != terrain::STATUE
+            && !gold_positions[..gold_len].contains(&cell)
+        {
+            gold_positions[gold_len] = cell;
+            gold_len += 1;
         }
     }
 
@@ -1136,7 +1199,8 @@ where
         })
         .map(|(index, _)| index)
         .expect("eight toxic-gas gold positions were generated");
-    let furthest = gold_positions.remove(furthest_index);
+    let furthest = gold_positions[furthest_index];
+    gold_positions.copy_within(furthest_index + 1..8, furthest_index);
     let mut main_gold = generator::random_gold(inputs.random, inputs.depth_i32());
     if let GeneratedItem::Gold { quantity } = &mut main_gold {
         *quantity = quantity.wrapping_mul(2);
@@ -1150,12 +1214,12 @@ where
         false,
     );
 
-    for _ in 0..2 {
+    for &gold_pos in gold_positions.iter().take(2) {
         let item = inputs.prizes.take_trinket_catalyst().unwrap_or_else(|| {
             SpecialItem::generated(generator::random_gold(inputs.random, inputs.depth_i32()))
         });
         inputs.drop(
-            gold_positions.remove(0),
+            gold_pos,
             Some(ConsumableHeapKind::Chest),
             item.into(),
             ItemSource::Chest,
@@ -1196,12 +1260,14 @@ where
         fire.y = inputs.bounds.top.wrapping_add(1);
         while fire.y != inputs.bounds.bottom {
             let cell = point_to_cell(inputs.level, fire);
-            inputs.report.placement.eternal_fire_cells.push(cell);
-            inputs.level.record(ConsumablePaintEvent::Blob {
-                cell,
-                kind: ConsumableBlobKind::EternalFire,
-                volume: 1,
-            });
+            if inputs.level.record_paint_events() {
+                inputs.report.placement.eternal_fire_cells.push(cell);
+                inputs.level.record(ConsumablePaintEvent::Blob {
+                    cell,
+                    kind: ConsumableBlobKind::EternalFire,
+                    volume: 1,
+                });
+            }
             draw::set_point(inputs.level.map_mut(), fire, terrain::EMPTY_SP);
             fire.y = fire.y.wrapping_add(1);
         }
@@ -1224,12 +1290,14 @@ where
         fire.x = inputs.bounds.left.wrapping_add(1);
         while fire.x != inputs.bounds.right {
             let cell = point_to_cell(inputs.level, fire);
-            inputs.report.placement.eternal_fire_cells.push(cell);
-            inputs.level.record(ConsumablePaintEvent::Blob {
-                cell,
-                kind: ConsumableBlobKind::EternalFire,
-                volume: 1,
-            });
+            if inputs.level.record_paint_events() {
+                inputs.report.placement.eternal_fire_cells.push(cell);
+                inputs.level.record(ConsumablePaintEvent::Blob {
+                    cell,
+                    kind: ConsumableBlobKind::EternalFire,
+                    volume: 1,
+                });
+            }
             draw::set_point(inputs.level.map_mut(), fire, terrain::EMPTY_SP);
             fire.x = fire.x.wrapping_add(1);
         }
@@ -1730,8 +1798,8 @@ fn same_consumable_identity(first: SpecialItem, second: SpecialItem) -> bool {
 fn add_crystal_reward<L, G, P>(
     inputs: &mut PaintInputs<'_, L, G, P>,
     category: GeneratorCategory,
-    items: &mut Vec<SpecialItem>,
-    duplicates: &mut Vec<SpecialItem>,
+    items: &mut [Option<SpecialItem>; 3],
+    len: &mut usize,
 ) -> Result<(), GeneratorError>
 where
     L: ConsumableLevelContext,
@@ -1740,16 +1808,17 @@ where
 {
     loop {
         let reward = inputs.generate(SpecialGeneratorRequest::Category(category))?;
-        if items
+        if items[..*len]
             .iter()
+            .flatten()
             .any(|existing| same_consumable_identity(*existing, reward))
         {
             // Java calls Generator.undoDrop(concreteClass) later. Its reversed
             // assignability test makes that operation a no-op for every
             // concrete potion and scroll class, including de-exotified ones.
-            duplicates.push(reward);
         } else {
-            items.push(reward);
+            items[*len] = Some(reward);
+            *len += 1;
             return Ok(());
         }
     }
@@ -1804,68 +1873,78 @@ where
 {
     fill_room(inputs.level, inputs.bounds, terrain::WALL);
     let (rooms, prize1, prize2) = crystal_path_geometry(inputs);
-    let mut potions = Vec::with_capacity(3);
-    let mut scrolls = Vec::with_capacity(3);
-    let mut duplicates = Vec::new();
+    let mut potions_opt = [None; 3];
+    let mut scrolls_opt = [None; 3];
+    let (mut potions_len, mut scrolls_len) = (0_usize, 0_usize);
     let exotic_chance = exotic_crystals_chance(inputs.prizes.exotic_crystals_level());
     if inputs.random.int_bound(2) == 0 {
         add_crystal_reward(
             inputs,
             GeneratorCategory::Potion,
-            &mut potions,
-            &mut duplicates,
+            &mut potions_opt,
+            &mut potions_len,
         )?;
-        scrolls.push(direct_scroll(
+        scrolls_opt[scrolls_len] = Some(direct_scroll(
             ScrollKind::Transmutation,
             inputs.random.float() < exotic_chance,
         ));
+        scrolls_len += 1;
     } else {
-        potions.push(SpecialItem::generated(GeneratedItem::Potion {
+        potions_opt[potions_len] = Some(SpecialItem::generated(GeneratedItem::Potion {
             kind: PotionKind::Experience,
             exotic: inputs.random.float() < exotic_chance,
         }));
+        potions_len += 1;
         add_crystal_reward(
             inputs,
             GeneratorCategory::Scroll,
-            &mut scrolls,
-            &mut duplicates,
+            &mut scrolls_opt,
+            &mut scrolls_len,
         )?;
     }
     add_crystal_reward(
         inputs,
         GeneratorCategory::Potion,
-        &mut potions,
-        &mut duplicates,
+        &mut potions_opt,
+        &mut potions_len,
     )?;
     add_crystal_reward(
         inputs,
         GeneratorCategory::Scroll,
-        &mut scrolls,
-        &mut duplicates,
+        &mut scrolls_opt,
+        &mut scrolls_len,
     )?;
     add_crystal_reward(
         inputs,
         GeneratorCategory::Potion,
-        &mut potions,
-        &mut duplicates,
+        &mut potions_opt,
+        &mut potions_len,
     )?;
     add_crystal_reward(
         inputs,
         GeneratorCategory::Scroll,
-        &mut scrolls,
-        &mut duplicates,
+        &mut scrolls_opt,
+        &mut scrolls_len,
     )?;
-    // See `add_crystal_reward`: every official undo call is a no-op.
-    let _ = duplicates;
+    let mut potions = [
+        potions_opt[0].expect("3 potions"),
+        potions_opt[1].expect("3 potions"),
+        potions_opt[2].expect("3 potions"),
+    ];
+    let mut scrolls = [
+        scrolls_opt[0].expect("3 scrolls"),
+        scrolls_opt[1].expect("3 scrolls"),
+        scrolls_opt[2].expect("3 scrolls"),
+    ];
     potions.sort_by_key(|item| Reverse(consumable_value(*item)));
     scrolls.sort_by_key(|item| Reverse(consumable_value(*item)));
 
     let shuffle = inputs.random.int_bound(2) == 1;
     let placements = [
-        (potions.remove(0), if shuffle { 2 } else { 3 }),
-        (scrolls.remove(0), if shuffle { 3 } else { 2 }),
-        (potions.remove(0), usize::from(!shuffle)),
-        (scrolls.remove(0), usize::from(shuffle)),
+        (potions[0], if shuffle { 2 } else { 3 }),
+        (scrolls[0], if shuffle { 3 } else { 2 }),
+        (potions[1], usize::from(!shuffle)),
+        (scrolls[1], usize::from(shuffle)),
     ];
     let mut slot_items = [None; 6];
     for (item, room_index) in placements {
@@ -1883,12 +1962,12 @@ where
     }
     let final_placements = [
         (
-            potions.remove(0),
+            potions[2],
             if shuffle { 4 } else { 5 },
             if shuffle { prize1 } else { prize2 },
         ),
         (
-            scrolls.remove(0),
+            scrolls[2],
             if shuffle { 5 } else { 4 },
             if shuffle { prize2 } else { prize1 },
         ),

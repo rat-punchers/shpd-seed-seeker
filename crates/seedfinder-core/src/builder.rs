@@ -2795,11 +2795,10 @@ impl RegularLevelBuilder {
         )
     }
 
-    /// Runs the full retry loop directly on caller-owned `BuilderGraphScratch`
-    /// and SIMD collision buffers with zero TLS `mem::take`.
-    pub(crate) fn build_until_success_with_buffers(
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn build_until_success_from_scratch_with_buffers(
         &mut self,
-        initial_rooms: &[Room],
+        fallback_init: &mut Vec<Room>,
         scratch: &mut BuilderGraphScratch,
         active_soa: &mut CollisionSoa,
         loop_soa: &mut CollisionSoa,
@@ -2811,7 +2810,8 @@ impl RegularLevelBuilder {
     ) -> (u32, bool) {
         flat_driver::build_until_success_flat_with_soa(
             self,
-            initial_rooms,
+            None,
+            Some(fallback_init),
             scratch,
             active_soa,
             loop_soa,

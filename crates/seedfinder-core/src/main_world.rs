@@ -9,7 +9,7 @@ use std::fmt;
 
 use crate::caves_floor::{CavesFloorError, CavesPaintError};
 use crate::challenges::Challenges;
-use crate::city_boss_shop::generate_city_boss_shop;
+use crate::city_boss_shop::{generate_city_boss_shop, generate_city_boss_shop_into};
 use crate::city_floor::{CityFloorError, CityPaintError};
 use crate::flat_engine::floor::generate_regular_floor_gated;
 use crate::flat_engine::floor_helpers::generate_vault_pooled_items;
@@ -185,17 +185,7 @@ impl WorldGenerator for ConfiguredMainWorldGenerator {
         max_depth: u8,
         gate: &dyn FloorGate,
     ) -> Vec<Option<GeneratedWorld>> {
-        if self.challenges == Challenges::NONE {
-            return CanonicalMainWorldGenerator.generate_batch_gated(seeds, max_depth, gate);
-        }
-        seeds
-            .iter()
-            .copied()
-            .map(|seed| {
-                generate_main_world_gated_with_challenges(seed, max_depth, self.challenges, gate)
-                    .expect("validated gated batch satisfies canonical invariants")
-            })
-            .collect()
+        generate_batch_gated_with_challenges(seeds, max_depth, self.challenges, gate)
     }
 }
 
@@ -215,20 +205,31 @@ impl WorldGenerator for CanonicalMainWorldGenerator {
         max_depth: u8,
         gate: &dyn FloorGate,
     ) -> Vec<Option<GeneratedWorld>> {
-        assert!(
-            (1..=24).contains(&max_depth),
-            "CanonicalMainWorldGenerator accepts depths 1..=24"
-        );
-        let target = effective_regular_depth(max_depth);
-        seeds
-            .iter()
-            .copied()
-            .map(|seed| {
-                generate_gated_world(seed, target, Challenges::NONE, gate)
-                    .expect("validated gated batch satisfies canonical invariants")
-            })
-            .collect()
+        generate_batch_gated_with_challenges(seeds, max_depth, Challenges::NONE, gate)
     }
+}
+
+fn generate_batch_gated_with_challenges(
+    seeds: &[DungeonSeed],
+    max_depth: u8,
+    challenges: Challenges,
+    gate: &dyn FloorGate,
+) -> Vec<Option<GeneratedWorld>> {
+    assert!(
+        (1..=24).contains(&max_depth),
+        "CanonicalMainWorldGenerator accepts depths 1..=24"
+    );
+    let target = effective_regular_depth(max_depth);
+    let mut pool_guard = Tier1PoolGuard::acquire();
+    let pool = pool_guard.get_mut();
+    seeds
+        .iter()
+        .copied()
+        .map(|seed| {
+            generate_gated_world_with_pool(seed, target, challenges, gate, pool)
+                .expect("validated gated batch satisfies canonical invariants")
+        })
+        .collect()
 }
 
 /// Generates all searchable static equipment in the canonical main-dungeon
@@ -381,6 +382,7 @@ pub fn generate_main_world_gated(
     generate_gated_world(seed, target, Challenges::NONE, gate)
 }
 
+#[cfg(test)]
 fn generate_main_world_gated_with_challenges(
     seed: DungeonSeed,
     maximum_depth: u8,
@@ -472,19 +474,29 @@ pub(crate) fn generate_main_world_observed(
 
 /// Sequential gated composite over the Tier-1 flat floor driver.
 /// `target` must already be boss-mapped (never 5, 10, or 15).
-#[allow(clippy::too_many_lines)]
 fn generate_gated_world(
     seed: DungeonSeed,
     target: u8,
     challenges: Challenges,
     gate: &dyn FloorGate,
 ) -> Result<Option<GeneratedWorld>, MainWorldError> {
+    let mut pool_guard = Tier1PoolGuard::acquire();
+    generate_gated_world_with_pool(seed, target, challenges, gate, pool_guard.get_mut())
+}
+
+fn generate_gated_world_with_pool(
+    seed: DungeonSeed,
+    target: u8,
+    challenges: Challenges,
+    gate: &dyn FloorGate,
+    pool: &mut Tier1Pool,
+) -> Result<Option<GeneratedWorld>, MainWorldError> {
     let deferred = gate.deferred_vault_plan(target);
-    let result = generate_gated_world_flat_attempt(seed, target, challenges, gate, deferred);
+    let result = generate_gated_world_flat_attempt(seed, target, challenges, gate, deferred, pool);
     if deferred.is_some() && result.is_err() {
         // Delaying a vault can change which regional error is encountered
         // first. Discard the entire attempt and reproduce the eager result.
-        return generate_gated_world_flat_attempt(seed, target, challenges, gate, None);
+        return generate_gated_world_flat_attempt(seed, target, challenges, gate, None, pool);
     }
     result
 }
@@ -528,10 +540,14 @@ fn generate_ungated_world_flat(
         random.push(root);
         let completed = u8::try_from(depth).expect("main-path depths fit u8");
         if depth == 20 {
-            let shop = generate_city_boss_shop(&mut run, &mut shop_run, &mut random)
-                .map_err(|error| MainWorldError::Halls(HallsFloorError::BossShop(error)))?;
             pool.floor_items.clear();
-            pool.floor_items.extend(shop.world_items);
+            generate_city_boss_shop_into(
+                &mut run,
+                &mut shop_run,
+                &mut random,
+                &mut pool.floor_items,
+            )
+            .map_err(|error| MainWorldError::Halls(HallsFloorError::BossShop(error)))?;
         } else {
             let summary = generate_regular_floor_gated(
                 &mut run,
@@ -609,16 +625,16 @@ fn generate_gated_world_flat_attempt(
     challenges: Challenges,
     gate: &dyn FloorGate,
     deferred: Option<&crate::feasibility::QueryPlan>,
+    pool: &mut Tier1Pool,
 ) -> Result<Option<GeneratedWorld>, MainWorldError> {
     let dungeon_seed = i64::try_from(seed.value()).expect("base-26 seed range fits Java long");
     if !gate.continue_before_run_init(dungeon_seed) {
         return Ok(None);
     }
-    let mut pending_vault = None;
     let mut run = RunState::with_challenges_for_search(dungeon_seed, challenges);
     run.generate_vault = gate.wants_vault_treasure();
     let selected_trinket = gate.selected_trinket_for_run(seed, &run);
-    let mut preflight = if let Some(plan) = gate.preflight_plan() {
+    let preflight = if let Some(plan) = gate.preflight_plan() {
         let Ok(state) =
             crate::feasibility::SeedPreflight::init(plan, &run, Some(selected_trinket), false)
         else {
@@ -631,6 +647,49 @@ fn generate_gated_world_flat_attempt(
         }
         None
     };
+    let mut items = std::mem::take(&mut pool.gated_items);
+    let mut feelings = std::mem::take(&mut pool.gated_feelings);
+    let mut floor_rooms = std::mem::take(&mut pool.gated_floor_rooms);
+    items.clear();
+    feelings.clear();
+    floor_rooms.clear();
+    let res = generate_gated_world_flat_floors(
+        seed,
+        target,
+        challenges,
+        gate,
+        deferred,
+        &mut run,
+        selected_trinket,
+        preflight,
+        pool,
+        &mut items,
+        &mut feelings,
+        &mut floor_rooms,
+    );
+    pool.gated_items = items;
+    pool.gated_feelings = feelings;
+    pool.gated_floor_rooms = floor_rooms;
+    res
+}
+
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
+fn generate_gated_world_flat_floors(
+    seed: DungeonSeed,
+    target: u8,
+    challenges: Challenges,
+    gate: &dyn FloorGate,
+    deferred: Option<&crate::feasibility::QueryPlan>,
+    run: &mut RunState,
+    selected_trinket: Option<crate::catalog::ItemId>,
+    mut preflight: Option<crate::feasibility::SeedPreflight<'_>>,
+    pool: &mut Tier1Pool,
+    items: &mut Vec<crate::model::WorldItem>,
+    feelings: &mut Vec<FloorFeeling>,
+    floor_rooms: &mut Vec<crate::floor_filters::FloorRooms>,
+) -> Result<Option<GeneratedWorld>, MainWorldError> {
+    let dungeon_seed = run.dungeon_seed;
+    let mut pending_vault = None;
     let mut limited_drops = LimitedDrops::default();
     let mut quests = QuestState::new();
     let mut shop_run = ShopRunState::default();
@@ -641,25 +700,18 @@ fn generate_gated_world_flat_attempt(
         .category(crate::run::GeneratorCategory::Artifact);
     let mut artifact_dropped = [(0_u8, 0_i32); 25];
     let mut artifact_dropped_len = 1_usize;
-    let cap_floors = usize::from(target).min(20);
-    let mut items = Vec::with_capacity(cap_floors * 6);
-    let mut feelings = Vec::with_capacity(cap_floors);
-    let mut floor_rooms = Vec::with_capacity(cap_floors);
     let mut next_choice_group = 0_u16;
     let mut alchemy_available = false;
     let mut depth_seeds = DepthSeedStream::new(dungeon_seed);
-    let mut pool_guard = Tier1PoolGuard::acquire();
-    let pool = pool_guard.get_mut();
 
     for depth in regular_depths(target) {
         let root = depth_seeds.next_for_depth(depth);
         random.push(root);
         let completed = u8::try_from(depth).expect("main-path depths fit u8");
         if depth == 20 {
-            let shop = generate_city_boss_shop(&mut run, &mut shop_run, &mut random)
-                .map_err(|error| MainWorldError::Halls(HallsFloorError::BossShop(error)))?;
             pool.floor_items.clear();
-            pool.floor_items.extend(shop.world_items);
+            generate_city_boss_shop_into(run, &mut shop_run, &mut random, &mut pool.floor_items)
+                .map_err(|error| MainWorldError::Halls(HallsFloorError::BossShop(error)))?;
         } else {
             let wanted_vault = run.generate_vault;
             let is_city = (16..=19).contains(&depth);
@@ -669,13 +721,13 @@ fn generate_gated_world_flat_attempt(
             let quests_before = quests.summary();
             let imp_check_fn = |options: &[crate::quests::ImpRewardOption]| {
                 preflight.as_ref().is_none_or(|pf| {
-                    pf.continue_after_imp_roll(completed, options, &items, quests_before)
+                    pf.continue_after_imp_roll(completed, options, items, quests_before)
                 })
             };
             let imp_check = (is_city && preflight.is_some())
                 .then_some(&imp_check_fn as &dyn Fn(&[crate::quests::ImpRewardOption]) -> bool);
             let floor_res = generate_regular_floor_gated(
-                &mut run,
+                run,
                 &mut limited_drops,
                 &mut quests,
                 &mut shop_run,
@@ -725,7 +777,7 @@ fn generate_gated_world_flat_attempt(
         #[cfg(test)]
         deferred_vault_tests::record_state(
             completed,
-            &run,
+            run,
             &limited_drops,
             &quests,
             &shop_run,
@@ -750,14 +802,14 @@ fn generate_gated_world_flat_attempt(
         items.append(&mut pool.floor_items);
         if completed < target {
             let summary = quests.summary();
-            if !gate.continue_after_floor(completed, &items, &summary) {
+            if !gate.continue_after_floor(completed, items, &summary) {
                 return Ok(None);
             }
             if let Some(pf) = preflight.as_mut()
                 && !pf.continue_after_floor(
                     completed,
-                    &run,
-                    &items,
+                    run,
+                    items,
                     summary,
                     pending_vault.as_ref().map(|v| v.depth),
                 )
@@ -768,7 +820,7 @@ fn generate_gated_world_flat_attempt(
     }
     if let Some(pending) = pending_vault {
         let plan = deferred.expect("only opted-in gates defer vaults");
-        if !plan.viable_with_pending_vault(target, &items, quests.summary(), Some(pending.depth)) {
+        if !plan.viable_with_pending_vault(target, items, quests.summary(), Some(pending.depth)) {
             return Ok(None);
         }
         #[cfg(test)]
@@ -804,10 +856,10 @@ fn generate_gated_world_flat_attempt(
         .collect();
     Ok(Some(GeneratedWorld {
         seed,
-        items,
-        floor_rooms,
+        items: items.clone(),
+        floor_rooms: floor_rooms.clone(),
         artifact_decks,
-        feelings,
+        feelings: feelings.clone(),
         quests: quests.summary(),
         ring_gems: RunState::ring_gems_for_seed(dungeon_seed),
     }))

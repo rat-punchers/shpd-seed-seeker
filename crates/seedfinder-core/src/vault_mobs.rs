@@ -13,6 +13,7 @@
 //! loot category, and every `Elemental` rolls its ranged cooldown.
 
 use crate::rng::RandomStack;
+use crate::vault_rooms::SmallList;
 
 /// Every class that can sit in `VaultLevel.mobsToSpawn`.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -170,9 +171,17 @@ const T2_MOBS: [VaultMobClass; 3] = [
 const T3_MOBS: [VaultMobClass; 2] = [VaultMobClass::Elemental, VaultMobClass::Golem];
 
 /// `VaultLevel.mobsToSpawn` and its `createMob`/`returnMob` operations.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VaultMobDeck {
-    to_spawn: Vec<VaultMobClass>,
+    to_spawn: SmallList<VaultMobClass, 16>,
+}
+
+impl Default for VaultMobDeck {
+    fn default() -> Self {
+        Self {
+            to_spawn: SmallList::new_with_fill(VaultMobClass::Skeleton),
+        }
+    }
 }
 
 impl VaultMobDeck {
@@ -184,10 +193,10 @@ impl VaultMobDeck {
     /// `VaultLevel.createMob()`.
     pub fn create_mob(&mut self, random: &mut RandomStack) -> VaultMobKind {
         if self.to_spawn.is_empty() {
-            self.to_spawn.extend(T1_MOBS);
+            self.to_spawn.extend_from_slice(&T1_MOBS);
             self.to_spawn.push(one_of(&T1_MOBS, random));
-            self.to_spawn.extend(T2_MOBS);
-            self.to_spawn.extend(T3_MOBS);
+            self.to_spawn.extend_from_slice(&T2_MOBS);
+            self.to_spawn.extend_from_slice(&T3_MOBS);
             self.to_spawn.push(one_of(&T3_MOBS, random));
             random.shuffle_list(&mut self.to_spawn);
         }

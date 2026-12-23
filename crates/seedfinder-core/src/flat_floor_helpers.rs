@@ -3,6 +3,7 @@
 use crate::challenges::Challenges;
 use crate::flat_engine::Tier1Pool;
 use crate::generator::GeneratedItem;
+use crate::level::Level;
 use crate::level_prelude::{Feeling, MandatoryDrops};
 use crate::model::{Accessibility, ItemSource, WorldItem};
 use crate::quests::QuestState;
@@ -69,7 +70,7 @@ pub(crate) fn append_quest_rewards(
     next_grp: u16,
     generate_vault: bool,
     quests: &QuestState,
-    prison_rewards: Vec<WorldItem>,
+    wandmaker_spawned: bool,
     floor_items: &mut Vec<WorldItem>,
 ) -> Option<(usize, u16)> {
     match reg {
@@ -78,7 +79,9 @@ pub(crate) fn append_quest_rewards(
                 .ghost
                 .append_world_items(depth_u8, next_grp, floor_items);
         }
-        1 => floor_items.extend(prison_rewards),
+        1 if wandmaker_spawned => {
+            let _ = quests.wandmaker.append_world_items(next_grp, floor_items);
+        }
         2 if quests.blacksmith.depth == Some(depth_u8) => {
             let _ = quests.blacksmith.append_world_items(next_grp, floor_items);
         }
@@ -111,36 +114,38 @@ pub(crate) fn generate_vault_pooled_items(
     rng.trinket = trinket.clone();
     rng.skip_cosmetics = true;
     rng.push(seed_for_depth(dungeon_seed, u32::from(depth), 1));
-    let mut state = VaultLevelState::new(u32::from(depth), challenges);
-    pool.vault_heaps.clear();
-    pool.vault_mobs.clear();
-    pool.vault_flame_traps.clear();
-    std::mem::swap(&mut state.level, &mut pool.level);
-    std::mem::swap(&mut state.heaps, &mut pool.vault_heaps);
-    std::mem::swap(&mut state.mobs, &mut pool.vault_mobs);
-    std::mem::swap(&mut state.flame_traps, &mut pool.vault_flame_traps);
-    state
-        .level
-        .reset_for_floor(u32::from(depth), Feeling::None, true);
-    let run_res = vault_floor::build(&mut state, &mut rng).and_then(|(rooms, _)| {
-        vault_floor::create_items(&mut state, &rooms, &mut rng)?;
-        Ok(rooms)
-    });
-    std::mem::swap(&mut state.level, &mut pool.level);
-    std::mem::swap(&mut state.heaps, &mut pool.vault_heaps);
-    std::mem::swap(&mut state.mobs, &mut pool.vault_mobs);
-    std::mem::swap(&mut state.flame_traps, &mut pool.vault_flame_traps);
+    let mut state = VaultLevelState::with_pooled_buffers(
+        u32::from(depth),
+        challenges,
+        std::mem::replace(&mut pool.level, Level::new(1, Feeling::None)),
+        std::mem::take(&mut pool.vault_heaps),
+        std::mem::take(&mut pool.vault_mobs),
+        std::mem::take(&mut pool.vault_flame_traps),
+        std::mem::take(&mut pool.vault_queue),
+    );
+    let mut rooms = std::mem::take(&mut pool.vault_rooms);
+    let mut order = std::mem::take(&mut pool.vault_order);
+    let run_res = vault_floor::build_into(&mut state, &mut rooms, &mut order, &mut rng)
+        .and_then(|_| vault_floor::create_items(&mut state, &rooms, &mut rng));
+    pool.level = state.level;
+    pool.vault_heaps = state.heaps;
+    pool.vault_mobs = state.mobs;
+    pool.vault_flame_traps = state.flame_traps;
+    pool.vault_queue = state.queue.items;
+    pool.vault_rooms = rooms;
+    pool.vault_order = order;
     rng.pop();
-    let rooms = run_res?;
+    run_res?;
     pool.vault_items.clear();
     pool.vault_heaps.sort_unstable_by_key(|h| h.cell);
     let mut option = first_option;
     for heap in &pool.vault_heaps {
         let pt = pool.level.map.cell_to_point(heap.cell);
-        if rooms
+        if pool
+            .vault_rooms
             .iter()
             .position(|r| r.inside(pt))
-            .is_some_and(|r| rooms[r].kind == VaultRoomKind::Final)
+            .is_some_and(|r| pool.vault_rooms[r].kind == VaultRoomKind::Final)
         {
             continue;
         }
