@@ -170,36 +170,6 @@ pub struct FlatDoor {
     pub _pad: u32,
 }
 
-/// Complete per-floor flat scratchpad (9,408 B; #44 lock #2: 512 B aux block with `aux_meta`).
-#[repr(C, align(16))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Pod, Zeroable)]
-pub struct FlatFloorScratch {
-    pub width: i32,
-    pub height: i32,
-    pub depth: u32,
-    pub feeling: u32,
-    pub entrance_cell: u32,
-    pub exit_cell: u32,
-    pub floor_flags: u32,
-    pub _pad_hdr: u32,
-    pub map_u32: [u32; 1024],
-    pub empty_rows: [U64LoHi; 64],
-    pub passable_rows: [U64LoHi; 64],
-    pub solid_rows: [U64LoHi; 64],
-    pub open_space_rows: [U64LoHi; 64],
-    pub heap_rows: [U64LoHi; 64],
-    pub mob_rows: [U64LoHi; 64],
-    pub trap_rows: [U64LoHi; 64],
-    pub destructive_trap_rows: [U64LoHi; 64],
-    pub plant_rows: [U64LoHi; 64],
-    pub entrance_los_17x17: [u32; 20],
-    pub entrance_excl_17x17: [u32; 20],
-    pub bridge_rects: [[i32; 4]; 8],
-    pub primary_heap_cells: [u32; 16],
-    pub aux_meta: [u32; 16],
-    pub patch_rows_scratch: [U64LoHi; 32],
-}
-
 const _: () = {
     assert!(sz::<U64LoHi>() == 8 && al::<U64LoHi>() == 8);
     assert!(sz::<FlatSeedBatchHeader>() == 32 && al::<FlatSeedBatchHeader>() == 16);
@@ -211,17 +181,4 @@ const _: () = {
     assert!(off!(FlatRunState, artifact_dropped_per_depth) == 1_280);
     assert!(sz::<FlatRoomMeta>() == 32 && al::<FlatRoomMeta>() == 16);
     assert!(sz::<FlatDoor>() == 16 && al::<FlatDoor>() == 16);
-    assert!(sz::<FlatFloorScratch>() == 9_408 && al::<FlatFloorScratch>() == 16);
-    assert!(off!(FlatFloorScratch, map_u32) == 32 && off!(FlatFloorScratch, empty_rows) == 4_128);
-    assert!(
-        off!(FlatFloorScratch, heap_rows) == 6_176 && off!(FlatFloorScratch, mob_rows) == 6_688
-    );
-    assert!(
-        off!(FlatFloorScratch, entrance_los_17x17) == 8_736
-            && off!(FlatFloorScratch, bridge_rects) == 8_896
-    );
-    assert!(
-        off!(FlatFloorScratch, aux_meta) == 9_088
-            && off!(FlatFloorScratch, patch_rows_scratch) == 9_152
-    );
 };

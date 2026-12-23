@@ -7,8 +7,7 @@ mod luts;
 #[path = "flat_abi_room_tests.rs"]
 mod rooms;
 
-use crate::flat_abi::FlatFloorScratch;
-use crate::flat_scratch::{BuilderGraphScratch, FlatFallback};
+use crate::flat_scratch::BuilderGraphScratch;
 use crate::room::{Room, SpecialRoomKind, StandardRoomKind};
 
 #[test]
@@ -33,13 +32,4 @@ fn flat_abi_builder_scratch_retry_and_export_preserve_insertion_order() {
     assert_eq!(scratch.edge_count, 0);
     assert_eq!(scratch.nb_mask[0], 0);
     assert_eq!(scratch.conn_len[0], 0);
-
-    let mut floor = FlatFloorScratch::new_zeroed();
-    assert_eq!(
-        floor.clear_for_floor(65, 32, 1, 0),
-        Err(FlatFallback::GridExtentExceeded {
-            width: 65,
-            height: 32,
-        })
-    );
 }

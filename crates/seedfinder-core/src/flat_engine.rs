@@ -40,10 +40,7 @@ pub(crate) type ImpCheck<'a> = &'a dyn Fn(&[crate::quests::ImpRewardOption]) -> 
 
 use std::fmt;
 
-use bytemuck::Zeroable;
-
 use crate::builder_simd::CollisionSoa;
-use crate::flat_abi::FlatFloorScratch;
 use crate::flat_engine::dispatch_scratch::FlatDispatcherScratch;
 use crate::flat_engine::placement::FlatPlacementHeap;
 use crate::flat_scratch::{BuilderGraphScratch, FlatFallback};
@@ -161,7 +158,6 @@ pub struct Tier1Pool {
     pub rooms: Vec<Room>,
     pub init_rooms: Vec<Room>,
     pub builder_scratch: BuilderGraphScratch,
-    pub floor_scratch: FlatFloorScratch,
     pub(crate) builder_active_soa: CollisionSoa,
     pub(crate) builder_loop_soa: CollisionSoa,
     pub(crate) builder_colliding: Vec<u64>,
@@ -205,7 +201,6 @@ impl Tier1Pool {
             rooms: Vec::with_capacity(48),
             init_rooms: Vec::with_capacity(32),
             builder_scratch: BuilderGraphScratch::new(),
-            floor_scratch: FlatFloorScratch::zeroed(),
             builder_active_soa: CollisionSoa::new(),
             builder_loop_soa: CollisionSoa::new(),
             builder_colliding: Vec::new(),

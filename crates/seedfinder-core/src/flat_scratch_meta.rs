@@ -1,9 +1,6 @@
-//! Helper methods for [`FlatRoomMeta`], [`FlatDoor`], and [`FlatFloorScratch`].
+//! Helper methods for [`FlatRoomMeta`] and [`FlatDoor`].
 
-use bytemuck::Zeroable;
-
-use crate::flat_abi::{FlatDoor, FlatFloorScratch, FlatRoomMeta, U64LoHi};
-use crate::flat_scratch::{FlatFallback, MAX_FLAT_GRID_EXTENT};
+use crate::flat_abi::{FlatDoor, FlatRoomMeta};
 use crate::flat_tables::{
     ROOM_ROLE_ENTRANCE, ROOM_ROLE_EXIT, flat_room_kind_and_role, flat_room_size_limits,
 };
@@ -189,97 +186,5 @@ impl FlatDoor {
         }
         self.rooms_packed =
             (self.rooms_packed & 0x0000_FFFF) | ((door_type as u32) << 16) | ((fl as u32) << 24);
-    }
-}
-
-impl FlatFloorScratch {
-    #[must_use]
-    pub fn new_zeroed() -> Self {
-        Self::zeroed()
-    }
-
-    /// Zero-cost `&[u8]` view over the 4 KiB terrain map via `bytemuck::cast_slice`.
-    #[inline]
-    #[must_use]
-    pub fn map_u8(&self) -> &[u8] {
-        bytemuck::cast_slice(&self.map_u32)
-    }
-
-    /// Zero-cost `&mut [u8]` view over the 4 KiB terrain map via `bytemuck::cast_slice_mut`.
-    #[inline]
-    pub fn map_u8_mut(&mut self) -> &mut [u8] {
-        bytemuck::cast_slice_mut(&mut self.map_u32)
-    }
-
-    /// Resets map metadata and active bitboard rows for a new floor (`<= 64x64`).
-    ///
-    /// # Errors
-    /// Returns [`FlatFallback::GridExtentExceeded`] when `width` or `height` is outside `1..=64`.
-    pub fn clear_for_floor(
-        &mut self,
-        width: i32,
-        height: i32,
-        depth: u32,
-        feeling: u32,
-    ) -> Result<(), FlatFallback> {
-        if !(1..=MAX_FLAT_GRID_EXTENT).contains(&width)
-            || !(1..=MAX_FLAT_GRID_EXTENT).contains(&height)
-        {
-            return Err(FlatFallback::GridExtentExceeded { width, height });
-        }
-        self.width = width;
-        self.height = height;
-        self.depth = depth;
-        self.feeling = feeling;
-        self.entrance_cell = 0;
-        self.exit_cell = 0;
-        self.floor_flags = 0;
-        let h = usize::try_from(height).unwrap_or(0);
-        let words = (usize::try_from(width).unwrap_or(0) * h).div_ceil(4);
-        self.map_u32[..words].fill(0);
-        for rows in [
-            &mut self.empty_rows,
-            &mut self.passable_rows,
-            &mut self.solid_rows,
-            &mut self.open_space_rows,
-            &mut self.heap_rows,
-            &mut self.mob_rows,
-            &mut self.trap_rows,
-            &mut self.destructive_trap_rows,
-            &mut self.plant_rows,
-        ] {
-            rows[..h].fill(U64LoHi::ZERO);
-        }
-        self.entrance_los_17x17.fill(0);
-        self.entrance_excl_17x17.fill(0);
-        self.aux_meta.fill(0);
-        Ok(())
-    }
-
-    #[inline]
-    #[must_use]
-    pub const fn row_bits(rows: &[U64LoHi; 64], y: usize) -> u64 {
-        rows[y].to_u64()
-    }
-
-    #[inline]
-    pub const fn set_row_bits(rows: &mut [U64LoHi; 64], y: usize, bits: u64) {
-        rows[y] = U64LoHi::from_u64(bits);
-    }
-
-    #[inline]
-    #[must_use]
-    pub const fn test_bit(rows: &[U64LoHi; 64], x: usize, y: usize) -> bool {
-        (rows[y].to_u64() & (1_u64 << x)) != 0
-    }
-
-    #[inline]
-    pub const fn set_bit(rows: &mut [U64LoHi; 64], x: usize, y: usize) {
-        rows[y] = U64LoHi::from_u64(rows[y].to_u64() | (1_u64 << x));
-    }
-
-    #[inline]
-    pub const fn clear_bit(rows: &mut [U64LoHi; 64], x: usize, y: usize) {
-        rows[y] = U64LoHi::from_u64(rows[y].to_u64() & !(1_u64 << x));
     }
 }

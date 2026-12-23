@@ -1,9 +1,8 @@
 //! Inline 64×64 floor bitboards for Tier-1 (`flat_mode`) generation.
 //!
-//! Mirrors `FlatFloorScratch` bitboard semantics 1:1: nine separate `[u64; 64]`
-//! bitboards (`empty`, `passable`, `solid`, `open_space`, `heap`, `mob`,
-//! `trap`, `destructive_trap`, `plant`) plus 17×17 entrance LOS/exclusion
-//! masks. `heap` and `mob` stay strictly separate because SHPD permits mobs to
+//! Holds nine separate `[u64; 64]` bitboards (`empty`, `passable`, `solid`,
+//! `open_space`, `heap`, `mob`, `trap`, `destructive_trap`, `plant`) plus
+//! 17×17 entrance LOS/exclusion masks. `heap` and `mob` stay strictly separate because SHPD permits mobs to
 //! spawn on heap cells while `randomDropCell` rejects both.
 
 use crate::geometry::{GridMap, terrain};
