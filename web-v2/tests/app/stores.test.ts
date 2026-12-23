@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it } from 'bun:test'
 import { $mode, setMode } from '../../src/app/store/mode'
 import {
+  $gpuEnabled,
+  $gpuIntroSeen,
   $query,
   $workerCount,
   maxWorkers,
+  setGpuEnabled,
   setQuery,
   setWorkerCount,
 } from '../../src/app/store/query'
@@ -97,4 +100,15 @@ it('clamps the worker count to the available processors', () => {
   setWorkerCount(0)
   expect($workerCount.get()).toBe(1)
   expect(localStorage.getItem(CONFIG.storageKeys.workers)).toBe('1')
+})
+
+it('has the GPU on until it is switched off, which also skips its note', () => {
+  expect($gpuEnabled.get()).toBe(true)
+  expect($gpuIntroSeen.get()).toBe(false)
+  setGpuEnabled(false)
+  expect(localStorage.getItem('seed-seeker-v2-gpu')).toBe('off')
+  expect(localStorage.getItem('seed-seeker-v2-gpu-intro-seen')).toBe('true')
+  setGpuEnabled(true)
+  expect(localStorage.getItem('seed-seeker-v2-gpu')).toBe('on')
+  $gpuIntroSeen.set(false)
 })

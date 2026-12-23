@@ -10,12 +10,13 @@ import { Button } from '@seed-seeker/design/ui/button'
 import { Progress } from '@seed-seeker/design/ui/progress'
 import { cn } from '@seed-seeker/design/utils'
 import { useStore } from '@tanstack/react-store'
-import { useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { $query } from '../../app/store/query'
 import {
   compactNumber,
   estimateDuration,
   formatDuration,
+  formatRate,
   probabilityLabel,
 } from '../../shared/format'
 import { toQueryJson } from '../query/query'
@@ -26,8 +27,10 @@ import {
   RESULT_CAP,
   runSaturated,
 } from '../search/coordinator-state'
+import { $gpuStatus, spedUpByGpu } from '../search/gpu'
 import { searchStatusNotes } from '../search/status'
 import { searchStore } from '../search/store'
+import { GpuNote, GpuTag } from './GpuSpeedup'
 import { discardResults } from './results/results-io'
 import { $analysis } from './run'
 
@@ -57,10 +60,21 @@ function statusCopy(search: CoordinatorState) {
   }
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({
+  label,
+  value,
+  tag,
+}: {
+  label: string
+  value: string
+  tag?: ReactNode
+}) {
   return (
     <div className="flex flex-col">
-      <dt className="text-muted-foreground text-xs">{label}</dt>
+      <dt className="text-muted-foreground flex items-center gap-1.5 text-xs">
+        {label}
+        {tag}
+      </dt>
       <dd className="font-mono text-sm font-medium tabular-nums">{value}</dd>
     </div>
   )
@@ -82,6 +96,7 @@ function LiveStats({ search }: { search: CoordinatorState }) {
   }, [])
   const query = useStore($query, toQueryJson)
   const analysis = useStore($analysis)
+  const spedUp = useStore($gpuStatus, (status) => spedUpByGpu(search, status))
   const probability =
     query === search.queryJson && analysis?.valid ? analysis.probability : null
   const wait =
@@ -104,7 +119,8 @@ function LiveStats({ search }: { search: CoordinatorState }) {
         <Stat label="Tested" value={compactNumber(search.tested)} />
         <Stat
           label="Rate"
-          value={search.rate > 0 ? `${compactNumber(search.rate)}/s` : '—'}
+          value={search.rate > 0 ? formatRate(search.rate) : '—'}
+          tag={spedUp ? <GpuTag /> : undefined}
         />
         <Stat label="Elapsed" value={formatDuration(elapsed)} />
         <Stat label="Avg. per match" value={estimateDuration(wait)} />
@@ -163,6 +179,7 @@ function RunSummary({ search }: { search: CoordinatorState }) {
 
 export function SearchStatusCard() {
   const search = useStore(searchStore)
+  const spedUp = useStore($gpuStatus, (status) => spedUpByGpu(search, status))
   const running = isSearchActive(search)
   const { Icon, label } = statusCopy(search)
   const notes = searchStatusNotes(search)
@@ -234,6 +251,7 @@ export function SearchStatusCard() {
           {plural(count - RESULT_CAP, 'additional seed')} saved for refining.
         </p>
       ) : null}
+      {spedUp ? <GpuNote /> : null}
     </section>
   )
 }

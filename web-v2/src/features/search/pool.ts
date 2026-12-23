@@ -1,14 +1,16 @@
+import type { GpuTimeout } from '../../engine/gpu-protocol'
+import { attachScanWorker, gpuTimedOut } from './gpu-control'
 import type { SearchWorkerRequest, SearchWorkerResponse } from './protocol'
+
+/** What a scan worker reports about its search or its filter slice. */
+export type ScanMessage = Exclude<SearchWorkerResponse, GpuTimeout>
 
 /** Scan workers, created on demand and kept for later searches. */
 export class WorkerPool {
   private workers: Worker[] = []
 
   constructor(
-    private readonly onMessage: (
-      workerId: number,
-      message: SearchWorkerResponse
-    ) => void
+    private readonly onMessage: (workerId: number, message: ScanMessage) => void
   ) {}
 
   /** The first `count` workers, starting any that do not exist yet. */
@@ -21,10 +23,13 @@ export class WorkerPool {
       })
       worker.addEventListener(
         'message',
-        (event: MessageEvent<SearchWorkerResponse>) =>
-          this.onMessage(workerId, event.data)
+        ({ data }: MessageEvent<SearchWorkerResponse>) => {
+          if (data.type === 'gpu:timeout') gpuTimedOut(data)
+          else this.onMessage(workerId, data)
+        }
       )
       this.workers.push(worker)
+      attachScanWorker(worker)
     }
     return this.workers.slice(0, target)
   }

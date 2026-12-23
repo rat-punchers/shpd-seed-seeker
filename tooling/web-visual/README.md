@@ -47,7 +47,8 @@ Use `settleSearchResults(page, count)` before asserting result order.
   the GitHub repository API on every context so the suite never hits live rate
   limits; individual tests override it with `page.route(...)`.
 - `app.ts`: `openApp(page, storage)` opens the app with cleared storage, the
-  given `seed-seeker-v2-` entries, light theme and reduced motion.
+  given `seed-seeker-v2-` entries, light theme and reduced motion. The GPU is
+  off unless the entries say `gpu: 'on'`.
 - `advanced.ts`: `selectOption(page, trigger, name)` for the Select and
   grouped pickers. Use `openPresets(page)` or `loadPreset(page, name)` for
   **Presets & files**. Call `openOptions(page)` before using
@@ -62,6 +63,10 @@ Use `settleSearchResults(page, count)` before asserting result order.
   reads the engine's real reports from
   `crates/seedfinder-wasm/tests/fixtures/seed-report/`. Other workers stay
   real.
+- `fake-gpu.ts`: `stubWebGpu(page, present)` gives the page WebGPU or takes it
+  away, and `installFakeGpuWorker(page, outcomes)` replaces the GPU worker with
+  one that answers the real scan workers on their ports, using the protocol in
+  `web-v2/src/engine/gpu-protocol.ts`.
 - `map-fixtures.ts`: `MAP_FIXTURES`, the floor maps with committed canvas
   snapshots (main floors, the Crystal and Gnoll mines, the Imp Vault), and
   the names the app gives their map buttons and dialogs.

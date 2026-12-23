@@ -50,3 +50,26 @@ export const $workerCount = persistentStore<number>(
 export function setWorkerCount(count: number) {
   $workerCount.set(clampWorkers(count))
 }
+
+/**
+ * Whether searches may use the GPU: a setting of this device, like the worker
+ * count. On unless it was switched off.
+ */
+export const $gpuEnabled = persistentStore<boolean>(
+  CONFIG.storageKeys.gpu,
+  true,
+  { encode: (on) => (on ? 'on' : 'off'), decode: (text) => text !== 'off' }
+)
+
+/** Whether the "Sped up by your GPU" note has been shown, or is not needed. */
+export const $gpuIntroSeen = persistentStore<boolean>(
+  CONFIG.storageKeys.gpuIntroSeen,
+  false,
+  { encode: String, decode: (text) => text === 'true' }
+)
+
+/** The user's choice. Whoever finds the switch needs no note about it. */
+export function setGpuEnabled(on: boolean) {
+  $gpuIntroSeen.set(true)
+  $gpuEnabled.set(on)
+}

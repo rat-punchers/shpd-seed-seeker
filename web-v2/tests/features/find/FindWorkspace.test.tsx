@@ -113,7 +113,7 @@ it('shows live stats while scanning and the reason a search failed', () => {
   show({ state: 'running', query, tested: 5_000, rate: 2_500 })
   expect(container.textContent).toContain('Searching')
   expect(container.textContent).toContain('Tested5 K')
-  expect(container.textContent).toContain('2.50 K/s')
+  expect(container.textContent).toContain('2.5K/s')
   expect(container.textContent).toContain(
     'Matching seeds will appear here as they are found.'
   )

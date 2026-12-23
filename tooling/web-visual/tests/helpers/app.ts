@@ -6,7 +6,8 @@ export const STORAGE_PREFIX = 'seed-seeker-v2-'
 /**
  * Opens the app on a clean slate: light theme, reduced motion, and only the
  * given localStorage entries (keys without the prefix). Storage is cleared
- * once per test, so reloads keep what the app wrote.
+ * once per test, so reloads keep what the app wrote. The GPU is off unless
+ * `storage` says otherwise, so no spec depends on the machine's GPU.
  */
 export async function openApp(
   page: Page,
@@ -23,7 +24,7 @@ export async function openApp(
       }
       sessionStorage.setItem(marker, 'true')
     },
-    { prefix: STORAGE_PREFIX, entries: storage }
+    { prefix: STORAGE_PREFIX, entries: { gpu: 'off', ...storage } }
   )
   await page.goto('/')
 }
