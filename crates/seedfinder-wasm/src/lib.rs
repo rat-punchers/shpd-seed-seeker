@@ -318,15 +318,7 @@ impl SearchSession {
             }
         }
 
-        to_json(&AdvanceOutput {
-            state: if self.completed {
-                "completed"
-            } else {
-                "running"
-            },
-            tested: self.tested,
-            matches,
-        })
+        self.advance_output(matches)
     }
 
     /// Evaluates only GPU-screened `offsets` (ascending, relative to the
@@ -386,6 +378,12 @@ impl SearchSession {
             }
         }
 
+        self.advance_output(matches)
+    }
+}
+
+impl SearchSession {
+    fn advance_output(&self, matches: Vec<SeedOutput>) -> String {
         to_json(&AdvanceOutput {
             state: if self.completed {
                 "completed"
@@ -396,9 +394,7 @@ impl SearchSession {
             matches,
         })
     }
-}
 
-impl SearchSession {
     pub(crate) fn new_impl(
         query_json: &str,
         start_seed: f64,

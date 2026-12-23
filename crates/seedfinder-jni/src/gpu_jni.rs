@@ -95,13 +95,7 @@ pub extern "system" fn Java_dev_seedseeker_app_engine_JniBindings_gpuStatus<'loc
         throw_illegal_state(&mut env, "unknown or closed native search handle");
         return JLongArray::default();
     };
-    let status = session.gpu_status();
-    let raw = [
-        status.state as i64,
-        status.reason as i64,
-        i64::try_from(status.screened).unwrap_or(i64::MAX),
-        i64::try_from(status.passed).unwrap_or(i64::MAX),
-    ];
+    let raw = session.gpu_status().to_raw();
     let array = match env.new_long_array(4) {
         Ok(array) => array,
         Err(error) => {

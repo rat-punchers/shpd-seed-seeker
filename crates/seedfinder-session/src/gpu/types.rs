@@ -112,6 +112,19 @@ pub struct GpuStatus {
     pub passed: u64,
 }
 
+impl GpuStatus {
+    /// `[state, reason, screened, passed]`, as the C ABI and JNI report it.
+    #[must_use]
+    pub fn to_raw(self) -> [i64; 4] {
+        [
+            self.state as i64,
+            self.reason as i64,
+            i64::try_from(self.screened).unwrap_or(i64::MAX),
+            i64::try_from(self.passed).unwrap_or(i64::MAX),
+        ]
+    }
+}
+
 /// Process-wide GPU probe summary returned by [`super::info`].
 /// Uses [`GpuState::Idle`] for JSON `"ready"` and [`GpuState::Off`] for JSON `"unknown"`.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

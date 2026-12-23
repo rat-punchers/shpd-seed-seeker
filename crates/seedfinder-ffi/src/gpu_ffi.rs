@@ -99,13 +99,7 @@ pub extern "C" fn seedfinder_gpu_status(handle: i64, out_status: *mut i64) -> i3
         let Some(session) = registry().get(handle) else {
             return UNKNOWN_HANDLE;
         };
-        let status = session.gpu_status();
-        let raw = [
-            status.state as i64,
-            status.reason as i64,
-            i64::try_from(status.screened).unwrap_or(i64::MAX),
-            i64::try_from(status.passed).unwrap_or(i64::MAX),
-        ];
+        let raw = session.gpu_status().to_raw();
         // SAFETY: `out_status` points to space for four `i64` values by contract.
         unsafe { ptr::copy_nonoverlapping(raw.as_ptr(), out_status, raw.len()) };
         OK
