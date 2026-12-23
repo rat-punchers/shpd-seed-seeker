@@ -236,8 +236,8 @@ impl WorldGenerator for CanonicalMainWorldGenerator {
 ///
 /// Boss floors 5, 10, and 15 contain no searchable initial equipment and are
 /// persistent-state neutral in the pinned profile. Depth 20 is different: its
-/// Imp shop eagerly generates stock, so the depth-21 Halls prefix is evaluated
-/// and then trimmed when callers request exactly depth 20.
+/// Imp shop eagerly generates stock, so depth 20 executes the boss-shop
+/// transition directly and stops without generating depth 21.
 ///
 /// # Errors
 ///

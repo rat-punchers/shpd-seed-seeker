@@ -26,14 +26,11 @@ pub(crate) struct Histogram(&'static [u8]);
 impl Histogram {
     pub fn probabilities(self) -> impl Iterator<Item = (usize, f64)> {
         self.0[1..=usize::from(self.0[0]) * 4]
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .enumerate()
-            .map(|(count, bytes)| {
-                (
-                    count,
-                    f64::from(f32::from_le_bytes(bytes.try_into().unwrap())),
-                )
-            })
+            .map(|(count, &bytes)| (count, f64::from(f32::from_le_bytes(bytes))))
     }
 }
 

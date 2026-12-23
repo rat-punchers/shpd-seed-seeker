@@ -23,6 +23,24 @@ const FIB_HASH_MULT: i64 = -7_046_029_254_386_353_131_i64;
 const COL0_MASK: u64 = 0x0101_0101_0101_0101_u64;
 const GRID_DX: [i32; 4] = [1, 0, -1, 0];
 const GRID_DY: [i32; 4] = [0, -1, 0, 1];
+const GRID_IDX_DELTA: [i32; 4] = [1, -1000, -1, 1000];
+
+#[inline]
+fn entry_grid_coords(random: &mut RandomStack, max_width: i32, max_height: i32) -> (i32, i32) {
+    let side = usize::try_from(random.int_bound(4)).expect("Random.Int is non-negative") & 3;
+    let offset = random.int_between(
+        0,
+        if (side & 1) != 0 {
+            max_width
+        } else {
+            max_height
+        },
+    );
+    (
+        [0, offset, max_width - 1, offset][side],
+        [offset, 0, offset, max_height - 1][side],
+    )
+}
 
 /// Exact IEEE-754 `(f64::from(s2) * 0.25).sqrt() as f32` computed in `const`
 /// via binary search on `f32` bit patterns (`0 <= s2 < 256`, so `sqrt < 8.0`).
@@ -510,12 +528,7 @@ fn build_grid_fast(
         }
     }
 
-    let (entry_x, entry_y) = match random.int_bound(4) {
-        1 => (random.int_between(0, max_width), 0),
-        2 => (max_width - 1, random.int_between(0, max_height)),
-        3 => (random.int_between(0, max_width), max_height - 1),
-        _ => (0, random.int_between(0, max_height)),
-    };
+    let (entry_x, entry_y) = entry_grid_coords(random, max_width, max_height);
     rooms[entrance].set_position(entry_x * (ROOM_SIZE - 1), entry_y * (ROOM_SIZE - 1));
     if let Some(exit_id) = exit {
         to_place[to_place_len] = exit_id as u8;
@@ -700,12 +713,7 @@ fn build_grid_slow(
     }
     to_place.retain(|&room| room != entrance);
 
-    let (entry_x, entry_y) = match random.int_bound(4) {
-        1 => (random.int_between(0, max_width), 0),
-        2 => (max_width - 1, random.int_between(0, max_height)),
-        3 => (random.int_between(0, max_width), max_height - 1),
-        _ => (0, random.int_between(0, max_height)),
-    };
+    let (entry_x, entry_y) = entry_grid_coords(random, max_width, max_height);
     rooms[entrance].set_position(entry_x * (ROOM_SIZE - 1), entry_y * (ROOM_SIZE - 1));
     placed.push(entrance);
     if let Some(exit) = exit {
@@ -766,13 +774,9 @@ fn build_grid_slow(
             let dist = (f64::from(x_diff).powi(2) + f64::from(y_diff).powi(2)).sqrt() as f32;
             let toward_center = random.float_bound(12.0) < 8.0 + dist;
             let mut room_index = if !toward_center && placed.len() != 1 {
-                match random.int_bound(4) {
-                    0 => neighbour_index + 1,
-                    1 => neighbour_index - 1000,
-                    2 => neighbour_index - 1,
-                    3 => neighbour_index + 1000,
-                    _ => unreachable!(),
-                }
+                let dir =
+                    usize::try_from(random.int_bound(4)).expect("Random.Int is non-negative") & 3;
+                neighbour_index + GRID_IDX_DELTA[dir]
             } else if x_diff.abs() >= y_diff.abs() {
                 if x_diff > 0.0 {
                     neighbour_index + 1

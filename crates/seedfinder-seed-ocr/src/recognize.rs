@@ -44,7 +44,7 @@ fn templates() -> Vec<Template> {
 
 fn ink_mask(image: &RgbaImage) -> Vec<u8> {
     let mut mask = vec![0_u8; (image.width * image.height) as usize];
-    for (i, pixel) in image.data.chunks_exact(4).enumerate() {
+    for (i, pixel) in image.data.as_chunks::<4>().0.iter().enumerate() {
         let luma =
             0.299 * f32::from(pixel[0]) + 0.587 * f32::from(pixel[1]) + 0.114 * f32::from(pixel[2]);
         mask[i] = u8::from(luma >= INK_LUMA);

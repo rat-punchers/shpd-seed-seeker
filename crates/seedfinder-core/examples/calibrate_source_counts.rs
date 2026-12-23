@@ -142,7 +142,7 @@ fn main() {
     let started = Instant::now();
     for (profile, selected) in profiles.into_iter().enumerate() {
         let histogram = measure(samples, selected);
-        for (row, values) in histogram.chunks_exact(COUNTS).enumerate() {
+        for (row, values) in histogram.as_chunks::<COUNTS>().0.iter().enumerate() {
             let Some(last) = values.iter().rposition(|n| *n > 0) else {
                 continue;
             };

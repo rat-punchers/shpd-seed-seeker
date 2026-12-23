@@ -76,7 +76,7 @@ fn bake(bytes: &mut Vec<u8>, tally: &Tally, profile: usize) {
 }
 
 fn bake_rows(bytes: &mut Vec<u8>, rows: &[u32], first: usize) {
-    for (index, row) in rows.chunks_exact(COLUMNS).enumerate() {
+    for (index, row) in rows.as_chunks::<COLUMNS>().0.iter().enumerate() {
         let offset = 8 + (first + index) * 4;
         let start = u32::try_from(bytes.len()).unwrap();
         bytes[offset..offset + 4].copy_from_slice(&start.to_le_bytes());

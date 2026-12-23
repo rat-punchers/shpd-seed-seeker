@@ -382,7 +382,7 @@ impl JavaRandom {
     fn fill_f32_below_impl<const COUNT: bool>(&mut self, cells: &mut [bool], fill: f32) -> i32 {
         let mut filled = 0_i32;
         let mut state = self.state;
-        let mut chunks = cells.chunks_exact_mut(8);
+        let (chunks, remainder) = cells.as_chunks_mut::<8>();
         // `draw / 2^24 < fill` over exact 24-bit integers is equivalent to
         // the pure-integer test `draw < ceil(fill * 2^24)`: multiplying an
         // f32 by a power of two is exact, so no rounding can flip the
@@ -397,7 +397,7 @@ impl JavaRandom {
         } else {
             threshold as u64
         };
-        for chunk in &mut chunks {
+        for chunk in chunks {
             let states = [
                 state.wrapping_mul(MULTIPLIER).wrapping_add(ADDEND),
                 state.wrapping_mul(MULTIPLIER_2).wrapping_add(ADDEND_2),
@@ -417,7 +417,7 @@ impl JavaRandom {
             state = states[7] & MASK;
         }
         self.state = state;
-        for cell in chunks.into_remainder() {
+        for cell in remainder {
             *cell = self.next_f32() < fill;
             if COUNT {
                 filled += i32::from(*cell);

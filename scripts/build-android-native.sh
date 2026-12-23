@@ -36,9 +36,33 @@ ANDROID_TARGET_DIR="$ROOT/android/build/rust-jni"
 rm -rf "$OUTPUT"
 
 # rustc 1.94/LLVM 21.1.8 miscompiles the deterministic generator at O3 on
-# Android AArch64 (the scalar seed-1 City prefix diverges). O2 is parity-clean
-# on device, including with the workspace's fat LTO, and is used for both
-# shipped ABIs so one Android build policy governs canonical results.
+# Android AArch64 (the scalar seed-1 City prefix diverges). Pin O2 on older
+# toolchains (< 1.99.0) and enable O3 on rustc >= 1.99.0 unless explicitly
+# overridden via ANDROID_RUST_OPT_LEVEL. One resolved opt-level governs both
+# shipped ABIs so Android results stay consistent.
+resolve_android_opt_level() {
+    if [ -n "${ANDROID_RUST_OPT_LEVEL:-}" ]; then
+        printf '%s\n' "$ANDROID_RUST_OPT_LEVEL"
+        return
+    fi
+    RUSTC_VER=$(rustc --version 2>/dev/null | awk '{print $2}')
+    RUSTC_MAJOR=$(printf '%s' "$RUSTC_VER" | awk -F'[.-]' '{print $1}')
+    RUSTC_MINOR=$(printf '%s' "$RUSTC_VER" | awk -F'[.-]' '{print $2}')
+    case "$RUSTC_MAJOR:$RUSTC_MINOR" in
+        *[!0-9:]* | :* | *:)
+            printf '2\n'
+            return
+            ;;
+    esac
+    if [ "$RUSTC_MAJOR" -gt 1 ] || { [ "$RUSTC_MAJOR" -eq 1 ] && [ "$RUSTC_MINOR" -ge 99 ]; }; then
+        printf '3\n'
+    else
+        printf '2\n'
+    fi
+}
+
+OPT_LEVEL=$(resolve_android_opt_level)
+
 for ABI in $ABIS; do
     case "$ABI" in
         arm64-v8a)
@@ -56,7 +80,7 @@ for ABI in $ABIS; do
             exit 1
             ;;
     esac
-    env CARGO_PROFILE_RELEASE_OPT_LEVEL=2 \
+    env CARGO_PROFILE_RELEASE_OPT_LEVEL="$OPT_LEVEL" \
         "$LINKER=$TOOLCHAIN/$CLANG" \
         cargo build --locked --release -p shpd-seedfinder-jni --target "$TRIPLE" \
         --target-dir "$ANDROID_TARGET_DIR"

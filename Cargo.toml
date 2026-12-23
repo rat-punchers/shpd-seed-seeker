@@ -29,9 +29,9 @@ pedantic = { level = "warn", priority = -1 }
 # the `assert!(x.is_empty())` it flags across the test suites.
 assert_is_empty = "allow"
 # Bumping MSRV to 1.89 for stable AVX-512 intrinsics enables 1.87/1.88 style
-# lints across untouched workspace files; defer that mechanical cleanup to a
-# dedicated tidy PR.
-chunks_exact_to_as_chunks = "allow"
+# lints; keep these two deferred while `flat_*` modules (`flat_floor_tier2.rs`,
+# `flat_gpu_luts.rs`, `flat_convert_world.rs`, `flat_tables_flags.rs`) remain
+# under active refactoring.
 collapsible_if = "allow"
 manual_is_multiple_of = "allow"
 

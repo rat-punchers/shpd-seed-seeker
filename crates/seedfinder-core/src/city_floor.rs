@@ -227,8 +227,8 @@ impl WorldGenerator for CanonicalCityWorldGenerator {
             .chain(16..=u32::from(max_depth))
             .collect::<Vec<_>>();
         let mut output = Vec::with_capacity(seeds.len());
-        let mut chunks = seeds.chunks_exact(4);
-        for chunk in &mut chunks {
+        let (chunks, remainder) = seeds.as_chunks::<4>();
+        for chunk in chunks {
             let dungeon_seeds = std::array::from_fn(|index| {
                 i64::try_from(chunk[index].value()).expect("base-26 seed range fits Java long")
             });
@@ -248,8 +248,7 @@ impl WorldGenerator for CanonicalCityWorldGenerator {
             }
         }
         output.extend(
-            chunks
-                .remainder()
+            remainder
                 .iter()
                 .copied()
                 .map(|seed| self.generate(seed, max_depth)),
@@ -1182,6 +1181,48 @@ mod tests {
             crate::oracle_fixture_tests::assert_items(
                 crate::oracle_fixture_tests::floor(&seed.to_code(), 0, floor.painted.level.depth),
                 &floor.world_items,
+            );
+        }
+    }
+
+    /// Regression guard against toolchain `-O3` codegen miscompiles (such as
+    /// rustc 1.94 / LLVM 21.1.8 on Android `AArch64`) that silently diverge on
+    /// the scalar seed-1 (`AAA-AAA-AAB`) City prefix (depths 16–19).
+    #[test]
+    fn seed_one_city_prefix_matches_official_oracle_and_main_world() {
+        let seed = DungeonSeed::new(1).unwrap();
+        let code = seed.to_code();
+        assert_eq!(code, "AAA-AAA-AAB");
+
+        let floors = generate_city_prefix(seed, 19);
+        assert_eq!(floors.len(), 4);
+        for floor in &floors {
+            crate::oracle_fixture_tests::assert_floor(
+                &code,
+                0,
+                &floor.painted.level,
+                &floor.world_items,
+                floor
+                    .mobs
+                    .mobs
+                    .iter()
+                    .map(|mob| (format!("{:?}", mob.mob.kind), mob.cell)),
+            );
+        }
+
+        let main_world = crate::main_world::generate_main_world(seed, 19).unwrap();
+        let city_world = generate_city_world(seed, 19).unwrap();
+        assert_eq!(main_world, city_world);
+        for depth in 16_u32..=19 {
+            let depth_items: Vec<_> = main_world
+                .items
+                .iter()
+                .filter(|item| u32::from(item.depth) == depth)
+                .cloned()
+                .collect();
+            crate::oracle_fixture_tests::assert_items(
+                crate::oracle_fixture_tests::floor(&code, 0, depth),
+                &depth_items,
             );
         }
     }
