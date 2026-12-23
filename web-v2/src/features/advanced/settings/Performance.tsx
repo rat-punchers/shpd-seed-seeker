@@ -5,7 +5,6 @@ import {
   maxWorkers,
   setWorkerCount,
 } from '../../../app/store/query'
-import { $gpuStatus } from '../../search/gpu'
 import { loadGpu } from '../../search/gpu-control'
 import { SliderRow } from '../sheet/controls'
 import { GpuSetting } from './GpuSetting'
@@ -17,9 +16,7 @@ import { SettingCaption, SettingsDetails } from './parts'
  */
 export function Performance() {
   const count = useStore($workerCount)
-  const showGpu = useStore($gpuStatus, ({ info }) => info.reason !== 'notBuilt')
   const ceiling = maxWorkers()
-  if (ceiling <= 1 && !showGpu) return null
   const workers = Math.min(count, ceiling)
   return (
     <SettingsDetails
@@ -46,7 +43,7 @@ export function Performance() {
           </SettingCaption>
         </>
       ) : null}
-      {showGpu ? <GpuSetting /> : null}
+      <GpuSetting />
     </SettingsDetails>
   )
 }

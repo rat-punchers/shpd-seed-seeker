@@ -132,7 +132,7 @@ are the same.
   across families. The Advanced editor filters its choices by category.
 - `src/features/search/`: the search coordinator, its workers and the
   search store, and the results tabs (`tabs.ts`), saved to localStorage.
-  `gpu-control.ts` decides when the GPU works for a search; see below.
+  `gpu-control.ts` decides when the GPU works for a search; see above.
 - `src/features/analyze/`: seed tabs, the seed field, seed share links,
   result navigation (J/K, swipe), the report worker client, the report view
   (`report/`) and the screenshot reader (`screenshot/`).

@@ -7,7 +7,8 @@ import {
 } from '../../engine/gpu-protocol'
 
 export const FIRST_WINDOW = 65_536
-export const MAX_WINDOW = 4_194_304
+/** The most one GPU dispatch holds (`MAX_DISPATCH`). */
+export const MAX_WINDOW = 4_194_240
 /** The longest one window should take, to screen or to check. */
 const TARGET_WINDOW_MS = 1_000
 

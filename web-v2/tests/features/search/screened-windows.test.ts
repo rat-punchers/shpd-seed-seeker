@@ -94,7 +94,7 @@ describe('stops asking', () => {
     const { windows, asked, answer } = connect()
     windows.request(1, 0, 10)
     await waitFor(() => expect(asked).toHaveLength(1))
-    answer({ type: 'failed', id: 1, reason: 'deviceLost' })
+    answer({ type: 'failed', id: 1 })
     await Bun.sleep(5)
     windows.request(1, 0, 10)
     await Bun.sleep(5)

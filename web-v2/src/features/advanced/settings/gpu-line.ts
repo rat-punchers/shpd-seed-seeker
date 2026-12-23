@@ -1,3 +1,4 @@
+import { hasWebGpu } from '../../../engine/gpu-protocol'
 import { type GpuStatus, gpuName } from '../../search/gpu'
 
 /** The line under the GPU switch, and whether Try Again goes with it. */
@@ -18,7 +19,11 @@ export function gpuLine(
 ): GpuLine | undefined {
   const line = (text: string, retry = false) => ({ text, retry })
   if (info.state === 'unavailable')
-    return line("This browser doesn't offer WebGPU.")
+    return line(
+      hasWebGpu()
+        ? 'No supported graphics chip found.'
+        : "This browser doesn't offer WebGPU."
+    )
   if (!enabled || info.state === 'unknown') return undefined
   const device = gpuName(info)
   if (info.state === 'failed')
