@@ -218,6 +218,14 @@ An explicit Cancel remains cancelled. Drafts, presets, retained seed recipes,
 and completed results also survive relaunches. The compact-chip and worker
 preferences stay on the device and are excluded from shared queries.
 
+**GPU acceleration**, in Search settings under Performance, is on by default and
+can be changed during a search. iOS does not allow GPU work in the background,
+so the app stops it synchronously on the way out (`BackgroundSearch`), and a
+search that continues there uses the CPU. The saved setting returns with the app.
+The Simulator always reports that it has no supported graphics chip: its Metal
+aborts the process when the engine opens a device. Test the GPU itself on a
+device.
+
 Android's battery-optimization opt-out and APK downloader are platform-specific:
 iOS uses continued processing and the chosen signing/distribution channel.
 The HTTPS query-link codec is shared with every other frontend; automatic
@@ -240,6 +248,9 @@ xcodebuild -project ios/SeedSeeker.xcodeproj -scheme SeedSeeker \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
   -derivedDataPath target/ios/build CODE_SIGNING_ALLOWED=NO test
 ```
+
+Prefix the command with `TEST_RUNNER_SEEDSEEKER_RENDER_DIR=<existing folder>` to
+keep the pictures that `GpuBackgroundTests` draws of the Finder and settings.
 
 Rust is always built in release mode, including when the Swift configuration is
 Debug. Shared randomized test samples retain the repository's CI test budget.

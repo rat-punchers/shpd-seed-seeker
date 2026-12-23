@@ -101,6 +101,14 @@
 					"$(inherited)",
 					"$(SRCROOT)/../target/$(RUST_TARGET)/release/libshpd_seedfinder_ffi.a",
 					"-lc++",
+					"-framework",
+					"Metal",
+					"-framework",
+					"QuartzCore",
+					"-framework",
+					"CoreGraphics",
+					"-framework",
+					"Foundation",
 				);
 				"CODE_SIGN_ENTITLEMENTS" = "SeedSeeker/SeedSeeker.entitlements";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "dev.seedseeker.ios";
@@ -122,6 +130,14 @@
 					"$(inherited)",
 					"$(SRCROOT)/../target/$(RUST_TARGET)/release/libshpd_seedfinder_ffi.a",
 					"-lc++",
+					"-framework",
+					"Metal",
+					"-framework",
+					"QuartzCore",
+					"-framework",
+					"CoreGraphics",
+					"-framework",
+					"Foundation",
 				);
 				"CODE_SIGN_ENTITLEMENTS" = "SeedSeeker/SeedSeeker.entitlements";
 				"PRODUCT_BUNDLE_IDENTIFIER" = "dev.seedseeker.ios";
@@ -189,6 +205,14 @@
 					"$(inherited)",
 					"$(SRCROOT)/../target/$(RUST_TARGET)/release/libshpd_seedfinder_ffi.a",
 					"-lc++",
+					"-framework",
+					"Metal",
+					"-framework",
+					"QuartzCore",
+					"-framework",
+					"CoreGraphics",
+					"-framework",
+					"Foundation",
 				);
 				"PRODUCT_BUNDLE_IDENTIFIER" = "dev.seedseeker.ios.tests";
 				"PRODUCT_NAME" = "$(TARGET_NAME)";
@@ -210,6 +234,14 @@
 					"$(inherited)",
 					"$(SRCROOT)/../target/$(RUST_TARGET)/release/libshpd_seedfinder_ffi.a",
 					"-lc++",
+					"-framework",
+					"Metal",
+					"-framework",
+					"QuartzCore",
+					"-framework",
+					"CoreGraphics",
+					"-framework",
+					"Foundation",
 				);
 				"PRODUCT_BUNDLE_IDENTIFIER" = "dev.seedseeker.ios.tests";
 				"PRODUCT_NAME" = "$(TARGET_NAME)";

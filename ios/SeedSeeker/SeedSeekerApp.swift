@@ -19,6 +19,13 @@ enum AppTheme {
 struct SeedSeekerApp: App {
     @State private var model = AppModel()
 
+    init() {
+        // Applies the saved GPU setting before the root view's task can resume
+        // an interrupted search. Nothing touches the GPU until a search starts
+        // or the search settings open.
+        GpuController.shared.configure()
+    }
+
     var body: some Scene {
         WindowGroup {
             SeedSeekerRootView(model: model)
@@ -48,6 +55,7 @@ final class AppModel {
         }
     }
     let controller: SearchController
+    let gpu: GpuController
     let backgroundSearch: BackgroundSearch
     let scout = ScoutModel()
     let analyze: AnalyzeModel
@@ -74,14 +82,16 @@ final class AppModel {
         (defaults.object(forKey: Self.scoutUsesAnalyzeBetaKey) as? Bool) ?? true
     }
 
-    init(defaults: UserDefaults = .standard, checkpointURL: URL? = nil) {
+    init(defaults: UserDefaults = .standard, checkpointURL: URL? = nil, gpu: GpuController = .shared,
+         engine: any SeedFinderEngine = ProductionSeedFinderEngine()) {
         self.defaults = defaults
+        self.gpu = gpu
         analyze = AnalyzeModel(defaults: defaults, restoreSaved: true)
         let checkpoint = checkpointURL ?? URL.applicationSupportDirectory
             .appendingPathComponent("SeedSeeker", isDirectory: true)
             .appendingPathComponent("search.json")
-        controller = SearchController(checkpointURL: checkpoint)
-        backgroundSearch = BackgroundSearch(controller: controller)
+        controller = SearchController(engine: engine, checkpointURL: checkpoint, gpu: gpu)
+        backgroundSearch = BackgroundSearch(controller: controller, gpu: gpu)
         if let saved = defaults.string(forKey: "savedQuery") {
             query = QueryPersistence.decode(saved).loadedForBoard()
         } else {
@@ -410,7 +420,8 @@ struct SeedSeekerRootView: View {
                 switch destination {
                 case .settings: AppSettingsView()
                 case .searchSettings:
-                    SearchSettingsView(query: $model.query, enabled: !model.controller.isRunning,
+                    SearchSettingsView(query: $model.query, controller: model.controller, gpu: model.gpu,
+                                       enabled: !model.controller.isRunning,
                                        challengesEnabled: !model.scout.loading)
                 case .about: AboutView()
                 case .presets: PresetsView(query: $model.query, presets: $model.presets)

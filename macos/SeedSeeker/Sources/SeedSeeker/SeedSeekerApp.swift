@@ -11,6 +11,9 @@ struct SeedSeekerApp: App {
         // AppKit uses milliseconds here. Halve its 1.5-second hover delay
         // for both SwiftUI help tags and the map's NSView tooltip.
         UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 750])
+        // Applies the saved GPU setting before any search exists. Nothing
+        // touches the GPU until the first one starts.
+        GpuController.shared.configure()
     }
 
     // Updates are handled by Sparkle: it schedules background checks (asking
@@ -76,7 +79,7 @@ private struct ContentView: View {
     @State private var excludeBlacksmithRewards = false
     @State private var restored = false
     @State private var userPresets: [QueryPreset] = []
-    @State private var controller = SearchController()
+    @State private var controller = SearchController(gpu: .shared)
     @State private var scout = ScoutViewModel()
     @State private var showingAbout = false
     @State private var resultKeyMonitor: Any?
@@ -118,7 +121,7 @@ private struct ContentView: View {
                           onApplyPreset: apply,
                           onSavePreset: savePreset,
                           onDeletePreset: deletePreset,
-                          controller: controller)
+                          controller: controller, gpu: .shared)
                     .navigationSplitViewColumnWidth(min: 440, ideal: 540, max: 900)
                     // A sidebar column is hosted in Tahoe's concentric glass,
                     // which paints a hard specular streak across the pane —
@@ -128,7 +131,7 @@ private struct ContentView: View {
                     // ScrollView, so it has to supply one.
                     .background(Color(nsColor: .windowBackgroundColor))
             } content: {
-                ResultsView(controller: controller) { seed in scoutResult(seed) }
+                ResultsView(controller: controller, gpu: .shared) { seed in scoutResult(seed) }
                     .navigationSplitViewColumnWidth(min: 300, ideal: 380)
             } detail: {
                 SeedDetailView(model: scout, requirements: requirements, onScoutSeed: scoutResult,
@@ -617,11 +620,15 @@ private struct QueryView: View {
     let onSavePreset: (String) -> Void
     let onDeletePreset: (QueryPreset) -> Void
     let controller: SearchController
+    let gpu: GpuController
     /// A machine-local preference, so it lives in its own defaults key rather
     /// than in the saved query: it must not ride along in a preset, an export
     /// or a share link. `WorkerPersistence.unset` — the absent-value default —
     /// means every core.
     @AppStorage(WorkerPersistence.defaultsKey) private var workerCount = WorkerPersistence.unset
+    /// Machine-local like the worker count. Changed through the controller,
+    /// which also applies it to the engine.
+    @AppStorage(GpuPersistence.defaultsKey) private var gpuEnabled = true
     @State private var editor: EditorSession?
     @State private var showingSavePreset = false
     @State private var blanketsExpanded = false
@@ -707,6 +714,11 @@ private struct QueryView: View {
     /// the slider always shows a reachable stop.
     private var workers: Int {
         WorkerPersistence.resolve(saved: workerCount, ceiling: workerCeiling)
+    }
+
+    private var gpuSetting: GpuSetting {
+        GpuSetting(info: gpu.info, status: controller.gpuStatus, enabled: gpuEnabled,
+                   isSearching: controller.isRunning)
     }
 
     private var workerSummary: String { "\(workers) of \(workerCeiling) cores" }
@@ -917,17 +929,23 @@ private struct QueryView: View {
                         .font(.caption).foregroundStyle(.secondary)
 
                 }
-                // A single-core machine has no choice to offer, so the group
-                // does not appear at all rather than showing a slider pinned
-                // to its only stop.
-                if workerCeiling > 1 {
+                // A single-core machine has no worker choice to offer, so the
+                // slider does not appear at all rather than pinned to its only
+                // stop; the group goes too when there is no GPU row either.
+                if workerCeiling > 1 || gpuSetting.isVisible {
                     SettingsGroup("Performance") {
-                        LabeledContent("Workers") {
-                            Text(workerSummary).monospacedDigit().foregroundStyle(.secondary)
+                        if workerCeiling > 1 {
+                            LabeledContent("Workers") {
+                                Text(workerSummary).monospacedDigit().foregroundStyle(.secondary)
+                            }
+                            Slider(value: workerCountBinding, in: 1...Double(workerCeiling), step: 1)
+                                .accessibilityValue(Text(workerSummary))
+                            SettingsCaption("Number of search threads to spawn.")
                         }
-                        Slider(value: workerCountBinding, in: 1...Double(workerCeiling), step: 1)
-                            .accessibilityValue(Text(workerSummary))
-                        SettingsCaption("Number of search threads to spawn.")
+                        if gpuSetting.isVisible {
+                            GpuSettingRow(setting: gpuSetting, controller: controller)
+                                .padding(.top, workerCeiling > 1 ? 12 : 0)
+                        }
                     }
                 }
             }
@@ -2085,13 +2103,17 @@ private struct NumberedResult: Identifiable {
 
 private struct ResultsView: View {
     let controller: SearchController
+    let gpu: GpuController
     let scout: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ResultsStatusView(controller: controller).padding([.horizontal, .top])
+            ResultsStatusView(controller: controller, gpu: gpu).padding([.horizontal, .top])
+            GpuIntroNote(controller: controller)
             ResultsTable(controller: controller, scout: scout)
-        }.navigationTitle("Results")
+        }
+        .background { GpuIntroTrigger(controller: controller) }
+        .navigationTitle("Results")
     }
 }
 
@@ -2123,8 +2145,9 @@ private struct ResultsTable: View {
     private func copy(_ seed: String) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(seed, forType: .string) }
 }
 
-private struct ResultsStatusView: View {
+struct ResultsStatusView: View {
     let controller: SearchController
+    let gpu: GpuController
     @ViewBuilder var body: some View {
         if controller.isImported {
             HStack(spacing: 8) {
@@ -2136,15 +2159,23 @@ private struct ResultsStatusView: View {
         }
         else if controller.state == nil { Text("Add requirements, then press Start Search.").foregroundStyle(.secondary) }
         else if controller.isRunning {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Seed match probability: \(controller.probabilityLabel) " +
-                     "TTS @ \(NumberFormat.seedRate(controller.seedsPerSecond)) seeds/s: " +
-                     NumberFormat.estimateDuration(controller.timeToSeed))
-                    .font(.caption).foregroundStyle(.secondary)
-                Text("Time elapsed: \(NumberFormat.duration(controller.elapsed)) · " +
-                     "Seeds searched: \(NumberFormat.si(Double(controller.scannedSeeds)))")
-                    .font(.caption2).foregroundStyle(.tertiary)
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Seed match probability: \(controller.probabilityLabel) " +
+                         "TTS @ \(NumberFormat.seedRate(controller.seedsPerSecond)) seeds/s: " +
+                         NumberFormat.estimateDuration(controller.timeToSeed))
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("Time elapsed: \(NumberFormat.duration(controller.elapsed)) · " +
+                         "Seeds searched: \(NumberFormat.si(Double(controller.scannedSeeds)))")
+                        .font(.caption2).foregroundStyle(.tertiary)
+                }
+                if controller.showsGpuTag {
+                    // At the pane's edge, so the changing figures do not move it.
+                    Spacer(minLength: 0)
+                    GpuTag(info: gpu.info).transition(.opacity)
+                }
             }
+            .animation(.easeOut(duration: 0.2), value: controller.showsGpuTag)
         } else if controller.isImpossibleQuery {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Impossible query").font(.caption.bold())
@@ -2758,7 +2789,7 @@ private struct SettingsGroup<Content: View>: View {
 
 /// The small print under a setting; wraps rather than truncates, since a
 /// column is narrower than the sentence.
-private struct SettingsCaption: View {
+struct SettingsCaption: View {
     let text: String
     init(_ text: String) { self.text = text }
 

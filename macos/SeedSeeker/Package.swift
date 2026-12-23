@@ -24,7 +24,14 @@ let package = Package(
             // Link the static archive by explicit path: with `-l`, ld prefers
             // the cdylib that the same cargo build emits for other platforms,
             // and the app then cannot launch off the build machine.
-            linkerSettings: [.unsafeFlags([rustLibrary + "/libshpd_seedfinder_ffi.a"])]
+            linkerSettings: [
+                .unsafeFlags([rustLibrary + "/libshpd_seedfinder_ffi.a"]),
+                // The archive's GPU backend (wgpu on Metal); see LINKING.md.
+                .linkedFramework("Metal"),
+                .linkedFramework("QuartzCore"),
+                .linkedFramework("CoreGraphics"),
+                .linkedFramework("Foundation"),
+            ]
         ),
         .target(name: "SeedSeekerKit", dependencies: ["CSeedFinder"]),
         .executableTarget(

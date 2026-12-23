@@ -12,6 +12,10 @@ final class BackgroundSearch {
     private static var registrationSucceeded: Bool?
 
     private let controller: SearchController
+    private let gpu: GpuController
+    private let isInBackground: @MainActor () -> Bool
+    private let notifications: NotificationCenter
+    private var backgroundObserver: (any NSObjectProtocol)?
     private let identifierPrefix: String
     private var requestIdentifier: String?
     private var continuedTask: BGContinuedProcessingTask?
@@ -20,10 +24,28 @@ final class BackgroundSearch {
     private var graceTask: UIBackgroundTaskIdentifier = .invalid
     private var isForeground = true
 
-    init(controller: SearchController) {
+    init(controller: SearchController, gpu: GpuController, notifications: NotificationCenter = .default,
+         isInBackground: @escaping @MainActor () -> Bool = { UIApplication.shared.applicationState == .background }) {
         self.controller = controller
+        self.gpu = gpu
+        self.notifications = notifications
+        self.isInBackground = isInBackground
         identifierPrefix = (Bundle.main.bundleIdentifier ?? "dev.seedseeker.ios") + ".search."
         register()
+        // Metal refuses work from a background app, and iOS may kill the app
+        // for it. SwiftUI reports the scene phase from its next view update,
+        // which can be after iOS has started counting, so the GPU also stops on
+        // UIKit's own notification. Nil queue: it runs before the post returns.
+        // didEnterBackground() still stops the GPU itself; twice is harmless.
+        backgroundObserver = notifications.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil
+        ) { [gpu] _ in
+            MainActor.assumeIsolated { gpu.suspendForBackground() }
+        }
+    }
+
+    isolated deinit {
+        if let backgroundObserver { notifications.removeObserver(backgroundObserver) }
     }
 
     /// Call after SearchController.start(), while the user is in the app.
@@ -72,6 +94,9 @@ final class BackgroundSearch {
     }
 
     func didEnterBackground() {
+        // First, before any early return and synchronously: a search that keeps
+        // running on a continued-processing task may only use the CPU.
+        gpu.suspendForBackground()
         isForeground = false
         guard controller.isRunning, continuedTask == nil else { return }
         finish(success: false)
@@ -79,6 +104,9 @@ final class BackgroundSearch {
     }
 
     func didBecomeActive() {
+        // The root view's launch task also calls this, and iOS can launch the
+        // app straight into the background. Becoming active calls it again.
+        if isInBackground() { gpu.suspendForBackground() } else { gpu.resumeFromBackground() }
         isForeground = true
         endGraceTask()
         controller.resumeInterrupted()

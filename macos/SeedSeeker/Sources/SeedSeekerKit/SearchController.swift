@@ -69,6 +69,19 @@ public final class SearchController {
     /// start (or import) so an export never reflects later editor changes.
     public private(set) var exportQuery: SavedQuery?
     public var selectedSeed: String?
+    /// What the GPU does for the running search, or did for the last one until
+    /// its results go. It never affects the search's own state or message.
+    /// Changes only with the state or reason, not with every poll.
+    public private(set) var gpuStatus = GpuStatus.off
+    /// Whether the "Sped up by your GPU" note is on screen. It is about one
+    /// search, so another search or cleared results take it away; the end of
+    /// the search does not, or a fast one would hide it unread. Separate from
+    /// the stored "seen" flag, which is already set while the note shows.
+    public private(set) var showsGpuIntro = false
+    /// The live `GPU` tag. Preparing and re-checking saved seeds are CPU-only.
+    public var showsGpuTag: Bool {
+        isRunning && !isPreparing && refineProgress == nil && gpuStatus.state == .active
+    }
 
     /// How many rows the displayed list holds at most.
     public static let resultCap = 1_024
@@ -91,13 +104,22 @@ public final class SearchController {
     private var resumedScanned: Int64 = 0
     private var resumedElapsed: TimeInterval = 0
     private var resumedGoal: Int?
+    private let gpu: GpuController?
+    /// The open session's last answer, nil before its first. `gpuStatus` can
+    /// differ from it: see `observeGpu` and `retryGpu`.
+    @ObservationIgnored private var polledGpuStatus: GpuStatus?
+    @ObservationIgnored private var reopenedSession = false
 
     /// Supplying a private application-support URL enables atomic recovery of
     /// results, recipes and fully drained traversal checkpoints. The host app
     /// calls `interrupt()` before suspension and `resumeInterrupted()` when visible.
+    /// `gpu` is asked what the machine has as searches start and their GPU
+    /// status changes, so the texts that name the device are up to date.
     public init(engine: any SeedFinderEngine = ProductionSeedFinderEngine(),
-                checkpointURL: URL? = nil, checkpointInterval: Duration = .seconds(15)) {
+                checkpointURL: URL? = nil, checkpointInterval: Duration = .seconds(15),
+                gpu: GpuController? = nil) {
         self.engine = engine
+        self.gpu = gpu
         self.checkpointURL = checkpointURL
         self.checkpointInterval = checkpointInterval
         restoreCheckpoint()
@@ -144,6 +166,7 @@ public final class SearchController {
         scannedSeeds = 0; totalSeeds = 0; matchProbability = nil; seedsPerSecond = 0; elapsed = 0
         errorCode = 0; message = nil; state = nil; isImported = true; selectedSeed = nil
         impossibleReason = nil
+        resetGpu()
         // Imported results carry no traversal state, so the previous
         // search's base run no longer describes the listed seeds.
         baseRun = nil; refinedKept = nil; refinedOf = nil
@@ -253,6 +276,7 @@ public final class SearchController {
         scannedSeeds = 0; totalSeeds = 0; matchProbability = nil; seedsPerSecond = 0; elapsed = 0
         errorCode = 0; message = nil; state = nil
         impossibleReason = nil
+        resetGpu()
         pendingSearch = nil
         saveCheckpoint()
     }
@@ -266,6 +290,7 @@ public final class SearchController {
         scannedSeeds = 0; totalSeeds = 0; matchProbability = nil; seedsPerSecond = 0; elapsed = 0
         errorCode = 0; message = nil; state = nil; pendingSearch = nil
         impossibleReason = nil
+        resetGpu()
         saveCheckpoint()
     }
 
@@ -301,11 +326,13 @@ public final class SearchController {
             if interruptionRequested { resumeWhenSettled = true }
         } else {
             let previousScanned = scannedSeeds, previousElapsed = elapsed, previousTotal = totalSeeds
+            let previousGpu = gpuStatus, previousIntro = showsGpuIntro
             start(pendingSearch.request, workers: pendingSearch.workers)
             resumedScanned = previousScanned; resumedElapsed = previousElapsed
             resumedGoal = pendingSearch.resultGoal
             self.pendingSearch?.resultGoal = pendingSearch.resultGoal
             scannedSeeds = previousScanned; elapsed = previousElapsed; totalSeeds = previousTotal
+            gpuStatus = previousGpu; showsGpuIntro = previousIntro; reopenedSession = true
             saveCheckpoint()
         }
     }
@@ -318,7 +345,59 @@ public final class SearchController {
         scannedSeeds = 0; totalSeeds = 0; matchProbability = nil; seedsPerSecond = 0; elapsed = 0
         errorCode = 0; message = nil; state = .running; isRunning = true
         isPreparing = true; refineProgress = nil
+        resetGpu()
+        gpu?.loadInfo()
     }
+
+    private func resetGpu() {
+        gpuStatus = .off; polledGpuStatus = nil; reopenedSession = false
+        showsGpuIntro = false
+    }
+
+    /// A session reopened for the same search (checkpoints, result top-ups)
+    /// passes through `starting` again. Keeping the previous status meanwhile
+    /// stops the tag from blinking.
+    private func observeGpu(_ status: GpuStatus) {
+        if reopenedSession && status.state == .starting && gpuStatus.state != .off { return }
+        reopenedSession = false
+        if let polledGpuStatus, status.showsSame(as: polledGpuStatus) { return }
+        polledGpuStatus = status
+        guard !status.showsSame(as: gpuStatus) else { return }
+        gpuStatus = status
+        gpu?.loadInfo()
+    }
+
+    /// `Try Again`. A failed session reports the failure until it closes, so it
+    /// is dropped here and stays dropped until the engine says something new.
+    public func retryGpu() {
+        if gpuStatus.state == .failed { gpuStatus = .off }
+        gpu?.retry()
+    }
+
+    /// The user moved the switch, so they no longer need the note about it.
+    public func setGpuEnabled(_ enabled: Bool) {
+        showsGpuIntro = false
+        gpu?.setEnabled(enabled)
+    }
+
+    /// How long the GPU has to be on a search before the note about it shows.
+    public static let gpuIntroDelay: Duration = .seconds(2)
+
+    /// Shows the one-time note after the GPU has been active for `delay`.
+    /// Views run this for as long as the GPU is active, the results are on
+    /// screen and the app is in front; cancelling it when any of those ends
+    /// makes the next chance start over.
+    public func introduceGpu(after delay: Duration = SearchController.gpuIntroDelay, defaults: UserDefaults? = nil) async {
+        let defaults = defaults ?? gpu?.defaults ?? .standard
+        guard gpuStatus.state == .active, !GpuPersistence.isIntroSeen(defaults) else { return }
+        guard (try? await Task.sleep(for: delay)) != nil, !Task.isCancelled else { return }
+        // Another window may have shown it during the wait.
+        guard gpuStatus.state == .active, !GpuPersistence.isIntroSeen(defaults) else { return }
+        defaults.set(true, forKey: GpuPersistence.introSeenKey)
+        showsGpuIntro = true
+    }
+
+    public func dismissGpuIntro() { showsGpuIntro = false }
 
     /// Runs one native session's poll loop, appending results not already in
     /// `alreadyShown`. A run that stops cleanly (completed or cancelled)
@@ -338,24 +417,19 @@ public final class SearchController {
             self.session = session
             try Task.checkCancellation()
             isPreparing = false
-            var previousCount: Int64 = 0
-            var previousTime = ContinuousClock.now
+            var rate = SeedRateMeter(startedAt: .now)
             var checkpointStarted = ContinuousClock.now
             var checkpointing = false
             while !Task.isCancelled {
                 let batch = try await session.poll(1_024)
                 self.append(batch, excluding: &shown, source: request)
                 let status = try await session.status()
+                self.observeGpu(await session.gpuStatus())
                 let now = ContinuousClock.now
                 let totalDuration = searchStart.duration(to: now).components
                 self.elapsed = resumedElapsed + Double(totalDuration.seconds) + Double(totalDuration.attoseconds) / 1e18
-                let interval = previousTime.duration(to: now).components
-                let seconds = Double(interval.seconds) + Double(interval.attoseconds) / 1e18
-                if seconds > 0 {
-                    let instantRate = Double(max(0, status.scannedSeeds - previousCount)) / seconds
-                    self.seedsPerSecond = self.seedsPerSecond == 0 ? instantRate : self.seedsPerSecond * 0.7 + instantRate * 0.3
-                }
-                previousCount = status.scannedSeeds; previousTime = now
+                rate.observe(status.scannedSeeds, at: now)
+                self.seedsPerSecond = rate.seedsPerSecond
                 if originalTotal == 0 { originalTotal = status.totalSeeds }
                 self.scannedSeeds = min(originalTotal, scannedBefore + status.scannedSeeds)
                 self.totalSeeds = originalTotal
@@ -396,7 +470,8 @@ public final class SearchController {
                         session = try await engine.startResumedSearch(request, resumeFrom: hint.position,
                             scanLen: hint.remaining, workers: workers)
                         self.session = session
-                        previousCount = 0; previousTime = .now; checkpointStarted = .now; checkpointing = false
+                        rate.restart(at: .now); checkpointStarted = .now; checkpointing = false
+                        polledGpuStatus = nil; reopenedSession = true
                         continue
                     }
                     self.state = stopRequested ? .cancelled
@@ -492,6 +567,29 @@ public final class SearchController {
     }
 }
 
+/// The search rate, measured between changes of the seed count rather than
+/// between polls: with the GPU on, the count moves in steps that can be further
+/// apart than the polls, and a poll without a step would read as zero.
+struct SeedRateMeter {
+    /// Smoothed, and kept between steps.
+    private(set) var seedsPerSecond: Double = 0
+    private var count: Int64 = 0
+    private var changedAt: ContinuousClock.Instant
+
+    init(startedAt instant: ContinuousClock.Instant) { changedAt = instant }
+
+    /// A new session of the same search counts from zero again.
+    mutating func restart(at instant: ContinuousClock.Instant) { count = 0; changedAt = instant }
+
+    mutating func observe(_ scanned: Int64, at now: ContinuousClock.Instant) {
+        let seconds = changedAt.duration(to: now) / .seconds(1)
+        guard scanned > count, seconds > 0 else { return }
+        let step = Double(scanned - count) / seconds
+        seedsPerSecond = seedsPerSecond == 0 ? step : seedsPerSecond * 0.7 + step * 0.3
+        count = scanned; changedAt = now
+    }
+}
+
 public enum NumberFormat {
     public static func si(_ value: Double) -> String {
         let units = [(1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")]
@@ -529,6 +627,7 @@ public enum NumberFormat {
     }
     public static func seedRate(_ value: Double) -> String {
         guard value > 0 else { return "—" }
+        if value >= 1e9 { return String(format: "%.1fB", value / 1e9) }
         if value >= 1e6 { return String(format: "%.1fM", value / 1e6) }
         if value >= 1e3 { return String(format: "%.1fk", value / 1e3) }
         return String(format: "%.0f", value)
