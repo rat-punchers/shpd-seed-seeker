@@ -10,11 +10,15 @@ pub mod batch;
 mod bit_rows;
 mod boss_floor;
 pub mod builder;
+#[cfg(target_arch = "aarch64")]
+mod builder_neighbours_neon;
 #[cfg(target_arch = "x86_64")]
 mod builder_neighbours_x86;
 mod builder_simd;
 #[cfg(target_arch = "x86_64")]
 mod builder_simd_avx2;
+#[cfg(target_arch = "aarch64")]
+mod builder_simd_neon;
 #[cfg(target_arch = "x86_64")]
 mod builder_simd_x86;
 mod builder_soa;
@@ -77,8 +81,13 @@ pub mod model;
 #[cfg(test)]
 mod oracle_fixture_tests;
 pub mod painter;
+#[cfg(target_arch = "aarch64")]
+mod patch_cluster_neon;
 #[cfg(target_arch = "x86_64")]
 mod patch_cluster_x86;
+mod patch_connect;
+#[cfg(target_arch = "aarch64")]
+mod patch_connect_neon;
 #[cfg(target_arch = "x86_64")]
 mod patch_connect_x86;
 mod patch_fill;

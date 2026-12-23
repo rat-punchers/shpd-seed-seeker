@@ -51,7 +51,9 @@ pub(crate) fn filter_and_distance_keys_soa(
 /// Fused filter + half-space pre-clipping for `place_room_core`.
 /// When a unique `dist == 0` rectangle strictly straddles `start` along the
 /// axis perpendicular to `dir`, returns `Some((kept, half_space))` containing
-/// only rectangles still intersecting `half_space`. Otherwise falls back to
+/// only rectangles still intersecting `half_space`. When opposite faces
+/// sandwich `start` along the `dir` axis with no other touching rooms,
+/// collapses directly to the zero-width/height sliver. Otherwise falls back to
 /// `Some((kept, space))`. Returns `None` if any intersecting rectangle in
 /// `space` strictly contains `start`.
 #[inline]
@@ -66,13 +68,19 @@ pub(crate) fn filter_and_distance_keys_half_space_soa(
     if space.is_empty() || soa.rects.is_empty() {
         return Some((0, space));
     }
+    #[cfg(target_arch = "aarch64")]
+    {
+        crate::builder_simd_neon::filter_and_distance_keys_half_space_neon(
+            soa, start, space, dir, out,
+        )
+    }
     #[cfg(target_arch = "x86_64")]
     {
         crate::builder_simd_x86::filter_and_distance_keys_half_space_x86(
             soa, start, space, dir, out,
         )
     }
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
     {
         let _ = dir;
         filter_and_distance_keys_soa(soa, start, space, out).map(|kept| (kept, space))
@@ -87,7 +95,7 @@ pub(crate) fn filter_and_distance_keys_half_space_soa(
     clippy::many_single_char_names,
     clippy::similar_names
 )]
-unsafe fn filter_and_distance_keys_neon(
+pub(crate) unsafe fn filter_and_distance_keys_neon(
     soa: &CollisionSoa,
     start: Point,
     space: Rect,
@@ -98,7 +106,7 @@ unsafe fn filter_and_distance_keys_neon(
         vld1q_s32, vld1q_u8, vld1q_u32, vmaxq_s32, vmaxvq_u32, vmlaq_s32, vmulq_s32, vqtbl2q_u8,
         vreinterpretq_u8_u32, vreinterpretq_u32_s32, vst1q_u8, vsubq_s32, vzip1q_u32, vzip2q_u32,
     };
-    let padded = soa.left.len();
+    let end = (soa.rects.len() + 3) & !3;
     let (l_ptr, t_ptr, r_ptr, b_ptr) = (
         soa.left.as_ptr(),
         soa.top.as_ptr(),
@@ -116,7 +124,7 @@ unsafe fn filter_and_distance_keys_neon(
     let lane_bits: [u32; 4] = [1, 2, 4, 8];
     let v_bits = unsafe { vld1q_u32(lane_bits.as_ptr()) };
     let (mut kept, mut i) = (0_usize, 0_usize);
-    while i < padded {
+    while i < end {
         let (l, t, r, b) = unsafe {
             (
                 vld1q_s32(l_ptr.add(i)),

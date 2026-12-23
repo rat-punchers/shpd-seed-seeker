@@ -372,7 +372,14 @@ pub(crate) fn generate_patch_bits_into(
             height_usize,
             clustering,
         );
-        #[cfg(not(target_arch = "x86_64"))]
+        #[cfg(target_arch = "aarch64")]
+        let handled = crate::patch_cluster_neon::try_clustering_16x16_neon(
+            rows,
+            width_usize,
+            height_usize,
+            clustering,
+        );
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
         let handled = false;
         if !handled {
             if height_usize <= 16 {
@@ -788,7 +795,11 @@ fn clustering_pass_bits(rows: &[u64], next_rows: &mut [u64], width: usize, heigh
     #[cfg(target_arch = "x86_64")]
     let start_y =
         1 + crate::patch_simd::clustering_interior_rows_x86(rows, next_rows, width, height);
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(target_arch = "aarch64")]
+    let start_y = 1 + crate::patch_cluster_neon::clustering_interior_rows_neon(
+        rows, next_rows, width, height,
+    );
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     let start_y = 1_usize;
     for y in start_y..height - 1 {
         let above = rows[y - 1];

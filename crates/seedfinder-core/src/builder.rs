@@ -304,6 +304,10 @@ pub fn find_neighbours(rooms: &mut [Room], order: &[RoomId]) {
     if crate::builder_simd_x86::try_find_neighbours_x86(rooms, order) {
         return;
     }
+    #[cfg(target_arch = "aarch64")]
+    if crate::builder_neighbours_neon::try_find_neighbours_neon(rooms, order) {
+        return;
+    }
     for first_index in 0..order.len().saturating_sub(1) {
         let first = order[first_index];
         let a = rooms[first].bounds;
