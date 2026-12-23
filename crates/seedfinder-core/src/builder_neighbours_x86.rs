@@ -26,6 +26,8 @@ use std::arch::x86_64::{
     _mm256_sub_epi32,
 };
 
+use crate::builder::flat_graph::add_neighbour_flat;
+use crate::flat_scratch::{BuilderGraphScratch, FlatFallback};
 use crate::rng::{JUMP_32, LCG_MASK};
 use crate::room::{Room, RoomId, add_neighbour};
 
@@ -48,31 +50,20 @@ pub(crate) fn random_angle_from_target_x86(to_center: f32, state: u64) -> Option
 
 #[target_feature(enable = "avx512f,avx512dq")]
 unsafe fn random_angle_avx512(to_center: f32, state: u64) -> (f32, u64) {
-    const M5: [i64; 8] = [
-        JUMP_32[0].0 as i64,
-        JUMP_32[1].0 as i64,
-        JUMP_32[2].0 as i64,
-        JUMP_32[3].0 as i64,
-        JUMP_32[4].0 as i64,
-        JUMP_32[0].0 as i64,
-        JUMP_32[0].0 as i64,
-        JUMP_32[0].0 as i64,
-    ];
-    const A5: [i64; 8] = [
-        JUMP_32[0].1 as i64,
-        JUMP_32[1].1 as i64,
-        JUMP_32[2].1 as i64,
-        JUMP_32[3].1 as i64,
-        JUMP_32[4].1 as i64,
-        JUMP_32[0].1 as i64,
-        JUMP_32[0].1 as i64,
-        JUMP_32[0].1 as i64,
-    ];
+    const fn j5() -> ([i64; 8], [i64; 8]) {
+        let (mut m, mut a, mut i) = ([JUMP_32[0].0 as i64; 8], [JUMP_32[0].1 as i64; 8], 1);
+        while i < 5 {
+            (m[i], a[i]) = (JUMP_32[i].0 as i64, JUMP_32[i].1 as i64);
+            i += 1;
+        }
+        (m, a)
+    }
+    const MA5: ([i64; 8], [i64; 8]) = j5();
     const SCALE: f32 = 360.0_f32 / 16_777_216.0_f32;
     let new_state = state.wrapping_mul(JUMP_32[4].0).wrapping_add(JUMP_32[4].1) & LCG_MASK;
     let v_state = _mm512_set1_epi64(state as i64);
-    let v_m = unsafe { _mm512_loadu_si512(M5.as_ptr().cast()) };
-    let v_a = unsafe { _mm512_loadu_si512(A5.as_ptr().cast()) };
+    let v_m = unsafe { _mm512_loadu_si512(MA5.0.as_ptr().cast()) };
+    let v_a = unsafe { _mm512_loadu_si512(MA5.1.as_ptr().cast()) };
     let v_s = _mm512_and_si512(
         _mm512_add_epi64(_mm512_mullo_epi64(v_state, v_m), v_a),
         _mm512_set1_epi64(LCG_MASK as i64),
@@ -99,57 +90,93 @@ unsafe fn random_angle_avx512(to_center: f32, state: u64) -> (f32, u64) {
     (out[idx], new_state)
 }
 
+type BoundsSoa = ([i32; 64], [i32; 64], [i32; 64], [i32; 64]);
+
+#[inline]
+fn pack_bounds(iter: impl Iterator<Item = [i32; 4]>) -> BoundsSoa {
+    let (mut ls, mut ts, mut rs, mut bs) = ([0_i32; 64], [0_i32; 64], [0_i32; 64], [0_i32; 64]);
+    for (idx, b) in iter.enumerate() {
+        (ls[idx], ts[idx], rs[idx], bs[idx]) = (b[0], b[1], b[2], b[3]);
+    }
+    (ls, ts, rs, bs)
+}
+
+#[inline]
+#[allow(clippy::unnecessary_wraps)]
+fn run_neighbours_x86<E>(
+    b: &BoundsSoa,
+    n: usize,
+    on_hit: impl FnMut(usize, usize) -> Result<(), E>,
+) -> Option<Result<(), E>> {
+    #[cfg(target_feature = "avx512f")]
+    {
+        Some(unsafe { scan_neighbours_avx512(b, n, on_hit) })
+    }
+    #[cfg(not(target_feature = "avx512f"))]
+    {
+        if std::is_x86_feature_detected!("avx512f") {
+            return Some(unsafe { scan_neighbours_avx512(b, n, on_hit) });
+        }
+        if std::is_x86_feature_detected!("avx2") {
+            return Some(unsafe { scan_neighbours_avx2(b, n, on_hit) });
+        }
+        None
+    }
+}
+
+#[inline]
+fn pack_rooms(rooms: &[Room], order: &[RoomId]) -> BoundsSoa {
+    pack_bounds(order.iter().map(|&id| {
+        let r = rooms[id].bounds;
+        [r.left, r.top, r.right, r.bottom]
+    }))
+}
+
 /// Exact-order SIMD `Builder.findNeighbours` for `order.len() <= 64`.
 #[inline]
 pub(crate) fn try_find_neighbours_x86(rooms: &mut [Room], order: &[RoomId]) -> bool {
     if order.len() < 2 || order.len() > 64 {
         return false;
     }
-    #[cfg(target_feature = "avx512f")]
-    {
-        unsafe { find_neighbours_avx512(rooms, order) };
-        true
-    }
-    #[cfg(not(target_feature = "avx512f"))]
-    {
-        if std::is_x86_feature_detected!("avx512f") {
-            unsafe { find_neighbours_avx512(rooms, order) };
-            return true;
-        }
-        if std::is_x86_feature_detected!("avx2") {
-            unsafe { find_neighbours_avx2(rooms, order) };
-            return true;
-        }
-        false
-    }
+    let b = pack_rooms(rooms, order);
+    run_neighbours_x86(&b, order.len(), |i, j| {
+        add_neighbour(rooms, order[i], order[j]);
+        Ok::<(), ()>(())
+    })
+    .is_some()
 }
 
-#[target_feature(enable = "avx512f")]
-pub(crate) unsafe fn find_neighbours_avx512(rooms: &mut [Room], order: &[RoomId]) {
-    let n = order.len();
-    let mut ls = [0_i32; 64];
-    let mut ts = [0_i32; 64];
-    let mut rs = [0_i32; 64];
-    let mut bs = [0_i32; 64];
-    for (idx, &id) in order.iter().enumerate() {
-        let b = rooms[id].bounds;
-        ls[idx] = b.left;
-        ts[idx] = b.top;
-        rs[idx] = b.right;
-        bs[idx] = b.bottom;
+/// Exact-order SIMD `find_neighbours_flat` for `active.len() <= 64`.
+#[inline]
+pub(crate) fn try_find_neighbours_flat_x86(
+    s: &mut BuilderGraphScratch,
+    active: &[u8],
+) -> Option<Result<(), FlatFallback>> {
+    if active.len() < 2 || active.len() > 64 {
+        return None;
     }
+    let b = pack_bounds(active.iter().map(|&id| s.rooms[usize::from(id)].bounds));
+    run_neighbours_x86(&b, active.len(), |i, j| {
+        let _ = add_neighbour_flat(s, usize::from(active[i]), usize::from(active[j]))?;
+        Ok(())
+    })
+}
+
+#[inline]
+#[target_feature(enable = "avx512f")]
+unsafe fn scan_neighbours_avx512<E>(
+    (ls, ts, rs, bs): &BoundsSoa,
+    n: usize,
+    mut on_hit: impl FnMut(usize, usize) -> Result<(), E>,
+) -> Result<(), E> {
     let v_two = _mm512_set1_epi32(2);
     for i in 0..n - 1 {
-        let first = order[i];
-        let v_al = _mm512_set1_epi32(ls[i]);
-        let v_at = _mm512_set1_epi32(ts[i]);
-        let v_ar = _mm512_set1_epi32(rs[i]);
-        let v_ab = _mm512_set1_epi32(bs[i]);
+        let (v_al, v_at) = (_mm512_set1_epi32(ls[i]), _mm512_set1_epi32(ts[i]));
+        let (v_ar, v_ab) = (_mm512_set1_epi32(rs[i]), _mm512_set1_epi32(bs[i]));
         let mut blk = (i + 1) & !15;
         while blk < n {
-            let start_lane = (i + 1).saturating_sub(blk);
-            let end_lane = (n - blk).min(16);
-            let k_valid = (((1_u32 << end_lane) - 1) ^ ((1_u32 << start_lane) - 1)) as u16;
+            let (s0, s1) = ((i + 1).saturating_sub(blk), (n - blk).min(16));
+            let k_valid = (((1_u32 << s1) - 1) ^ ((1_u32 << s0) - 1)) as u16;
             let (bl, bt, br, bb) = unsafe {
                 (
                     _mm512_loadu_si512(ls.as_ptr().add(blk).cast()),
@@ -158,15 +185,13 @@ pub(crate) unsafe fn find_neighbours_avx512(rooms: &mut [Room], order: &[RoomId]
                     _mm512_loadu_si512(bs.as_ptr().add(blk).cast()),
                 )
             };
-            let k0 = _mm512_mask_cmple_epi32_mask(k_valid, v_al, br);
-            let k1 = _mm512_mask_cmple_epi32_mask(k0, bl, v_ar);
-            let k2 = _mm512_mask_cmple_epi32_mask(k1, v_at, bb);
-            let k = _mm512_mask_cmple_epi32_mask(k2, bt, v_ab);
+            let mut k = _mm512_mask_cmple_epi32_mask(k_valid, v_al, br);
+            k = _mm512_mask_cmple_epi32_mask(k, bl, v_ar);
+            k = _mm512_mask_cmple_epi32_mask(k, v_at, bb);
+            k = _mm512_mask_cmple_epi32_mask(k, bt, v_ab);
             if k != 0 {
-                let il = _mm512_max_epi32(v_al, bl);
-                let ir = _mm512_min_epi32(v_ar, br);
-                let it = _mm512_max_epi32(v_at, bt);
-                let ib = _mm512_min_epi32(v_ab, bb);
+                let (il, ir) = (_mm512_max_epi32(v_al, bl), _mm512_min_epi32(v_ar, br));
+                let (it, ib) = (_mm512_max_epi32(v_at, bt), _mm512_min_epi32(v_ab, bb));
                 let kv = _mm512_mask_cmpeq_epi32_mask(k, il, ir)
                     & _mm512_mask_cmpge_epi32_mask(k, _mm512_sub_epi32(ib, it), v_two);
                 let kh = _mm512_mask_cmpeq_epi32_mask(k, it, ib)
@@ -175,41 +200,43 @@ pub(crate) unsafe fn find_neighbours_avx512(rooms: &mut [Room], order: &[RoomId]
                 while hit != 0 {
                     let lane = hit.trailing_zeros() as usize;
                     hit &= hit - 1;
-                    add_neighbour(rooms, first, order[blk + lane]);
+                    on_hit(i, blk + lane)?;
                 }
             }
             blk += 16;
         }
     }
+    Ok(())
+}
+
+#[cfg(test)]
+#[target_feature(enable = "avx512f")]
+pub(crate) unsafe fn find_neighbours_avx512(rooms: &mut [Room], order: &[RoomId]) {
+    let b = pack_rooms(rooms, order);
+    let _ = unsafe {
+        scan_neighbours_avx512(&b, order.len(), |i, j| {
+            add_neighbour(rooms, order[i], order[j]);
+            Ok::<(), ()>(())
+        })
+    };
 }
 
 #[cfg(any(test, not(target_feature = "avx512f")))]
+#[inline]
 #[target_feature(enable = "avx2")]
-pub(crate) unsafe fn find_neighbours_avx2(rooms: &mut [Room], order: &[RoomId]) {
-    let n = order.len();
-    let mut ls = [0_i32; 64];
-    let mut ts = [0_i32; 64];
-    let mut rs = [0_i32; 64];
-    let mut bs = [0_i32; 64];
-    for (idx, &id) in order.iter().enumerate() {
-        let b = rooms[id].bounds;
-        ls[idx] = b.left;
-        ts[idx] = b.top;
-        rs[idx] = b.right;
-        bs[idx] = b.bottom;
-    }
+unsafe fn scan_neighbours_avx2<E>(
+    (ls, ts, rs, bs): &BoundsSoa,
+    n: usize,
+    mut on_hit: impl FnMut(usize, usize) -> Result<(), E>,
+) -> Result<(), E> {
     let v_one = _mm256_set1_epi32(1);
     for i in 0..n - 1 {
-        let first = order[i];
-        let v_al = _mm256_set1_epi32(ls[i]);
-        let v_at = _mm256_set1_epi32(ts[i]);
-        let v_ar = _mm256_set1_epi32(rs[i]);
-        let v_ab = _mm256_set1_epi32(bs[i]);
+        let (v_al, v_at) = (_mm256_set1_epi32(ls[i]), _mm256_set1_epi32(ts[i]));
+        let (v_ar, v_ab) = (_mm256_set1_epi32(rs[i]), _mm256_set1_epi32(bs[i]));
         let mut blk = (i + 1) & !7;
         while blk < n {
-            let start_lane = (i + 1).saturating_sub(blk);
-            let end_lane = (n - blk).min(8);
-            let valid_mask = ((1_u32 << end_lane) - 1) ^ ((1_u32 << start_lane) - 1);
+            let (s0, s1) = ((i + 1).saturating_sub(blk), (n - blk).min(8));
+            let valid_mask = ((1_u32 << s1) - 1) ^ ((1_u32 << s0) - 1);
             let (bl, bt, br, bb) = unsafe {
                 (
                     _mm256_loadu_si256(ls.as_ptr().add(blk).cast()),
@@ -224,10 +251,8 @@ pub(crate) unsafe fn find_neighbours_avx2(rooms: &mut [Room], order: &[RoomId]) 
             );
             let m_ov = (!(_mm256_movemask_ps(_mm256_castsi256_ps(ov)) as u32)) & valid_mask;
             if m_ov != 0 {
-                let il = _mm256_max_epi32(v_al, bl);
-                let ir = _mm256_min_epi32(v_ar, br);
-                let it = _mm256_max_epi32(v_at, bt);
-                let ib = _mm256_min_epi32(v_ab, bb);
+                let (il, ir) = (_mm256_max_epi32(v_al, bl), _mm256_min_epi32(v_ar, br));
+                let (it, ib) = (_mm256_max_epi32(v_at, bt), _mm256_min_epi32(v_ab, bb));
                 let kv = _mm256_and_si256(
                     _mm256_cmpeq_epi32(il, ir),
                     _mm256_cmpgt_epi32(_mm256_sub_epi32(ib, it), v_one),
@@ -242,10 +267,23 @@ pub(crate) unsafe fn find_neighbours_avx2(rooms: &mut [Room], order: &[RoomId]) 
                 while hit != 0 {
                     let lane = hit.trailing_zeros() as usize;
                     hit &= hit - 1;
-                    add_neighbour(rooms, first, order[blk + lane]);
+                    on_hit(i, blk + lane)?;
                 }
             }
             blk += 8;
         }
     }
+    Ok(())
+}
+
+#[cfg(test)]
+#[target_feature(enable = "avx2")]
+pub(crate) unsafe fn find_neighbours_avx2(rooms: &mut [Room], order: &[RoomId]) {
+    let b = pack_rooms(rooms, order);
+    let _ = unsafe {
+        scan_neighbours_avx2(&b, order.len(), |i, j| {
+            add_neighbour(rooms, order[i], order[j]);
+            Ok::<(), ()>(())
+        })
+    };
 }

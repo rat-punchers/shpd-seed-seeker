@@ -7,6 +7,94 @@
 //! barrel flammability override.
 
 use crate::geometry::{GridMap, terrain};
+use crate::level::bitboards::FloorBitboards;
+
+/// Read-only view over either inline Tier-1 [`FloorBitboards`] or legacy
+/// heap-allocated [`LevelFlags`], allowing mob and item placement to share one
+/// implementation without allocating [`LevelFlags`] in `flat_mode`.
+#[derive(Clone, Copy)]
+pub(crate) enum FloorFlagsRef<'a> {
+    Flat(&'a FloorBitboards),
+    Legacy(&'a LevelFlags),
+}
+
+impl FloorFlagsRef<'_> {
+    #[inline]
+    #[must_use]
+    pub(crate) fn passable(self, cell: usize) -> bool {
+        match self {
+            Self::Flat(bits) => bits.is_passable(cell),
+            Self::Legacy(flags) => flags.passable[cell],
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub(crate) fn solid(self, cell: usize) -> bool {
+        match self {
+            Self::Flat(bits) => bits.is_solid(cell),
+            Self::Legacy(flags) => flags.solid[cell],
+        }
+    }
+
+    #[inline]
+    #[must_use]
+    pub(crate) fn open_space(self, cell: usize) -> bool {
+        match self {
+            Self::Flat(bits) => bits.is_open_space(cell),
+            Self::Legacy(flags) => flags.open_space[cell],
+        }
+    }
+}
+
+/// Converts high/furrowed grass under every mob into ordinary grass, matching
+/// the post-`createMobs` pass in v3.3.8 `RegularLevel`.
+pub(crate) fn trample_mob_grass(level: &mut crate::level::Level, flags: Option<&mut LevelFlags>) {
+    if level.use_flat_bits() {
+        let cells = &mut level.map.cells;
+        if let Some(flags) = flags {
+            level.bits.for_each_mob_cell(|cell| {
+                if matches!(cells[cell], terrain::HIGH_GRASS | terrain::FURROWED_GRASS) {
+                    cells[cell] = terrain::GRASS;
+                    flags.los_blocking[cell] = false;
+                }
+            });
+        } else {
+            level.bits.for_each_mob_cell(|cell| {
+                if matches!(cells[cell], terrain::HIGH_GRASS | terrain::FURROWED_GRASS) {
+                    cells[cell] = terrain::GRASS;
+                }
+            });
+        }
+        return;
+    }
+
+    let len = level.len();
+    if let Some(flags) = flags {
+        for cell in 0..len {
+            if level.has_mob(cell)
+                && matches!(
+                    level.map.cells[cell],
+                    terrain::HIGH_GRASS | terrain::FURROWED_GRASS
+                )
+            {
+                level.map.cells[cell] = terrain::GRASS;
+                flags.los_blocking[cell] = false;
+            }
+        }
+    } else {
+        for cell in 0..len {
+            if level.has_mob(cell)
+                && matches!(
+                    level.map.cells[cell],
+                    terrain::HIGH_GRASS | terrain::FURROWED_GRASS
+                )
+            {
+                level.map.cells[cell] = terrain::GRASS;
+            }
+        }
+    }
+}
 
 /// Derived terrain flags for one fully painted level.
 ///

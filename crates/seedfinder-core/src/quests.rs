@@ -121,7 +121,7 @@ pub struct GhostQuest {
     pub armor: Option<GeneratedEquipment>,
     pub enchantment: Option<WeaponEffect>,
     pub glyph: Option<ArmorEffect>,
-    pending_spawn_depth: Option<u8>,
+    pub(crate) pending_spawn_depth: Option<u8>,
 }
 
 impl GhostQuest {
@@ -360,8 +360,8 @@ pub struct WandmakerQuest {
     /// The first wand's deck draw; the second is the next card of another class.
     pub wand1_draw: Option<DeckDraw>,
     pub discarded_duplicates: usize,
-    quest_room_spawned: bool,
-    pending_spawn_depth: Option<u8>,
+    pub(crate) quest_room_spawned: bool,
+    pub(crate) pending_spawn_depth: Option<u8>,
 }
 
 impl WandmakerQuest {
@@ -515,7 +515,7 @@ pub struct BlacksmithQuest {
     pub free_pickaxe: bool,
     pub pickaxe_available: bool,
     pub smiths: i32,
-    room_in_current_build: bool,
+    pub(crate) room_in_current_build: bool,
 }
 
 impl Default for BlacksmithQuest {
@@ -825,7 +825,7 @@ pub struct ImpQuest {
     /// Each option's deck draw, index-aligned with `reward_options`; `None`
     /// for the deck-free Plate Armor. The ring option records its first try.
     pub reward_draws: Vec<Option<DeckDraw>>,
-    room_in_current_build: bool,
+    pub(crate) room_in_current_build: bool,
 }
 
 impl ImpQuest {

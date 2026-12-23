@@ -246,6 +246,67 @@ pub fn create_regular_items<P: RegularItemPlacement>(
     mut queue: Vec<RegularItem>,
     placement: &mut P,
 ) -> Result<RegularItemsResult, RegularItemsError> {
+    let mut placements = Vec::new();
+    let mut world_items = Vec::new();
+    let (generated_item_count, isolated_streams) = create_regular_items_core(
+        random,
+        generator,
+        depth,
+        feeling,
+        challenges,
+        &mut queue,
+        placement,
+        &mut placements,
+        &mut world_items,
+    )?;
+    Ok(RegularItemsResult {
+        generated_item_count,
+        final_queue: queue,
+        placements,
+        world_items,
+        isolated_streams,
+    })
+}
+
+/// Zero-allocation form of [`create_regular_items`] for Tier-1 search (`skip_cosmetics == true`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn create_regular_items_into<P: RegularItemPlacement>(
+    random: &mut RandomStack,
+    generator: &mut GeneratorState,
+    depth: u8,
+    feeling: Feeling,
+    challenges: Challenges,
+    queue: &mut Vec<RegularItem>,
+    world_items: &mut Vec<WorldItem>,
+    placement: &mut P,
+) -> Result<(), RegularItemsError> {
+    let mut placements = Vec::new();
+    create_regular_items_core(
+        random,
+        generator,
+        depth,
+        feeling,
+        challenges,
+        queue,
+        placement,
+        &mut placements,
+        world_items,
+    )?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn create_regular_items_core<P: RegularItemPlacement>(
+    random: &mut RandomStack,
+    generator: &mut GeneratorState,
+    depth: u8,
+    feeling: Feeling,
+    challenges: Challenges,
+    queue: &mut Vec<RegularItem>,
+    placement: &mut P,
+    placements: &mut Vec<RegularItemPlacementRecord>,
+    world_items: &mut Vec<WorldItem>,
+) -> Result<(u8, [IsolatedItemStream; 9]), RegularItemsError> {
     let depth_i32 = i32::from(depth);
     let chance_index = random.chances(&[6.0, 3.0, 1.0]).unwrap_or_default();
     let mut generated_item_count = 3_u8 + u8::try_from(chance_index).unwrap_or_default();
@@ -253,8 +314,6 @@ pub fn create_regular_items<P: RegularItemPlacement>(
         generated_item_count += 2;
     }
 
-    let mut placements = Vec::new();
-    let mut world_items = Vec::new();
     for _ in 0..generated_item_count {
         let item = RegularItem::Generated(generator_random(random, generator, depth_i32)?);
         place_generated_item(
@@ -262,23 +321,16 @@ pub fn create_regular_items<P: RegularItemPlacement>(
             generator,
             depth,
             item,
-            &mut queue,
+            queue,
             placement,
-            &mut placements,
-            &mut world_items,
+            placements,
+            world_items,
         )?;
     }
 
     // Java's enhanced-for observes keys appended during the loop above.
-    for item in queue.iter().copied() {
-        place_queued_item(
-            depth,
-            random,
-            placement,
-            item,
-            &mut placements,
-            &mut world_items,
-        );
+    for &item in &*queue {
+        place_queued_item(depth, random, placement, item, placements, world_items);
     }
 
     let isolated_streams = consume_isolated_streams(
@@ -288,16 +340,10 @@ pub fn create_regular_items<P: RegularItemPlacement>(
         feeling,
         depth,
         placement,
-        &mut placements,
-        &mut world_items,
-    );
-    Ok(RegularItemsResult {
-        generated_item_count,
-        final_queue: queue,
         placements,
         world_items,
-        isolated_streams,
-    })
+    );
+    Ok((generated_item_count, isolated_streams))
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -516,17 +562,21 @@ fn spawn_regular_mimic<P: RegularItemPlacement>(
     world_items: &mut Vec<WorldItem>,
 ) -> Result<(), RegularItemsError> {
     let reward = RegularItem::Generated(generate_mimic_prize(random, generator, i32::from(depth))?);
-    let mut items = vec![original, reward];
+    let mut items = [original, reward, original];
+    let mut len = 2_usize;
     if random.trinket.is(crate::catalog::ItemId::MimicTooth) {
-        items.push(RegularItem::Generated(
-            crate::generator::random_using_defaults_overall(random, generator, i32::from(depth))?,
-        ));
+        items[2] = RegularItem::Generated(crate::generator::random_using_defaults_overall(
+            random,
+            generator,
+            i32::from(depth),
+        )?);
+        len = 3;
     }
-    placement.spawn_mimic(cell, RegularMimicKind::Mimic, &items);
+    placement.spawn_mimic(cell, RegularMimicKind::Mimic, &items[..len]);
     record_mimic(
         cell,
         RegularMimicKind::Mimic,
-        items,
+        &items[..len],
         depth,
         !random.skip_cosmetics,
         records,
@@ -548,21 +598,24 @@ fn spawn_golden_mimic<P: RegularItemPlacement>(
 ) -> Result<(), RegularItemsError> {
     let reward = RegularItem::Generated(generate_mimic_prize(random, generator, i32::from(depth))?);
     // GoldenMimic iterates original first, then its newly generated prize.
-    let mut items = vec![original, reward];
+    let mut items = [original, reward, original];
+    let mut len = 2_usize;
     if random.trinket.is(crate::catalog::ItemId::MimicTooth) {
-        items.push(RegularItem::Generated(
-            crate::generator::random_using_defaults_overall(random, generator, i32::from(depth))?,
-        ));
+        items[2] = RegularItem::Generated(crate::generator::random_using_defaults_overall(
+            random,
+            generator,
+            i32::from(depth),
+        )?);
+        len = 3;
     }
-    let items = items
-        .into_iter()
-        .map(|item| golden_mimic_item(random, item))
-        .collect::<Vec<_>>();
-    placement.spawn_mimic(cell, RegularMimicKind::GoldenMimic, &items);
+    for slot in &mut items[..len] {
+        *slot = golden_mimic_item(random, *slot);
+    }
+    placement.spawn_mimic(cell, RegularMimicKind::GoldenMimic, &items[..len]);
     record_mimic(
         cell,
         RegularMimicKind::GoldenMimic,
-        items,
+        &items[..len],
         depth,
         !random.skip_cosmetics,
         records,
@@ -705,7 +758,7 @@ fn record_heap(
 fn record_mimic(
     cell: i32,
     kind: RegularMimicKind,
-    items: Vec<RegularItem>,
+    items: &[RegularItem],
     depth: u8,
     record: bool,
     records: &mut Vec<RegularItemPlacementRecord>,
@@ -715,15 +768,15 @@ fn record_mimic(
         RegularMimicKind::Mimic | RegularMimicKind::EbonyMimic => ItemSource::Mimic,
         RegularMimicKind::GoldenMimic => ItemSource::GoldenMimic,
     };
-    for item in &items {
-        append_world_item(*item, depth, source, world_items);
+    for &item in items {
+        append_world_item(item, depth, source, world_items);
     }
     if record {
         records.push(RegularItemPlacementRecord {
             cell,
             destination: RegularItemDestination::Mimic(kind),
             phantom: false,
-            items,
+            items: items.to_vec(),
         });
     }
 }
@@ -855,27 +908,34 @@ fn consume_isolated_streams<P: RegularItemPlacement>(
                         )
                         .expect("valid ring deck"),
                     };
-                    let mut items = vec![RegularItem::Generated(prize)];
-                    // The base stealthy mimic bonus, then EbonyMimic's own bonus.
-                    for _ in 0..2 {
-                        items.push(RegularItem::Generated(
+                    let mut items = [
+                        RegularItem::Generated(prize),
+                        // The base stealthy mimic bonus, then EbonyMimic's own bonus.
+                        RegularItem::Generated(
                             crate::generator::random_using_defaults_overall(
                                 random,
                                 generator,
                                 i32::from(depth),
                             )
                             .expect("valid default deck"),
-                        ));
+                        ),
+                        RegularItem::Generated(
+                            crate::generator::random_using_defaults_overall(
+                                random,
+                                generator,
+                                i32::from(depth),
+                            )
+                            .expect("valid default deck"),
+                        ),
+                    ];
+                    for slot in &mut items {
+                        *slot = ebony_mimic_item(random, *slot);
                     }
-                    let items = items
-                        .into_iter()
-                        .map(|item| ebony_mimic_item(random, item))
-                        .collect::<Vec<_>>();
                     placement.spawn_mimic(cell, RegularMimicKind::EbonyMimic, &items);
                     record_mimic(
                         cell,
                         RegularMimicKind::EbonyMimic,
-                        items,
+                        &items,
                         depth,
                         record,
                         records,

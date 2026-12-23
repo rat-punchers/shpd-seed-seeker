@@ -183,11 +183,11 @@ impl ForcedLevelContext for ForcedLevelPaintContext<'_> {
     }
 
     fn has_heap(&self, cell: usize) -> bool {
-        self.level.heap_cells[cell]
+        self.level.has_heap(cell)
     }
 
     fn has_mob(&self, cell: usize) -> bool {
-        self.level.mob_cells[cell]
+        self.level.has_mob(cell)
     }
 
     fn record(&mut self, event: ForcedPaintEvent) {
@@ -920,12 +920,8 @@ where
     inputs.report.shop_unplaced_items.clone_from(&items);
     inputs.shop_room.items_to_spawn = Some(items);
 
-    let neighbours: Vec<RoomId> = inputs.rooms[inputs.room]
-        .connected
-        .iter()
-        .map(|connection| connection.room)
-        .collect();
-    for neighbour in neighbours {
+    for index in 0..inputs.rooms[inputs.room].connected.len() {
+        let neighbour = inputs.rooms[inputs.room].connected[index].room;
         set_shared_door_type(inputs.rooms, inputs.room, neighbour, DoorType::Regular);
     }
 
@@ -1072,7 +1068,7 @@ fn searchable_generated_item(
     ))
 }
 
-fn fill_room<L: ForcedLevelContext>(level: &mut L, bounds: Rect, value: i32) {
+fn fill_room<L: ForcedLevelContext>(level: &mut L, bounds: Rect, value: u8) {
     draw::fill(
         level.map_mut(),
         bounds.left,
@@ -1083,7 +1079,7 @@ fn fill_room<L: ForcedLevelContext>(level: &mut L, bounds: Rect, value: i32) {
     );
 }
 
-fn fill_room_margin<L: ForcedLevelContext>(level: &mut L, bounds: Rect, margin: i32, value: i32) {
+fn fill_room_margin<L: ForcedLevelContext>(level: &mut L, bounds: Rect, margin: i32, value: u8) {
     draw::fill(
         level.map_mut(),
         bounds.left.wrapping_add(margin),

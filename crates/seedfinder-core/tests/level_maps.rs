@@ -443,7 +443,7 @@ fn vault_maps_match_saved_java_fixtures_at_every_imp_depth() {
         assert_eq!(parent.branches[0].kind, map.kind);
         assert_eq!(
             parent.terrain[parent.branches[0].entrance],
-            shpd_seedfinder_core::geometry::terrain::EXIT
+            i32::from(shpd_seedfinder_core::geometry::terrain::EXIT)
         );
     }
 }

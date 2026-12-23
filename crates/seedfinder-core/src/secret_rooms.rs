@@ -156,15 +156,15 @@ impl SecretLevelContext for SecretLevelPaintContext<'_> {
     }
 
     fn has_heap(&self, cell: usize) -> bool {
-        self.level.heap_cells[cell]
+        self.level.has_heap(cell)
     }
 
     fn has_mob(&self, cell: usize) -> bool {
-        self.level.mob_cells[cell]
+        self.level.has_mob(cell)
     }
 
     fn has_plant(&self, cell: usize) -> bool {
-        self.level.plants.iter().any(|plant| plant.cell == cell)
+        self.level.has_plant(cell)
             || self.events.iter().any(
                 |event| matches!(event, SecretPaintEvent::Plant { cell: at, .. } if *at == cell),
             )
@@ -552,7 +552,7 @@ fn inclusive_height(bounds: Rect) -> i32 {
     bounds.bottom.wrapping_sub(bounds.top).wrapping_add(1)
 }
 
-fn fill_room<L: SecretLevelContext>(level: &mut L, bounds: Rect, value: i32) {
+fn fill_room<L: SecretLevelContext>(level: &mut L, bounds: Rect, value: u8) {
     draw::fill(
         level.map_mut(),
         bounds.left,
@@ -563,7 +563,7 @@ fn fill_room<L: SecretLevelContext>(level: &mut L, bounds: Rect, value: i32) {
     );
 }
 
-fn fill_room_margin<L: SecretLevelContext>(level: &mut L, bounds: Rect, margin: i32, value: i32) {
+fn fill_room_margin<L: SecretLevelContext>(level: &mut L, bounds: Rect, margin: i32, value: u8) {
     draw::fill(
         level.map_mut(),
         bounds.left.wrapping_add(margin),
@@ -874,7 +874,7 @@ where
 
 fn random_empty_drop_cell<L, G, P>(
     inputs: &mut PaintInputs<'_, L, G, P>,
-    expected_terrain: i32,
+    expected_terrain: u8,
 ) -> usize
 where
     L: SecretLevelContext,

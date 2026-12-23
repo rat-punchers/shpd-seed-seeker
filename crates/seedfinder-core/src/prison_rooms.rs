@@ -26,6 +26,7 @@ use crate::painter::{
 use crate::rng::RandomStack;
 use crate::room::{
     ConnectionRoomKind, DoorType, QuestRoomKind, Room, RoomId, RoomKind, StandardRoomKind,
+    room_doors,
 };
 use crate::sewer_rooms::SewerRoomDispatcher;
 pub use crate::sewer_rooms::{GeneratorRoomContent, SewerRoomContent};
@@ -232,7 +233,7 @@ impl<C: SewerRoomContent> RoomPaintDispatch for PrisonRoomDispatcher<C> {
         room: RoomId,
         other: RoomId,
         point: Point,
-        merge_terrain: i32,
+        merge_terrain: u8,
     ) -> bool {
         match rooms[room].kind {
             RoomKind::Standard(StandardRoomKind::ChasmBridge)
@@ -269,7 +270,7 @@ impl<C: SewerRoomContent> RoomPaintDispatch for PrisonRoomDispatcher<C> {
         room: RoomId,
         other: RoomId,
         merge: Rect,
-        merge_terrain: i32,
+        merge_terrain: u8,
     ) {
         if is_common_standard(rooms[room].kind) {
             self.common
@@ -779,7 +780,7 @@ impl<C: SewerRoomContent> PrisonRoomDispatcher<C> {
     ) {
         let cell = loop {
             let cell = level.point_to_cell(random_room_point(&rooms[room], 3, rng));
-            if !level.mob_cells[cell] {
+            if !level.has_mob(cell) {
                 break cell;
             }
         };
@@ -806,7 +807,7 @@ impl<C: SewerRoomContent> PrisonRoomDispatcher<C> {
         let cell = loop {
             let point = random_room_point(&rooms[room], 2, rng);
             let cell = level.point_to_cell(point);
-            if !space.inside(point) && !level.mob_cells[cell] {
+            if !space.inside(point) && !level.has_mob(cell) {
                 break cell;
             }
         };
@@ -836,7 +837,7 @@ impl<C: SewerRoomContent> PrisonRoomDispatcher<C> {
                     usize::try_from(cell_i32 + offset).expect("transition lies inside padded room");
                 level.map.cells[neighbour] != terrain::WALL
             });
-            if !level.mob_cells[cell] && level.map.cells[cell] != terrain::WALL && valid {
+            if !level.has_mob(cell) && level.map.cells[cell] != terrain::WALL && valid {
                 break cell;
             }
         };
@@ -981,6 +982,7 @@ pub fn decorate_prison(level: &mut Level, rooms: &[Room], order: &[RoomId], rng:
         if !has_chasm_pair {
             return;
         }
+        #[allow(clippy::naive_bytecount)]
         let empty_count = level.map.cells[width_usize + 1..length - width_usize - 1]
             .iter()
             .filter(|&&tile| tile == terrain::EMPTY)
@@ -1216,29 +1218,9 @@ fn create_segment_walls(level: &mut Level, area: Rect, rng: &mut RandomStack) {
     }
 }
 
-fn room_doors(rooms: &[Room], room: RoomId) -> Vec<(RoomId, Point)> {
-    rooms[room]
-        .connected
-        .iter()
-        .map(|connection| {
-            (
-                connection.room,
-                connection
-                    .door
-                    .expect("door is placed before painting")
-                    .point,
-            )
-        })
-        .collect()
-}
-
 fn set_all_doors(rooms: &mut [Room], room: RoomId, door_type: DoorType) {
-    let neighbours: Vec<RoomId> = rooms[room]
-        .connected
-        .iter()
-        .map(|connection| connection.room)
-        .collect();
-    for neighbour in neighbours {
+    for index in 0..rooms[room].connected.len() {
+        let neighbour = rooms[room].connected[index].room;
         set_shared_door_type(rooms, room, neighbour, door_type);
     }
 }
@@ -1264,7 +1246,7 @@ fn largest_gap(points: &[Point], x_axis: bool) -> (i32, i32) {
     (start, end)
 }
 
-fn clear_neighbours8(level: &mut Level, cell: usize, tile: i32) {
+fn clear_neighbours8(level: &mut Level, cell: usize, tile: u8) {
     let offsets = neighbours8(level.width());
     let cell = i32::try_from(cell).expect("map exceeds Java int");
     for offset in offsets {
@@ -1286,7 +1268,7 @@ const fn neighbours8(width: i32) -> [i32; 8] {
     ]
 }
 
-fn paint_perimeter(level: &mut Level, rooms: &[Room], room: RoomId, floor: i32) {
+fn paint_perimeter(level: &mut Level, rooms: &[Room], room: RoomId, floor: u8) {
     let mut points_to_fill: Vec<Point> = room_doors(rooms, room)
         .into_iter()
         .map(|(_, mut point)| {
@@ -1344,7 +1326,7 @@ fn fill_perimeter_between(
     room: &Room,
     from: Point,
     to: Point,
-    floor: i32,
+    floor: u8,
 ) {
     let bounds = room.bounds;
     if ((from.x == bounds.left + 1 || from.x == bounds.right - 1) && from.x == to.x)
@@ -1488,17 +1470,16 @@ mod tests {
         let bottom = room.bounds.bottom;
         let first_door = Door::new(Point::new(left, top + 2));
         let second_door = Door::new(Point::new(right, bottom - 2));
-        room.connected = vec![
-            RoomConnection {
-                room: 1,
-                door: Some(first_door),
-            },
-            RoomConnection {
-                room: 2,
-                door: Some(second_door),
-            },
-        ];
-        room.neighbours = vec![1, 2];
+        room.connected.push(RoomConnection {
+            room: 1,
+            door: Some(first_door),
+        });
+        room.connected.push(RoomConnection {
+            room: 2,
+            door: Some(second_door),
+        });
+        room.neighbours.push(1);
+        room.neighbours.push(2);
         let mut first = Room::connection(ConnectionRoomKind::Tunnel);
         first.bounds = Rect::new(left - 2, top, left, bottom);
         first.connected.push(RoomConnection {
@@ -1685,7 +1666,7 @@ mod tests {
         );
     }
 
-    fn fill_fixture(level: &mut Level, left: i32, top: i32, right: i32, bottom: i32, tile: i32) {
+    fn fill_fixture(level: &mut Level, left: i32, top: i32, right: i32, bottom: i32, tile: u8) {
         for y in top..=bottom {
             for x in left..=right {
                 level.map.set(x, y, tile);

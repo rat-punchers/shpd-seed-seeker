@@ -1163,7 +1163,7 @@ impl RoomPaintDispatch for SewerCompositeDispatcher<'_, '_> {
         room: RoomId,
         other: RoomId,
         point: Point,
-        merge_terrain: i32,
+        merge_terrain: u8,
     ) -> bool {
         if matches!(rooms[room].kind, RoomKind::Special(_)) {
             false
@@ -1180,7 +1180,7 @@ impl RoomPaintDispatch for SewerCompositeDispatcher<'_, '_> {
         room: RoomId,
         other: RoomId,
         merge: Rect,
-        merge_terrain: i32,
+        merge_terrain: u8,
     ) {
         if matches!(rooms[room].kind, RoomKind::Special(_)) {
             draw::fill_rect(&mut level.map, merge, merge_terrain);

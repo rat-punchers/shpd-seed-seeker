@@ -11,7 +11,9 @@ pub(super) struct Projection<'a> {
     pub variance: &'a [i32],
 }
 
-pub(super) fn wall(tile: i32) -> bool {
+const OOB: u8 = u8::MAX;
+
+pub(super) fn wall(tile: u8) -> bool {
     matches!(
         tile,
         t::WALL
@@ -20,10 +22,10 @@ pub(super) fn wall(tile: i32) -> bool {
             | t::LOCKED_EXIT
             | t::UNLOCKED_EXIT
             | t::BOOKSHELF
-            | -1
+            | OOB
     )
 }
-fn door(tile: i32) -> bool {
+fn door(tile: u8) -> bool {
     matches!(
         tile,
         t::DOOR | t::OPEN_DOOR | t::LOCKED_DOOR | t::HERO_LKD_DR | t::CRYSTAL_DOOR
@@ -31,12 +33,12 @@ fn door(tile: i32) -> bool {
 }
 
 impl Projection<'_> {
-    pub fn at(&self, cell: usize, dx: i32, dy: i32) -> i32 {
+    pub fn at(&self, cell: usize, dx: i32, dy: i32) -> u8 {
         let point = self.level.map.cell_to_point(cell);
         let x = point.x + dx;
         let y = point.y + dy;
         if x < 0 || y < 0 || x >= self.level.width() || y >= self.level.height() {
-            return -1;
+            return OOB;
         }
         self.level.map.cells[usize::try_from(x + y * self.level.width()).expect("in-bounds cell")]
     }
@@ -204,7 +206,7 @@ impl Projection<'_> {
         if matches!(tile, t::LOCKED_EXIT | t::UNLOCKED_EXIT) {
             return Some(230);
         }
-        if below == -1 {
+        if below == OOB {
             return None;
         }
         if wall(below) {
@@ -251,13 +253,13 @@ impl Projection<'_> {
     pub fn discoverable(&self, cell: usize) -> bool {
         // Level.cleanWalls: only walls adjacent to terrain can be seen.
         (-1..=1)
-            .any(|y| (-1..=1).any(|x| !matches!(self.at(cell, x, y), -1 | t::WALL | t::WALL_DECO)))
+            .any(|y| (-1..=1).any(|x| !matches!(self.at(cell, x, y), OOB | t::WALL | t::WALL_DECO)))
     }
     pub fn shadows(&self, cell: usize) -> Option<u16> {
-        if self.at(cell, -1, 0) == -1
-            || self.at(cell, 1, 0) == -1
-            || self.at(cell, 0, -1) == -1
-            || self.at(cell, 0, 1) == -1
+        if self.at(cell, -1, 0) == OOB
+            || self.at(cell, 1, 0) == OOB
+            || self.at(cell, 0, -1) == OOB
+            || self.at(cell, 0, 1) == OOB
             || !self.discoverable(cell)
         {
             return None;
@@ -344,7 +346,7 @@ impl Projection<'_> {
             return vec![fill(0, 16)];
         }
         if wall(self.at(cell, 0, 0)) {
-            if self.at(cell, 0, 1) == -1 {
+            if self.at(cell, 0, 1) == OOB {
                 return vec![fill(0, 16)];
             }
             if wall(self.at(cell, 0, 1)) {
@@ -363,7 +365,7 @@ impl Projection<'_> {
     }
 }
 
-fn water_stitchable(tile: i32, depth: u32) -> bool {
+fn water_stitchable(tile: u8, depth: u32) -> bool {
     matches!(
         tile,
         t::EMPTY
@@ -394,7 +396,7 @@ fn water_stitchable(tile: i32, depth: u32) -> bool {
             | t::CRYSTAL_DOOR
     ) || (tile == t::REGION_DECO_ALT && depth > 20)
 }
-fn chasm_visual(above: i32, depth: u32) -> u16 {
+fn chasm_visual(above: u8, depth: u32) -> u16 {
     match above {
         t::REGION_DECO_ALT => match depth {
             1..=5 | 11..=20 => 26,
@@ -458,16 +460,17 @@ mod tests {
                 generate_level_map_in_branch(seed, depth, branch, Challenges::NONE, None).unwrap();
             let mut level = Level::new(u32::from(depth), Feeling::None);
             level.set_size(map.width, map.height);
-            level.map.cells = map.terrain;
+            level.map.cells = map
+                .terrain
+                .iter()
+                .map(|&v| u8::try_from(v).unwrap())
+                .collect();
             let hash = |values: Vec<i32>| {
                 values
                     .iter()
                     .fold(1_i32, |h, &v| h.wrapping_mul(31).wrapping_add(v))
             };
-            assert_eq!(
-                serde_json::json!(hash(level.map.cells.clone())),
-                row["terrainHash"]
-            );
+            assert_eq!(serde_json::json!(level.java_map_hash()), row["terrainHash"]);
             let mut random = RandomStack::with_base_seed(0);
             random.push(seed_for_depth(
                 i64::try_from(seed.value()).unwrap(),

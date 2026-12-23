@@ -116,7 +116,7 @@ pub struct VaultLevelState {
 }
 
 impl VaultLevelState {
-    fn new(depth: u32, challenges: Challenges) -> Self {
+    pub(crate) fn new(depth: u32, challenges: Challenges) -> Self {
         Self {
             depth,
             challenges,
@@ -591,7 +591,7 @@ pub(crate) fn vault_equipment_preflight(
 }
 
 /// `VaultLevel.build()` followed by `RegularLevel.build()`.
-fn build(
+pub(crate) fn build(
     state: &mut VaultLevelState,
     random: &mut RandomStack,
 ) -> Result<(Vec<VaultRoom>, u32), VaultError> {
@@ -1079,7 +1079,7 @@ fn random_drop_cell(
 }
 
 /// `VaultLevel.createItems()`.
-fn create_items(
+pub(crate) fn create_items(
     state: &mut VaultLevelState,
     rooms: &[VaultRoom],
     random: &mut RandomStack,

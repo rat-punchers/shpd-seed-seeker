@@ -295,15 +295,15 @@ impl ConsumableLevelContext for ConsumableLevelPaintContext<'_> {
     }
 
     fn has_heap(&self, cell: usize) -> bool {
-        self.level.heap_cells[cell]
+        self.level.has_heap(cell)
     }
 
     fn has_mob(&self, cell: usize) -> bool {
-        self.level.mob_cells[cell]
+        self.level.has_mob(cell)
     }
 
     fn has_plant(&self, cell: usize) -> bool {
-        self.level.plants.iter().any(|plant| plant.cell == cell)
+        self.level.has_plant(cell)
             || self.events.iter().any(|event| {
                 matches!(event, ConsumablePaintEvent::Plant { cell: at, .. } if *at == cell)
             })
@@ -590,7 +590,7 @@ pub const fn is_consumable_special(kind: SpecialRoomKind) -> bool {
     )
 }
 
-fn fill_room<L: ConsumableLevelContext>(level: &mut L, bounds: Rect, value: i32) {
+fn fill_room<L: ConsumableLevelContext>(level: &mut L, bounds: Rect, value: u8) {
     draw::fill(
         level.map_mut(),
         bounds.left,
@@ -605,7 +605,7 @@ fn fill_room_margin<L: ConsumableLevelContext>(
     level: &mut L,
     bounds: Rect,
     margin: i32,
-    value: i32,
+    value: u8,
 ) {
     draw::fill(
         level.map_mut(),

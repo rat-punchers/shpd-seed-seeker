@@ -823,9 +823,9 @@ impl FloorMapView {
                     view.secrets_button.set_sensitive(
                         !map.secret_rooms.is_empty()
                             || map.traps.iter().any(|t| t.hidden)
-                            || map
-                                .terrain
-                                .contains(&shpd_seedfinder_core::geometry::terrain::SECRET_DOOR),
+                            || map.terrain.contains(&i32::from(
+                                shpd_seedfinder_core::geometry::terrain::SECRET_DOOR,
+                            )),
                     );
                     while let Some(child) = view.branches.first_child() {
                         view.branches.remove(&child);

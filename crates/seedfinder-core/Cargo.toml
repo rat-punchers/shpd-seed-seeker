@@ -13,6 +13,7 @@ name = "shpd_seedfinder_core"
 json-query = ["dep:serde", "dep:serde_json"]
 
 [dependencies]
+bytemuck = { version = "1", features = ["derive", "min_const_generics"] }
 miniz_oxide = { version = "0.8.9", default-features = false, features = ["with-alloc"] }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }

@@ -251,7 +251,7 @@ impl Floor {
             class,
             size: Some((level.map.width, level.map.height)),
             map_hash: Some(level.java_map_hash()),
-            map: level.map.cells.clone(),
+            map: level.map.cells.iter().copied().map(i32::from).collect(),
             entrance: level.entrance(),
             exit: level.exit(),
             feeling: Some(format!("{:?}", level.feeling)),

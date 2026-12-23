@@ -321,12 +321,12 @@ impl Iterator for RectPoints {
 pub struct GridMap {
     pub width: i32,
     pub height: i32,
-    pub cells: Vec<i32>,
+    pub cells: Vec<u8>,
 }
 
 impl GridMap {
     #[must_use]
-    pub fn new(width: i32, height: i32, value: i32) -> Self {
+    pub fn new(width: i32, height: i32, value: u8) -> Self {
         assert!(width >= 0 && height >= 0, "negative map dimensions");
         let size = usize::try_from(width)
             .expect("non-negative width")
@@ -340,7 +340,7 @@ impl GridMap {
     }
 
     #[must_use]
-    pub fn from_cells(width: i32, height: i32, cells: Vec<i32>) -> Self {
+    pub fn from_cells(width: i32, height: i32, cells: Vec<u8>) -> Self {
         assert!(width >= 0 && height >= 0, "negative map dimensions");
         let expected_size = usize::try_from(width)
             .expect("non-negative width")
@@ -395,22 +395,22 @@ impl GridMap {
         Point::new(rem_i32(cell, self.width), div_i32(cell, self.width))
     }
 
-    pub fn set(&mut self, x: i32, y: i32, value: i32) {
+    pub fn set(&mut self, x: i32, y: i32, value: u8) {
         let cell = self.cell(x, y);
         self.cells[cell] = value;
     }
 
-    pub fn set_point(&mut self, point: Point, value: i32) {
+    pub fn set_point(&mut self, point: Point, value: u8) {
         self.set(point.x, point.y, value);
     }
 
-    pub fn clear(&mut self, value: i32) {
+    pub fn clear(&mut self, value: u8) {
         self.cells.fill(value);
     }
 }
 
 impl Index<usize> for GridMap {
-    type Output = i32;
+    type Output = u8;
 
     fn index(&self, index: usize) -> &Self::Output {
         &self.cells[index]
@@ -492,80 +492,80 @@ pub mod barray {
     }
 
     #[must_use]
-    pub fn is(a: &[i32], value: i32) -> Vec<bool> {
+    pub fn is(a: &[u8], value: u8) -> Vec<bool> {
         a.iter().map(|&cell| cell == value).collect()
     }
 
     #[must_use]
-    pub fn is_one_of(a: &[i32], values: &[i32]) -> Vec<bool> {
+    pub fn is_one_of(a: &[u8], values: &[u8]) -> Vec<bool> {
         a.iter().map(|cell| values.contains(cell)).collect()
     }
 
     #[must_use]
-    pub fn is_not(a: &[i32], value: i32) -> Vec<bool> {
+    pub fn is_not(a: &[u8], value: u8) -> Vec<bool> {
         a.iter().map(|&cell| cell != value).collect()
     }
 
     #[must_use]
-    pub fn is_not_one_of(a: &[i32], values: &[i32]) -> Vec<bool> {
+    pub fn is_not_one_of(a: &[u8], values: &[u8]) -> Vec<bool> {
         a.iter().map(|cell| !values.contains(cell)).collect()
     }
 }
 
 /// Terrain IDs and bit flags from v4.0.0 `Terrain.java`.
 pub mod terrain {
-    pub const CHASM: i32 = 0;
-    pub const EMPTY: i32 = 1;
-    pub const GRASS: i32 = 2;
-    pub const EMPTY_WELL: i32 = 3;
-    pub const WALL: i32 = 4;
-    pub const DOOR: i32 = 5;
-    pub const OPEN_DOOR: i32 = 6;
-    pub const ENTRANCE: i32 = 7;
-    pub const EXIT: i32 = 8;
-    pub const EMBERS: i32 = 9;
-    pub const LOCKED_DOOR: i32 = 10;
-    pub const PEDESTAL: i32 = 11;
-    pub const WALL_DECO: i32 = 12;
-    pub const BARRICADE: i32 = 13;
-    pub const EMPTY_SP: i32 = 14;
-    pub const HIGH_GRASS: i32 = 15;
-    pub const SECRET_DOOR: i32 = 16;
-    pub const SECRET_TRAP: i32 = 17;
-    pub const TRAP: i32 = 18;
-    pub const INACTIVE_TRAP: i32 = 19;
-    pub const EMPTY_DECO: i32 = 20;
-    pub const LOCKED_EXIT: i32 = 21;
-    pub const UNLOCKED_EXIT: i32 = 22;
-    pub const CUSTOM_DECO: i32 = 23;
-    pub const WELL: i32 = 24;
-    pub const STATUE: i32 = 25;
-    pub const STATUE_SP: i32 = 26;
-    pub const BOOKSHELF: i32 = 27;
-    pub const ALCHEMY: i32 = 28;
-    pub const WATER: i32 = 29;
-    pub const FURROWED_GRASS: i32 = 30;
-    pub const CRYSTAL_DOOR: i32 = 31;
-    pub const CUSTOM_DECO_EMPTY: i32 = 32;
-    pub const REGION_DECO: i32 = 33;
-    pub const REGION_DECO_ALT: i32 = 34;
-    pub const MINE_CRYSTAL: i32 = 35;
-    pub const MINE_BOULDER: i32 = 36;
-    pub const ENTRANCE_SP: i32 = 37;
-    pub const HERO_LKD_DR: i32 = 38;
-    pub const CUSTOM_DECO_WTR: i32 = 39;
+    pub const CHASM: u8 = 0;
+    pub const EMPTY: u8 = 1;
+    pub const GRASS: u8 = 2;
+    pub const EMPTY_WELL: u8 = 3;
+    pub const WALL: u8 = 4;
+    pub const DOOR: u8 = 5;
+    pub const OPEN_DOOR: u8 = 6;
+    pub const ENTRANCE: u8 = 7;
+    pub const EXIT: u8 = 8;
+    pub const EMBERS: u8 = 9;
+    pub const LOCKED_DOOR: u8 = 10;
+    pub const PEDESTAL: u8 = 11;
+    pub const WALL_DECO: u8 = 12;
+    pub const BARRICADE: u8 = 13;
+    pub const EMPTY_SP: u8 = 14;
+    pub const HIGH_GRASS: u8 = 15;
+    pub const SECRET_DOOR: u8 = 16;
+    pub const SECRET_TRAP: u8 = 17;
+    pub const TRAP: u8 = 18;
+    pub const INACTIVE_TRAP: u8 = 19;
+    pub const EMPTY_DECO: u8 = 20;
+    pub const LOCKED_EXIT: u8 = 21;
+    pub const UNLOCKED_EXIT: u8 = 22;
+    pub const CUSTOM_DECO: u8 = 23;
+    pub const WELL: u8 = 24;
+    pub const STATUE: u8 = 25;
+    pub const STATUE_SP: u8 = 26;
+    pub const BOOKSHELF: u8 = 27;
+    pub const ALCHEMY: u8 = 28;
+    pub const WATER: u8 = 29;
+    pub const FURROWED_GRASS: u8 = 30;
+    pub const CRYSTAL_DOOR: u8 = 31;
+    pub const CUSTOM_DECO_EMPTY: u8 = 32;
+    pub const REGION_DECO: u8 = 33;
+    pub const REGION_DECO_ALT: u8 = 34;
+    pub const MINE_CRYSTAL: u8 = 35;
+    pub const MINE_BOULDER: u8 = 36;
+    pub const ENTRANCE_SP: u8 = 37;
+    pub const HERO_LKD_DR: u8 = 38;
+    pub const CUSTOM_DECO_WTR: u8 = 39;
 
-    pub const PASSABLE: i32 = 0x01;
-    pub const LOS_BLOCKING: i32 = 0x02;
-    pub const FLAMABLE: i32 = 0x04;
-    pub const SECRET: i32 = 0x08;
-    pub const SOLID: i32 = 0x10;
-    pub const AVOID: i32 = 0x20;
-    pub const LIQUID: i32 = 0x40;
-    pub const PIT: i32 = 0x80;
+    pub const PASSABLE: u8 = 0x01;
+    pub const LOS_BLOCKING: u8 = 0x02;
+    pub const FLAMABLE: u8 = 0x04;
+    pub const SECRET: u8 = 0x08;
+    pub const SOLID: u8 = 0x10;
+    pub const AVOID: u8 = 0x20;
+    pub const LIQUID: u8 = 0x40;
+    pub const PIT: u8 = 0x80;
 
-    pub const FLAGS: [i32; 256] = {
-        let mut flags = [0; 256];
+    pub const FLAGS: [u8; 256] = {
+        let mut flags = [0_u8; 256];
         flags[CHASM as usize] = AVOID | PIT;
         flags[EMPTY as usize] = PASSABLE;
         flags[GRASS as usize] = PASSABLE | FLAMABLE;
@@ -609,13 +609,15 @@ pub mod terrain {
         flags
     };
 
+    #[inline]
     #[must_use]
-    pub fn flags(terrain: i32) -> i32 {
-        FLAGS[usize::try_from(terrain).expect("negative terrain ID")]
+    pub const fn flags(terrain: u8) -> u8 {
+        FLAGS[terrain as usize]
     }
 
+    #[inline]
     #[must_use]
-    pub const fn discover(terrain: i32) -> i32 {
+    pub const fn discover(terrain: u8) -> u8 {
         match terrain {
             SECRET_DOOR => DOOR,
             SECRET_TRAP => TRAP,
@@ -628,20 +630,54 @@ pub mod terrain {
 pub mod painter {
     use super::{GridMap, Point, Rect, div_i32, f64_to_i32, rem_i32, round_f32, round_f64};
 
-    pub fn set(map: &mut GridMap, cell: usize, value: i32) {
+    #[inline]
+    pub fn set(map: &mut GridMap, cell: usize, value: u8) {
         map.cells[cell] = value;
     }
 
-    pub fn set_xy(map: &mut GridMap, x: i32, y: i32, value: i32) {
+    #[inline]
+    pub fn set_xy(map: &mut GridMap, x: i32, y: i32, value: u8) {
         map.set(x, y, value);
     }
 
-    pub fn set_point(map: &mut GridMap, point: Point, value: i32) {
+    #[inline]
+    pub fn set_point(map: &mut GridMap, point: Point, value: u8) {
         map.set_point(point, value);
     }
 
+    /// Two-store `<= 16B` (plus `<= 32B` SIMD) row fill avoiding `memset` call
+    /// overhead on typical SHPD room rows.
     #[inline]
-    pub fn fill(map: &mut GridMap, x: i32, y: i32, width: i32, height: i32, value: i32) {
+    fn fill_row_u8(row: &mut [u8], value: u8) {
+        let w = row.len();
+        if w == 0 {
+            return;
+        }
+        if (8..=16).contains(&w) {
+            let b8 = [value; 8];
+            row[..8].copy_from_slice(&b8);
+            row[w - 8..].copy_from_slice(&b8);
+        } else if (4..8).contains(&w) {
+            let b4 = [value; 4];
+            row[..4].copy_from_slice(&b4);
+            row[w - 4..].copy_from_slice(&b4);
+        } else if (2..4).contains(&w) {
+            let b2 = [value; 2];
+            row[..2].copy_from_slice(&b2);
+            row[w - 2..].copy_from_slice(&b2);
+        } else if w == 1 {
+            row[0] = value;
+        } else if w <= 32 {
+            let b16 = [value; 16];
+            row[..16].copy_from_slice(&b16);
+            row[w - 16..].copy_from_slice(&b16);
+        } else {
+            row.fill(value);
+        }
+    }
+
+    #[inline]
+    pub fn fill(map: &mut GridMap, x: i32, y: i32, width: i32, height: i32, value: u8) {
         if height <= 0 {
             return;
         }
@@ -651,6 +687,9 @@ pub mod painter {
         }
         let w = usize::try_from(width).expect("Painter.fill has a negative width");
         let h = usize::try_from(height).expect("Painter.fill has a negative height");
+        if w == 0 {
+            return;
+        }
         if let (Ok(map_w), Ok(start0)) = (
             usize::try_from(map.width),
             usize::try_from(y.wrapping_mul(map.width).wrapping_add(x)),
@@ -663,9 +702,52 @@ pub mod painter {
                     if last_end <= map.cells.len() {
                         let cells = &mut map.cells[..last_end];
                         let mut pos = start0;
-                        for _ in 0..h {
-                            cells[pos..pos + w].fill(value);
-                            pos += map_w;
+                        if (8..=16).contains(&w) {
+                            let b8 = [value; 8];
+                            let tail = w - 8;
+                            for _ in 0..h {
+                                let row = &mut cells[pos..pos + w];
+                                row[..8].copy_from_slice(&b8);
+                                row[tail..].copy_from_slice(&b8);
+                                pos += map_w;
+                            }
+                        } else if (4..8).contains(&w) {
+                            let b4 = [value; 4];
+                            let tail = w - 4;
+                            for _ in 0..h {
+                                let row = &mut cells[pos..pos + w];
+                                row[..4].copy_from_slice(&b4);
+                                row[tail..].copy_from_slice(&b4);
+                                pos += map_w;
+                            }
+                        } else if (2..4).contains(&w) {
+                            let b2 = [value; 2];
+                            let tail = w - 2;
+                            for _ in 0..h {
+                                let row = &mut cells[pos..pos + w];
+                                row[..2].copy_from_slice(&b2);
+                                row[tail..].copy_from_slice(&b2);
+                                pos += map_w;
+                            }
+                        } else if w == 1 {
+                            for _ in 0..h {
+                                cells[pos] = value;
+                                pos += map_w;
+                            }
+                        } else if w <= 32 {
+                            let b16 = [value; 16];
+                            let tail = w - 16;
+                            for _ in 0..h {
+                                let row = &mut cells[pos..pos + w];
+                                row[..16].copy_from_slice(&b16);
+                                row[tail..].copy_from_slice(&b16);
+                                pos += map_w;
+                            }
+                        } else {
+                            for _ in 0..h {
+                                cells[pos..pos + w].fill(value);
+                                pos += map_w;
+                            }
                         }
                         return;
                     }
@@ -685,11 +767,11 @@ pub mod painter {
         }
     }
 
-    pub fn fill_rect(map: &mut GridMap, rect: Rect, value: i32) {
+    pub fn fill_rect(map: &mut GridMap, rect: Rect, value: u8) {
         fill(map, rect.left, rect.top, rect.width(), rect.height(), value);
     }
 
-    pub fn fill_rect_margin(map: &mut GridMap, rect: Rect, margin: i32, value: i32) {
+    pub fn fill_rect_margin(map: &mut GridMap, rect: Rect, margin: i32, value: u8) {
         fill(
             map,
             rect.left.wrapping_add(margin),
@@ -708,7 +790,7 @@ pub mod painter {
         top: i32,
         right: i32,
         bottom: i32,
-        value: i32,
+        value: u8,
     ) {
         fill(
             map,
@@ -722,7 +804,7 @@ pub mod painter {
 
     /// DDA line rasterization with Java f32 division and `Math.round(float)`.
     #[allow(clippy::cast_precision_loss, clippy::float_cmp)] // Exact Java DDA operations.
-    pub fn draw_line(map: &mut GridMap, from: Point, to: Point, value: i32) {
+    pub fn draw_line(map: &mut GridMap, from: Point, to: Point, value: u8) {
         // ~99% of room drawing lines are strictly horizontal or vertical with
         // small integer coordinates, where Java's f32 DDA steps by exact +/-1.
         if from.x.unsigned_abs() < (1 << 20)
@@ -789,11 +871,11 @@ pub mod painter {
         }
     }
 
-    pub fn fill_ellipse_rect(map: &mut GridMap, rect: Rect, value: i32) {
+    pub fn fill_ellipse_rect(map: &mut GridMap, rect: Rect, value: u8) {
         fill_ellipse(map, rect.left, rect.top, rect.width(), rect.height(), value);
     }
 
-    pub fn fill_ellipse_rect_margin(map: &mut GridMap, rect: Rect, margin: i32, value: i32) {
+    pub fn fill_ellipse_rect_margin(map: &mut GridMap, rect: Rect, margin: i32, value: u8) {
         fill_ellipse(
             map,
             rect.left.wrapping_add(margin),
@@ -804,67 +886,355 @@ pub mod painter {
         );
     }
 
-    const ELLIPSE_LUT_MAX: usize = 20;
-    type EllipseLut = [[(i8, u8); ELLIPSE_LUT_MAX]; ELLIPSE_LUT_MAX * ELLIPSE_LUT_MAX];
-
-    fn ellipse_lut() -> &'static EllipseLut {
-        static LUT: std::sync::OnceLock<Box<EllipseLut>> = std::sync::OnceLock::new();
-        LUT.get_or_init(|| {
-            let mut tbl =
-                Box::new([[(0_i8, 0_u8); ELLIPSE_LUT_MAX]; ELLIPSE_LUT_MAX * ELLIPSE_LUT_MAX]);
-            for w in 1..=ELLIPSE_LUT_MAX {
-                for h in 1..=ELLIPSE_LUT_MAX {
-                    let wi = i32::try_from(w).unwrap();
-                    let hi = i32::try_from(h).unwrap();
-                    #[allow(clippy::cast_precision_loss)]
-                    let radius_height = f64::from(hi as f32 / 2.0_f32);
-                    #[allow(clippy::cast_precision_loss)]
-                    let radius_width = f64::from(wi as f32 / 2.0_f32);
-                    let rad_h_square = radius_height * radius_height;
-                    let slot = &mut tbl[(w - 1) * ELLIPSE_LUT_MAX + (h - 1)];
-                    for (row_idx, entry) in slot.iter_mut().enumerate().take(h) {
-                        let row = i32::try_from(row_idx).unwrap();
-                        let row_y = -radius_height + 0.5 + f64::from(row);
-                        let row_width = 2.0
-                            * ((radius_width * radius_width)
-                                * (1.0 - (row_y * row_y) / rad_h_square))
-                                .sqrt();
-                        #[allow(clippy::cast_precision_loss)]
-                        let adjusted_width = if rem_i32(wi, 2) == 0 {
-                            (round_f64(row_width / 2.0) as f64) * 2.0
-                        } else {
-                            (row_width / 2.0).floor() * 2.0 + 1.0
-                        };
-                        let adjusted_width = f64_to_i32(adjusted_width);
-                        let off = div_i32(wi.wrapping_sub(adjusted_width), 2);
-                        *entry = (
-                            i8::try_from(off).unwrap(),
-                            u8::try_from(adjusted_width).unwrap(),
-                        );
-                    }
-                }
-            }
-            tbl
-        })
-    }
+    const ELLIPSE_LUT_MIN: i32 = 3;
+    const ELLIPSE_LUT_MAX: i32 = 18;
+    // Exact half-row scanline widths for `(w, h) in 3..=18`, indexed by
+    // `[w - 3][h - 3][row.min(h - 1 - row)]`. Horizontal offset is `(w - adj_w) / 2`.
+    const ELLIPSE_HALF_WIDTHS_3_18: [[[u8; 9]; 16]; 16] = [
+        // width = 3
+        [
+            [3, 3, 0, 0, 0, 0, 0, 0, 0],
+            [1, 3, 0, 0, 0, 0, 0, 0, 0],
+            [1, 3, 3, 0, 0, 0, 0, 0, 0],
+            [1, 3, 3, 0, 0, 0, 0, 0, 0],
+            [1, 3, 3, 3, 0, 0, 0, 0, 0],
+            [1, 3, 3, 3, 0, 0, 0, 0, 0],
+            [1, 3, 3, 3, 3, 0, 0, 0, 0],
+            [1, 3, 3, 3, 3, 0, 0, 0, 0],
+            [1, 3, 3, 3, 3, 3, 0, 0, 0],
+            [1, 1, 3, 3, 3, 3, 0, 0, 0],
+            [1, 1, 3, 3, 3, 3, 3, 0, 0],
+            [1, 1, 3, 3, 3, 3, 3, 0, 0],
+            [1, 1, 3, 3, 3, 3, 3, 3, 0],
+            [1, 1, 3, 3, 3, 3, 3, 3, 0],
+            [1, 1, 3, 3, 3, 3, 3, 3, 3],
+            [1, 1, 3, 3, 3, 3, 3, 3, 3],
+        ],
+        // width = 4
+        [
+            [2, 4, 0, 0, 0, 0, 0, 0, 0],
+            [2, 4, 0, 0, 0, 0, 0, 0, 0],
+            [2, 4, 4, 0, 0, 0, 0, 0, 0],
+            [2, 4, 4, 0, 0, 0, 0, 0, 0],
+            [2, 4, 4, 4, 0, 0, 0, 0, 0],
+            [2, 4, 4, 4, 0, 0, 0, 0, 0],
+            [2, 2, 4, 4, 4, 0, 0, 0, 0],
+            [2, 2, 4, 4, 4, 0, 0, 0, 0],
+            [2, 2, 4, 4, 4, 4, 0, 0, 0],
+            [2, 2, 4, 4, 4, 4, 0, 0, 0],
+            [2, 2, 4, 4, 4, 4, 4, 0, 0],
+            [2, 2, 4, 4, 4, 4, 4, 0, 0],
+            [2, 2, 2, 4, 4, 4, 4, 4, 0],
+            [2, 2, 2, 4, 4, 4, 4, 4, 0],
+            [2, 2, 2, 4, 4, 4, 4, 4, 4],
+            [2, 2, 2, 4, 4, 4, 4, 4, 4],
+        ],
+        // width = 5
+        [
+            [3, 5, 0, 0, 0, 0, 0, 0, 0],
+            [3, 5, 0, 0, 0, 0, 0, 0, 0],
+            [3, 5, 5, 0, 0, 0, 0, 0, 0],
+            [3, 5, 5, 0, 0, 0, 0, 0, 0],
+            [3, 5, 5, 5, 0, 0, 0, 0, 0],
+            [3, 3, 5, 5, 0, 0, 0, 0, 0],
+            [3, 3, 5, 5, 5, 0, 0, 0, 0],
+            [3, 3, 5, 5, 5, 0, 0, 0, 0],
+            [3, 3, 5, 5, 5, 5, 0, 0, 0],
+            [1, 3, 5, 5, 5, 5, 0, 0, 0],
+            [1, 3, 3, 5, 5, 5, 5, 0, 0],
+            [1, 3, 3, 5, 5, 5, 5, 0, 0],
+            [1, 3, 3, 5, 5, 5, 5, 5, 0],
+            [1, 3, 3, 5, 5, 5, 5, 5, 0],
+            [1, 3, 3, 5, 5, 5, 5, 5, 5],
+            [1, 3, 3, 3, 5, 5, 5, 5, 5],
+        ],
+        // width = 6
+        [
+            [4, 6, 0, 0, 0, 0, 0, 0, 0],
+            [4, 6, 0, 0, 0, 0, 0, 0, 0],
+            [4, 6, 6, 0, 0, 0, 0, 0, 0],
+            [4, 6, 6, 0, 0, 0, 0, 0, 0],
+            [4, 4, 6, 6, 0, 0, 0, 0, 0],
+            [2, 4, 6, 6, 0, 0, 0, 0, 0],
+            [2, 4, 6, 6, 6, 0, 0, 0, 0],
+            [2, 4, 6, 6, 6, 0, 0, 0, 0],
+            [2, 4, 6, 6, 6, 6, 0, 0, 0],
+            [2, 4, 4, 6, 6, 6, 0, 0, 0],
+            [2, 4, 4, 6, 6, 6, 6, 0, 0],
+            [2, 4, 4, 6, 6, 6, 6, 0, 0],
+            [2, 4, 4, 6, 6, 6, 6, 6, 0],
+            [2, 4, 4, 4, 6, 6, 6, 6, 0],
+            [2, 4, 4, 4, 6, 6, 6, 6, 6],
+            [2, 4, 4, 4, 6, 6, 6, 6, 6],
+        ],
+        // width = 7
+        [
+            [5, 7, 0, 0, 0, 0, 0, 0, 0],
+            [5, 7, 0, 0, 0, 0, 0, 0, 0],
+            [5, 7, 7, 0, 0, 0, 0, 0, 0],
+            [3, 7, 7, 0, 0, 0, 0, 0, 0],
+            [3, 5, 7, 7, 0, 0, 0, 0, 0],
+            [3, 5, 7, 7, 0, 0, 0, 0, 0],
+            [3, 5, 7, 7, 7, 0, 0, 0, 0],
+            [3, 5, 7, 7, 7, 0, 0, 0, 0],
+            [3, 5, 5, 7, 7, 7, 0, 0, 0],
+            [3, 5, 5, 7, 7, 7, 0, 0, 0],
+            [3, 5, 5, 7, 7, 7, 7, 0, 0],
+            [3, 5, 5, 7, 7, 7, 7, 0, 0],
+            [3, 5, 5, 5, 7, 7, 7, 7, 0],
+            [3, 5, 5, 5, 7, 7, 7, 7, 0],
+            [3, 3, 5, 5, 7, 7, 7, 7, 7],
+            [3, 3, 5, 5, 7, 7, 7, 7, 7],
+        ],
+        // width = 8
+        [
+            [6, 8, 0, 0, 0, 0, 0, 0, 0],
+            [6, 8, 0, 0, 0, 0, 0, 0, 0],
+            [4, 8, 8, 0, 0, 0, 0, 0, 0],
+            [4, 6, 8, 0, 0, 0, 0, 0, 0],
+            [4, 6, 8, 8, 0, 0, 0, 0, 0],
+            [4, 6, 8, 8, 0, 0, 0, 0, 0],
+            [4, 6, 8, 8, 8, 0, 0, 0, 0],
+            [4, 6, 6, 8, 8, 0, 0, 0, 0],
+            [4, 6, 6, 8, 8, 8, 0, 0, 0],
+            [4, 6, 6, 8, 8, 8, 0, 0, 0],
+            [4, 6, 6, 8, 8, 8, 8, 0, 0],
+            [2, 4, 6, 6, 8, 8, 8, 0, 0],
+            [2, 4, 6, 6, 8, 8, 8, 8, 0],
+            [2, 4, 6, 6, 8, 8, 8, 8, 0],
+            [2, 4, 6, 6, 8, 8, 8, 8, 8],
+            [2, 4, 6, 6, 6, 8, 8, 8, 8],
+        ],
+        // width = 9
+        [
+            [7, 9, 0, 0, 0, 0, 0, 0, 0],
+            [5, 9, 0, 0, 0, 0, 0, 0, 0],
+            [5, 9, 9, 0, 0, 0, 0, 0, 0],
+            [5, 7, 9, 0, 0, 0, 0, 0, 0],
+            [5, 7, 9, 9, 0, 0, 0, 0, 0],
+            [5, 7, 9, 9, 0, 0, 0, 0, 0],
+            [5, 7, 9, 9, 9, 0, 0, 0, 0],
+            [3, 7, 7, 9, 9, 0, 0, 0, 0],
+            [3, 7, 7, 9, 9, 9, 0, 0, 0],
+            [3, 5, 7, 9, 9, 9, 0, 0, 0],
+            [3, 5, 7, 7, 9, 9, 9, 0, 0],
+            [3, 5, 7, 7, 9, 9, 9, 0, 0],
+            [3, 5, 7, 7, 9, 9, 9, 9, 0],
+            [3, 5, 7, 7, 9, 9, 9, 9, 0],
+            [3, 5, 7, 7, 7, 9, 9, 9, 9],
+            [3, 5, 7, 7, 7, 9, 9, 9, 9],
+        ],
+        // width = 10
+        [
+            [8, 10, 0, 0, 0, 0, 0, 0, 0],
+            [6, 10, 0, 0, 0, 0, 0, 0, 0],
+            [6, 10, 10, 0, 0, 0, 0, 0, 0],
+            [6, 8, 10, 0, 0, 0, 0, 0, 0],
+            [6, 8, 10, 10, 0, 0, 0, 0, 0],
+            [4, 8, 10, 10, 0, 0, 0, 0, 0],
+            [4, 8, 8, 10, 10, 0, 0, 0, 0],
+            [4, 8, 8, 10, 10, 0, 0, 0, 0],
+            [4, 6, 8, 10, 10, 10, 0, 0, 0],
+            [4, 6, 8, 10, 10, 10, 0, 0, 0],
+            [4, 6, 8, 8, 10, 10, 10, 0, 0],
+            [4, 6, 8, 8, 10, 10, 10, 0, 0],
+            [4, 6, 8, 8, 10, 10, 10, 10, 0],
+            [4, 6, 8, 8, 8, 10, 10, 10, 0],
+            [4, 6, 8, 8, 8, 10, 10, 10, 10],
+            [4, 6, 6, 8, 8, 10, 10, 10, 10],
+        ],
+        // width = 11
+        [
+            [9, 11, 0, 0, 0, 0, 0, 0, 0],
+            [7, 11, 0, 0, 0, 0, 0, 0, 0],
+            [7, 11, 11, 0, 0, 0, 0, 0, 0],
+            [7, 9, 11, 0, 0, 0, 0, 0, 0],
+            [5, 9, 11, 11, 0, 0, 0, 0, 0],
+            [5, 9, 11, 11, 0, 0, 0, 0, 0],
+            [5, 9, 9, 11, 11, 0, 0, 0, 0],
+            [5, 7, 9, 11, 11, 0, 0, 0, 0],
+            [5, 7, 9, 11, 11, 11, 0, 0, 0],
+            [5, 7, 9, 9, 11, 11, 0, 0, 0],
+            [5, 7, 9, 9, 11, 11, 11, 0, 0],
+            [5, 7, 9, 9, 11, 11, 11, 0, 0],
+            [3, 7, 9, 9, 11, 11, 11, 11, 0],
+            [3, 7, 7, 9, 9, 11, 11, 11, 0],
+            [3, 7, 7, 9, 9, 11, 11, 11, 11],
+            [3, 7, 7, 9, 9, 11, 11, 11, 11],
+        ],
+        // width = 12
+        [
+            [8, 12, 0, 0, 0, 0, 0, 0, 0],
+            [8, 12, 0, 0, 0, 0, 0, 0, 0],
+            [8, 10, 12, 0, 0, 0, 0, 0, 0],
+            [6, 10, 12, 0, 0, 0, 0, 0, 0],
+            [6, 10, 12, 12, 0, 0, 0, 0, 0],
+            [6, 10, 12, 12, 0, 0, 0, 0, 0],
+            [6, 8, 10, 12, 12, 0, 0, 0, 0],
+            [6, 8, 10, 12, 12, 0, 0, 0, 0],
+            [4, 8, 10, 12, 12, 12, 0, 0, 0],
+            [4, 8, 10, 10, 12, 12, 0, 0, 0],
+            [4, 8, 10, 10, 12, 12, 12, 0, 0],
+            [4, 8, 10, 10, 12, 12, 12, 0, 0],
+            [4, 8, 8, 10, 10, 12, 12, 12, 0],
+            [4, 6, 8, 10, 10, 12, 12, 12, 0],
+            [4, 6, 8, 10, 10, 12, 12, 12, 12],
+            [4, 6, 8, 10, 10, 12, 12, 12, 12],
+        ],
+        // width = 13
+        [
+            [9, 13, 0, 0, 0, 0, 0, 0, 0],
+            [9, 13, 0, 0, 0, 0, 0, 0, 0],
+            [7, 11, 13, 0, 0, 0, 0, 0, 0],
+            [7, 11, 13, 0, 0, 0, 0, 0, 0],
+            [7, 11, 13, 13, 0, 0, 0, 0, 0],
+            [7, 11, 13, 13, 0, 0, 0, 0, 0],
+            [5, 9, 11, 13, 13, 0, 0, 0, 0],
+            [5, 9, 11, 13, 13, 0, 0, 0, 0],
+            [5, 9, 11, 13, 13, 13, 0, 0, 0],
+            [5, 9, 11, 11, 13, 13, 0, 0, 0],
+            [5, 9, 11, 11, 13, 13, 13, 0, 0],
+            [5, 9, 9, 11, 13, 13, 13, 0, 0],
+            [5, 7, 9, 11, 11, 13, 13, 13, 0],
+            [5, 7, 9, 11, 11, 13, 13, 13, 0],
+            [5, 7, 9, 11, 11, 13, 13, 13, 13],
+            [5, 7, 9, 11, 11, 11, 13, 13, 13],
+        ],
+        // width = 14
+        [
+            [10, 14, 0, 0, 0, 0, 0, 0, 0],
+            [10, 14, 0, 0, 0, 0, 0, 0, 0],
+            [8, 12, 14, 0, 0, 0, 0, 0, 0],
+            [8, 12, 14, 0, 0, 0, 0, 0, 0],
+            [8, 12, 14, 14, 0, 0, 0, 0, 0],
+            [6, 10, 12, 14, 0, 0, 0, 0, 0],
+            [6, 10, 12, 14, 14, 0, 0, 0, 0],
+            [6, 10, 12, 14, 14, 0, 0, 0, 0],
+            [6, 10, 12, 14, 14, 14, 0, 0, 0],
+            [6, 10, 12, 12, 14, 14, 0, 0, 0],
+            [6, 8, 12, 12, 14, 14, 14, 0, 0],
+            [6, 8, 10, 12, 14, 14, 14, 0, 0],
+            [6, 8, 10, 12, 12, 14, 14, 14, 0],
+            [4, 8, 10, 12, 12, 14, 14, 14, 0],
+            [4, 8, 10, 12, 12, 14, 14, 14, 14],
+            [4, 8, 10, 12, 12, 12, 14, 14, 14],
+        ],
+        // width = 15
+        [
+            [11, 15, 0, 0, 0, 0, 0, 0, 0],
+            [9, 15, 0, 0, 0, 0, 0, 0, 0],
+            [9, 13, 15, 0, 0, 0, 0, 0, 0],
+            [9, 13, 15, 0, 0, 0, 0, 0, 0],
+            [7, 13, 15, 15, 0, 0, 0, 0, 0],
+            [7, 11, 13, 15, 0, 0, 0, 0, 0],
+            [7, 11, 13, 15, 15, 0, 0, 0, 0],
+            [7, 11, 13, 15, 15, 0, 0, 0, 0],
+            [7, 11, 13, 13, 15, 15, 0, 0, 0],
+            [5, 9, 13, 13, 15, 15, 0, 0, 0],
+            [5, 9, 11, 13, 15, 15, 15, 0, 0],
+            [5, 9, 11, 13, 15, 15, 15, 0, 0],
+            [5, 9, 11, 13, 13, 15, 15, 15, 0],
+            [5, 9, 11, 13, 13, 15, 15, 15, 0],
+            [5, 9, 11, 13, 13, 15, 15, 15, 15],
+            [5, 9, 11, 11, 13, 13, 15, 15, 15],
+        ],
+        // width = 16
+        [
+            [12, 16, 0, 0, 0, 0, 0, 0, 0],
+            [10, 16, 0, 0, 0, 0, 0, 0, 0],
+            [10, 14, 16, 0, 0, 0, 0, 0, 0],
+            [8, 14, 16, 0, 0, 0, 0, 0, 0],
+            [8, 14, 16, 16, 0, 0, 0, 0, 0],
+            [8, 12, 14, 16, 0, 0, 0, 0, 0],
+            [8, 12, 14, 16, 16, 0, 0, 0, 0],
+            [6, 12, 14, 16, 16, 0, 0, 0, 0],
+            [6, 10, 14, 14, 16, 16, 0, 0, 0],
+            [6, 10, 12, 14, 16, 16, 0, 0, 0],
+            [6, 10, 12, 14, 16, 16, 16, 0, 0],
+            [6, 10, 12, 14, 14, 16, 16, 0, 0],
+            [6, 10, 12, 14, 14, 16, 16, 16, 0],
+            [6, 10, 12, 14, 14, 16, 16, 16, 0],
+            [6, 10, 12, 12, 14, 14, 16, 16, 16],
+            [6, 8, 12, 12, 14, 14, 16, 16, 16],
+        ],
+        // width = 17
+        [
+            [13, 17, 0, 0, 0, 0, 0, 0, 0],
+            [11, 17, 0, 0, 0, 0, 0, 0, 0],
+            [11, 15, 17, 0, 0, 0, 0, 0, 0],
+            [9, 15, 17, 0, 0, 0, 0, 0, 0],
+            [9, 13, 17, 17, 0, 0, 0, 0, 0],
+            [9, 13, 15, 17, 0, 0, 0, 0, 0],
+            [7, 13, 15, 17, 17, 0, 0, 0, 0],
+            [7, 13, 15, 17, 17, 0, 0, 0, 0],
+            [7, 11, 15, 15, 17, 17, 0, 0, 0],
+            [7, 11, 13, 15, 17, 17, 0, 0, 0],
+            [7, 11, 13, 15, 17, 17, 17, 0, 0],
+            [7, 11, 13, 15, 15, 17, 17, 0, 0],
+            [7, 11, 13, 15, 15, 17, 17, 17, 0],
+            [5, 9, 13, 15, 15, 17, 17, 17, 0],
+            [5, 9, 13, 13, 15, 15, 17, 17, 17],
+            [5, 9, 11, 13, 15, 15, 17, 17, 17],
+        ],
+        // width = 18
+        [
+            [14, 18, 0, 0, 0, 0, 0, 0, 0],
+            [12, 18, 0, 0, 0, 0, 0, 0, 0],
+            [10, 16, 18, 0, 0, 0, 0, 0, 0],
+            [10, 16, 18, 0, 0, 0, 0, 0, 0],
+            [10, 14, 18, 18, 0, 0, 0, 0, 0],
+            [8, 14, 16, 18, 0, 0, 0, 0, 0],
+            [8, 14, 16, 18, 18, 0, 0, 0, 0],
+            [8, 12, 16, 18, 18, 0, 0, 0, 0],
+            [8, 12, 16, 16, 18, 18, 0, 0, 0],
+            [8, 12, 14, 16, 18, 18, 0, 0, 0],
+            [6, 12, 14, 16, 18, 18, 18, 0, 0],
+            [6, 12, 14, 16, 16, 18, 18, 0, 0],
+            [6, 10, 14, 16, 16, 18, 18, 18, 0],
+            [6, 10, 14, 14, 16, 18, 18, 18, 0],
+            [6, 10, 12, 14, 16, 16, 18, 18, 18],
+            [6, 10, 12, 14, 16, 16, 18, 18, 18],
+        ],
+    ];
 
     /// Scanline ellipse port preserving the upstream `h / 2f` f32 operation.
-    pub fn fill_ellipse(map: &mut GridMap, x: i32, y: i32, width: i32, height: i32, value: i32) {
-        if width >= 1
-            && height >= 1
-            && width <= i32::try_from(ELLIPSE_LUT_MAX).unwrap()
-            && height <= i32::try_from(ELLIPSE_LUT_MAX).unwrap()
+    pub fn fill_ellipse(map: &mut GridMap, x: i32, y: i32, width: i32, height: i32, value: u8) {
+        if (ELLIPSE_LUT_MIN..=ELLIPSE_LUT_MAX).contains(&width)
+            && (ELLIPSE_LUT_MIN..=ELLIPSE_LUT_MAX).contains(&height)
         {
             let w = usize::try_from(width).unwrap();
             let h = usize::try_from(height).unwrap();
-            let rows = &ellipse_lut()[(w - 1) * ELLIPSE_LUT_MAX + (h - 1)][..h];
-            for (row, &(off, adj_w)) in rows.iter().enumerate() {
-                let row_i32 = i32::try_from(row).unwrap();
+            let half_rows = &ELLIPSE_HALF_WIDTHS_3_18[w - 3][h - 3];
+            if let (Ok(map_w), Ok(start0)) = (
+                usize::try_from(map.width),
+                usize::try_from(y.wrapping_mul(map.width).wrapping_add(x)),
+            ) {
+                if let Some(last_end) = (h - 1)
+                    .checked_mul(map_w)
+                    .and_then(|d| start0.checked_add(d))
+                    .and_then(|s| s.checked_add(w))
+                {
+                    if last_end <= map.cells.len() {
+                        let cells = &mut map.cells[..last_end];
+                        let mut pos = start0;
+                        for row in 0..h {
+                            let adj_w = usize::from(half_rows[row.min(h - 1 - row)]);
+                            let off = (w - adj_w) >> 1;
+                            fill_row_u8(&mut cells[pos + off..pos + off + adj_w], value);
+                            pos += map_w;
+                        }
+                        return;
+                    }
+                }
+            }
+            for row in 0..h {
+                let adj_w = usize::from(half_rows[row.min(h - 1 - row)]);
+                let off = i32::try_from((w - adj_w) >> 1).unwrap();
                 fill(
                     map,
-                    x.wrapping_add(i32::from(off)),
-                    y.wrapping_add(row_i32),
-                    i32::from(adj_w),
+                    x.wrapping_add(off),
+                    y.wrapping_add(i32::try_from(row).unwrap()),
+                    i32::try_from(adj_w).unwrap(),
                     1,
                     value,
                 );
@@ -896,11 +1266,11 @@ pub mod painter {
         }
     }
 
-    pub fn fill_diamond_rect(map: &mut GridMap, rect: Rect, value: i32) {
+    pub fn fill_diamond_rect(map: &mut GridMap, rect: Rect, value: u8) {
         fill_diamond(map, rect.left, rect.top, rect.width(), rect.height(), value);
     }
 
-    pub fn fill_diamond_rect_margin(map: &mut GridMap, rect: Rect, margin: i32, value: i32) {
+    pub fn fill_diamond_rect_margin(map: &mut GridMap, rect: Rect, margin: i32, value: u8) {
         fill_diamond(
             map,
             rect.left.wrapping_add(margin),
@@ -911,7 +1281,7 @@ pub mod painter {
         );
     }
 
-    pub fn fill_diamond(map: &mut GridMap, x: i32, y: i32, width: i32, height: i32, value: i32) {
+    pub fn fill_diamond(map: &mut GridMap, x: i32, y: i32, width: i32, height: i32, value: u8) {
         let mut diamond_width =
             width.wrapping_sub(height.wrapping_sub(2).wrapping_sub(rem_i32(height, 2)));
         diamond_width = diamond_width.max(if rem_i32(width, 2) == 0 { 2 } else { 3 });
@@ -935,13 +1305,7 @@ pub mod painter {
     }
 
     /// Port of `Painter.drawInside`; `room` uses inclusive room boundaries.
-    pub fn draw_inside(
-        map: &mut GridMap,
-        room: Rect,
-        from: Point,
-        count: i32,
-        value: i32,
-    ) -> Point {
+    pub fn draw_inside(map: &mut GridMap, room: Rect, from: Point, count: i32, value: u8) -> Point {
         let mut step = Point::default();
         if from.x == room.left {
             step.set(1, 0);
@@ -957,7 +1321,7 @@ pub mod painter {
         point.offset_point(step);
         let mut index = 0;
         while index < count {
-            if value != -1 {
+            if value != u8::MAX {
                 set_point(map, point, value);
             }
             point.offset_point(step);
@@ -2084,10 +2448,12 @@ mod tests {
         let row_widths: Vec<usize> = (1..=5)
             .map(|y| {
                 let start = ellipse.cell(0, y);
-                ellipse.cells[start..start + 7]
+                #[allow(clippy::naive_bytecount)]
+                let count = ellipse.cells[start..start + 7]
                     .iter()
                     .filter(|&&cell| cell == 1)
-                    .count()
+                    .count();
+                count
             })
             .collect();
         assert_eq!(row_widths, [3, 5, 5, 5, 3]);
@@ -2307,6 +2673,59 @@ mod tests {
                     .wrapping_add(if visible { 1231 } else { 1237 })
             });
             assert_eq!(java_hash, expected_hash);
+        }
+    }
+
+    #[test]
+    fn painter_fill_fast_paths_match_scalar_across_all_widths() {
+        let map_w = 48_i32;
+        let map_h = 10_i32;
+        for w in 0..=40_i32 {
+            for h in 1..=4_i32 {
+                let mut fast = GridMap::new(map_w, map_h, terrain::WALL);
+                let mut expected = GridMap::new(map_w, map_h, terrain::WALL);
+                painter::fill(&mut fast, 3, 2, w, h, terrain::EMPTY);
+                for dy in 0..h {
+                    for dx in 0..w {
+                        expected.set(3 + dx, 2 + dy, terrain::EMPTY);
+                    }
+                }
+                assert_eq!(fast.cells, expected.cells, "width={w} height={h}");
+            }
+        }
+    }
+
+    #[test]
+    #[allow(clippy::cast_precision_loss)]
+    fn painter_fill_ellipse_lut_matches_scalar_formula_exhaustively() {
+        use crate::java_math::{div_i32, f64_to_i32, rem_i32, round_f64};
+        for width in 3..=18_i32 {
+            for height in 3..=18_i32 {
+                let mut fast = GridMap::new(24, 24, terrain::WALL);
+                let mut expected = GridMap::new(24, 24, terrain::WALL);
+                painter::fill_ellipse(&mut fast, 2, 2, width, height, terrain::WATER);
+
+                let radius_height = f64::from(height as f32 / 2.0_f32);
+                let radius_width = f64::from(width as f32 / 2.0_f32);
+                let rad_h_square = radius_height * radius_height;
+                for row in 0..height {
+                    let row_y = -radius_height + 0.5 + f64::from(row);
+                    let row_width = 2.0
+                        * ((radius_width * radius_width) * (1.0 - (row_y * row_y) / rad_h_square))
+                            .sqrt();
+                    let adjusted_width = if rem_i32(width, 2) == 0 {
+                        (round_f64(row_width / 2.0) as f64) * 2.0
+                    } else {
+                        (row_width / 2.0).floor() * 2.0 + 1.0
+                    };
+                    let adj_w = f64_to_i32(adjusted_width);
+                    let x_off = div_i32(width - adj_w, 2);
+                    for dx in 0..adj_w {
+                        expected.set(2 + x_off + dx, 2 + row, terrain::WATER);
+                    }
+                }
+                assert_eq!(fast.cells, expected.cells, "ellipse {width}x{height}");
+            }
         }
     }
 }

@@ -58,18 +58,49 @@ pub fn prepare_regular_floor(
     depth: u32,
     random: &mut RandomStack,
 ) -> Result<PreparedRegularFloor, GeneratorError> {
+    let (feeling, mandatory_drops, food0, food1) =
+        prepare_regular_floor_inline(run, limited_drops, depth, random)?;
+    let mut queued_generated_items = Vec::with_capacity(1 + usize::from(food1.is_some()));
+    queued_generated_items.push(food0);
+    if let Some(extra) = food1 {
+        queued_generated_items.push(extra);
+    }
+    Ok(PreparedRegularFloor {
+        depth,
+        feeling,
+        mandatory_drops,
+        prequeued_torches: if depth >= 21 { 2 } else { 0 },
+        queued_generated_items,
+    })
+}
+
+/// Zero-allocation form of [`prepare_regular_floor`] used by the Tier-1 flat driver.
+pub(crate) fn prepare_regular_floor_inline(
+    run: &mut RunState,
+    limited_drops: &mut LimitedDrops,
+    depth: u32,
+    random: &mut RandomStack,
+) -> Result<
+    (
+        Feeling,
+        MandatoryDrops,
+        GeneratedItem,
+        Option<GeneratedItem>,
+    ),
+    GeneratorError,
+> {
     assert!(
         (1..=24).contains(&depth) && !matches!(depth, 5 | 10 | 15 | 20),
         "regular main-path depth must be a non-boss floor in 1..=24"
     );
     let depth_i32 = i32::try_from(depth).expect("main-path depth fits i32");
 
-    let mut queued_generated_items = vec![random_category(
+    let food0 = random_category(
         random,
         &mut run.generator,
         GeneratorCategory::Food,
         depth_i32,
-    )?];
+    )?;
     let mut mandatory_drops = limited_drops.roll_for_floor(depth_i32, random);
     if mandatory_drops.upgrade_scroll
         && run.challenges.contains(Challenges::NO_SCROLLS)
@@ -78,22 +109,18 @@ pub fn prepare_regular_floor(
         mandatory_drops.upgrade_scroll = false;
     }
     let feeling = roll_feeling(depth_i32, random);
-    if feeling == Feeling::Large {
-        queued_generated_items.push(random_category(
+    let food1 = if feeling == Feeling::Large {
+        Some(random_category(
             random,
             &mut run.generator,
             GeneratorCategory::Food,
             depth_i32,
-        )?);
-    }
+        )?)
+    } else {
+        None
+    };
 
-    Ok(PreparedRegularFloor {
-        depth,
-        feeling,
-        mandatory_drops,
-        prequeued_torches: if depth >= 21 { 2 } else { 0 },
-        queued_generated_items,
-    })
+    Ok((feeling, mandatory_drops, food0, food1))
 }
 
 /// Sewer `initRooms()` output after Java's final `Random.shuffle(initRooms)`.
@@ -218,9 +245,46 @@ pub fn init_regular_rooms(
     feeling: Feeling,
     random: &mut RandomStack,
 ) -> Result<InitializedRegularRooms, QuestError> {
+    let mut rooms = Vec::with_capacity(20);
+    let floor_specials = init_regular_rooms_into(
+        &mut rooms,
+        run,
+        limited_drops,
+        quests,
+        depth,
+        feeling,
+        random,
+    )?;
+    let entrance = rooms
+        .iter()
+        .position(Room::is_entrance)
+        .expect("initRooms always includes an entrance");
+    let exit = rooms
+        .iter()
+        .position(Room::is_exit)
+        .expect("initRooms always includes an exit");
+    Ok(InitializedRegularRooms {
+        rooms,
+        entrance,
+        exit,
+        floor_specials,
+    })
+}
+
+/// Zero-allocation form of [`init_regular_rooms`] reusing a caller-owned `rooms` buffer.
+pub(crate) fn init_regular_rooms_into(
+    rooms: &mut Vec<Room>,
+    run: &mut RunState,
+    limited_drops: &mut LimitedDrops,
+    quests: &mut QuestState,
+    depth: u32,
+    feeling: Feeling,
+    random: &mut RandomStack,
+) -> Result<FloorSpecialDeck, QuestError> {
     let region = MainRegion::for_regular_depth(depth);
     let depth_u8 = u8::try_from(depth).expect("main-path depth fits u8");
-    let (mut rooms, floor_specials) = init_base_rooms(
+    let floor_specials = init_base_rooms_into(
+        rooms,
         &mut run.special_rooms,
         &mut run.secret_rooms,
         limited_drops,
@@ -260,21 +324,8 @@ pub fn init_regular_rooms(
         MainRegion::Halls => rooms.push(Room::special(GraphSpecialRoom::DemonSpawner)),
     }
 
-    random.shuffle_list(&mut rooms);
-    let entrance = rooms
-        .iter()
-        .position(Room::is_entrance)
-        .expect("initRooms always includes an entrance");
-    let exit = rooms
-        .iter()
-        .position(Room::is_exit)
-        .expect("initRooms always includes an exit");
-    Ok(InitializedRegularRooms {
-        rooms,
-        entrance,
-        exit,
-        floor_specials,
-    })
+    random.shuffle_list(rooms);
+    Ok(floor_specials)
 }
 
 /// The room-selection prefix shared by all regular regions, before quest

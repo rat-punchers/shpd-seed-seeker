@@ -100,7 +100,7 @@ fn challenged_maps_change_plants_and_boss_wires() {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|tile| **tile == crate::geometry::terrain::INACTIVE_TRAP)
+            .filter(|tile| **tile == i64::from(crate::geometry::terrain::INACTIVE_TRAP))
             .count()
     };
     assert!(wires(r#","challenges":["badder_bosses"]"#) > wires(""));

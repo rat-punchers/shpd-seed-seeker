@@ -26,6 +26,7 @@ use crate::painter::{
 use crate::rng::RandomStack;
 use crate::room::{
     ConnectionRoomKind, DoorType, Room, RoomId, RoomKind, SizeCategory, StandardRoomKind,
+    room_doors,
 };
 use crate::sewer_rooms::{SewerRoomContent, SewerRoomDispatcher};
 
@@ -182,7 +183,7 @@ impl<C: SewerRoomContent> RoomPaintDispatch for CityRoomDispatcher<C> {
         room: RoomId,
         other: RoomId,
         point: Point,
-        merge_terrain: i32,
+        merge_terrain: u8,
     ) -> bool {
         match rooms[room].kind {
             RoomKind::Standard(StandardRoomKind::Hallway)
@@ -216,7 +217,7 @@ impl<C: SewerRoomContent> RoomPaintDispatch for CityRoomDispatcher<C> {
         room: RoomId,
         other: RoomId,
         merge: Rect,
-        merge_terrain: i32,
+        merge_terrain: u8,
     ) {
         if is_common_standard(rooms[room].kind) || is_city_connection(rooms[room].kind) {
             self.common
@@ -889,29 +890,9 @@ fn random_room_point(room: &Room, margin: i32, rng: &mut RandomStack) -> Point {
     )
 }
 
-fn room_doors(rooms: &[Room], room: RoomId) -> Vec<(RoomId, Point)> {
-    rooms[room]
-        .connected
-        .iter()
-        .map(|connection| {
-            (
-                connection.room,
-                connection
-                    .door
-                    .expect("room door is placed before paint")
-                    .point,
-            )
-        })
-        .collect()
-}
-
 fn set_all_doors(rooms: &mut [Room], room: RoomId, door_type: DoorType) {
-    let neighbours: Vec<_> = rooms[room]
-        .connected
-        .iter()
-        .map(|connection| connection.room)
-        .collect();
-    for neighbour in neighbours {
+    for index in 0..rooms[room].connected.len() {
+        let neighbour = rooms[room].connected[index].room;
         set_shared_door_type(rooms, room, neighbour, door_type);
     }
 }
@@ -967,7 +948,7 @@ const fn is_city_connection(kind: RoomKind) -> bool {
     )
 }
 
-const fn wall_stitchable(tile: i32) -> bool {
+const fn wall_stitchable(tile: u8) -> bool {
     matches!(
         tile,
         terrain::WALL
@@ -976,7 +957,7 @@ const fn wall_stitchable(tile: i32) -> bool {
             | terrain::LOCKED_EXIT
             | terrain::UNLOCKED_EXIT
             | terrain::BOOKSHELF
-    ) || tile == -1
+    )
 }
 
 #[cfg(test)]
@@ -1038,17 +1019,16 @@ mod tests {
         let bounds = room.bounds;
         let first_door = Door::new(Point::new(bounds.left, bounds.top + 2));
         let second_door = Door::new(Point::new(bounds.right, bounds.bottom - 2));
-        room.connected = vec![
-            RoomConnection {
-                room: 1,
-                door: Some(first_door),
-            },
-            RoomConnection {
-                room: 2,
-                door: Some(second_door),
-            },
-        ];
-        room.neighbours = vec![1, 2];
+        room.connected.push(RoomConnection {
+            room: 1,
+            door: Some(first_door),
+        });
+        room.connected.push(RoomConnection {
+            room: 2,
+            door: Some(second_door),
+        });
+        room.neighbours.push(1);
+        room.neighbours.push(2);
         let mut first = Room::connection(ConnectionRoomKind::Tunnel);
         first.bounds = Rect::new(bounds.left - 2, bounds.top, bounds.left, bounds.bottom);
         first.connected.push(RoomConnection {

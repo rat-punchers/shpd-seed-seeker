@@ -475,7 +475,7 @@ fn snapshot(
         feeling: level.feeling,
         width: level.width(),
         height: level.height(),
-        terrain: level.map.cells.clone(),
+        terrain: level.map.cells.iter().copied().map(i32::from).collect(),
         entrance: level.entrance(),
         exit: level.exit(),
         secret_rooms: rooms

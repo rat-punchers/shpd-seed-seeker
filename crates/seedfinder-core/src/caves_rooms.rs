@@ -28,7 +28,7 @@ use crate::painter::{
 use crate::rng::RandomStack;
 use crate::room::{
     ConnectionRoomKind, DoorType, QuestRoomKind, Room, RoomId, RoomKind, SizeCategory,
-    StandardRoomKind,
+    StandardRoomKind, room_doors,
 };
 use crate::sewer_rooms::{SewerRoomContent, SewerRoomDispatcher};
 
@@ -229,7 +229,7 @@ impl<C: SewerRoomContent> RoomPaintDispatch for CavesRoomDispatcher<C> {
         room: RoomId,
         other: RoomId,
         point: Point,
-        merge_terrain: i32,
+        merge_terrain: u8,
     ) -> bool {
         match rooms[room].kind {
             RoomKind::Standard(StandardRoomKind::RegionDecoBridge)
@@ -272,7 +272,7 @@ impl<C: SewerRoomContent> RoomPaintDispatch for CavesRoomDispatcher<C> {
         room: RoomId,
         other: RoomId,
         merge: Rect,
-        merge_terrain: i32,
+        merge_terrain: u8,
     ) {
         if is_common_standard(rooms[room].kind) || is_caves_connection(rooms[room].kind) {
             self.common
@@ -787,13 +787,13 @@ impl<C: SewerRoomContent> CavesRoomDispatcher<C> {
             let primary = tries > 0;
             tries -= 1;
             let valid = if primary {
-                level.map.cells[cell] != terrain::WALL && !level.mob_cells[cell]
+                level.map.cells[cell] != terrain::WALL && !level.has_mob(cell)
             } else {
                 let cell_i32 = i32::try_from(cell).expect("map exceeds Java int");
                 neighbours4(level.width()).iter().any(|offset| {
                     let neighbour = usize::try_from(cell_i32 + offset).unwrap();
                     level.map.cells[neighbour] != terrain::WALL
-                }) && !level.mob_cells[cell]
+                }) && !level.has_mob(cell)
             };
             if valid {
                 break cell;
@@ -845,7 +845,7 @@ impl<C: SewerRoomContent> CavesRoomDispatcher<C> {
         let cell = loop {
             let cell = level.point_to_cell(random_room_point(&rooms[room], 2, rng));
             if !matches!(level.map.cells[cell], terrain::CHASM | terrain::EMPTY_SP)
-                && !level.mob_cells[cell]
+                && !level.has_mob(cell)
             {
                 break cell;
             }
@@ -1044,7 +1044,7 @@ pub(crate) fn decorate_caves_without_gold(
                 && level.map.cells[second_open] != terrain::TRAP
             {
                 level.map.cells[cell] = terrain::WALL;
-                level.traps.retain(|trap| trap.cell != cell);
+                level.remove_trap(cell);
             }
         }
     }
@@ -1096,7 +1096,7 @@ impl RoomPaintDispatch for CavesDecorationMergeDispatch {
         room: RoomId,
         _other: RoomId,
         point: Point,
-        merge_terrain: i32,
+        merge_terrain: u8,
     ) -> bool {
         match rooms[room].kind {
             RoomKind::Standard(StandardRoomKind::RegionDecoBridge)
@@ -1140,7 +1140,7 @@ impl RoomPaintDispatch for CavesDecorationMergeDispatch {
         room: RoomId,
         other: RoomId,
         merge: Rect,
-        merge_terrain: i32,
+        merge_terrain: u8,
     ) {
         let tile = match rooms[room].kind {
             RoomKind::Standard(StandardRoomKind::Plants | StandardRoomKind::GrassyGrave)
@@ -1246,7 +1246,7 @@ fn add_regular_transition(level: &mut Level, cell: usize, entrance: bool) {
     );
 }
 
-const fn transition_tile(entrance: bool, special: bool) -> i32 {
+const fn transition_tile(entrance: bool, special: bool) -> u8 {
     if entrance {
         if special {
             terrain::ENTRANCE_SP
@@ -1258,29 +1258,9 @@ const fn transition_tile(entrance: bool, special: bool) -> i32 {
     }
 }
 
-fn room_doors(rooms: &[Room], room: RoomId) -> Vec<(RoomId, Point)> {
-    rooms[room]
-        .connected
-        .iter()
-        .map(|connection| {
-            (
-                connection.room,
-                connection
-                    .door
-                    .expect("room door is placed before paint")
-                    .point,
-            )
-        })
-        .collect()
-}
-
 fn set_all_doors(rooms: &mut [Room], room: RoomId, door_type: DoorType) {
-    let neighbours: Vec<RoomId> = rooms[room]
-        .connected
-        .iter()
-        .map(|connection| connection.room)
-        .collect();
-    for neighbour in neighbours {
+    for index in 0..rooms[room].connected.len() {
+        let neighbour = rooms[room].connected[index].room;
         set_shared_door_type(rooms, room, neighbour, door_type);
     }
 }
@@ -1436,7 +1416,7 @@ const fn neighbours8(width: i32) -> [i32; 8] {
     ]
 }
 
-fn clear_neighbours8(level: &mut Level, cell: usize, tile: i32) {
+fn clear_neighbours8(level: &mut Level, cell: usize, tile: u8) {
     let cell = i32::try_from(cell).expect("map exceeds Java int");
     for offset in neighbours8(level.width()) {
         let neighbour = usize::try_from(cell + offset).expect("cell lies inside padded map");
@@ -1451,7 +1431,7 @@ fn has_door_at(rooms: &[Room], room: RoomId, point: Point) -> bool {
         .any(|connection| connection.door.is_some_and(|door| door.point == point))
 }
 
-const fn caves_floor_tile(tile: i32) -> bool {
+const fn caves_floor_tile(tile: u8) -> bool {
     matches!(
         tile,
         terrain::EMPTY
@@ -1536,17 +1516,16 @@ mod tests {
         let bottom = room.bounds.bottom;
         let first_door = Door::new(Point::new(left, top + 2));
         let second_door = Door::new(Point::new(right, bottom - 2));
-        room.connected = vec![
-            RoomConnection {
-                room: 1,
-                door: Some(first_door),
-            },
-            RoomConnection {
-                room: 2,
-                door: Some(second_door),
-            },
-        ];
-        room.neighbours = vec![1, 2];
+        room.connected.push(RoomConnection {
+            room: 1,
+            door: Some(first_door),
+        });
+        room.connected.push(RoomConnection {
+            room: 2,
+            door: Some(second_door),
+        });
+        room.neighbours.push(1);
+        room.neighbours.push(2);
         let mut first = Room::connection(ConnectionRoomKind::Tunnel);
         first.bounds = Rect::new(left - 2, top, left, bottom);
         first.connected.push(RoomConnection {

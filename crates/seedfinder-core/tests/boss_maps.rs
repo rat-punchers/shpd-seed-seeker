@@ -93,7 +93,7 @@ fn bridge_abyss_animates_to_the_arena_wall_and_map_edges_without_surrounding_roc
             .terrain
             .iter()
             .enumerate()
-            .filter_map(|(cell, &tile)| (tile == t::CHASM).then_some(cell))
+            .filter_map(|(cell, &tile)| (tile == i32::from(t::CHASM)).then_some(cell))
             .collect();
         assert_eq!(cells, pits);
         for cell in [4 * 33, 4 * 33 + 32, 10 * 33 + 13, 10 * 33 + 19] {

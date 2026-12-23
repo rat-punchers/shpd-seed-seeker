@@ -29,7 +29,7 @@ use crate::painter::{
 use crate::rng::{FastBound, RandomStack};
 use crate::room::{
     ConnectionRoomKind, DoorType, Room, RoomId, RoomKind, SizeCategory, SpecialRoomKind,
-    StandardRoomKind,
+    StandardRoomKind, room_doors,
 };
 use crate::run::{GeneratorCategory, GeneratorState};
 
@@ -275,7 +275,7 @@ impl<C: SewerRoomContent> RoomPaintDispatch for SewerRoomDispatcher<C> {
         room: RoomId,
         _other: RoomId,
         point: Point,
-        merge_terrain: i32,
+        merge_terrain: u8,
     ) -> bool {
         match rooms[room].kind {
             RoomKind::Entrance(
@@ -314,7 +314,7 @@ impl<C: SewerRoomContent> RoomPaintDispatch for SewerRoomDispatcher<C> {
         room: RoomId,
         other: RoomId,
         merge: Rect,
-        merge_terrain: i32,
+        merge_terrain: u8,
     ) {
         let room_kind = rooms[room].kind;
         let other_kind = rooms[other].kind;
@@ -589,7 +589,7 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
         self.ensure_state(room).patch_start = Some(start);
     }
 
-    fn fill_patch(&self, level: &mut Level, rooms: &[Room], room: RoomId, tile: i32) {
+    fn fill_patch(&self, level: &mut Level, rooms: &[Room], room: RoomId, tile: u8) {
         let bounds = rooms[room].bounds;
         for y in bounds.top + 1..bounds.bottom {
             for x in bounds.left + 1..bounds.right {
@@ -880,7 +880,7 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
         let point = loop {
             let point = random_room_point(&rooms[room], 2, rng);
             let cell = level.point_to_cell(point);
-            if !space.inside(point) && !level.mob_cells[cell] {
+            if !space.inside(point) && !level.has_mob(cell) {
                 break point;
             }
         };
@@ -918,7 +918,7 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
             let point = random_room_point(&rooms[room], 2, rng);
             let cell = level.point_to_cell(point);
             let valid = if tries > 0 {
-                level.map.cells[cell] != terrain::REGION_DECO && !level.mob_cells[cell]
+                level.map.cells[cell] != terrain::REGION_DECO && !level.has_mob(cell)
             } else {
                 let width = level.width();
                 let offsets = [-width, -1, 1, width];
@@ -928,7 +928,7 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
                     )
                     .expect("transition is inside padded map");
                     level.map.cells[neighbour] != terrain::REGION_DECO
-                }) && !level.mob_cells[cell]
+                }) && !level.has_mob(cell)
             };
             tries = tries.wrapping_sub(1);
             if valid {
@@ -1306,7 +1306,7 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
             let cell = loop {
                 let point = random_room_point(&rooms[room], 3, rng);
                 let cell = level.point_to_cell(point);
-                if level.map.cells[cell] == terrain::WATER && !level.mob_cells[cell] {
+                if level.map.cells[cell] == terrain::WATER && !level.has_mob(cell) {
                     break cell;
                 }
             };
@@ -1695,7 +1695,7 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
         for _ in 0..mines {
             let cell = loop {
                 let cell = level.point_to_cell(random_room_point(&rooms[room], 1, rng));
-                if !level.traps.iter().any(|trap| trap.cell == cell) {
+                if !level.has_trap(cell) {
                     break cell;
                 }
             };
@@ -1704,9 +1704,7 @@ impl<C: SewerRoomContent> SewerRoomDispatcher<C> {
                 let offset = neighbours[usize::try_from(rng.int_bound(8)).unwrap()];
                 let neighbour =
                     usize::try_from(cell_i32 + offset).expect("mine lies inside padded map");
-                if !level.traps.iter().any(|trap| trap.cell == neighbour)
-                    && level.map.cells[neighbour] == terrain::EMPTY
-                {
+                if !level.has_trap(neighbour) && level.map.cells[neighbour] == terrain::EMPTY {
                     level.map.cells[neighbour] = terrain::EMBERS;
                 }
             }
@@ -1812,7 +1810,7 @@ fn circle8(width: i32) -> [i32; 8] {
     ]
 }
 
-pub(crate) fn paint_perimeter(level: &mut Level, rooms: &[Room], room: RoomId, floor: i32) {
+pub(crate) fn paint_perimeter(level: &mut Level, rooms: &[Room], room: RoomId, floor: u8) {
     let bounds = rooms[room].bounds;
     let conn_count = rooms[room].connected.len();
     if conn_count <= 16 {
@@ -1933,7 +1931,7 @@ fn fill_perimeter_between(
     from: Point,
     to: Point,
     inset: i32,
-    floor: i32,
+    floor: u8,
 ) {
     let bounds = room.bounds;
     if ((from.x == bounds.left + inset || from.x == bounds.right - inset) && from.x == to.x)
@@ -2232,7 +2230,7 @@ fn largest_gap(points: &[Point], x_axis: bool) -> (i32, i32) {
     (start, end)
 }
 
-fn clear_neighbours8(level: &mut Level, cell: usize, tile: i32) {
+fn clear_neighbours8(level: &mut Level, cell: usize, tile: u8) {
     let width = level.width();
     let offsets = [
         -width - 1,
@@ -2258,29 +2256,9 @@ enum RingDetail {
     Exit,
 }
 
-fn room_doors(rooms: &[Room], room: RoomId) -> Vec<(RoomId, Point)> {
-    rooms[room]
-        .connected
-        .iter()
-        .map(|connection| {
-            (
-                connection.room,
-                connection
-                    .door
-                    .expect("door is placed before painting")
-                    .point,
-            )
-        })
-        .collect()
-}
-
 fn set_all_doors(rooms: &mut [Room], room: RoomId, door_type: DoorType) {
-    let neighbours: Vec<RoomId> = rooms[room]
-        .connected
-        .iter()
-        .map(|connection| connection.room)
-        .collect();
-    for neighbour in neighbours {
+    for index in 0..rooms[room].connected.len() {
+        let neighbour = rooms[room].connected[index].room;
         set_shared_door_type(rooms, room, neighbour, door_type);
     }
 }
@@ -2353,17 +2331,16 @@ mod tests {
         let bottom = room.bounds.bottom;
         let first_door = Door::new(Point::new(left, top + 2));
         let second_door = Door::new(Point::new(right, bottom - 2));
-        room.connected = vec![
-            RoomConnection {
-                room: 1,
-                door: Some(first_door),
-            },
-            RoomConnection {
-                room: 2,
-                door: Some(second_door),
-            },
-        ];
-        room.neighbours = vec![1, 2];
+        room.connected.push(RoomConnection {
+            room: 1,
+            door: Some(first_door),
+        });
+        room.connected.push(RoomConnection {
+            room: 2,
+            door: Some(second_door),
+        });
+        room.neighbours.push(1);
+        room.neighbours.push(2);
         let mut first = Room::connection(ConnectionRoomKind::Tunnel);
         first.bounds = Rect::new(left - 2, top, left, bottom);
         first.connected.push(RoomConnection {
