@@ -8,12 +8,13 @@ use std::time::{Duration, Instant};
 
 use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader};
 use shpd_seedfinder_core::json_query;
+use shpd_seedfinder_gpu::device_name::clean_device_name;
 
 use super::driver::{DeviceIdentity, GpuBackendDriver, LiveGpuHandle};
 use super::manager::test_hooks;
 use super::manager_state::DriverFactory;
 use super::worker::WorkerErr;
-use super::{GpuStatus, clean_device_name, self_check};
+use super::{GpuStatus, self_check};
 use crate::NativeSession;
 
 pub(super) static GPU_TEST_LOCK: Mutex<()> = Mutex::new(());

@@ -7,6 +7,7 @@
 pub mod buffers;
 pub mod device;
 pub(crate) mod device_fault;
+pub mod device_name;
 #[cfg(target_arch = "wasm32")]
 pub mod device_wasm;
 pub mod preflight;

@@ -1,4 +1,4 @@
-//! Fixed per-pipeline self-check reference queries (Section 6.6 Safety #1).
+//! Fixed per-pipeline self-check reference queries.
 //!
 //! Each pipeline is checked once per process over 4,096 fixed seeds against
 //! `eval_preflight_batch_cpu`, covering every filter family and both trinket
@@ -6,13 +6,16 @@
 //! with > 4,095 survivors to verify the second staging readback copy.
 
 use shpd_seedfinder_core::catalog::ItemId as I;
-use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery as Q, FlatSeedBatchHeader, U64LoHi};
+use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery as Q, FlatSeedBatchHeader};
+use shpd_seedfinder_gpu::{
+    GpuPreflightPipeline, PIPE_FAST, PIPE_QUESTS_COMPACT, PIPE_QUESTS_DIRECT, PIPE_VAULT,
+};
 
 #[cfg(test)]
 #[path = "self_check_tests.rs"]
 mod tests;
 
-/// Number of fixed seeds for standard per-pipeline self-checks (Section 6.6).
+/// Number of fixed seeds for standard per-pipeline self-checks.
 pub const SELF_CHECK_SEEDS: u32 = 4_096;
 /// Number of fixed seeds for the > 4,095-survivor second-readback check.
 pub const TAIL_CHECK_SEEDS: u32 = 8_192;
@@ -36,18 +39,7 @@ pub struct SelfCheckCase {
 }
 
 fn hdr(start: u64, count: u32, vault: bool) -> FlatSeedBatchHeader {
-    FlatSeedBatchHeader {
-        start_seed: U64LoHi::from_u64(start),
-        count,
-        challenges: 0,
-        max_depth: 24,
-        flags: if vault {
-            FlatSeedBatchHeader::FLAG_GENERATE_VAULT
-        } else {
-            0
-        },
-        _pad: [0; 2],
-    }
+    FlatSeedBatchHeader::new(start, count, 0, 24, vault)
 }
 
 fn qf(flags: u32) -> Q {
@@ -75,35 +67,20 @@ fn feeling_mask(entries: &[(usize, u8)]) -> [u32; 8] {
     })
 }
 
-const fn runs_vault(query: &Q) -> bool {
-    (query.flags & Q::FLAG_CHECK_VAULT_SUPERSET) != 0
-        && (query.flags & Q::FLAG_TRINKET_SELECTED_KNOWN) != 0
-}
-
-const fn has_fast(query: &Q) -> bool {
-    const FAST_MASK: u32 = Q::FLAG_CHECK_TRINKETS | Q::FLAG_CHECK_DECKS | Q::FLAG_CHECK_FEELINGS;
-    (query.flags & FAST_MASK) != 0
-}
-
-const fn has_quest(query: &Q) -> bool {
-    const QUEST_MASK: u32 = Q::FLAG_CHECK_WANDMAKER | Q::FLAG_CHECK_BLACKSMITH;
-    (query.flags & QUEST_MASK) != 0 || runs_vault(query)
-}
-
 /// Returns the pipeline check buckets required before trusting `query`.
 #[must_use]
 pub fn required_checks(query: &Q) -> Vec<PipelineCheck> {
+    let mask = GpuPreflightPipeline::required_pipeline_mask(query);
     let mut out = vec![PipelineCheck::TailReadback];
-    match (has_fast(query), has_quest(query)) {
-        (_, false) => out.push(PipelineCheck::Fast),
-        (false, true) => out.push(PipelineCheck::QuestsDirect),
-        (true, true) => {
-            out.push(PipelineCheck::Fast);
-            out.push(PipelineCheck::QuestsCompact);
+    for (pipe, check) in [
+        (PIPE_FAST, PipelineCheck::Fast),
+        (PIPE_QUESTS_DIRECT, PipelineCheck::QuestsDirect),
+        (PIPE_QUESTS_COMPACT, PipelineCheck::QuestsCompact),
+        (PIPE_VAULT, PipelineCheck::Vault),
+    ] {
+        if (mask & pipe) != 0 {
+            out.push(check);
         }
-    }
-    if runs_vault(query) {
-        out.push(PipelineCheck::Vault);
     }
     out
 }

@@ -11,19 +11,14 @@ name = "seedfinder_gpu"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-bytemuck = { version = "1", features = ["derive"] }
-serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 shpd-seedfinder-core = { path = "../seedfinder-core", features = ["json-query"] }
+shpd-seedfinder-gpu = { path = "../seedfinder-gpu" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "0.3"
-shpd-seedfinder-gpu = { path = "../seedfinder-gpu", features = ["webgpu"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-
-[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-shpd-seedfinder-gpu = { path = "../seedfinder-gpu" }
 
 # Built exactly like the engine and editor modules (`crates/seedfinder-*wasm`).
 [package.metadata.wasm-pack.profile.release]

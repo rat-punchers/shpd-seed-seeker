@@ -2,9 +2,9 @@
 //! thread so unit tests can inject deterministic failure and timeout scenarios.
 
 use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader};
+use shpd_seedfinder_gpu::device_name::clean_device_name;
 use shpd_seedfinder_gpu::{GpuBackendPreference, GpuContext, GpuError, GpuPreflightPipeline};
 
-use super::clean_device_name;
 use super::worker::WorkerErr;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -41,7 +41,6 @@ fn canonical_backend_name(raw: &str) -> Option<&'static str> {
         "metal" => Some("metal"),
         "vulkan" => Some("vulkan"),
         "dx12" => Some("dx12"),
-        "browserwebgpu" | "webgpu" => Some("webgpu"),
         _ => None,
     }
 }

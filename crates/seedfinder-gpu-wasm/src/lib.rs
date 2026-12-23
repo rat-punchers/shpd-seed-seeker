@@ -1,9 +1,8 @@
-//! Browser WebGPU Stage-A preflight screener (`GpuScreen`, spec Section 6.7).
+//! Browser WebGPU Stage-A preflight screener (`GpuScreen`).
 //!
 //! Loaded lazily by `web-v2` only when `navigator.gpu` is present and the user
 //! has GPU acceleration enabled.
 
-pub mod device_name;
 pub mod protocol;
 pub mod self_check;
 
@@ -14,6 +13,7 @@ mod wasm_api {
 
     use js_sys::Uint32Array;
     use shpd_seedfinder_gpu::GpuPreflightPipeline;
+    use shpd_seedfinder_gpu::device_name::resolve_webgpu_device_name;
     use shpd_seedfinder_gpu::device_wasm::{
         BATCH_TIMEOUT_MS, WebGpuContext, WebGpuError, create_webgpu_context,
     };
@@ -22,11 +22,9 @@ mod wasm_api {
     };
     use wasm_bindgen::prelude::*;
 
-    use crate::device_name::resolve_webgpu_device_name;
     use crate::protocol::{
-        CompiledOutcome, GpuInfoJson, PROBE_WINDOW_SEEDS, PrepareOutputJson, PreparedQuery,
-        QueryCacheKey, clamp_screen_count, compile_web_query, passes_gain_gate,
-        validate_start_seed,
+        PROBE_WINDOW_SEEDS, PreparedQuery, clamp_screen_count, compile_web_query, info_json,
+        passes_gain_gate, prepare_json, validate_start_seed,
     };
     use crate::self_check::{PipelineCheck, cases_for, eval_case_cpu, required_checks};
 
@@ -40,7 +38,7 @@ mod wasm_api {
         failed_reason: Option<&'static str>,
         active_query: Option<PreparedQuery>,
         checked: HashSet<PipelineCheck>,
-        decisions: HashMap<QueryCacheKey, CachedDecision>,
+        decisions: HashMap<PreparedQuery, CachedDecision>,
     }
 
     /// Browser WebGPU Stage-A preflight screener owned by `gpu.worker.ts`.
@@ -56,11 +54,11 @@ mod wasm_api {
     #[wasm_bindgen]
     impl GpuScreen {
         /// Probes browser WebGPU, creates the device and Pass 1A pipeline, and
-        /// rejects with a Section 6.4 reason string on failure (`noAdapter`,
+        /// rejects with a reason string on failure (`noAdapter`,
         /// `softwareOnly`, `initFailed`, `deviceLost`, `timedOut`).
         ///
         /// # Errors
-        /// Rejects with a Section 6.4 reason string.
+        /// Rejects with a reason string.
         pub async fn create() -> Result<GpuScreen, JsValue> {
             let web = create_webgpu_context()
                 .await
@@ -83,15 +81,11 @@ mod wasm_api {
             })
         }
 
-        /// Returns the Section 6.4 `gpu_info` JSON string.
+        /// Returns the `gpu_info` JSON string.
         #[must_use]
         pub fn info(&self) -> String {
             let failed = self.state.borrow().failed_reason;
-            let doc = match failed {
-                Some(reason) => GpuInfoJson::failed(reason, self.device_name.clone()),
-                None => GpuInfoJson::ready(self.device_name.clone()),
-            };
-            doc.to_json()
+            info_json(failed, self.device_name.as_deref())
         }
 
         /// Compiles `query_json`, runs any pending per-pipeline self-checks,
@@ -102,21 +96,17 @@ mod wasm_api {
         /// Rejects if `query_json` is malformed or invalid.
         pub async fn prepare(&self, query_json: &str) -> Result<String, JsValue> {
             if let Some(reason) = self.current_failure() {
-                return Ok(PrepareOutputJson::failed(reason).to_json());
+                return Ok(prepare_json("failed", Some(reason)));
             }
-            let prepared = match compile_web_query(query_json) {
-                Ok(CompiledOutcome::Eligible(q)) => *q,
-                Ok(CompiledOutcome::IdleNoFilters) => {
-                    self.state.borrow_mut().active_query = None;
-                    return Ok(PrepareOutputJson::idle("noFilters").to_json());
-                }
-                Err(err) => return Err(JsValue::from_str(&err)),
+            let compiled = compile_web_query(query_json).map_err(|err| JsValue::from_str(&err))?;
+            let Some(prepared) = compiled else {
+                self.state.borrow_mut().active_query = None;
+                return Ok(prepare_json("idle", Some("noFilters")));
             };
 
-            let cache_key = prepared.cache_key();
             // Bound first: as the `if let` scrutinee, the borrow would last through
             // the block, where `apply_cached_decision` borrows mutably and panics.
-            let cached = self.state.borrow().decisions.get(&cache_key).copied();
+            let cached = self.state.borrow().decisions.get(&prepared).copied();
             if let Some(decision) = cached {
                 return Ok(self.apply_cached_decision(decision, &prepared));
             }
@@ -153,10 +143,7 @@ mod wasm_api {
             } else {
                 CachedDecision::LowGain
             };
-            self.state
-                .borrow_mut()
-                .decisions
-                .insert(cache_key, decision);
+            self.state.borrow_mut().decisions.insert(prepared, decision);
             Ok(self.apply_cached_decision(decision, &prepared))
         }
 
@@ -164,7 +151,7 @@ mod wasm_api {
         /// and returns ascending surviving relative offsets.
         ///
         /// # Errors
-        /// Rejects with a Section 6.4 reason string on GPU failure or an error
+        /// Rejects with a reason string on GPU failure or an error
         /// message on invalid bounds.
         pub async fn screen(&self, start_seed: f64, count: u32) -> Result<Uint32Array, JsValue> {
             if let Some(reason) = self.current_failure() {
@@ -231,7 +218,7 @@ mod wasm_api {
         fn record_gpu_error(&self, err: &WebGpuError) -> String {
             let reason = err.reason();
             self.record_failure(reason, Some(err.clone()));
-            PrepareOutputJson::failed(reason).to_json()
+            prepare_json("failed", Some(reason))
         }
 
         fn apply_cached_decision(
@@ -242,11 +229,11 @@ mod wasm_api {
             match decision {
                 CachedDecision::Active => {
                     self.state.borrow_mut().active_query = Some(*prepared);
-                    PrepareOutputJson::active().to_json()
+                    prepare_json("active", None)
                 }
                 CachedDecision::LowGain => {
                     self.state.borrow_mut().active_query = None;
-                    PrepareOutputJson::idle("lowGain").to_json()
+                    prepare_json("idle", Some("lowGain"))
                 }
             }
         }
@@ -275,7 +262,7 @@ mod wasm_api {
                     let cpu = eval_case_cpu(&case);
                     if gpu != cpu {
                         self.record_failure("checkFailed", None);
-                        return Some(PrepareOutputJson::failed("checkFailed").to_json());
+                        return Some(prepare_json("failed", Some("checkFailed")));
                     }
                 }
                 self.state.borrow_mut().checked.insert(check);

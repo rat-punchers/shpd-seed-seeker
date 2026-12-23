@@ -1,5 +1,4 @@
-//! Public value types, status codes, JSON serialization, and device-name
-//! normalization for [`crate::gpu`].
+//! Public value types, status codes, and JSON serialization for [`crate::gpu`].
 
 /// Process-wide GPU preference (`0 = off`, `1 = auto`). Defaults to [`Self::Off`].
 #[repr(i32)]
@@ -144,49 +143,4 @@ impl GpuInfo {
         })
         .to_string()
     }
-}
-
-/// Cleans an adapter name for display: strips `(TM)`, `(R)`, `(C)` in any case,
-/// removes a trailing parenthesised driver name, and collapses whitespace.
-#[must_use]
-pub fn clean_device_name(raw: &str) -> Option<String> {
-    let mut cleaned = String::with_capacity(raw.len());
-    let mut i = 0;
-    while i < raw.len() {
-        let rest = &raw[i..];
-        let b = rest.as_bytes();
-        let skip = if b.len() >= 4
-            && b[0] == b'('
-            && b[3] == b')'
-            && rest[1..3].eq_ignore_ascii_case("tm")
-        {
-            4
-        } else if b.len() >= 3
-            && b[0] == b'('
-            && b[2] == b')'
-            && matches!(b[1].to_ascii_lowercase(), b'r' | b'c')
-        {
-            3
-        } else {
-            0
-        };
-        if skip > 0 {
-            i += skip;
-            continue;
-        }
-        let ch = rest.chars().next()?;
-        cleaned.push(ch);
-        i += ch.len_utf8();
-    }
-    let trimmed = cleaned.trim();
-    let without_trailing = trimmed
-        .strip_suffix(')')
-        .and_then(|s| s.rfind('(').map(|open| s[..open].trim()))
-        .filter(|p| !p.is_empty())
-        .unwrap_or(trimmed);
-    let collapsed = without_trailing
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    (!collapsed.is_empty()).then_some(collapsed)
 }

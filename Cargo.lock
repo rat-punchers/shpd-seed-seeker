@@ -1601,9 +1601,7 @@ dependencies = [
 name = "shpd-seedfinder-gpu-wasm"
 version = "0.23.0"
 dependencies = [
- "bytemuck",
  "js-sys",
- "serde",
  "serde_json",
  "shpd-seedfinder-core",
  "shpd-seedfinder-gpu",

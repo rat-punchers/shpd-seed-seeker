@@ -16,21 +16,7 @@ pub(super) const FAST_STAGE_A_QUERY: &str = r#"{"requirements":[{"item":"mimic_t
 pub(super) const BROAD_FAST_QUERY: &str = r#"{"requirements":[{"item":"mimic_tooth"},{"item":"ring_haste","upgrade":{"at_least":2}}],"max_depth":16}"#;
 
 #[test]
-fn device_name_cleaning_and_info_json_match_spec() {
-    assert_eq!(
-        clean_device_name("Adreno (TM) 640").as_deref(),
-        Some("Adreno 640")
-    );
-    assert_eq!(
-        clean_device_name("AMD Radeon RX 6600 (RADV NAVI23)").as_deref(),
-        Some("AMD Radeon RX 6600")
-    );
-    assert_eq!(
-        clean_device_name("Intel(R) Iris(tm) Xe (C)   (Mesa 24.1)").as_deref(),
-        Some("Intel Iris Xe")
-    );
-    assert_eq!(clean_device_name("   "), None);
-
+fn info_json_reports_state_reason_device_and_backend() {
     let unknown = GpuInfo::default();
     let doc: serde_json::Value = serde_json::from_str(&unknown.to_json()).unwrap();
     assert_eq!(doc["state"], "unknown");

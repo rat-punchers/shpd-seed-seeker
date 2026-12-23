@@ -1,108 +1,39 @@
 //! Wire JSON envelopes, query compilation, selectivity gate, and validation
 //! shared across `GpuScreen` and native unit tests.
 
-use serde::Serialize;
+use serde_json::json;
 use shpd_seedfinder_core::feasibility::QueryPlan;
-use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader, U64LoHi};
+use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader};
 use shpd_seedfinder_core::json_query;
 use shpd_seedfinder_core::search::FloorGate as _;
 use shpd_seedfinder_core::seed::TOTAL_SEEDS;
 
 /// Fixed seed window measured during `GpuScreen.prepare` for the `lowGain` gate.
 pub const PROBE_WINDOW_SEEDS: u32 = 32_768;
-/// Maximum passing rate (`<= 3%`, Section 6.6 Speed #2) to accept GPU screening.
+/// Highest survival rate, in percent, at which GPU screening is worth using.
 pub const MAX_SURVIVAL_PERCENT: u64 = 3;
 
-/// Exact Section 6.4 `gpu_info` wire document.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct GpuInfoJson {
-    pub state: &'static str,
-    pub reason: Option<&'static str>,
-    #[serde(rename = "deviceName")]
-    pub device_name: Option<String>,
-    pub backend: &'static str,
+/// Returns the `gpu_info` document: `ready`, or `failed` when there is a `failure`.
+#[must_use]
+pub fn info_json(failure: Option<&str>, device_name: Option<&str>) -> String {
+    json!({
+        "state": if failure.is_some() { "failed" } else { "ready" },
+        "reason": failure,
+        "deviceName": device_name,
+        "backend": "webgpu",
+    })
+    .to_string()
 }
 
-impl GpuInfoJson {
-    #[must_use]
-    pub fn ready(device_name: Option<String>) -> Self {
-        Self {
-            state: "ready",
-            reason: None,
-            device_name,
-            backend: "webgpu",
-        }
-    }
-
-    #[must_use]
-    pub fn failed(reason: &'static str, device_name: Option<String>) -> Self {
-        Self {
-            state: "failed",
-            reason: Some(reason),
-            device_name,
-            backend: "webgpu",
-        }
-    }
-
-    #[must_use]
-    pub fn to_json(&self) -> String {
-        serde_json::to_string(self).unwrap_or_else(|_| {
-            r#"{"state":"failed","reason":"initFailed","deviceName":null,"backend":"webgpu"}"#
-                .to_owned()
-        })
-    }
+/// Returns the document `GpuScreen.prepare` resolves to.
+#[must_use]
+pub fn prepare_json(state: &str, reason: Option<&str>) -> String {
+    json!({ "state": state, "reason": reason }).to_string()
 }
 
-/// Exact Section 6.7 `GpuScreen.prepare` return document.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct PrepareOutputJson {
-    pub state: &'static str,
-    pub reason: Option<&'static str>,
-}
-
-impl PrepareOutputJson {
-    #[must_use]
-    pub const fn active() -> Self {
-        Self {
-            state: "active",
-            reason: None,
-        }
-    }
-
-    #[must_use]
-    pub const fn idle(reason: &'static str) -> Self {
-        Self {
-            state: "idle",
-            reason: Some(reason),
-        }
-    }
-
-    #[must_use]
-    pub const fn failed(reason: &'static str) -> Self {
-        Self {
-            state: "failed",
-            reason: Some(reason),
-        }
-    }
-
-    #[must_use]
-    pub fn to_json(&self) -> String {
-        serde_json::to_string(self)
-            .unwrap_or_else(|_| r#"{"state":"failed","reason":"initFailed"}"#.to_owned())
-    }
-}
-
-/// Process-lifetime cache key for per-query `lowGain` / `active` decisions.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub struct QueryCacheKey {
-    compiled_bytes: [u8; 256],
-    challenges: u32,
-    gen_depth: u32,
-    needs_vault: bool,
-}
-
-/// Compiled Stage-A preflight state for one browser search query.
-#[derive(Clone, Copy, Debug)]
+/// Compiled Stage-A preflight state for one browser search query. Also the key
+/// under which its `lowGain` / `active` decision is remembered.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct PreparedQuery {
     pub compiled: FlatPreflightQuery,
     pub challenges: u32,
@@ -112,66 +43,41 @@ pub struct PreparedQuery {
 
 impl PreparedQuery {
     #[must_use]
-    pub fn cache_key(&self) -> QueryCacheKey {
-        let mut compiled_bytes = [0_u8; 256];
-        compiled_bytes.copy_from_slice(bytemuck::bytes_of(&self.compiled));
-        QueryCacheKey {
-            compiled_bytes,
-            challenges: self.challenges,
-            gen_depth: self.gen_depth,
-            needs_vault: self.needs_vault,
-        }
-    }
-
-    #[must_use]
     pub const fn batch_header(&self, start_seed: u64, count: u32) -> FlatSeedBatchHeader {
-        FlatSeedBatchHeader {
-            start_seed: U64LoHi::from_u64(start_seed),
+        FlatSeedBatchHeader::new(
+            start_seed,
             count,
-            challenges: self.challenges,
-            max_depth: self.gen_depth,
-            flags: if self.needs_vault {
-                FlatSeedBatchHeader::FLAG_GENERATE_VAULT
-            } else {
-                0
-            },
-            _pad: [0; 2],
-        }
+            self.challenges,
+            self.gen_depth,
+            self.needs_vault,
+        )
     }
 }
 
-/// Result of compiling a JSON query document for WebGPU Stage-A preflight.
-#[derive(Clone, Debug)]
-pub enum CompiledOutcome {
-    /// Impossible query or query with no active Stage-A filters (`idle` / `noFilters`).
-    IdleNoFilters,
-    /// Eligible for self-check and selectivity probing.
-    Eligible(Box<PreparedQuery>),
-}
-
-/// Decodes and compiles `query_json` into a Stage-A [`PreparedQuery`].
+/// Decodes and compiles `query_json` into a Stage-A [`PreparedQuery`], or `None`
+/// for an impossible query or one with no Stage-A filters (`idle` / `noFilters`).
 ///
 /// # Errors
 /// Returns an error string when `query_json` is malformed or invalid.
-pub fn compile_web_query(query_json: &str) -> Result<CompiledOutcome, String> {
+pub fn compile_web_query(query_json: &str) -> Result<Option<PreparedQuery>, String> {
     let query = json_query::decode(query_json)?;
     let plan = QueryPlan::analyze(&query);
     if plan.is_unsatisfiable() {
-        return Ok(CompiledOutcome::IdleNoFilters);
+        return Ok(None);
     }
     let compiled = plan.compile_flat_preflight();
     if !compiled.has_active_filters() {
-        return Ok(CompiledOutcome::IdleNoFilters);
+        return Ok(None);
     }
-    Ok(CompiledOutcome::Eligible(Box::new(PreparedQuery {
+    Ok(Some(PreparedQuery {
         compiled,
         challenges: u32::from(query.challenges.bits()),
         gen_depth: u32::from(plan.generation_depth()),
         needs_vault: plan.wants_vault_treasure(),
-    })))
+    }))
 }
 
-/// Returns `true` when the measured survival rate is at most 3% (Section 6.6).
+/// Returns `true` when the measured survival rate is at most [`MAX_SURVIVAL_PERCENT`].
 #[must_use]
 pub const fn passes_gain_gate(survivors: usize, tested: u32) -> bool {
     if tested == 0 {
@@ -217,57 +123,43 @@ mod tests {
     use shpd_seedfinder_core::seed::TOTAL_SEEDS;
 
     use super::{
-        CompiledOutcome, GpuInfoJson, PROBE_WINDOW_SEEDS, PrepareOutputJson, clamp_screen_count,
-        compile_web_query, passes_gain_gate, validate_start_seed,
+        PROBE_WINDOW_SEEDS, clamp_screen_count, compile_web_query, info_json, passes_gain_gate,
+        prepare_json, validate_start_seed,
     };
 
+    fn parse(document: &str) -> Value {
+        serde_json::from_str(document).unwrap()
+    }
+
     #[test]
-    fn gpu_info_and_prepare_json_match_spec_schema() {
-        let ready: Value =
-            serde_json::from_str(&GpuInfoJson::ready(Some("Apple GPU".into())).to_json()).unwrap();
+    fn info_and_prepare_documents_have_the_expected_shape() {
         assert_eq!(
-            ready,
+            parse(&info_json(None, Some("Apple GPU"))),
             json!({"state":"ready","reason":null,"deviceName":"Apple GPU","backend":"webgpu"})
         );
-        let failed: Value =
-            serde_json::from_str(&GpuInfoJson::failed("checkFailed", None).to_json()).unwrap();
         assert_eq!(
-            failed,
+            parse(&info_json(Some("checkFailed"), None)),
             json!({"state":"failed","reason":"checkFailed","deviceName":null,"backend":"webgpu"})
         );
         assert_eq!(
-            serde_json::from_str::<Value>(&PrepareOutputJson::active().to_json()).unwrap(),
+            parse(&prepare_json("active", None)),
             json!({"state": "active", "reason": null})
         );
         assert_eq!(
-            serde_json::from_str::<Value>(&PrepareOutputJson::idle("lowGain").to_json()).unwrap(),
+            parse(&prepare_json("idle", Some("lowGain"))),
             json!({"state": "idle", "reason": "lowGain"})
-        );
-        assert_eq!(
-            serde_json::from_str::<Value>(&PrepareOutputJson::failed("checkFailed").to_json())
-                .unwrap(),
-            json!({"state": "failed", "reason": "checkFailed"})
         );
     }
 
     #[test]
-    fn impossible_and_non_filter_queries_report_idle_no_filters() {
+    fn impossible_and_non_filter_queries_have_nothing_to_screen() {
         let impossible =
             r#"{"requirements":[{"kind":"ring","upgrade":4,"uncursed":true}],"max_depth":16}"#;
-        assert!(matches!(
-            compile_web_query(impossible).unwrap(),
-            CompiledOutcome::IdleNoFilters
-        ));
+        assert!(compile_web_query(impossible).unwrap().is_none());
         let no_filters = r#"{"requirements":[{"item":"wand_fireblast","upgrade":{"at_least":3}}]}"#;
-        assert!(matches!(
-            compile_web_query(no_filters).unwrap(),
-            CompiledOutcome::IdleNoFilters
-        ));
+        assert!(compile_web_query(no_filters).unwrap().is_none());
         let eligible = r#"{"requirements":[{"item":"mimic_tooth"}]}"#;
-        assert!(matches!(
-            compile_web_query(eligible).unwrap(),
-            CompiledOutcome::Eligible(_)
-        ));
+        assert!(compile_web_query(eligible).unwrap().is_some());
         assert!(compile_web_query("not json").is_err());
     }
 

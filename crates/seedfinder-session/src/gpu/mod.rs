@@ -35,7 +35,7 @@ use std::sync::Arc;
 use shpd_seedfinder_core::query::SearchQuery;
 use shpd_seedfinder_core::search::Screener;
 
-pub use types::{GpuInfo, GpuMode, GpuReason, GpuState, GpuStatus, clean_device_name};
+pub use types::{GpuInfo, GpuMode, GpuReason, GpuState, GpuStatus};
 
 /// Configures the crash-marker directory and initial process-wide GPU mode without touching the GPU.
 pub fn configure(state_dir: Option<&Path>, mode: GpuMode) {

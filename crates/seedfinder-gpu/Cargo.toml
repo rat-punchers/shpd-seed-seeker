@@ -9,10 +9,6 @@ rust-version.workspace = true
 [lib]
 name = "shpd_seedfinder_gpu"
 
-[features]
-default = []
-webgpu = ["wgpu/webgpu"]
-
 [dependencies]
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "0.4"
