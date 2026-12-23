@@ -18,8 +18,45 @@ use shpd_seedfinder_core::search::{
 use shpd_seedfinder_core::seed::{DungeonSeed, TOTAL_SEEDS};
 
 use super::SearchStatistics;
+use super::gpu_search::PreparedGpuPreflight;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn search_gpu<G: WorldGenerator>(
+    gpu: &PreparedGpuPreflight,
+    generator: &G,
+    query: &SearchQuery,
+    plan: &QueryPlan,
+    workers: NonZeroUsize,
+    path: &Path,
+    start_seed: DungeonSeed,
+    shutdown: &SearchProgress,
+) -> Result<SearchStatistics, String> {
+    let started = Instant::now();
+    let mut output = JsonOutput::new(path, query)?;
+    super::print_search_preamble(query);
+    eprintln!("GPU preflight: {}", gpu.summary_line());
+    let stats = gpu.run_search(
+        generator,
+        query,
+        plan,
+        workers,
+        start_seed,
+        TOTAL_SEEDS,
+        MAX_RESULTS,
+        shutdown,
+        |batch| output.append(batch.iter().copied()),
+    )?;
+    if output.seeds.len() == MAX_RESULTS {
+        eprintln!("seed-seeker: exported {MAX_RESULTS} matches; reached the app result limit");
+    }
+    Ok(SearchStatistics {
+        elapsed: started.elapsed(),
+        seeds: stats.tested,
+        matches: output.seeds.len(),
+    })
+}
 
 pub(super) fn search<G: WorldGenerator + Send + 'static>(
     generator: &Arc<G>,

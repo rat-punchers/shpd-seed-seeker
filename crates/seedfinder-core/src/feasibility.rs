@@ -523,12 +523,12 @@ pub struct QueryPlan {
     /// Deepest room constraint that can reject before spatial generation.
     #[cfg_attr(not(test), allow(dead_code))]
     last_room_depth: u8,
-    auto_trinket: Option<crate::auto_trinkets::AutoTrinketPolicy>,
-    selected_slots: Vec<Vec<Requirement>>,
+    pub(crate) auto_trinket: Option<crate::auto_trinkets::AutoTrinketPolicy>,
+    pub(crate) selected_slots: Vec<Vec<Requirement>>,
     /// Mandatory slots whose alternatives all name trinket deck outcomes.
     /// Other predicates remain for the final matcher; absence alone is enough
     /// to prove that no floor can satisfy one of these slots.
-    required_trinket_slots: Vec<Vec<Requirement>>,
+    pub(crate) required_trinket_slots: Vec<Vec<Requirement>>,
     /// One entry per query slot: a plain requirement alone, or every member
     /// of an alternative group, any one of which satisfies the slot.
     pub(crate) slots: Vec<Vec<RequirementPlan>>,
@@ -549,7 +549,7 @@ pub struct QueryPlan {
     pub(crate) wandmaker_deadline: Option<(WandmakerQuestType, u8)>,
     /// Whether some requirement could be satisfied by vault treasure, so the
     /// Imp's sub-level must be generated for a seed to be judged.
-    needs_vault_treasure: bool,
+    pub(crate) needs_vault_treasure: bool,
     pub(crate) preflight_config: seed_preview::PreflightConfig,
     unsatisfiable_reason: Option<String>,
 }

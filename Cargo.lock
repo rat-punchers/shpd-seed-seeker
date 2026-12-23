@@ -1546,6 +1546,7 @@ dependencies = [
  "ctrlc",
  "mimalloc",
  "shpd-seedfinder-core",
+ "shpd-seedfinder-gpu",
  "tempfile",
 ]
 

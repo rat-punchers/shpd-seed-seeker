@@ -40,6 +40,9 @@ pub mod flat_abi;
 mod flat_abi_tests;
 pub mod flat_engine;
 pub mod flat_gpu_luts;
+pub mod flat_preflight_compile;
+#[cfg(test)]
+mod flat_preflight_compile_tests;
 pub mod flat_scratch;
 pub mod flat_tables;
 pub mod floor_filters;
