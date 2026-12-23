@@ -21,6 +21,19 @@ pub(crate) const MAX_EXACTLY_ORDERED_SQUARE: i32 = 1 << 22;
 /// unconditionally past `kept`.
 pub(crate) const FILTER_OUT_SLACK: usize = 15;
 
+/// The half of `space` on the `dir` side of `start`; `dir` is 1 for left, 2 for
+/// top, 3 for right and 4 for bottom.
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+#[inline]
+pub(crate) const fn half_space_for_dir(space: Rect, start: Point, dir: u8) -> Rect {
+    match dir {
+        1 => Rect::new(space.left, space.top, start.x, space.bottom),
+        2 => Rect::new(space.left, space.top, space.right, start.y),
+        3 => Rect::new(start.x, space.top, space.right, space.bottom),
+        _ => Rect::new(space.left, start.y, space.right, space.bottom),
+    }
+}
+
 /// Fused filter + containment check + packed
 /// `(distance << 32) | (active_idx << 16) | soa_pos` keys. Returns `None` if
 /// any intersecting rectangle strictly contains `start`.

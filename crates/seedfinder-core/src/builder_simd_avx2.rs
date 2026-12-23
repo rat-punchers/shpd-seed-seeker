@@ -10,7 +10,7 @@
     clippy::too_many_lines
 )]
 
-use crate::builder_simd_x86::half_space_for_dir;
+use crate::builder_simd::half_space_for_dir;
 use crate::builder_soa::CollisionSoa;
 use crate::geometry::{Point, Rect};
 use std::arch::x86_64::{

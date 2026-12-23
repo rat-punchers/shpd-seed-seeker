@@ -25,6 +25,7 @@ use std::arch::x86_64::{
 pub(crate) use crate::builder_neighbours_x86::{
     random_angle_from_target_x86, try_find_neighbours_x86,
 };
+use crate::builder_simd::half_space_for_dir;
 use crate::builder_soa::CollisionSoa;
 use crate::geometry::{Point, Rect};
 use crate::room::Direction;
@@ -39,16 +40,6 @@ pub(crate) const fn dir_code(dir: Direction) -> u8 {
         Direction::Top => 2,
         Direction::Right => 3,
         Direction::Bottom => 4,
-    }
-}
-
-#[inline]
-pub(crate) const fn half_space_for_dir(space: Rect, start: Point, dir: u8) -> Rect {
-    match dir {
-        1 => Rect::new(space.left, space.top, start.x, space.bottom),
-        2 => Rect::new(space.left, space.top, space.right, start.y),
-        3 => Rect::new(start.x, space.top, space.right, space.bottom),
-        _ => Rect::new(space.left, start.y, space.right, space.bottom),
     }
 }
 
