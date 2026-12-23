@@ -10,54 +10,10 @@ use std::arch::x86_64::{
     _mm512_mullo_epi64, _mm512_set1_epi64, _mm512_storeu_si512,
 };
 
+use crate::maze_tail_x86::{INIT_A0, INIT_A1, INIT_M0, INIT_M1, JUMP_16};
 pub(crate) use crate::patch_cluster_x86::{clustering_interior_rows_x86, try_clustering_16x16_x86};
 pub(crate) use crate::patch_connect_x86::try_wavefront_16x16_x86;
-use crate::rng::{LCG_MASK, lcg_jump_params};
-
-#[repr(C, align(64))]
-struct Align64<T>(T);
-
-static INIT_M0: Align64<[u64; 8]> = Align64([
-    lcg_jump_params(1).0,
-    lcg_jump_params(2).0,
-    lcg_jump_params(3).0,
-    lcg_jump_params(4).0,
-    lcg_jump_params(5).0,
-    lcg_jump_params(6).0,
-    lcg_jump_params(7).0,
-    lcg_jump_params(8).0,
-]);
-static INIT_A0: Align64<[u64; 8]> = Align64([
-    lcg_jump_params(1).1,
-    lcg_jump_params(2).1,
-    lcg_jump_params(3).1,
-    lcg_jump_params(4).1,
-    lcg_jump_params(5).1,
-    lcg_jump_params(6).1,
-    lcg_jump_params(7).1,
-    lcg_jump_params(8).1,
-]);
-static INIT_M1: Align64<[u64; 8]> = Align64([
-    lcg_jump_params(9).0,
-    lcg_jump_params(10).0,
-    lcg_jump_params(11).0,
-    lcg_jump_params(12).0,
-    lcg_jump_params(13).0,
-    lcg_jump_params(14).0,
-    lcg_jump_params(15).0,
-    lcg_jump_params(16).0,
-]);
-static INIT_A1: Align64<[u64; 8]> = Align64([
-    lcg_jump_params(9).1,
-    lcg_jump_params(10).1,
-    lcg_jump_params(11).1,
-    lcg_jump_params(12).1,
-    lcg_jump_params(13).1,
-    lcg_jump_params(14).1,
-    lcg_jump_params(15).1,
-    lcg_jump_params(16).1,
-]);
-const JUMP_16: (u64, u64) = lcg_jump_params(16);
+use crate::rng::LCG_MASK;
 
 /// AVX-512 16-lane `vpmullq` bit-fill with zero-shift `(s & MASK48) < (thresh << 24)`.
 pub(crate) fn try_fill_f32_below_bits_x86<const COUNT: bool>(
