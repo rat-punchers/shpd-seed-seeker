@@ -21,14 +21,6 @@ layer (`shpd-seedfinder-session`), and the browser package
     Imp Vault 24-item equipment superset filter (0% false negatives).
   - **Pass 3 (`preflight_pack.wgsl`):** indirect/deferred depth-0 `FlatRunState`
     packer for surviving seeds.
-- **Stage B (`stage_b_grid_maze`, `stage_b_patch_builder`) — Procedural Kernels:**
-  - `gpu_grid_builder`: Imp Vault `GridBuilder` (`64` threads/WG, bit-exact).
-  - `gpu_maze`: `Maze::getEmpty` carver (`64` threads/WG, bit-exact).
-  - `gpu_patch_fill`: `Patch::generate` cellular automaton, connectivity check,
-    and diagonal cleanup (`1` WG/patch, bit-exact).
-  - `gpu_builder`: `LoopBuilder` + `FigureEightBuilder` graph layout using
-    fast-math-immune pure-`u32` `df64` math with explicit tie-guards and
-    `run_batch_with_cpu_fallback` for 100% end-to-end exactness.
 
 ## Environment Variables
 
@@ -42,8 +34,8 @@ layer (`shpd-seedfinder-session`), and the browser package
 ## Testing (Headless CI & Live Hardware)
 
 ```sh
-# Headless CI (no GPU required): validates all Stage A/B WGSL bundles via naga
-# (Capabilities::empty()) and reflects all 14 Pod ABI structs + LutTables.
+# Headless CI (no GPU required): validates all Stage-A WGSL bundles via naga
+# (Capabilities::empty()) and reflects the shared Pod ABI structs + LutTables.
 cargo test --locked -p shpd-seedfinder-gpu
 
 # Live hardware parity suite (fails if no GPU adapter is present):
@@ -52,15 +44,15 @@ SEEDFINDER_REQUIRE_GPU=1 cargo test --locked -p shpd-seedfinder-gpu --release
 
 ## Benchmark CLI (`gpu_bench`)
 
-Prints adapter metadata (`GpuDeviceInfo`) and benchmarks Stage A and Stage B on
+Prints adapter metadata (`GpuDeviceInfo`) and benchmarks Stage A on
 GPU against 1-thread and all-core CPU baselines (warmup + median of 5 runs) with
 live byte-for-byte parity verification:
 
 ```sh
-# Default: Stage A = 65,536 seeds, Stage B = 4,096 jobs
+# Default: 65,536 seeds
 cargo run --locked -p shpd-seedfinder-gpu --release --example gpu_bench
 
-# Custom batch sizes
+# Custom batch size
 cargo run --locked -p shpd-seedfinder-gpu --release --example gpu_bench -- \
-  --seeds 65536 --jobs 16384
+  --seeds 262144
 ```

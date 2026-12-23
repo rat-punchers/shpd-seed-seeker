@@ -12,8 +12,6 @@ pub mod device_name;
 pub mod device_wasm;
 pub mod preflight;
 pub mod shader;
-pub mod stage_b_grid_maze;
-pub mod stage_b_patch_builder;
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod wasm_async;
 
@@ -31,8 +29,6 @@ pub use preflight::{
     GpuPreflightPipeline, GpuPreflightResult, GpuPreflightStream, PIPE_FAST, PIPE_QUESTS_COMPACT,
     PIPE_QUESTS_DIRECT, PIPE_VAULT, PendingPreflightBatch,
 };
-pub use shader::{ABI_TYPES_WGSL, DF64_WGSL, LCG48_WGSL, WgslBundle};
+pub use shader::{ABI_TYPES_WGSL, LCG48_WGSL, WgslBundle};
 #[cfg(not(target_arch = "wasm32"))]
 pub use shader::{validate_wgsl_module, validate_wgsl_source};
-pub use stage_b_grid_maze::{GpuGridBuilderPipeline, GpuMazePipeline};
-pub use stage_b_patch_builder::{GpuBuilderPipeline, GpuPatchPipeline};

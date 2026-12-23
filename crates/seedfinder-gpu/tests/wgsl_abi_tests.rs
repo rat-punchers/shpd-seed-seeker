@@ -21,16 +21,6 @@ struct AllAbiStorageMirror {
     batch_header: FlatSeedBatchHeader,
     preflight_query: FlatPreflightQuery,
     run_state: FlatRunState,
-    room_meta: FlatRoomMeta,
-    door: FlatDoor,
-    builder_graph: FlatBuilderGraph,
-    floor_scratch: FlatFloorScratch,
-    world_item: FlatWorldItem,
-    world_out: FlatWorldOut,
-    grid_in: FlatGridBuilderJobIn,
-    grid_out: FlatGridBuilderJobOut,
-    patch_job: FlatPatchJob,
-    maze_job: FlatMazeJob,
 }
 
 @group(1) @binding(0) var<storage, read> all_abi: AllAbiStorageMirror;
@@ -41,27 +31,7 @@ fn verify_abi_entry() {
     var acc = luts.jump_pow2[0][0];
     acc = acc ^ all_abi.u64_pair.x ^ all_abi.batch_header.count;
     acc = acc ^ all_abi.preflight_query.flags ^ all_abi.run_state.challenges;
-    acc = acc ^ all_abi.room_meta.kind_cat_flags ^ all_abi.door.rooms_packed;
-    acc = acc ^ all_abi.builder_graph.room_count ^ all_abi.floor_scratch.depth;
-    acc = acc ^ all_abi.world_item.item_upg_depth ^ all_abi.world_out.item_count;
-    acc = acc ^ all_abi.grid_in.room_count ^ all_abi.grid_out.status_flags;
-    acc = acc ^ all_abi.patch_job.dims_packed ^ all_abi.maze_job.status_flags;
     sink[0] = acc;
-}
-";
-
-const LCG_DF64_ENTRY_WGSL: &str = r"
-@group(1) @binding(0) var<storage, read_write> out_buf: array<u32>;
-
-@compute @workgroup_size(1)
-fn smoke_link() {
-    var rng = lcg_new_scrambled(vec2<u32>(1u, 0u));
-    let b = lcg_next_int_bound(&rng, 7u);
-    var fb = false;
-    let ang = df64_curve_guarded(0.25, 2, 0.5, 0.1, &fb);
-    let sl = df64_tan_slope_guarded(30.0, &fb);
-    let at = df64_angle_between_guarded(0.0, 0.0, 3.0, 4.0, &fb);
-    out_buf[0] = b ^ bitcast<u32>(ang) ^ bitcast<u32>(sl.x) ^ bitcast<u32>(at) ^ select(0u, 1u, fb);
 }
 ";
 
@@ -120,20 +90,13 @@ fn wgsl_bundles_parse_and_validate_baseline_1_0() {
         .validate()
         .expect("abi_types.wgsl must validate under baseline WGSL 1.0");
     let _ = validate_wgsl_module(&abi_mod).expect("validate_wgsl_module should succeed");
-
-    let _ = WgslBundle::new()
-        .with_lcg48()
-        .with_df64()
-        .with_entry(LCG_DF64_ENTRY_WGSL)
-        .validate()
-        .expect("abi_types + lcg48 + df64 bundle must validate under baseline WGSL 1.0");
 }
 
 #[test]
 fn wgsl_validator_bans_subgroups_extension() {
     let bad = format!(
         "enable subgroups;\n{}",
-        WgslBundle::new().with_entry(LCG_DF64_ENTRY_WGSL).build()
+        WgslBundle::new().with_entry(ALL_ABI_ENTRY_WGSL).build()
     );
     assert!(
         validate_wgsl_source(&bad).is_err(),
@@ -142,10 +105,9 @@ fn wgsl_validator_bans_subgroups_extension() {
 }
 
 #[test]
-fn naga_reflection_matches_all_14_rust_pod_structs_byte_for_byte() {
+fn naga_reflection_matches_rust_pod_structs_byte_for_byte() {
     let module = WgslBundle::new()
         .with_lcg48()
-        .with_df64()
         .with_entry(ALL_ABI_ENTRY_WGSL)
         .validate()
         .expect("full ABI module must validate");
@@ -170,9 +132,8 @@ fn naga_reflection_matches_all_14_rust_pod_structs_byte_for_byte() {
         align_of::<U64LoHi>()
     );
 
-    // 2..14. Verify every remaining Pod struct span and field offset byte-for-byte.
+    // 2. Verify every other shared Pod struct span and field offset byte-for-byte.
     let specs = wgsl_abi_specs::all_struct_specs();
-    assert_eq!(specs.len(), 13);
     for (name, rust_size, fields) in &specs {
         assert_wgsl_struct_matches(&module, name, *rust_size, fields);
     }

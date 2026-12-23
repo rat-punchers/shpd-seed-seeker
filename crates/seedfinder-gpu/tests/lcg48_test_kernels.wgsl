@@ -1,4 +1,4 @@
-// Live hardware compute smoke-test entry kernels for `lcg48.wgsl` and `df64.wgsl`.
+// Live hardware compute smoke-test entry kernels for `lcg48.wgsl`.
 
 @group(1) @binding(0) var<storage, read> seeds_in: array<U64LoHi>;
 @group(1) @binding(1) var<storage, read_write> step_out: array<u32>;
@@ -64,40 +64,4 @@ fn test_lcg_primitives(@builtin(global_invocation_id) gid: vec3<u32>) {
     misc_out[ob + 9u] = flt_bits;
     misc_out[ob + 10u] = (ch16 << 16u) | ch8;
     misc_out[ob + 11u] = rem_val;
-}
-
-@group(2) @binding(0) var<storage, read> df64_in: array<f32>;
-@group(2) @binding(1) var<storage, read_write> df64_out: array<u32>;
-
-@compute @workgroup_size(64)
-fn test_df64_10k(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let idx = gid.x;
-    if (idx >= arrayLength(&df64_in) / 12u) { return; }
-    let ib = idx * 12u;
-    let ob = idx * 6u;
-
-    var fb_c = false;
-    let c_val = df64_curve_guarded(df64_in[ib], i32(df64_in[ib + 3u]), df64_in[ib + 1u], df64_in[ib + 2u], &fb_c);
-    df64_out[ob + 0u] = bitcast<u32>(c_val);
-    df64_out[ob + 1u] = select(0u, 1u, fb_c);
-
-    var fb_t = false;
-    let cx = df64_from_f32(df64_in[ib + 5u]);
-    let cy = df64_from_f32(df64_in[ib + 6u]);
-    let edge = df64_from_f32(df64_in[ib + 7u]);
-    let slope = df64_tan_slope_guarded(df64_in[ib + 4u], &fb_t);
-    let intercept = df64_sub(cy, df64_mul(slope, cx));
-    var coord: Df64;
-    if (abs(slope.x) >= 1.0) {
-        coord = df64_div(df64_sub(edge, intercept), slope);
-    } else {
-        coord = df64_add(df64_mul(slope, edge), intercept);
-    }
-    df64_out[ob + 2u] = bitcast<u32>(df64_round_i32_guarded(coord, 1e-6, &fb_t));
-    df64_out[ob + 3u] = select(0u, 1u, fb_t);
-
-    var fb_a = false;
-    let ang = df64_angle_between_guarded(df64_in[ib + 8u], df64_in[ib + 9u], df64_in[ib + 10u], df64_in[ib + 11u], &fb_a);
-    df64_out[ob + 4u] = bitcast<u32>(ang);
-    df64_out[ob + 5u] = select(0u, 1u, fb_a);
 }
