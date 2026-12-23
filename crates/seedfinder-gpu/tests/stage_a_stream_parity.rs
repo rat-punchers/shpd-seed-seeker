@@ -4,7 +4,7 @@
 
 use bytemuck::bytes_of;
 use shpd_seedfinder_core::catalog::ItemId as I;
-use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery as Q, FlatSeedBatchHeader, U64LoHi};
+use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery as Q, FlatSeedBatchHeader};
 use shpd_seedfinder_gpu::{GpuContext, GpuPreflightPipeline, require_gpu_env};
 
 fn try_gpu() -> Option<(GpuContext, GpuPreflightPipeline)> {
@@ -19,14 +19,7 @@ fn try_gpu() -> Option<(GpuContext, GpuPreflightPipeline)> {
 }
 
 fn hdr(start: u64, count: u32, vault: bool) -> FlatSeedBatchHeader {
-    FlatSeedBatchHeader {
-        start_seed: U64LoHi::from_u64(start),
-        count,
-        challenges: 0,
-        max_depth: 24,
-        flags: u32::from(vault) * FlatSeedBatchHeader::FLAG_GENERATE_VAULT,
-        _pad: [0; 2],
-    }
+    FlatSeedBatchHeader::new(start, count, 0, 24, vault)
 }
 
 fn pass_through_query() -> Q {

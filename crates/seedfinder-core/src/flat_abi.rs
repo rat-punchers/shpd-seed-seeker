@@ -63,9 +63,30 @@ pub struct FlatSeedBatchHeader {
     pub _pad: [u32; 2],
 }
 
+impl FlatSeedBatchHeader {
+    /// Describes the `count` seeds from `start_seed` on. `vault` also rolls the Imp vault.
+    #[must_use]
+    pub const fn new(
+        start_seed: u64,
+        count: u32,
+        challenges: u32,
+        max_depth: u32,
+        vault: bool,
+    ) -> Self {
+        Self {
+            start_seed: U64LoHi::from_u64(start_seed),
+            count,
+            challenges,
+            max_depth,
+            flags: if vault { Self::FLAG_GENERATE_VAULT } else { 0 },
+            _pad: [0; 2],
+        }
+    }
+}
+
 /// Pre-compiled query bitmasks for Stage-A preflight pruning (256 B).
 #[repr(C, align(16))]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Pod, Zeroable)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Pod, Zeroable)]
 pub struct FlatPreflightQuery {
     pub flags: u32,
     pub max_depth: u32,

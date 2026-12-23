@@ -16,7 +16,7 @@ use shpd_seedfinder_core::seed::DungeonSeed;
 use crate::gpu_config::{GpuMode, GpuOptions};
 
 #[cfg(feature = "gpu")]
-use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader, U64LoHi};
+use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader};
 #[cfg(feature = "gpu")]
 use shpd_seedfinder_gpu::{GpuBackendPreference, GpuContext, GpuError, GpuPreflightPipeline};
 
@@ -260,14 +260,13 @@ impl PreparedGpuPreflight {
     #[cfg(feature = "gpu")]
     #[allow(clippy::cast_possible_truncation)]
     fn batch_header(&self, range: &std::ops::Range<u64>, gen_depth: u8) -> FlatSeedBatchHeader {
-        FlatSeedBatchHeader {
-            start_seed: U64LoHi::from_u64(range.start),
-            count: (range.end - range.start) as u32,
-            max_depth: u32::from(gen_depth),
-            challenges: self.challenges,
-            flags: u32::from(self.needs_vault),
-            ..FlatSeedBatchHeader::default()
-        }
+        FlatSeedBatchHeader::new(
+            range.start,
+            (range.end - range.start) as u32,
+            self.challenges,
+            u32::from(gen_depth),
+            self.needs_vault,
+        )
     }
 }
 

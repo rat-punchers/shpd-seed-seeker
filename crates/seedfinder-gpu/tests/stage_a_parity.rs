@@ -6,7 +6,7 @@ use std::time::Instant;
 use bytemuck::bytes_of;
 use naga::TypeInner;
 use shpd_seedfinder_core::catalog::ItemId as I;
-use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery as Q, FlatSeedBatchHeader, U64LoHi};
+use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery as Q, FlatSeedBatchHeader};
 use shpd_seedfinder_gpu::preflight::{
     GpuPreflightPipeline, preflight_fast_bundle, preflight_indirect_bundle, preflight_pack_bundle,
     preflight_quests_bundle, run_init_preflight_bundle, vault_preflight_bundle,
@@ -18,14 +18,7 @@ type GpuPair = (GpuContext, GpuPreflightPipeline);
 const FULL_FLAGS: u32 = 0x03FE & !Q::FLAG_FEELINGS_TRINKET_OVERRIDE;
 
 fn hdr(start: u64, count: u32, challenges: u32, vault: bool) -> FlatSeedBatchHeader {
-    FlatSeedBatchHeader {
-        start_seed: U64LoHi::from_u64(start),
-        count,
-        challenges,
-        max_depth: 24,
-        flags: u32::from(vault) * FlatSeedBatchHeader::FLAG_GENERATE_VAULT,
-        _pad: [0; 2],
-    }
+    FlatSeedBatchHeader::new(start, count, challenges, 24, vault)
 }
 
 fn slot(upg: u8, refill: u8, max_d: u8, sf: u8) -> u32 {

@@ -2,7 +2,7 @@
 //! `eval_preflight_batch_cpu` before trusting any GPU survivors.
 
 use shpd_seedfinder_core::feasibility::QueryPlan;
-use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader, U64LoHi};
+use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader};
 use shpd_seedfinder_core::json_query;
 use shpd_seedfinder_core::search::FloorGate as _;
 use shpd_seedfinder_gpu::{PIPE_FAST, PIPE_QUESTS_COMPACT, PIPE_QUESTS_DIRECT, PIPE_VAULT};
@@ -28,14 +28,8 @@ pub(super) struct SelfCheckCase {
 
 impl SelfCheckCase {
     pub(super) fn header(&self) -> FlatSeedBatchHeader {
-        FlatSeedBatchHeader {
-            start_seed: U64LoHi::from_u64(self.start_seed),
-            count: self.count,
-            max_depth: u32::from(self.max_depth),
-            challenges: 0,
-            flags: u32::from(self.wants_vault),
-            ..FlatSeedBatchHeader::default()
-        }
+        let max_depth = u32::from(self.max_depth);
+        FlatSeedBatchHeader::new(self.start_seed, self.count, 0, max_depth, self.wants_vault)
     }
 }
 

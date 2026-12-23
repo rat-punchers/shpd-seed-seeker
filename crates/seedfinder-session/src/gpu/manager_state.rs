@@ -16,30 +16,10 @@ use super::{GpuInfo, GpuMode, GpuReason, GpuState};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) struct QueryKey {
-    pub(super) query_words: [u32; 64],
+    pub(super) query: FlatPreflightQuery,
     pub(super) challenges: u16,
     pub(super) max_depth: u8,
     pub(super) wants_vault: bool,
-}
-
-impl QueryKey {
-    pub(super) fn from_parts(
-        query: &FlatPreflightQuery,
-        challenges: u16,
-        max_depth: u8,
-        wants_vault: bool,
-    ) -> Self {
-        let mut query_words = [0_u32; 64];
-        query_words.copy_from_slice(bytemuck::cast_slice::<FlatPreflightQuery, u32>(
-            std::slice::from_ref(query),
-        ));
-        Self {
-            query_words,
-            challenges,
-            max_depth,
-            wants_vault,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
