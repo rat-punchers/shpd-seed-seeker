@@ -153,11 +153,16 @@ impl SessionScreener {
         }
     }
 
-    fn park(&self, state: GpuState, reason: GpuReason, stop: &AtomicBool) -> Option<u32> {
+    /// Reports `state` and blocks until the mode is no longer `mode`.
+    fn park(
+        &self,
+        state: GpuState,
+        reason: GpuReason,
+        mode: GpuMode,
+        stop: &AtomicBool,
+    ) -> Option<u32> {
         self.set_status(state, reason);
-        let mgr = manager();
-        let initial_mode = mgr.mode();
-        mgr.wait_for_change(stop, |_, cur_mode| cur_mode == initial_mode);
+        manager().wait_while_mode(mode, stop);
         None
     }
 
@@ -204,24 +209,25 @@ impl Screener for SessionScreener {
         if stop.load(Ordering::Acquire) {
             return None;
         }
-        if mgr.mode() == GpuMode::Off {
-            return self.park(GpuState::Off, GpuReason::None, stop);
+        // Read once, so a switch during this call ends the wait below at once.
+        let mode = mgr.mode();
+        if mode == GpuMode::Off {
+            return self.park(GpuState::Off, GpuReason::None, mode, stop);
         }
         if self.failed_in_session.load(Ordering::Acquire) {
             let reason = GpuReason::from_raw(self.failed_reason.load(Ordering::Acquire));
-            return self.park(GpuState::Failed, reason, stop);
+            return self.park(GpuState::Failed, reason, mode, stop);
         }
         if self.unsatisfiable || self.required_mask == 0 {
             match mgr.ensure_probed(Some(stop)) {
-                Ok(_) => return self.park(GpuState::Idle, GpuReason::NoFilters, stop),
+                Ok(()) => return self.park(GpuState::Idle, GpuReason::NoFilters, mode, stop),
                 Err(err) => self.handle_err(err, mgr.mode() == GpuMode::Off),
             }
-            let initial_mode = mgr.mode();
-            mgr.wait_for_change(stop, |_, cur_mode| cur_mode == initial_mode);
+            mgr.wait_while_mode(mode, stop);
             return None;
         }
         if mgr.query_decision(&self.query_key) == Some(QueryDecision::LowGain) {
-            return self.park(GpuState::Idle, GpuReason::LowGain, stop);
+            return self.park(GpuState::Idle, GpuReason::LowGain, mode, stop);
         }
         match mgr.prepare_pipelines(self.compiled, self.required_mask, stop) {
             Ok(max_chunk) => {
@@ -239,8 +245,7 @@ impl Screener for SessionScreener {
                 let is_off = err.0 == GpuState::Off;
                 self.handle_err(err, mgr.mode() == GpuMode::Off);
                 if !is_off {
-                    let initial_mode = mgr.mode();
-                    mgr.wait_for_change(stop, |_, cur_mode| cur_mode == initial_mode);
+                    mgr.wait_while_mode(mode, stop);
                 }
                 None
             }

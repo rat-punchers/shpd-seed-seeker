@@ -31,12 +31,7 @@ fn device_name_cleaning_and_info_json_match_spec() {
     );
     assert_eq!(clean_device_name("   "), None);
 
-    let unknown = GpuInfo {
-        state: GpuState::Off,
-        reason: GpuReason::None,
-        device_name: None,
-        backend: None,
-    };
+    let unknown = GpuInfo::default();
     let doc: serde_json::Value = serde_json::from_str(&unknown.to_json()).unwrap();
     assert_eq!(doc["state"], "unknown");
     assert!(doc["reason"].is_null());

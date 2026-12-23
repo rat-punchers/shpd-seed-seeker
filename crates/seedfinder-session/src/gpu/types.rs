@@ -115,7 +115,7 @@ pub struct GpuStatus {
 
 /// Process-wide GPU probe summary returned by [`super::info`].
 /// Uses [`GpuState::Idle`] for JSON `"ready"` and [`GpuState::Off`] for JSON `"unknown"`.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct GpuInfo {
     pub state: GpuState,
     pub reason: GpuReason,
