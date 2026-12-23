@@ -1,6 +1,6 @@
-//! Live GPU parity tests for Stage-A inline-prefix / tail-copy survivor
-//! readback, lazy pipeline/buffer allocation, and double-buffered
-//! `GpuPreflightStream` overlap.
+//! Live GPU parity tests for Stage-A 4-mode Pass 1 split routing, inline-prefix
+//! / tail-copy survivor readback, inline vs deferred `FlatRunState` packing,
+//! lazy pipeline/buffer allocation, and double-buffered `GpuPreflightStream`.
 
 use bytemuck::bytes_of;
 use shpd_seedfinder_core::catalog::ItemId as I;
@@ -39,8 +39,8 @@ fn pass_through_query() -> Q {
 }
 
 fn vault_pass_through_query() -> Q {
-    // Pass 2 runs (`FLAG_CHECK_VAULT_SUPERSET | FLAG_TRINKET_SELECTED_KNOWN`)
-    // with 0 slots so every seed survives Pass 2, exercising Pass 2 tail copy.
+    // Pass 1B direct + Pass 2 (`QuestsDirect` + `run_vault`) with 0 slots so
+    // every seed survives Pass 2, exercising Vault tail copy + deferred pack.
     let mut q = Q {
         flags: Q::FLAG_CHECK_VAULT_SUPERSET | Q::FLAG_TRINKET_SELECTED_KNOWN,
         ..Q::default()
@@ -50,20 +50,30 @@ fn vault_pass_through_query() -> Q {
     q
 }
 
+fn quest_pass_through_query() -> Q {
+    // Pass 1A (trinket masks=0 -> all pass) + Pass 1B compact (any Wandmaker by
+    // depth 9 -> all pass) with no vault, exercising `OutputSlot::Quest` tail
+    // copy and deferred `FlatRunState` packing.
+    let mut q = Q {
+        flags: Q::FLAG_CHECK_TRINKETS | Q::FLAG_CHECK_WANDMAKER,
+        ..Q::default()
+    };
+    q.quest_req_packed = 9 << 2;
+    q
+}
+
 fn mask(ids: &[I]) -> [u32; 4] {
-    let mut m = [0_u32; 4];
-    for &id in ids {
+    ids.iter().fold([0_u32; 4], |mut m, &id| {
         m[id as usize / 32] |= 1_u32 << (id as usize % 32);
-    }
-    m
+        m
+    })
 }
 
 fn feelings(entries: &[(usize, u8)]) -> [u32; 8] {
-    let mut m = [0_u32; 8];
-    for &(d, bits) in entries {
+    entries.iter().fold([0_u32; 8], |mut m, &(d, bits)| {
         m[d / 4] |= u32::from(bits) << ((d % 4) * 8);
-    }
-    m
+        m
+    })
 }
 
 fn combined_vault_query() -> Q {
@@ -77,17 +87,52 @@ fn combined_vault_query() -> Q {
             | Q::FLAG_TRINKET_SELECTED_KNOWN,
         ..Q::default()
     };
-    q.trinket_selected_id = 1;
-    q.trinket_offer_mask = 0x1B;
-    q.ring_req_mask = 1 << 6;
-    q.floor_feeling_masks = feelings(&[(2, 0x23), (4, 0x15)]);
-    q.depth_bounds = [19, 0, 18, 0];
-    q.quest_req_packed = 0x0E27;
-    q.vault_slot_count = 1;
-    q.vault_slot_masks[0] = mask(&[I::Shortsword, I::Sword, I::Greataxe, I::Glaive]);
-    q.vault_tier_min_upg[0] = u32::from_le_bytes([3, 19, 1, 0]);
-    q.vault_effect_mask[0] = 0x1_FFFF;
+    (q.trinket_selected_id, q.trinket_offer_mask, q.ring_req_mask) = (1, 0x02, 1 << 6);
+    (q.floor_feeling_masks, q.depth_bounds, q.quest_req_packed) =
+        (feelings(&[(2, 0x23)]), [19, 0, 18, 0], 0x0E27);
+    (q.vault_slot_count, q.vault_slot_masks[0]) =
+        (1, mask(&[I::Shortsword, I::Sword, I::Greataxe, I::Glaive]));
+    (q.vault_tier_min_upg[0], q.vault_effect_mask[0]) =
+        (u32::from_le_bytes([3, 19, 1, 0]), 0x1_FFFF);
     q
+}
+
+fn trinket_wandmaker_query() -> Q {
+    let mut q = Q {
+        flags: Q::FLAG_CHECK_TRINKETS | Q::FLAG_CHECK_WANDMAKER,
+        ..Q::default()
+    };
+    q.trinket_offer_mask = 0x03;
+    q.quest_req_packed = 1 | (8 << 2);
+    q
+}
+
+fn check_batch_parity(
+    ctx: &GpuContext,
+    pipe: &GpuPreflightPipeline,
+    tag: &str,
+    h: FlatSeedBatchHeader,
+    q: Q,
+    expected_len: Option<usize>,
+) {
+    let mut cpu_surv = Vec::new();
+    let cpu_states = h.eval_preflight_cpu(&q, &mut cpu_surv);
+    if let Some(exp) = expected_len {
+        assert_eq!(cpu_surv.len(), exp, "{tag}: cpu len");
+    }
+
+    let fast = pipe
+        .run_preflight_batch_with_options(ctx, &h, &q, false)
+        .expect(tag);
+    assert_eq!(fast.survivors, cpu_surv, "{tag}: fast survivors");
+    assert!(fast.run_states.is_empty(), "{tag}: unexpected states");
+
+    let full = pipe.run_preflight_batch(ctx, &h, &q).expect(tag);
+    assert_eq!(full.survivors, cpu_surv, "{tag}: full survivors");
+    assert_eq!(full.run_states.len(), cpu_states.len(), "{tag}: state len");
+    for (idx, (g, c)) in full.run_states.iter().zip(&cpu_states).enumerate() {
+        assert_eq!(bytes_of(g), bytes_of(c), "{tag}: state diff #{idx}");
+    }
 }
 
 #[test]
@@ -99,38 +144,57 @@ fn stage_a_inline_and_tail_readback_boundary_parity() {
         ..Q::default()
     };
 
-    // Exercise 0, <4095, exact 4095 (inline cap), 4096 (1-word tail), and 8192
-    // (multi-page staging growth) on Pass 1, plus 4600 on Pass 2.
+    // Exercise 0, <4095, exact 4095, 4096 (1-word tail + inline pack cap),
+    // 8192 (deferred pack + staging growth) on Pass1, plus Quest (inline &
+    // deferred/tail) and Vault (deferred/tail) across all 3 OutputSlots.
     let cases = [
-        ("zero", hdr(0, 256, false), unsat_q, 0),
-        ("inline_1024", hdr(10, 1024, false), pass_q, 1024),
-        ("inline_exact_4095", hdr(500, 4095, false), pass_q, 4095),
-        ("tail_one_word_4096", hdr(5_000, 4096, false), pass_q, 4096),
-        ("tail_grow_8192", hdr(20_000, 8192, false), pass_q, 8192),
+        ("zero", hdr(0, 256, false), unsat_q, Some(0)),
+        ("inline_1024", hdr(10, 1024, false), pass_q, Some(1024)),
+        (
+            "inline_exact_4095",
+            hdr(500, 4095, false),
+            pass_q,
+            Some(4095),
+        ),
+        (
+            "tail_one_word_4096",
+            hdr(5_000, 4096, false),
+            pass_q,
+            Some(4096),
+        ),
+        (
+            "tail_grow_8192",
+            hdr(20_000, 8192, false),
+            pass_q,
+            Some(8192),
+        ),
+        (
+            "quest_inline_2048",
+            hdr(25_000, 2048, false),
+            trinket_wandmaker_query(),
+            None,
+        ),
+        (
+            "quest_tail_deferred_4600",
+            hdr(30_000, 4600, false),
+            quest_pass_through_query(),
+            Some(4600),
+        ),
         (
             "vault_pass2_tail_4600",
             hdr(40_000, 4600, true),
             vault_pass_through_query(),
-            4600,
+            Some(4600),
+        ),
+        (
+            "combined_vault_deferred_5000",
+            hdr(45_000, 5000, true),
+            combined_vault_query(),
+            None,
         ),
     ];
     for (tag, h, q, expected_len) in cases {
-        let mut cpu_surv = Vec::new();
-        let cpu_states = h.eval_preflight_cpu(&q, &mut cpu_surv);
-        assert_eq!(cpu_surv.len(), expected_len, "{tag}: cpu len");
-
-        let fast = pipe
-            .run_preflight_batch_with_options(&ctx, &h, &q, false)
-            .expect(tag);
-        assert_eq!(fast.survivors, cpu_surv, "{tag}: fast survivors");
-        assert!(fast.run_states.is_empty(), "{tag}: unexpected states");
-
-        let full = pipe.run_preflight_batch(&ctx, &h, &q).expect(tag);
-        assert_eq!(full.survivors, cpu_surv, "{tag}: full survivors");
-        assert_eq!(full.run_states.len(), cpu_states.len(), "{tag}: state len");
-        for (idx, (g, c)) in full.run_states.iter().zip(&cpu_states).enumerate() {
-            assert_eq!(bytes_of(g), bytes_of(c), "{tag}: state diff #{idx}");
-        }
+        check_batch_parity(&ctx, &pipe, tag, h, q, expected_len);
     }
 }
 
@@ -139,8 +203,27 @@ fn stage_a_double_buffered_stream_parity_and_discard() {
     let Some((ctx, pipe)) = try_gpu() else { return };
     let pass_q = pass_through_query();
     let vault_q = combined_vault_query();
-    pipe.warmup_for_query(&ctx, &vault_q)
-        .expect("warmup_for_query");
+    let quest_only_q = Q {
+        flags: Q::FLAG_CHECK_WANDMAKER | Q::FLAG_CHECK_BLACKSMITH,
+        quest_req_packed: 2 | (8 << 2) | (13 << 8),
+        ..Q::default()
+    };
+    let mut vault_only_q = Q {
+        flags: Q::FLAG_CHECK_VAULT_SUPERSET | Q::FLAG_TRINKET_SELECTED_KNOWN,
+        trinket_selected_id: u32::MAX,
+        vault_slot_count: 1,
+        ..Q::default()
+    };
+    vault_only_q.vault_slot_masks[0] = mask(&[I::Greataxe, I::Glaive, I::PlateArmor]);
+    vault_only_q.vault_tier_min_upg[0] = u32::from_le_bytes([2, 19, 0, 0]);
+    let tw_q = trinket_wandmaker_query();
+
+    // Verify per-mode warmup_for_query on fresh lazy pipeline instances.
+    for q in [pass_q, quest_only_q, vault_only_q, tw_q, vault_q] {
+        let fresh = GpuPreflightPipeline::new(&ctx, &ctx.luts).expect("fresh pipe");
+        fresh.warmup_for_query(&ctx, &q).expect("warmup_for_query");
+    }
+    pipe.warmup_for_query(&ctx, &vault_q).expect("warmup");
 
     let mut feeling_quest_q = Q {
         flags: Q::FLAG_CHECK_FEELINGS | Q::FLAG_CHECK_WANDMAKER | Q::FLAG_CHECK_BLACKSMITH,
@@ -169,7 +252,10 @@ fn stage_a_double_buffered_stream_parity_and_discard() {
             },
         ),
         ("trinket_deck_feel", hdr(1_000, 1024, false), trinket_deck_q),
+        ("quest_direct", hdr(4_000, 1024, false), quest_only_q),
+        ("vault_direct", hdr(7_000, 1024, true), vault_only_q),
         ("tail_4096", hdr(10_000, 4096, false), pass_q),
+        ("trinket_wandmaker", hdr(16_000, 1024, false), tw_q),
         ("feeling_quest", hdr(20_000, 1024, false), feeling_quest_q),
         ("tail_grow_8192", hdr(30_000, 8192, false), pass_q),
         ("combined_vault", hdr(100_000, 1024, true), vault_q),

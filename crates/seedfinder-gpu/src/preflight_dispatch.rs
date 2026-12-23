@@ -1,5 +1,5 @@
-//! Chunk dispatch, compute pass encoding, readback, and lockstep sorting for
-//! Stage-A GPU preflight.
+//! Chunk dispatch, single-pass compute encoding, readback, and lockstep
+//! sorting for Stage-A GPU preflight.
 
 use core::mem::size_of;
 
@@ -7,12 +7,10 @@ use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatRunState, FlatSeedB
 
 use crate::device::{GpuContext, GpuError};
 
-use super::buffers::{PreflightParams, PreflightScratch};
+use super::buffers::PreflightScratch;
+use super::plan::{DispatchPlan, OutputSlot, Pass1Mode, PreflightParams};
 use super::readback::{FAST_INLINE_WORDS, map_staging_slice, read_survivors_from_slot};
-use super::{
-    GpuPreflightPipeline, GpuPreflightResult, INLINE_PACK_MAX_SEEDS, WORKGROUP_SIZE,
-    query_runs_vault,
-};
+use super::{GpuPreflightPipeline, GpuPreflightResult, INLINE_PACK_MAX_SEEDS, WORKGROUP_SIZE};
 
 impl GpuPreflightPipeline {
     pub(super) fn encode_and_submit_chunk(
@@ -22,10 +20,13 @@ impl GpuPreflightPipeline {
         header: &FlatSeedBatchHeader,
         query: &FlatPreflightQuery,
         inline_pack: bool,
-    ) -> Result<(bool, Option<wgpu::SubmissionIndex>), GpuError> {
+    ) -> Result<(OutputSlot, Option<wgpu::SubmissionIndex>), GpuError> {
         let count = header.count;
-        let run_vault = query_runs_vault(query);
-        if run_vault {
+        let plan = DispatchPlan::for_query(query);
+        if matches!(plan.pass1, Pass1Mode::FastThenQuests) {
+            scratch.ensure_quest(&ctx.device, &self.layouts);
+        }
+        if plan.run_vault {
             scratch.ensure_vault(&ctx.device, &self.layouts);
         }
         if inline_pack {
@@ -35,7 +36,7 @@ impl GpuPreflightPipeline {
         let params = PreflightParams {
             header: *header,
             query: *query,
-            pack_flags: u32::from(run_vault),
+            pack_flags: u32::from(plan.run_vault),
             _pad: [0; 3],
         };
         ctx.queue
@@ -47,14 +48,19 @@ impl GpuPreflightPipeline {
                 label: Some("shpd-stage-a-encoder"),
             });
         enc.clear_buffer(&scratch.pass1_out, 0, Some(4));
-        if let Some(v) = &scratch.vault
-            && run_vault
+        if matches!(plan.pass1, Pass1Mode::FastThenQuests)
+            && let Some(q) = &scratch.quest
+        {
+            enc.clear_buffer(&q.quest_out, 0, Some(4));
+        }
+        if plan.run_vault
+            && let Some(v) = &scratch.vault
         {
             enc.clear_buffer(&v.pass2_out, 0, Some(4));
         }
-        self.encode_compute_passes(&mut enc, ctx, scratch, count, run_vault, inline_pack)?;
+        self.encode_compute_passes(&mut enc, ctx, scratch, count, plan, inline_pack)?;
 
-        let final_out = scratch.final_output(run_vault)?;
+        let final_out = scratch.final_output(plan.final_slot)?;
         let inline_words = (count as usize).saturating_add(1).min(FAST_INLINE_WORDS);
         enc.copy_buffer_to_buffer(
             final_out,
@@ -64,7 +70,7 @@ impl GpuPreflightPipeline {
             (inline_words as u64) * 4,
         );
         let sub_idx = ctx.queue.submit(Some(enc.finish()));
-        Ok((run_vault, sub_idx))
+        Ok((plan.final_slot, sub_idx))
     }
 
     pub(super) fn run_single_chunk(
@@ -91,14 +97,14 @@ impl GpuPreflightPipeline {
             .as_mut()
             .ok_or_else(|| GpuError::BufferReadback("missing preflight scratch".into()))?;
 
-        let (run_vault, sub_idx) =
+        let (final_slot, sub_idx) =
             self.encode_and_submit_chunk(ctx, scratch, header, query, inline_pack)?;
-        let raw_survivors = read_survivors_from_slot(ctx, scratch, count, run_vault, sub_idx)?;
+        let raw_survivors = read_survivors_from_slot(ctx, scratch, count, final_slot, sub_idx)?;
         if raw_survivors.is_empty() {
             return Ok(GpuPreflightResult::default());
         }
         let raw_states = if emit_run_states {
-            self.read_back_states(ctx, scratch, raw_survivors.len(), run_vault, inline_pack)?
+            self.read_back_states(ctx, scratch, raw_survivors.len(), final_slot, inline_pack)?
         } else {
             Vec::new()
         };
@@ -113,15 +119,27 @@ impl GpuPreflightPipeline {
         ctx: &GpuContext,
         scratch: &PreflightScratch,
         count: u32,
-        run_vault: bool,
+        plan: DispatchPlan,
         inline_pack: bool,
     ) -> Result<(), GpuError> {
-        let indirect = if run_vault || inline_pack {
+        let from_quest = matches!(plan.pass1, Pass1Mode::FastThenQuests);
+        let need_indirect = from_quest || plan.run_vault || inline_pack;
+        let indirect = if need_indirect {
             Some(self.indirect_pipeline(ctx)?)
         } else {
             None
         };
-        let pass2 = if run_vault {
+        let quests_direct = if matches!(plan.pass1, Pass1Mode::QuestsDirect) {
+            Some(self.quests_direct_pipeline(ctx)?)
+        } else {
+            None
+        };
+        let quests_compact = if from_quest {
+            Some(self.quests_compact_pipeline(ctx)?)
+        } else {
+            None
+        };
+        let pass2 = if plan.run_vault {
             Some(self.pass2_pipeline(ctx)?)
         } else {
             None
@@ -132,54 +150,73 @@ impl GpuPreflightPipeline {
             None
         };
 
+        let workgroups = count.div_ceil(WORKGROUP_SIZE);
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("shpd-stage-a-compute"),
             timestamp_writes: None,
         });
         pass.set_bind_group(0, &ctx.luts.bind_group, &[]);
-        pass.set_pipeline(&self.pass1);
-        pass.set_bind_group(1, &scratch.bg_pass1, &[]);
-        pass.dispatch_workgroups(count.div_ceil(WORKGROUP_SIZE), 1, 1);
 
-        if run_vault {
-            let v = scratch
-                .vault
-                .as_ref()
-                .ok_or_else(|| GpuError::BufferReadback("missing vault buffers".into()))?;
+        match plan.pass1 {
+            Pass1Mode::FastOnly => {
+                pass.set_pipeline(&self.pass1_fast);
+                pass.set_bind_group(1, &scratch.bg_pass1, &[]);
+                pass.dispatch_workgroups(workgroups, 1, 1);
+            }
+            Pass1Mode::QuestsDirect => {
+                if let Some(qd) = quests_direct {
+                    pass.set_pipeline(qd);
+                    pass.set_bind_group(1, &scratch.bg_pass1, &[]);
+                    pass.dispatch_workgroups(workgroups, 1, 1);
+                }
+            }
+            Pass1Mode::FastThenQuests => {
+                let q = scratch
+                    .quest
+                    .as_ref()
+                    .ok_or_else(|| GpuError::BufferReadback("missing quest buffers".into()))?;
+                pass.set_pipeline(&self.pass1_fast);
+                pass.set_bind_group(1, &scratch.bg_pass1, &[]);
+                pass.dispatch_workgroups(workgroups, 1, 1);
+                if let (Some(ind), Some(qc)) = (indirect, quests_compact) {
+                    pass.set_pipeline(ind);
+                    pass.set_bind_group(1, &scratch.bg_indirect_p1, &[]);
+                    pass.dispatch_workgroups(1, 1, 1);
+
+                    pass.set_pipeline(qc);
+                    pass.set_bind_group(1, &q.bg_quests_compact, &[]);
+                    pass.dispatch_workgroups_indirect(&scratch.indirect_buf, 0);
+                }
+            }
+        }
+
+        if plan.run_vault {
+            let src_slot = if from_quest {
+                OutputSlot::Quest
+            } else {
+                OutputSlot::Pass1
+            };
+            let ind_bg = scratch.indirect_bg(src_slot)?;
+            let p2_bg = scratch.pass2_bg(from_quest)?;
             if let (Some(ind), Some(p2)) = (indirect, pass2) {
                 pass.set_pipeline(ind);
-                pass.set_bind_group(1, &scratch.bg_indirect_p1, &[]);
+                pass.set_bind_group(1, ind_bg, &[]);
                 pass.dispatch_workgroups(1, 1, 1);
 
                 pass.set_pipeline(p2);
-                pass.set_bind_group(1, &v.bg_pass2, &[]);
+                pass.set_bind_group(1, p2_bg, &[]);
                 pass.dispatch_workgroups_indirect(&scratch.indirect_buf, 0);
             }
         }
 
         if inline_pack {
-            let ind_bg = if run_vault {
-                &scratch
-                    .vault
-                    .as_ref()
-                    .ok_or_else(|| GpuError::BufferReadback("missing vault buffers".into()))?
-                    .bg_indirect_p2
-            } else {
-                &scratch.bg_indirect_p1
-            };
-            if let Some(ind) = indirect {
+            let ind_bg = scratch.indirect_bg(plan.final_slot)?;
+            let pack_bg = scratch.pack_bg(plan.final_slot)?;
+            if let (Some(ind), Some(pk)) = (indirect, pack) {
                 pass.set_pipeline(ind);
                 pass.set_bind_group(1, ind_bg, &[]);
                 pass.dispatch_workgroups(1, 1, 1);
-            }
-            if let (Some(pk), Some(st)) = (pack, &scratch.states) {
-                let pack_bg = if run_vault {
-                    st.bg_pack_p2
-                        .as_ref()
-                        .ok_or_else(|| GpuError::BufferReadback("missing pack p2 bg".into()))?
-                } else {
-                    &st.bg_pack_p1
-                };
+
                 pass.set_pipeline(pk);
                 pass.set_bind_group(1, pack_bg, &[]);
                 pass.dispatch_workgroups_indirect(&scratch.indirect_buf, 0);
@@ -193,13 +230,15 @@ impl GpuPreflightPipeline {
         ctx: &GpuContext,
         scratch: &mut PreflightScratch,
         survivor_count: usize,
-        run_vault: bool,
+        final_slot: OutputSlot,
         already_packed: bool,
     ) -> Result<Vec<FlatRunState>, GpuError> {
         let n_u32 = u32::try_from(survivor_count)
             .map_err(|_| GpuError::BufferReadback("survivor count exceeds u32".into()))?;
-        if run_vault {
-            scratch.ensure_vault(&ctx.device, &self.layouts);
+        match final_slot {
+            OutputSlot::Pass1 => {}
+            OutputSlot::Quest => scratch.ensure_quest(&ctx.device, &self.layouts),
+            OutputSlot::Vault => scratch.ensure_vault(&ctx.device, &self.layouts),
         }
         scratch.ensure_states(&ctx.device, &self.layouts, n_u32);
         let pack = if already_packed {
@@ -207,6 +246,7 @@ impl GpuPreflightPipeline {
         } else {
             Some(self.pack_pipeline(ctx)?)
         };
+        let pack_bg = scratch.pack_bg(final_slot)?;
         let st = scratch
             .states
             .as_ref()
@@ -217,13 +257,6 @@ impl GpuPreflightPipeline {
                 label: Some("shpd-stage-a-states-readback"),
             });
         if let Some(pk) = pack {
-            let pack_bg = if run_vault {
-                st.bg_pack_p2
-                    .as_ref()
-                    .ok_or_else(|| GpuError::BufferReadback("missing pack p2 bg".into()))?
-            } else {
-                &st.bg_pack_p1
-            };
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("shpd-stage-a-pack-deferred"),
                 timestamp_writes: None,

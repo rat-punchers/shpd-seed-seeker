@@ -6,18 +6,78 @@
 @group(1) @binding(1) var<storage, read> in_buf: CompactionBufRead;
 @group(1) @binding(2) var<storage, read_write> out_states: array<FlatRunState>;
 
-fn pack_u8_array_19(src: array<u32, 19>) -> array<u32, 5> {
-    var s = src;
-    var out = array<u32, 5>(0u, 0u, 0u, 0u, 0u);
-    for (var i = 0u; i < 19u; i = i + 1u) {
-        out[i >> 2u] = out[i >> 2u] | (s[i] << ((i & 3u) * 8u));
+// Draws the 3rd appearance permutation (`RingGems`) into 3 LE-packed `u32`s.
+fn draw_ring_gems_packed(rng: ptr<function, Lcg48>) -> array<u32, 3> {
+    skip_appearance_groups(rng, 2u);
+    var avail = array<u32, 12>(0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u);
+    var out = array<u32, 3>(0u, 0u, 0u);
+    var rem = 12u;
+    for (var i = 0u; i < 12u; i = i + 1u) {
+        let pick = lcg_next_int_bound(rng, rem);
+        let gem = avail[pick];
+        out[i >> 2u] = out[i >> 2u] | (gem << ((i & 3u) * 8u));
+        for (var m = pick; m + 1u < rem; m = m + 1u) {
+            avail[m] = avail[m + 1u];
+        }
+        rem = rem - 1u;
     }
     return out;
 }
 
-fn pack_u8_array_5(src: array<u32, 5>) -> array<u32, 2> {
-    let w0 = src[0] | (src[1] << 8u) | (src[2] << 16u) | (src[3] << 24u);
-    return array<u32, 2>(w0, src[4]);
+// Mirrors `SpecialRoom.initForRun()`, returning 19 interleaved room IDs packed
+// into 5 little-endian `u32` words.
+fn init_special_rooms_packed(rng: ptr<function, Lcg48>) -> array<u32, 5> {
+    var eq = array<u32, 9>(0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u);
+    for (var len = 9u; len >= 2u; len = len - 1u) {
+        let other = lcg_next_int_bound(rng, len);
+        let tmp = eq[len - 1u];
+        eq[len - 1u] = eq[other];
+        eq[other] = tmp;
+    }
+    var co = array<u32, 10>(9u, 10u, 11u, 12u, 13u, 14u, 15u, 16u, 17u, 18u);
+    for (var len = 10u; len >= 2u; len = len - 1u) {
+        let other = lcg_next_int_bound(rng, len);
+        let tmp = co[len - 1u];
+        co[len - 1u] = co[other];
+        co[other] = tmp;
+    }
+    var out = array<u32, 5>(co[0], 0u, 0u, 0u, 0u);
+    for (var i = 0u; i < 9u; i = i + 1u) {
+        let p0 = 1u + i * 2u;
+        let p1 = p0 + 1u;
+        out[p0 >> 2u] = out[p0 >> 2u] | (eq[i] << ((p0 & 3u) * 8u));
+        out[p1 >> 2u] = out[p1 >> 2u] | (co[i + 1u] << ((p1 & 3u) * 8u));
+    }
+    return out;
+}
+
+// Mirrors the 5 region-secret draws in `SecretRoom.initForRun()` packed into 2 `u32`s.
+fn init_region_secrets_packed(rng: ptr<function, Lcg48>) -> array<u32, 2> {
+    var base_v = array<u32, 5>(2u, 2u, 2u, 2u, 3u);
+    var extra_t = array<u32, 5>(0u, 0x400000u, 0x800000u, 0xC00000u, 0u);
+    var out = array<u32, 2>(0u, 0u);
+    for (var i = 0u; i < 5u; i = i + 1u) {
+        let u = lcg_next_bits24(rng);
+        let v = base_v[i] + select(0u, 1u, u < extra_t[i]);
+        out[i >> 2u] = out[i >> 2u] | (v << ((i & 3u) * 8u));
+    }
+    return out;
+}
+
+// Mirrors `SecretRoom.initForRun()` list shuffle (`0..12`), packed into 3 `u32`s.
+fn init_run_secrets_packed(rng: ptr<function, Lcg48>) -> array<u32, 3> {
+    var sec = array<u32, 12>(0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u);
+    for (var len = 12u; len >= 2u; len = len - 1u) {
+        let other = lcg_next_int_bound(rng, len);
+        let tmp = sec[len - 1u];
+        sec[len - 1u] = sec[other];
+        sec[other] = tmp;
+    }
+    var out = array<u32, 3>(0u, 0u, 0u);
+    for (var i = 0u; i < 12u; i = i + 1u) {
+        out[i >> 2u] = out[i >> 2u] | (sec[i] << ((i & 3u) * 8u));
+    }
+    return out;
 }
 
 @compute @workgroup_size(64)
@@ -31,8 +91,8 @@ fn pack_run_states(@builtin(global_invocation_id) gid3: vec3<u32>) {
 
     var rng = lcg_new_scrambled(u64_add_u32(seed, 1u));
     let ring_gems = draw_ring_gems_packed(&rng);
-    let run_sp = init_special_rooms(&rng);
-    let reg_sec = init_region_secrets(&rng);
+    let run_sp = init_special_rooms_packed(&rng);
+    let reg_sec = init_region_secrets_packed(&rng);
     let run_sec = init_run_secrets_packed(&rng);
 
     let using_first_deck = lcg_next_int_bound(&rng, 2u) == 0u;
@@ -74,9 +134,9 @@ fn pack_run_states(@builtin(global_invocation_id) gid3: vec3<u32>) {
     out_states[slot].shop_bag_hourglass = 0x4000u;
     out_states[slot].shop_bag_savings = array<i32, 4>(1, 0, 1, 1);
     out_states[slot]._pad_drops_shop = 0u;
-    out_states[slot].run_specials = pack_u8_array_19(run_sp);
+    out_states[slot].run_specials = run_sp;
     out_states[slot].special_meta = 0xFFFFFFFFu;
-    out_states[slot].region_secrets = pack_u8_array_5(reg_sec);
+    out_states[slot].region_secrets = reg_sec;
     out_states[slot].run_secrets = run_sec;
     out_states[slot].ring_gems = ring_gems;
     out_states[slot]._pad_rooms = array<u32, 2>(0u, 0u);

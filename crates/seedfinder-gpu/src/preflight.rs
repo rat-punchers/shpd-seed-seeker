@@ -1,12 +1,17 @@
-//! Stage-A full GPU search preflight pipeline (`RunInit` + `SeedPreflight` +
-//! `Vault 24-Item Superset` + `FlatRunState` packing).
+//! Stage-A full GPU search preflight pipeline (Pass 1A fast filters + Pass 1B
+//! room-deck/quest scheduling + Pass 2 Vault-24 Superset + Pass 3 `FlatRunState`
+//! packing).
 
 #[path = "preflight_buffers.rs"]
 mod buffers;
 #[path = "preflight_dispatch.rs"]
 mod dispatch;
+#[path = "preflight_plan.rs"]
+mod plan;
 #[path = "preflight_readback.rs"]
 mod readback;
+#[path = "preflight_shaders.rs"]
+mod shaders;
 #[path = "preflight_stream.rs"]
 mod stream;
 
@@ -18,73 +23,27 @@ use crate::buffers::GpuLutBuffers;
 use crate::device::{GpuContext, GpuError};
 use crate::shader::{WgslBundle, validate_wgsl_source};
 
-use self::buffers::{PreflightLayouts, PreflightScratch};
+use self::buffers::PreflightScratch;
+use self::plan::{DispatchPlan, Pass1Mode, PreflightLayouts};
+pub use self::shaders::{
+    PREFLIGHT_COMMON_WGSL, PREFLIGHT_FAST_WGSL, PREFLIGHT_INDIRECT_WGSL, PREFLIGHT_PACK_WGSL,
+    PREFLIGHT_QUESTS_WGSL, PREFLIGHT_ROOMS_WGSL, RUN_INIT_PREFLIGHT_WGSL,
+    VAULT_PREFLIGHT_LOOT_WGSL, VAULT_PREFLIGHT_WGSL, preflight_fast_bundle,
+    preflight_indirect_bundle, preflight_pack_bundle, preflight_quests_bundle,
+    run_init_preflight_bundle, vault_preflight_bundle,
+};
 pub use self::stream::{GpuPreflightStream, PendingPreflightBatch};
 
-/// Shared Stage-A WGSL helpers (`PreflightParams`, `CompactionBuf`, `rn24_u32`, `RunInit`).
-pub const PREFLIGHT_COMMON_WGSL: &str = include_str!("../shaders/preflight_common.wgsl");
-/// Floor-prelude, feelings, and `init_base_rooms` RNG advancement WGSL helpers.
-pub const PREFLIGHT_ROOMS_WGSL: &str = include_str!("../shaders/preflight_rooms.wgsl");
-/// Stage-A Pass 1 compute shader (`run_init_preflight`).
-pub const RUN_INIT_PREFLIGHT_WGSL: &str = include_str!("../shaders/run_init_preflight.wgsl");
-/// Imp Vault 24-item equipment & refillable-tier WGSL helpers.
-pub const VAULT_PREFLIGHT_LOOT_WGSL: &str = include_str!("../shaders/vault_preflight_loot.wgsl");
-/// Stage-A Pass 2 compact survivor compute shader (`vault_preflight`).
-pub const VAULT_PREFLIGHT_WGSL: &str = include_str!("../shaders/vault_preflight.wgsl");
-/// Indirect dispatch argument helper (`prepare_indirect`).
-pub const PREFLIGHT_INDIRECT_WGSL: &str = include_str!("../shaders/preflight_indirect.wgsl");
-/// Stage-A Pass 3 depth-0 `FlatRunState` packer (`pack_run_states`).
-pub const PREFLIGHT_PACK_WGSL: &str = include_str!("../shaders/preflight_pack.wgsl");
-
 pub(super) const WORKGROUP_SIZE: u32 = 64;
-pub(super) const INLINE_PACK_MAX_SEEDS: u32 = 65_536;
+/// Maximum batch size allowed to fuse Pass 3 (`pack_run_states`) into the same
+/// GPU submission (`4,096 × 1,312 B ≈ 5.1 MiB` per buffer). Larger batches use
+/// deferred readback sized to the actual survivor count so mobile drivers
+/// (e.g. Adreno KGSL) never allocate multi-dozen-MiB worst-case buffers or trip
+/// hangcheck timers.
+pub(super) const INLINE_PACK_MAX_SEEDS: u32 = 4_096;
 pub(super) const PACKED_INDEX_MASK: u32 = 0x3FFF_FFFF;
 
 type LazyPipeline = OnceLock<Result<wgpu::ComputePipeline, String>>;
-
-/// Builds the complete baseline WGSL 1.0 bundle for Pass 1 (`run_init_preflight`).
-#[must_use]
-pub fn run_init_preflight_bundle() -> WgslBundle {
-    WgslBundle::new()
-        .with_lcg48()
-        .with_entry(PREFLIGHT_COMMON_WGSL)
-        .with_entry(PREFLIGHT_ROOMS_WGSL)
-        .with_entry(RUN_INIT_PREFLIGHT_WGSL)
-}
-
-/// Builds the complete baseline WGSL 1.0 bundle for Pass 2 (`vault_preflight`).
-#[must_use]
-pub fn vault_preflight_bundle() -> WgslBundle {
-    WgslBundle::new()
-        .with_lcg48()
-        .with_entry(PREFLIGHT_COMMON_WGSL)
-        .with_entry(VAULT_PREFLIGHT_LOOT_WGSL)
-        .with_entry(VAULT_PREFLIGHT_WGSL)
-}
-
-/// Builds the complete baseline WGSL 1.0 bundle for `prepare_indirect`.
-#[must_use]
-pub fn preflight_indirect_bundle() -> WgslBundle {
-    WgslBundle::new()
-        .with_lcg48()
-        .with_entry(PREFLIGHT_COMMON_WGSL)
-        .with_entry(PREFLIGHT_INDIRECT_WGSL)
-}
-
-/// Builds the complete baseline WGSL 1.0 bundle for Pass 3 (`pack_run_states`).
-#[must_use]
-pub fn preflight_pack_bundle() -> WgslBundle {
-    WgslBundle::new()
-        .with_lcg48()
-        .with_entry(PREFLIGHT_COMMON_WGSL)
-        .with_entry(PREFLIGHT_PACK_WGSL)
-}
-
-/// Returns `true` when `query` activates the Pass 2 Vault-24 superset filter.
-pub(super) const fn query_runs_vault(query: &FlatPreflightQuery) -> bool {
-    (query.flags & FlatPreflightQuery::FLAG_CHECK_VAULT_SUPERSET) != 0
-        && (query.flags & FlatPreflightQuery::FLAG_TRINKET_SELECTED_KNOWN) != 0
-}
 
 /// Sorted surviving seed offsets (relative to `header.start_seed`) and their
 /// matching depth-0 [`FlatRunState`] records (when requested).
@@ -96,12 +55,15 @@ pub struct GpuPreflightResult {
 
 /// Compiled Stage-A GPU compute pipelines and reusable scratch buffers.
 ///
-/// Pass 1 (`run_init_preflight`) compiles eagerly in [`Self::new`]; Pass 2
-/// (`vault_preflight`), `prepare_indirect`, and Pass 3 (`pack_run_states`)
+/// Pass 1A (`run_init_preflight_fast`) compiles eagerly in [`Self::new`]; Pass
+/// 1B (`run_init_preflight_quests_direct` / `run_init_preflight_quests_compact`),
+/// Pass 2 (`vault_preflight`), `prepare_indirect`, and Pass 3 (`pack_run_states`)
 /// compile lazily on first use so queries only pay for the shaders they run.
 pub struct GpuPreflightPipeline {
     pub(super) layouts: PreflightLayouts,
-    pub(super) pass1: wgpu::ComputePipeline,
+    pub(super) pass1_fast: wgpu::ComputePipeline,
+    quests_direct: LazyPipeline,
+    quests_compact: LazyPipeline,
     indirect: LazyPipeline,
     pass2: LazyPipeline,
     pack: LazyPipeline,
@@ -126,25 +88,27 @@ fn get_or_compile<'a>(
 }
 
 impl GpuPreflightPipeline {
-    /// Validates and compiles Pass 1 (`run_init_preflight`); Pass 2, indirect,
-    /// and Pass 3 pipelines compile lazily on first use.
+    /// Validates and compiles Pass 1A (`run_init_preflight_fast`); Pass 1B,
+    /// Pass 2, indirect, and Pass 3 pipelines compile lazily on first use.
     ///
     /// # Errors
-    /// Returns [`GpuError::ShaderValidation`] if the Pass 1 WGSL bundle fails
+    /// Returns [`GpuError::ShaderValidation`] if the Pass 1A WGSL bundle fails
     /// strict baseline WGSL 1.0 (`Capabilities::empty()`) validation via `naga`.
     pub fn new(ctx: &GpuContext, luts: &GpuLutBuffers) -> Result<Self, GpuError> {
-        let p1_src = run_init_preflight_bundle().build();
+        let p1_src = preflight_fast_bundle().build();
         validate_wgsl_source(&p1_src).map_err(GpuError::ShaderValidation)?;
         let layouts = PreflightLayouts::new(&ctx.device);
-        let pass1 = ctx.create_compute_pipeline(
-            "shpd-stage-a-run-init",
+        let pass1_fast = ctx.create_compute_pipeline(
+            "shpd-stage-a-fast",
             &p1_src,
-            "run_init_preflight",
+            "run_init_preflight_fast",
             &[&luts.bind_group_layout, &layouts.pass1],
         );
         Ok(Self {
             layouts,
-            pass1,
+            pass1_fast,
+            quests_direct: OnceLock::new(),
+            quests_compact: OnceLock::new(),
             indirect: OnceLock::new(),
             pass2: OnceLock::new(),
             pack: OnceLock::new(),
@@ -153,8 +117,8 @@ impl GpuPreflightPipeline {
     }
 
     /// Pre-compiles only the optional Stage-A shaders required by `query`
-    /// (never compiling `pack_run_states`, and skipping `vault_preflight` /
-    /// `prepare_indirect` when the query does not filter Imp Vault loot).
+    /// (never compiling `pack_run_states`, and compiling only the exact Pass 1B
+    /// variant and Pass 2 pipeline that `query` will dispatch).
     ///
     /// # Errors
     /// Returns [`GpuError::ShaderValidation`] if a lazily compiled bundle fails.
@@ -163,7 +127,21 @@ impl GpuPreflightPipeline {
         ctx: &GpuContext,
         query: &FlatPreflightQuery,
     ) -> Result<(), GpuError> {
-        if query_runs_vault(query) {
+        if (query.flags & FlatPreflightQuery::FLAG_UNSATISFIABLE) != 0 {
+            return Ok(());
+        }
+        let plan = DispatchPlan::for_query(query);
+        match plan.pass1 {
+            Pass1Mode::FastOnly => {}
+            Pass1Mode::QuestsDirect => {
+                let _ = self.quests_direct_pipeline(ctx)?;
+            }
+            Pass1Mode::FastThenQuests => {
+                let _ = self.indirect_pipeline(ctx)?;
+                let _ = self.quests_compact_pipeline(ctx)?;
+            }
+        }
+        if plan.run_vault {
             let _ = self.indirect_pipeline(ctx)?;
             let _ = self.pass2_pipeline(ctx)?;
         }
@@ -175,6 +153,34 @@ impl GpuPreflightPipeline {
     #[must_use]
     pub fn stream<'a>(&'a self, ctx: &'a GpuContext) -> GpuPreflightStream<'a> {
         GpuPreflightStream::new(ctx, self)
+    }
+
+    pub(super) fn quests_direct_pipeline(
+        &self,
+        ctx: &GpuContext,
+    ) -> Result<&wgpu::ComputePipeline, GpuError> {
+        get_or_compile(
+            &self.quests_direct,
+            ctx,
+            "shpd-stage-a-quests-direct",
+            preflight_quests_bundle,
+            "run_init_preflight_quests_direct",
+            &self.layouts.pass1,
+        )
+    }
+
+    pub(super) fn quests_compact_pipeline(
+        &self,
+        ctx: &GpuContext,
+    ) -> Result<&wgpu::ComputePipeline, GpuError> {
+        get_or_compile(
+            &self.quests_compact,
+            ctx,
+            "shpd-stage-a-quests-compact",
+            preflight_quests_bundle,
+            "run_init_preflight_quests_compact",
+            &self.layouts.quests_compact,
+        )
     }
 
     pub(super) fn indirect_pipeline(

@@ -1,81 +1,107 @@
-// Pure baseline WGSL 1.0 Stage-A floor-prelude, feelings, and `init_base_rooms`
-// RNG advancement (mirrors `level_prelude.rs`, `room_decks.rs`, `regular_level.rs`).
+// Pure baseline WGSL 1.0 Stage-A room-deck, secret-room, and `init_base_rooms`
+// RNG advancement (mirrors `room_decks.rs`, `regular_level.rs`), using pure
+// register-packed state (`vec4<u32>` special deck, `u32` region secrets) with
+// zero dynamically-indexed thread-local arrays.
 // Requires `abi_types.wgsl`, `lcg48.wgsl`, and `preflight_common.wgsl`.
 
 const SPECIAL_CRYSTAL_MASK: u32 = (1u << 6u) | (1u << 7u) | (1u << 18u);
 const SPECIAL_POTION_MASK: u32 =
     (1u << 2u) | (1u << 4u) | (1u << 12u) | (1u << 15u) | (1u << 16u) | (1u << 17u);
 
-struct LimitedState {
-    strength: u32,
-    upgrade: u32,
-    stylus: u32,
-    labs: u32,
-    flags: u32, // bit 0: ench_stone, bit 1: intuition, bit 2: catalyst
+fn get_nib16(v: vec2<u32>, idx: u32) -> u32 {
+    let w = select(v.x, v.y, idx >= 8u);
+    return (w >> ((idx & 7u) * 4u)) & 0xFu;
 }
 
-fn limited_new() -> LimitedState {
-    return LimitedState(0u, 0u, 0u, 0u, 0u);
+fn set_nib16(v: vec2<u32>, idx: u32, val: u32) -> vec2<u32> {
+    let sh = (idx & 7u) * 4u;
+    let clr = ~(0xFu << sh);
+    let ins = (val & 0xFu) << sh;
+    if (idx < 8u) {
+        return vec2<u32>((v.x & clr) | ins, v.y);
+    }
+    return vec2<u32>(v.x, (v.y & clr) | ins);
 }
 
-// Mirrors `LimitedDrops::roll_for_floor` for regular depths `1..=24`.
-fn limited_roll_for_floor(
-    lim: ptr<function, LimitedState>,
-    depth: u32,
-    rng: ptr<function, Lcg48>,
-) {
-    let region = depth / 5u;
-    let floor = depth % 5u;
+fn pack_special_word6(co: vec2<u32>, eq: vec2<u32>, base: u32) -> u32 {
+    return (9u + get_nib16(co, base))
+        | (get_nib16(eq, base) << 5u)
+        | ((9u + get_nib16(co, base + 1u)) << 10u)
+        | (get_nib16(eq, base + 1u) << 15u)
+        | ((9u + get_nib16(co, base + 2u)) << 20u)
+        | (get_nib16(eq, base + 2u) << 25u);
+}
 
-    let str_quota = (region + 1u) * 2u;
-    if ((*lim).strength < str_quota) {
-        let left = str_quota - (*lim).strength;
-        var target_left = 2u - (floor >> 1u);
-        if ((floor & 1u) == 1u && lcg_next_int_bound(rng, 2u) == 0u) {
-            target_left = target_left - 1u;
-        }
-        if (target_left < left) {
-            (*lim).strength = (*lim).strength + 1u;
-        }
+// Mirrors `SpecialRoom.initForRun()`, returning 19 interleaved room IDs
+// (`0..9` = EquipmentSpecialRoom, `9..19` = ConsumableSpecialRoom) packed at
+// 5 bits per entry (`6 + 6 + 6 + 1`) across `vec4<u32>`.
+fn init_special_rooms(rng: ptr<function, Lcg48>) -> vec4<u32> {
+    var eq = vec2<u32>(0x76543210u, 0x00000008u);
+    for (var len = 9u; len >= 2u; len = len - 1u) {
+        let other = lcg_next_int_bound(rng, len);
+        let a = get_nib16(eq, len - 1u);
+        let b = get_nib16(eq, other);
+        eq = set_nib16(eq, len - 1u, b);
+        eq = set_nib16(eq, other, a);
     }
+    var co = vec2<u32>(0x76543210u, 0x00000098u);
+    for (var len = 10u; len >= 2u; len = len - 1u) {
+        let other = lcg_next_int_bound(rng, len);
+        let a = get_nib16(co, len - 1u);
+        let b = get_nib16(co, other);
+        co = set_nib16(co, len - 1u, b);
+        co = set_nib16(co, other, a);
+    }
+    return vec4<u32>(
+        pack_special_word6(co, eq, 0u),
+        pack_special_word6(co, eq, 3u),
+        pack_special_word6(co, eq, 6u),
+        9u + get_nib16(co, 9u),
+    );
+}
 
-    let upg_quota = (region + 1u) * 3u;
-    if ((*lim).upgrade < upg_quota) {
-        let left = upg_quota - (*lim).upgrade;
-        if (lcg_next_int_bound(rng, 5u - floor) < left) {
-            (*lim).upgrade = (*lim).upgrade + 1u;
-        }
-    }
+fn get_special5(sp: vec4<u32>, idx: u32) -> u32 {
+    if (idx < 6u) { return (sp.x >> (idx * 5u)) & 31u; }
+    if (idx < 12u) { return (sp.y >> ((idx - 6u) * 5u)) & 31u; }
+    if (idx < 18u) { return (sp.z >> ((idx - 12u) * 5u)) & 31u; }
+    return sp.w & 31u;
+}
 
-    let sty_quota = region + 1u;
-    if ((*lim).stylus < sty_quota) {
-        let left = sty_quota - (*lim).stylus;
-        if (lcg_next_int_bound(rng, 5u - floor) < left) {
-            (*lim).stylus = (*lim).stylus + 1u;
-        }
+fn rotate_special5_to_back(sp: vec4<u32>, pos: u32, sel: u32) -> vec4<u32> {
+    var w0 = sp.x;
+    var w1 = sp.y;
+    var w2 = sp.z;
+    var w3 = sp.w;
+    if (pos < 6u) {
+        let lo_mask = (1u << (pos * 5u)) - 1u;
+        w0 = (w0 & lo_mask) | ((w0 >> 5u) & (~lo_mask)) | ((w1 & 31u) << 25u);
+        w1 = (w1 >> 5u) | ((w2 & 31u) << 25u);
+        w2 = (w2 >> 5u) | ((w3 & 31u) << 25u);
+        w3 = sel;
+    } else if (pos < 12u) {
+        let lo_mask = (1u << ((pos - 6u) * 5u)) - 1u;
+        w1 = (w1 & lo_mask) | ((w1 >> 5u) & (~lo_mask)) | ((w2 & 31u) << 25u);
+        w2 = (w2 >> 5u) | ((w3 & 31u) << 25u);
+        w3 = sel;
+    } else if (pos < 18u) {
+        let lo_mask = (1u << ((pos - 12u) * 5u)) - 1u;
+        w2 = (w2 & lo_mask) | ((w2 >> 5u) & (~lo_mask)) | ((w3 & 31u) << 25u);
+        w3 = sel;
     }
+    return vec4<u32>(w0, w1, w2, w3);
+}
 
-    if (((*lim).flags & 1u) == 0u && region >= 1u) {
-        var fv = depth - 5u;
-        if (fv > 4u) {
-            fv = fv - 1u;
-        }
-        if (lcg_next_int_bound(rng, 9u - fv) == 0u) {
-            (*lim).flags = (*lim).flags | 1u;
-        }
+// Mirrors the 5 region-secret draws in `SecretRoom.initForRun()` using exact
+// integer 24-bit thresholds (`0.0, 0.25, 0.5, 0.75, 0.0`), packed 4 bits each.
+fn init_region_secrets(rng: ptr<function, Lcg48>) -> u32 {
+    var out = 0u;
+    for (var i = 0u; i < 5u; i = i + 1u) {
+        let u = lcg_next_bits24(rng);
+        let base_v = select(2u, 3u, i == 4u);
+        let thresh = select(0u, i << 22u, i >= 1u && i <= 3u);
+        out = out | ((base_v + select(0u, 1u, u < thresh)) << (i * 4u));
     }
-
-    if (depth < 5u && ((*lim).flags & 2u) == 0u) {
-        if (lcg_next_int_bound(rng, 4u - depth) == 0u) {
-            (*lim).flags = (*lim).flags | 2u;
-        }
-    }
-
-    if (depth < 5u && ((*lim).flags & 4u) == 0u) {
-        if (lcg_next_int_bound(rng, 4u - depth) == 0u) {
-            (*lim).flags = (*lim).flags | 4u;
-        }
-    }
+    return out;
 }
 
 // Mirrors `LimitedDrops::laboratory_needed`.
@@ -93,19 +119,6 @@ fn limited_lab_needed(
         }
     }
     return false;
-}
-
-// Mirrors `level_prelude::roll_feeling` under the no-trinket preflight stream.
-fn roll_feeling_u32(depth: u32, rng: ptr<function, Lcg48>) -> u32 {
-    if (depth <= 1u) {
-        return 0u;
-    }
-    let r = lcg_next_int_bound(rng, 14u);
-    if (r < 7u) {
-        return r + 1u;
-    }
-    *rng = lcg_advance_n(*rng, 2u);
-    return 0u;
 }
 
 // Exact `Room::size_category_probabilities` for regular standard rooms (`0..34`).
@@ -132,18 +145,34 @@ fn std_room_profile(depth: u32) -> u32 {
     return 6u;
 }
 
+fn chances_room_count_lut(u: u32, lut_idx: u32) -> u32 {
+    var idx = 0u;
+    for (var i = 0u; i < 4u; i = i + 1u) {
+        idx = idx + select(0u, 1u, u >= luts.room_count_thresh_24bit[lut_idx][i]);
+    }
+    return idx;
+}
+
+fn chances_std_room_lut(u: u32, profile: u32) -> u32 {
+    var idx = 0u;
+    for (var i = 0u; i < 16u; i = i + 1u) {
+        idx = idx + select(0u, 1u, u >= luts.standard_room_thresh_24bit[profile][i]);
+    }
+    return idx;
+}
+
 // Exact `SecretRoom::secrets_for_floor` using pure-u32 IEEE-754 thresholds.
 fn secrets_for_floor_u32(
-    reg_sec: ptr<function, array<u32, 5>>,
+    reg_sec: ptr<function, u32>,
     depth: u32,
     rng: ptr<function, Lcg48>,
 ) -> u32 {
     if (depth == 1u) {
         return 0u;
     }
-    let region = depth / 5u;
+    let shift = (depth / 5u) * 4u;
     let floors_left = 5u - (depth % 5u);
-    let rem_sec = (*reg_sec)[region];
+    let rem_sec = ((*reg_sec) >> shift) & 0xFu;
     let u = lcg_next_bits24(rng);
     let whole = rem_sec / floors_left;
     let num = rem_sec % floors_left;
@@ -154,64 +183,46 @@ fn secrets_for_floor_u32(
         } else if (floors_left == 3u) {
             thresh = select(0xAAAAABu, 0x555556u, num == 1u);
         } else {
-            // floors_left == 4, num in 1..=3
             thresh = num << 22u;
         }
     }
     let picked = whole + select(0u, 1u, u < thresh);
-    (*reg_sec)[region] = rem_sec - picked;
+    *reg_sec = (*reg_sec) - (picked << shift);
     return picked;
-}
-
-fn filter_specials_mask(
-    sp: ptr<function, array<u32, 19>>,
-    len: u32,
-    drop_mask: u32,
-) -> u32 {
-    var nw = 0u;
-    for (var i = 0u; i < len; i = i + 1u) {
-        let rm = (*sp)[i];
-        if (((1u << rm) & drop_mask) == 0u) {
-            (*sp)[nw] = rm;
-            nw = nw + 1u;
-        }
-    }
-    return nw;
 }
 
 // Mirrors `regular_level::init_base_rooms_into` RNG & persistent deck mutation.
 fn init_base_rooms_rng(
-    run_specials: ptr<function, array<u32, 19>>,
+    run_specials: ptr<function, vec4<u32>>,
     pit_depth: ptr<function, i32>,
-    reg_sec: ptr<function, array<u32, 5>>,
+    reg_sec: ptr<function, u32>,
     lim: ptr<function, LimitedState>,
     depth: u32,
     feeling: u32,
     rng: ptr<function, Lcg48>,
 ) {
     let region = depth / 5u;
+    let rshift = region * 4u;
     *rng = lcg_advance_n(*rng, 4u); // entrance + exit rooms
 
-    var std_bases = array<u32, 5>(4u, 5u, 6u, 6u, 8u);
-    var std_maxes = array<u32, 5>(6u, 6u, 7u, 8u, 9u);
-    var std_luts = array<u32, 5>(0u, 1u, 2u, 0u, 2u);
     var standards = 0u;
     if (feeling == 5u) {
-        standards = (std_maxes[region] * 3u + 1u) >> 1u;
+        let std_max = (0x00098766u >> rshift) & 0xFu;
+        standards = (std_max * 3u + 1u) >> 1u;
     } else {
-        let u = lcg_next_bits24(rng);
-        standards = std_bases[region] + chances_24bit_4(u, luts.room_count_thresh_24bit[std_luts[region]]);
+        let std_base = (0x00086654u >> rshift) & 0xFu;
+        let std_lut = (0x00020210u >> rshift) & 0xFu;
+        standards = std_base + chances_room_count_lut(lcg_next_bits24(rng), std_lut);
     }
 
     let profile = std_room_profile(depth);
-    let std_thresh = luts.standard_room_thresh_24bit[profile];
-    var std_map = luts.standard_room_class_map[profile];
     var consumed = 0u;
     while (consumed < standards) {
         let remaining = standards - consumed;
         loop {
-            let cls_idx = chances_24bit_16(lcg_next_bits24(rng), std_thresh);
-            let kind = (std_map[cls_idx >> 2u] >> ((cls_idx & 3u) * 8u)) & 0xFFu;
+            let cls_idx = chances_std_room_lut(lcg_next_bits24(rng), profile);
+            let map_word = luts.standard_room_class_map[profile][cls_idx >> 2u];
+            let kind = (map_word >> ((cls_idx & 3u) * 8u)) & 0xFFu;
             *rng = lcg_step(*rng); // StandardRoom constructor setSizeCat(0, 2)
             let p = std_room_size_probs(kind);
             let w0 = p.x;
@@ -224,28 +235,24 @@ fn init_base_rooms_rng(
         }
     }
 
-    var spec_bases = array<u32, 5>(1u, 1u, 2u, 2u, 2u);
-    var spec_maxes = array<u32, 5>(2u, 3u, 3u, 3u, 3u);
-    var spec_luts = array<u32, 5>(3u, 0u, 4u, 2u, 1u);
     var spec_count = 0u;
     if (feeling == 5u) {
-        spec_count = spec_maxes[region] + 1u;
+        spec_count = ((0x00033332u >> rshift) & 0xFu) + 1u;
     } else {
-        let u = lcg_next_bits24(rng);
-        spec_count = spec_bases[region] + chances_24bit_4(u, luts.room_count_thresh_24bit[spec_luts[region]]);
+        let spec_base = (0x00022211u >> rshift) & 0xFu;
+        let spec_lut = (0x00012403u >> rshift) & 0xFu;
+        spec_count = spec_base + chances_room_count_lut(lcg_next_bits24(rng), spec_lut);
     }
 
-    var floor_sp = *run_specials;
-    var floor_len = 19u;
+    var floor_drop = 0u;
     var has_lab = limited_lab_needed(lim, depth, rng);
-    let sp_thresh = luts.room_count_thresh_24bit[5u];
     var selected_sp = 0u;
     while (selected_sp < spec_count) {
         selected_sp = selected_sp + 1u;
         if (*pit_depth == i32(depth)) {
             *pit_depth = -1;
             spec_count = spec_count + 1u;
-            floor_len = filter_specials_mask(&floor_sp, floor_len, SPECIAL_CRYSTAL_MASK);
+            floor_drop = floor_drop | SPECIAL_CRYSTAL_MASK;
             continue;
         }
         if (has_lab) {
@@ -253,28 +260,33 @@ fn init_base_rooms_rng(
             continue;
         }
         if ((depth % 5u) == 4u) {
-            floor_len = filter_specials_mask(&floor_sp, floor_len, 1u);
+            floor_drop = floor_drop | 1u;
         }
-        let idx = min(chances_24bit_4(lcg_next_bits24(rng), sp_thresh), floor_len - 1u);
-        let sel = floor_sp[idx];
+        let floor_len = 19u - countOneBits(floor_drop);
+        let idx = min(chances_room_count_lut(lcg_next_bits24(rng), 5u), floor_len - 1u);
+        let sp = *run_specials;
+        var seen = 0u;
+        var pos = 0u;
+        var sel = 0u;
+        for (var i = 0u; i < 19u; i = i + 1u) {
+            let rm = get_special5(sp, i);
+            if (((1u << rm) & floor_drop) == 0u) {
+                if (seen == idx) {
+                    pos = i;
+                    sel = rm;
+                    break;
+                }
+                seen = seen + 1u;
+            }
+        }
         if (sel == 0u) {
             *pit_depth = i32(depth) + 1;
         }
         let sel_bit = 1u << sel;
-        var drop_mask = sel_bit;
-        if ((sel_bit & SPECIAL_CRYSTAL_MASK) != 0u) { drop_mask = drop_mask | SPECIAL_CRYSTAL_MASK; }
-        if ((sel_bit & SPECIAL_POTION_MASK) != 0u) { drop_mask = drop_mask | SPECIAL_POTION_MASK; }
-        floor_len = filter_specials_mask(&floor_sp, floor_len, drop_mask);
-        var pos = 19u;
-        for (var i = 0u; i < 19u; i = i + 1u) {
-            if ((*run_specials)[i] == sel) { pos = i; break; }
-        }
-        if (pos < 19u) {
-            for (var i = pos; i < 18u; i = i + 1u) {
-                (*run_specials)[i] = (*run_specials)[i + 1u];
-            }
-            (*run_specials)[18u] = sel;
-        }
+        floor_drop = floor_drop | sel_bit;
+        if ((sel_bit & SPECIAL_CRYSTAL_MASK) != 0u) { floor_drop = floor_drop | SPECIAL_CRYSTAL_MASK; }
+        if ((sel_bit & SPECIAL_POTION_MASK) != 0u) { floor_drop = floor_drop | SPECIAL_POTION_MASK; }
+        *run_specials = rotate_special5_to_back(sp, pos, sel);
     }
 
     var sec_count = secrets_for_floor_u32(reg_sec, depth, rng);

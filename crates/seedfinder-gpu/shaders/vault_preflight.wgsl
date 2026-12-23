@@ -22,23 +22,23 @@ fn eval_vault_superset(seed: U64LoHi, imp_depth: u32) -> bool {
 
     let has_parchment = params.query.trinket_selected_id == 1u;
     var rng = lcg_new_scrambled(seed_for_depth(seed, imp_depth, 1u));
-    var seen = array<u32, 4>(0u, 0u, 0u, 0u);
+    var seen = vec4<u32>(0u, 0u, 0u, 0u);
     var matched = 0u;
     let all_mask = (1u << num_slots) - 1u;
 
-    var first_wep_cat = array<u32, 4>(0u, 0u, 1u, 2u);
     for (var tier = 0u; tier < 4u; tier = tier + 1u) {
+        let first_wep_cat = max(tier, 1u) - 1u;
         // 0: first melee weapon
         var id0 = 0u;
         var cs0 = vec2<u32>(0u, 0u);
         loop {
-            id0 = vault_draw_melee_id(&rng, first_wep_cat[tier]);
+            id0 = vault_draw_melee_id(&rng, first_wep_cat);
             cs0 = vault_roll_weapon_outer(&rng);
             if (!(tier > 1u && seen128_has(seen, id0))) {
                 break;
             }
         }
-        seen128_set(&seen, id0);
+        seen = seen128_with(seen, id0);
         let upg0 = select(tier + 1u, 0u, tier == 0u);
         let eff0 = vault_weapon_effect(cs0, tier, has_parchment, &rng);
         matched = matched | vault_match_item(num_slots, id0, upg0, 1u, eff0);
@@ -53,7 +53,7 @@ fn eval_vault_superset(seed: U64LoHi, imp_depth: u32) -> bool {
                 break;
             }
         }
-        seen128_set(&seen, id1);
+        seen = seen128_with(seen, id1);
         let eff1 = vault_weapon_effect(cs1, tier, has_parchment, &rng);
         matched = matched | vault_match_item(num_slots, id1, tier, 1u, eff1);
 
@@ -67,13 +67,13 @@ fn eval_vault_superset(seed: U64LoHi, imp_depth: u32) -> bool {
                 break;
             }
         }
-        seen128_set(&seen, id2);
+        seen = seen128_with(seen, id2);
         let eff2 = vault_weapon_effect(cs2, tier, has_parchment, &rng);
         matched = matched | vault_match_item(num_slots, id2, tier, 1u, eff2);
 
         // 3: tier armor (Leather..Plate = 47..=50)
         let id3 = 47u + tier;
-        seen128_set(&seen, id3);
+        seen = seen128_with(seen, id3);
         var eff3 = 0xFFu;
         if (lcg_next_int_bound(&rng, 3u) < tier) {
             eff3 = vault_random_armor_glyph(&rng);
@@ -91,7 +91,7 @@ fn eval_vault_superset(seed: U64LoHi, imp_depth: u32) -> bool {
                 break;
             }
         }
-        seen128_set(&seen, id4);
+        seen = seen128_with(seen, id4);
         matched = matched | vault_match_item(num_slots, id4, tier, 0u, 0xFFu);
 
         // 5: ring (exclude Force=5, Might=8, Wealth=11)
@@ -105,7 +105,7 @@ fn eval_vault_superset(seed: U64LoHi, imp_depth: u32) -> bool {
                 break;
             }
         }
-        seen128_set(&seen, id5);
+        seen = seen128_with(seen, id5);
         matched = matched | vault_match_item(num_slots, id5, tier, 0u, 0xFFu);
     }
 
