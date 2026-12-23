@@ -1,4 +1,3 @@
-import { expect, type Page, test } from '@playwright/test'
 import { loadPreset, openPresets, selectOption } from './helpers/advanced'
 import { openApp } from './helpers/app'
 import {
@@ -6,6 +5,7 @@ import {
   expectNoBrowserErrors,
 } from './helpers/browser-errors'
 import { itemPicker } from './helpers/item-picker'
+import { expect, type Page, test } from './helpers/test'
 
 const viewTab = (page: Page, name: 'Simple' | 'Advanced') =>
   page

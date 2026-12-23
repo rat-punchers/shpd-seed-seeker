@@ -1,10 +1,10 @@
-import { expect, test } from '@playwright/test'
 import {
   collectBrowserErrors,
   expectNoBrowserErrors,
 } from './helpers/browser-errors'
 import { waitForCanvasPaint } from './helpers/canvas'
 import { openMap, panXOf, zoomOf } from './helpers/map-dialog'
+import { expect, test } from './helpers/test'
 
 const floor = { kind: 'main', depth: 4 } as const
 

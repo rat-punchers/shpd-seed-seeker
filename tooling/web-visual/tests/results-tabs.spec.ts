@@ -1,9 +1,9 @@
-import { expect, type Page, test } from '@playwright/test'
 import { openApp, settleSearchResults } from './helpers/app'
 import {
   collectBrowserErrors,
   expectNoBrowserErrors,
 } from './helpers/browser-errors'
+import { expect, type Page, test } from './helpers/test'
 
 const resultsTabs = (page: Page) =>
   page.getByRole('tablist', { name: 'Results', exact: true })

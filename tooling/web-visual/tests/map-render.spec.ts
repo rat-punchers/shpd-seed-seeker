@@ -1,4 +1,3 @@
-import { test } from '@playwright/test'
 import {
   collectBrowserErrors,
   expectNoBrowserErrors,
@@ -10,6 +9,7 @@ import {
   mapSnapshotName,
   mapTestName,
 } from './helpers/map-fixtures'
+import { test } from './helpers/test'
 
 // Each registered level, drawn revealed by the real engine and renderer with
 // reduced motion (the first animation frame), compared pixel for pixel. The

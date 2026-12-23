@@ -1,10 +1,10 @@
-import { expect, test } from '@playwright/test'
 import {
   collectBrowserErrors,
   expectNoBrowserErrors,
 } from './helpers/browser-errors'
 import { snapshotCanvas, waitForCanvasPaint } from './helpers/canvas'
 import { hoverMapPoint, openMap, panXOf, zoomOf } from './helpers/map-dialog'
+import { expect, test } from './helpers/test'
 
 const vault = {
   kind: 'branch',

@@ -9,7 +9,14 @@ import { TabsList, TabsTrigger } from '@seed-seeker/design/ui/tabs'
 import { CONFIG } from '../config'
 import { SHPD_VERSION } from '../engine/constants'
 import { useSearchRunning } from '../features/search/use-search-running'
+import { useMediaQuery } from '../shared/ui/use-media-query'
 import { Guide } from './Guide'
+import {
+  DESKTOP_HEADER_MEDIA,
+  formatStarCount,
+  githubStarLabel,
+  useGitHubStars,
+} from './github-stars'
 import { ThemeToggle } from './ThemeToggle'
 import { preloadWorkspace } from './workspaces'
 
@@ -18,6 +25,9 @@ const modeClass =
 
 export function AppHeader() {
   const searching = useSearchRunning()
+  const desktop = useMediaQuery(DESKTOP_HEADER_MEDIA)
+  const stars = useGitHubStars(desktop)
+  const starLabel = githubStarLabel(stars)
   return (
     <header className="masthead relative z-30 lg:sticky lg:top-0">
       <div className="mx-auto grid w-full max-w-[76rem] grid-cols-[1fr_auto] items-center gap-x-2 px-3 min-[360px]:px-4 sm:h-16 sm:grid-cols-[1fr_auto_auto] md:grid-cols-[1fr_auto_1fr] lg:px-6">
@@ -80,8 +90,8 @@ export function AppHeader() {
               href={CONFIG.links.github}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Star Seed Seeker on GitHub"
-              title="Star Seed Seeker on GitHub"
+              aria-label={starLabel}
+              title={starLabel}
             >
               <GithubLogoIcon aria-hidden className="size-5 lg:hidden" />
               <picture
@@ -104,6 +114,14 @@ export function AppHeader() {
                 />
               </picture>
               <span className="hidden lg:inline">Star on GitHub</span>
+              {stars !== null ? (
+                <span
+                  data-slot="github-star-count"
+                  className="hidden h-5.5 min-w-6 items-center justify-center rounded-sm border border-white/15 bg-black/35 px-1.5 font-mono text-xs font-semibold tabular-nums text-[#f3da8e] shadow-[inset_0_1px_0_#070c08] lg:inline-flex"
+                >
+                  {formatStarCount(stars)}
+                </span>
+              ) : null}
             </a>
           </Button>
           <ThemeToggle className="size-10 border-transparent bg-transparent hover:bg-white/10" />

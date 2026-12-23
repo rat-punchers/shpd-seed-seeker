@@ -1,4 +1,3 @@
-import { expect, test } from '@playwright/test'
 import {
   loadPreset,
   openOptions,
@@ -10,6 +9,7 @@ import {
   collectBrowserErrors,
   expectNoBrowserErrors,
 } from './helpers/browser-errors'
+import { expect, test } from './helpers/test'
 
 test('Share and Copy JSON select their output for manual copying if clipboard access is blocked', async ({
   page,

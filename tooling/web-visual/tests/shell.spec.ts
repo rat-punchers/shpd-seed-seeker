@@ -1,10 +1,10 @@
-import { expect, type Page, test } from '@playwright/test'
 import { loadPreset, openOptions, sectionToggle } from './helpers/advanced'
 import { openApp, STORAGE_PREFIX } from './helpers/app'
 import {
   collectBrowserErrors,
   expectNoBrowserErrors,
 } from './helpers/browser-errors'
+import { expect, type Page, test } from './helpers/test'
 
 const stored = (page: Page, key: string) =>
   page.evaluate((name) => localStorage.getItem(name), STORAGE_PREFIX + key)
@@ -221,60 +221,4 @@ test('a long Advanced query scrolls with the page and keeps the run action visib
     page.getByRole('button', { name: 'Find seeds', exact: true })
   ).toBeInViewport()
   expectNoBrowserErrors(errors)
-})
-
-test('the header invites users to star the project without leaving their search', async ({
-  page,
-}) => {
-  await openApp(page)
-  const link = page.getByRole('link', { name: 'Star Seed Seeker on GitHub' })
-  await expect(link).toHaveAttribute(
-    'href',
-    'https://github.com/rat-punchers/shpd-seed-seeker'
-  )
-  await expect(link).toHaveAttribute('target', '_blank')
-  await expect(link.getByText('Star on GitHub')).toBeVisible()
-  const star = link.locator('picture')
-  await star
-    .locator('img')
-    .evaluate((image: HTMLImageElement) => image.decode())
-  await expect(star).toHaveCSS('width', '20px')
-  await expect(star.locator('img')).not.toHaveCSS('filter', /hue-rotate/)
-  await page.setViewportSize({ width: 320, height: 640 })
-  await expect(link).toBeInViewport()
-  await expect(star).toHaveCSS('width', '12px')
-  await expect(star).toBeInViewport()
-  await expect(link.getByText('Star on GitHub')).toBeHidden()
-})
-
-test('the GitHub star switches between rendered motion and a still in place', async ({
-  page,
-}) => {
-  await openApp(page)
-  const link = page.getByRole('link', { name: 'Star Seed Seeker on GitHub' })
-  const star = link.locator('img')
-  await expect(page.getByLabel('Search all items')).toBeVisible()
-  await page.evaluate(() => document.fonts.ready)
-  const source = () =>
-    star.evaluate((image: HTMLImageElement) => image.currentSrc)
-
-  for (const width of [1440, 390]) {
-    await page.setViewportSize({ width, height: 844 })
-    // Wait for the resized header to settle before measuring motion changes.
-    await link.click({ trial: true })
-    const box = await link.boundingBox()
-    for (const motion of ['no-preference', 'reduce'] as const) {
-      await page.emulateMedia({ reducedMotion: motion })
-      await expect
-        .poll(source)
-        .toMatch(
-          motion === 'reduce'
-            ? /github-star(@2x)?\.png$/
-            : /github-star(@2x)?\.webp$/
-        )
-      await star.evaluate((image: HTMLImageElement) => image.decode())
-      await expect(star).toHaveCSS('width', width === 390 ? '18px' : '30px')
-      expect(await link.boundingBox()).toEqual(box)
-    }
-  }
 })

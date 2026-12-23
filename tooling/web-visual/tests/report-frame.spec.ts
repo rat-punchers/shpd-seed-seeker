@@ -1,4 +1,3 @@
-import { expect, test } from '@playwright/test'
 import { openApp } from './helpers/app'
 import {
   collectBrowserErrors,
@@ -8,6 +7,7 @@ import {
   installFakeReportWorker,
   loadReportFixtures,
 } from './helpers/fake-report-worker'
+import { expect, test } from './helpers/test'
 
 test('the report frames the seed like the game and opening an item keeps the scroll', async ({
   page,
