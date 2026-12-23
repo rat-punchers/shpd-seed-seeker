@@ -3,7 +3,7 @@ namespace SeedSeeker;
 /// <summary>
 /// Everything the window shows about the GPU, worked out in one place from the
 /// saved choice, what the engine knows about the machine and how the current
-/// or last search went. The wording is shared by every platform.
+/// or last search went.
 /// </summary>
 /// <param name="StatusLine">The line under the switch, or null for none.</param>
 /// <param name="CanRetry">Whether the status line gets its Try Again button.</param>

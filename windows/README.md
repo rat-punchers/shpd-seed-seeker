@@ -20,7 +20,7 @@ On first launch the app registers the `seedseeker://` link scheme for the curren
 
 The switch belongs to this PC: it is saved in `%LocalAppData%\Seed Seeker\gpu.json`, never in queries, presets, links or results files. The engine keeps its crash marker in the same folder.
 
-`GpuController.cs` holds the logic, `GpuPresentation.cs` the wording and `GpuEngine.cs` the C ABI types, all tested off-Windows against a scripted engine. The controller configures the engine at launch without touching the GPU; the first search, or first use of the switch, probes it off the UI thread. An engine library without the GPU calls hides the row.
+`GpuController.cs` holds the logic, `GpuPresentation.cs` the wording and `GpuEngine.cs` the C ABI types, all tested off-Windows against a scripted engine. The controller configures the engine at launch without touching the GPU; the first search, or first use of the switch, probes it off the UI thread.
 
 ## Item artwork
 

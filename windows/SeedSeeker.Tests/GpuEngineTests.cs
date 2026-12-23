@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Text;
-using System.Text.RegularExpressions;
 using Xunit;
 
 namespace SeedSeeker.Tests;
@@ -14,11 +13,11 @@ public sealed class GpuEngineTests
     [Fact]
     public void TheInfoDocumentReads()
     {
-        Assert.Equal(new GpuInfo(GpuInfoState.Ready, GpuReason.None, "Apple M4 Pro", "metal"),
+        Assert.Equal(new GpuInfo(GpuInfoState.Ready, GpuReason.None, "Apple M4 Pro"),
             GpuInfo.Parse("""{ "state": "ready", "reason": null, "deviceName": "Apple M4 Pro", "backend": "metal" }"""));
-        Assert.Equal(new GpuInfo(GpuInfoState.Failed, GpuReason.DeviceLost, "Adreno 640", "vulkan"),
+        Assert.Equal(new GpuInfo(GpuInfoState.Failed, GpuReason.DeviceLost, "Adreno 640"),
             GpuInfo.Parse("""{ "state": "failed", "reason": "deviceLost", "deviceName": "Adreno 640", "backend": "vulkan" }"""));
-        Assert.Equal(GpuInfo.NotBuilt,
+        Assert.Equal(new GpuInfo(GpuInfoState.Unavailable, GpuReason.NotBuilt),
             GpuInfo.Parse("""{ "state": "unavailable", "reason": "notBuilt", "deviceName": null, "backend": null }"""));
         Assert.Equal(GpuInfo.Unknown,
             GpuInfo.Parse("""{ "state": "unknown", "reason": null, "deviceName": null, "backend": null }"""));
@@ -62,7 +61,7 @@ public sealed class GpuEngineTests
     [Fact]
     public void AStatusReadsWithUnknownCodesMadeHarmless()
     {
-        Assert.Equal(new GpuStatus(GpuState.Active, GpuReason.None, 4096, 12), GpuStatus.FromRaw([2, 0, 4096, 12]));
+        Assert.Equal(new GpuStatus(GpuState.Active), GpuStatus.FromRaw([2, 0, 4096, 12]));
         Assert.Equal(new GpuStatus(GpuState.Idle, GpuReason.LowGain), GpuStatus.FromRaw([3, 2, 0, 0]));
         Assert.Equal(new GpuStatus(GpuState.Failed, GpuReason.CrashedLastRun), GpuStatus.FromRaw([4, 24, 0, 0]));
         // A newer reason still reads as a failure; a newer state reads as off.
@@ -71,45 +70,16 @@ public sealed class GpuEngineTests
         Assert.Equal(new GpuStatus(GpuState.Off), GpuStatus.FromRaw([-1, 0, 0, 0]));
     }
 
+    /// <summary>Each call answers as the engine's header documents; a misspelt binding would throw.</summary>
     [Fact]
-    public void AnEngineThatImplementsNothingIsOneWithoutGpuSupport()
+    public void TheBindingsMatchTheEngine()
     {
-        IGpuEngine engine = new Bare();
-        Assert.False(engine.Configure("anywhere", enabled: true));
-        engine.SetMode(true); engine.Retry();
-        Assert.Equal(GpuInfo.NotBuilt, engine.Info());
-    }
-
-    private sealed class Bare : IGpuEngine { }
-
-    /// <summary>
-    /// A library without the GPU calls must read as "no GPU support" rather
-    /// than throw. That would also hide a misspelt binding, so as soon as the
-    /// engine's header declares the calls, each one has to answer as documented.
-    /// </summary>
-    [Fact]
-    public void TheBindingsMatchTheEngineHeader()
-    {
-        var root = NativeEngineLibrary.WorkspaceRoot() ?? throw new InvalidOperationException("Could not locate the workspace root.");
-        var header = File.ReadAllText(Path.Combine(root, "crates", "seedfinder-ffi", "include", "seedfinder.h"));
-        var declared = Regex.Matches(header, @"\bseedfinder_gpu_\w+(?=\s*\()").Select(match => match.Value).Distinct().Order().ToArray();
-        var engine = new NativeGpuEngine();
         using var search = new NativeEngine().Start(new QuerySettings
         {
             Requirements = new ObservableCollection<ItemRequirement>([
                 new() { Kind = ItemKind.Ring, Upgrade = 2, UpgradeMatch = UpgradeMatch.AtLeast }]),
         }, workers: 1);
         search.Cancel();
-        if (declared.Length == 0)
-        {
-            Assert.False(engine.Configure(null, enabled: false));
-            engine.SetMode(false); engine.Retry();
-            Assert.Equal(GpuInfo.NotBuilt, engine.Info());
-            Assert.Null(search.ReadGpuStatus());
-            return;
-        }
-        string[] bound = ["seedfinder_gpu_configure", "seedfinder_gpu_set_mode", "seedfinder_gpu_info", "seedfinder_gpu_retry", "seedfinder_gpu_status"];
-        Assert.All(bound, name => Assert.Contains(name, declared));
         Assert.Equal(0, Native.seedfinder_gpu_configure(null, 0, 0));
         Assert.Equal(-1, Native.seedfinder_gpu_configure(null, 0, 2));
         Assert.Equal(0, Native.seedfinder_gpu_set_mode(0));

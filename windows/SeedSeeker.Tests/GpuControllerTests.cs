@@ -29,11 +29,11 @@ public sealed class GpuControllerTests : IDisposable
         public readonly ManualResetEventSlim Probe = new(true);
         public volatile GpuInfo Answer = Ready;
         public string? StateDirectory;
-        public bool Configure(string? stateDirectory, bool enabled)
+        public void Configure(string? stateDirectory, bool enabled)
         {
             // The engine expects the directory to exist.
             Assert.True(stateDirectory is null || Directory.Exists(stateDirectory));
-            StateDirectory = stateDirectory; log.Enqueue($"configure {enabled}"); return true;
+            StateDirectory = stateDirectory; log.Enqueue($"configure {enabled}");
         }
         public void SetMode(bool enabled) => log.Enqueue($"mode {enabled}");
         public GpuInfo Info() { log.Enqueue("info"); Probe.Wait(); return Answer; }
@@ -80,17 +80,16 @@ public sealed class GpuControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task AnEngineWithoutGpuSupportIsNeverAskedAndShowsNothing()
+    public async Task AnEngineBuiltWithoutGpuSupportHidesTheRowAndSavesNothing()
     {
-        var gpu = new GpuController(new Bare(), Store);
-        Assert.False(gpu.Presentation.RowVisible);
+        engine.Answer = new(GpuInfoState.Unavailable, GpuReason.NotBuilt);
+        var gpu = Launch();
         await gpu.SearchStarted();
+        Assert.False(gpu.Presentation.RowVisible);
         await gpu.SetEnabled(false);
         Assert.False(gpu.Presentation.RowVisible);
         Assert.False(File.Exists(Store));
     }
-
-    private sealed class Bare : IGpuEngine { }
 
     [Fact]
     public async Task TheFirstSearchLoadsTheInfoAndLaterOnesReuseIt()
@@ -216,8 +215,8 @@ public sealed class GpuControllerTests : IDisposable
         var gpu = await Scanning();
         var redraws = 0;
         gpu.Changed += () => redraws++;
-        Observe(gpu, new(GpuState.Active, GpuReason.None, 100, 1), 0);
-        Observe(gpu, new(GpuState.Active, GpuReason.None, 900, 7), 0.15);
+        Observe(gpu, new(GpuState.Active, GpuReason.None), 0);
+        Observe(gpu, new(GpuState.Active, GpuReason.None), 0.15);
         Observe(gpu, null, 0.3);
         Assert.Equal(1, redraws);
     }
@@ -241,7 +240,7 @@ public sealed class GpuControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task TryAgainDuringASearchIgnoresTheOldFailureUntilTheAnswerIsIn()
+    public async Task TryAgainDuringASearchDropsTheFailureItsSessionKeepsRepeating()
     {
         var gpu = await Scanning();
         engine.Answer = new(GpuInfoState.Failed, GpuReason.DeviceLost);
@@ -255,7 +254,18 @@ public sealed class GpuControllerTests : IDisposable
         engine.Probe.Set();
         await retry;
         Assert.Equal("Arc A770", gpu.Presentation.StatusLine);
-        // Still failing after the retry is a fact again.
+        // The running session repeats its failure until it closes, and the
+        // line about the last search does not bring it back either.
+        Observe(gpu, Lost);
+        Assert.Equal("Arc A770", gpu.Presentation.StatusLine);
+        gpu.ScanEnded();
+        Assert.False(gpu.Presentation.CanRetry);
+        // A new session failing the same way is news.
+        await gpu.SearchStarted(); gpu.ScanStarted();
+        Observe(gpu, Lost);
+        Assert.True(gpu.Presentation.CanRetry);
+        await gpu.Retry();
+        gpu.ScanReopened();
         Observe(gpu, Lost);
         Assert.True(gpu.Presentation.CanRetry);
     }
