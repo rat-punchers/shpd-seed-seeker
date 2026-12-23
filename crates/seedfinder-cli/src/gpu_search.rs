@@ -91,7 +91,7 @@ impl PreparedGpuPreflight {
             let pref = resolved.mode.backend_preference();
             if !compiled.has_active_filters() {
                 if resolved.mode.is_explicit_on() {
-                    let ctx = GpuContext::new_with_backend(pref)
+                    let ctx = GpuContext::probe_with_backend(pref)
                         .map_err(|err| format_gpu_init_error(&err, pref))?;
                     eprintln!(
                         "GPU preflight: skipped on {} (query has no Stage-A filters: \
@@ -102,7 +102,7 @@ impl PreparedGpuPreflight {
                 return Ok(None);
             }
             let ctx = if resolved.mode.is_explicit_on() {
-                GpuContext::new_with_backend(pref)
+                GpuContext::probe_with_backend(pref)
                     .map_err(|err| format_gpu_init_error(&err, pref))?
             } else {
                 match GpuContext::try_new_with_backend(pref) {

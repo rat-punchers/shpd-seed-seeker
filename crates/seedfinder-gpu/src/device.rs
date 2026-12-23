@@ -100,7 +100,7 @@ pub fn require_gpu_env() -> bool {
         .is_ok_and(|val| val == "1" || val.eq_ignore_ascii_case("true"))
 }
 
-fn build_device_info(info: &wgpu::AdapterInfo, limits: &wgpu::Limits) -> GpuDeviceInfo {
+pub(crate) fn build_device_info(info: &wgpu::AdapterInfo, limits: &wgpu::Limits) -> GpuDeviceInfo {
     GpuDeviceInfo {
         adapter_name: info.name.clone(),
         backend: format!("{:?}", info.backend),
@@ -129,12 +129,6 @@ impl GpuContext {
     /// Returns [`GpuError::DeviceLost`] once the context has faulted.
     pub fn check_device_fault(&self) -> Result<(), GpuError> {
         self.fault.check()
-    }
-
-    /// Whether an uncaptured error or device-lost event has fired on this context.
-    #[must_use]
-    pub fn is_device_faulted(&self) -> bool {
-        self.fault.is_faulted()
     }
 
     /// Lists all discovered Metal/Vulkan/DX12 adapters matching `pref`.
@@ -221,20 +215,6 @@ impl GpuContext {
     /// Propagates [`Self::try_new_with_backend`] errors.
     pub fn try_new() -> Result<Option<Self>, GpuError> {
         Self::try_new_with_backend(GpuBackendPreference::Auto)
-    }
-
-    /// Creates a live [`GpuContext`] for `pref`, failing if no hardware GPU exists.
-    /// # Errors
-    /// Propagates [`Self::probe_with_backend`] errors.
-    pub fn new_with_backend(pref: GpuBackendPreference) -> Result<Self, GpuError> {
-        Self::probe_with_backend(pref)
-    }
-
-    /// Creates a live [`GpuContext`], failing if no hardware GPU exists.
-    /// # Errors
-    /// Propagates [`Self::probe_with_backend`] errors.
-    pub fn new() -> Result<Self, GpuError> {
-        Self::new_with_backend(GpuBackendPreference::Auto)
     }
 
     /// Compiles a WGSL source string into a [`wgpu::ComputePipeline`].

@@ -192,7 +192,7 @@ fn stage_a_inline_and_tail_readback_boundary_parity() {
 }
 
 #[test]
-fn stage_a_double_buffered_stream_parity_and_discard() {
+fn stage_a_double_buffered_stream_parity() {
     let Some((ctx, pipe)) = try_gpu() else { return };
     let pass_q = pass_through_query();
     let vault_q = combined_vault_query();
@@ -270,7 +270,7 @@ fn stage_a_double_buffered_stream_parity_and_discard() {
         assert_eq!(gpu_surv, cpu_surv, "{tag}: double-buffered stream mismatch");
     }
 
-    // Verify slot exhaustion guard and clean discard/reuse.
+    // Verify the slot exhaustion guard and slot reuse.
     let h = hdr(50_000, 256, false);
     let p0 = stream.submit(&h, &trinket_deck_q).expect("slot 0");
     let p1 = stream.submit(&h, &trinket_deck_q).expect("slot 1");
@@ -278,8 +278,8 @@ fn stage_a_double_buffered_stream_parity_and_discard() {
         stream.submit(&h, &trinket_deck_q).is_err(),
         "3rd concurrent submit should fail while both slots are in flight"
     );
-    stream.discard(p0).expect("discard slot 0");
-    stream.discard(p1).expect("discard slot 1");
+    stream.finish(p0).expect("finish slot 0");
+    stream.finish(p1).expect("finish slot 1");
 
     let p2 = stream.submit(&h, &trinket_deck_q).expect("reuse slot 0");
     let reused = stream.finish(p2).expect("finish reused");

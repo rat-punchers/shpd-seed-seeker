@@ -1,5 +1,5 @@
 //! Cross-platform `wgpu` + pure baseline WGSL 1.0 compute backend for
-//! Shattered Pixel Dungeon seed search (`Metal`, `Vulkan`, `DX12`).
+//! Shattered Pixel Dungeon seed search (`Metal`, `Vulkan`, `DX12`, browser `WebGPU`).
 //!
 //! This crate inherits workspace `unsafe_code = "deny"` with zero `unsafe`
 //! blocks: all shared Pod ABI types come from `shpd_seedfinder_core::flat_abi`.

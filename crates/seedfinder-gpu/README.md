@@ -2,11 +2,12 @@
 
 Cross-platform `wgpu` + pure baseline WGSL 1.0 (`Capabilities::empty()`, zero
 extensions, zero `unsafe`) compute backend for Shattered Pixel Dungeon seed
-search across **Metal**, **Vulkan**, and **DX12**.
+search across **Metal**, **Vulkan**, **DX12**, and browser **WebGPU**.
 
 All shared std430 Pod ABI structs and lookup tables come directly from
-`shpd-seedfinder-core::flat_abi` / `flat_gpu_luts`; no other workspace crate
-depends on `shpd-seedfinder-gpu`.
+`shpd-seedfinder-core::flat_abi` / `flat_gpu_luts`. The CLI, the native session
+layer (`shpd-seedfinder-session`), and the browser package
+(`shpd-seedfinder-gpu-wasm`) depend on this crate.
 
 ## Pipeline Stages
 
