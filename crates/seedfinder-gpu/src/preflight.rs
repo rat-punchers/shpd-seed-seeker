@@ -5,8 +5,12 @@
 mod buffers;
 #[path = "preflight_dispatch.rs"]
 mod dispatch;
+#[path = "preflight_readback.rs"]
+mod readback;
+#[path = "preflight_stream.rs"]
+mod stream;
 
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatRunState, FlatSeedBatchHeader};
 
@@ -15,6 +19,7 @@ use crate::device::{GpuContext, GpuError};
 use crate::shader::{WgslBundle, validate_wgsl_source};
 
 use self::buffers::{PreflightLayouts, PreflightScratch};
+pub use self::stream::{GpuPreflightStream, PendingPreflightBatch};
 
 /// Shared Stage-A WGSL helpers (`PreflightParams`, `CompactionBuf`, `rn24_u32`, `RunInit`).
 pub const PREFLIGHT_COMMON_WGSL: &str = include_str!("../shaders/preflight_common.wgsl");
@@ -34,6 +39,8 @@ pub const PREFLIGHT_PACK_WGSL: &str = include_str!("../shaders/preflight_pack.wg
 pub(super) const WORKGROUP_SIZE: u32 = 64;
 pub(super) const INLINE_PACK_MAX_SEEDS: u32 = 65_536;
 pub(super) const PACKED_INDEX_MASK: u32 = 0x3FFF_FFFF;
+
+type LazyPipeline = OnceLock<Result<wgpu::ComputePipeline, String>>;
 
 /// Builds the complete baseline WGSL 1.0 bundle for Pass 1 (`run_init_preflight`).
 #[must_use]
@@ -73,6 +80,12 @@ pub fn preflight_pack_bundle() -> WgslBundle {
         .with_entry(PREFLIGHT_PACK_WGSL)
 }
 
+/// Returns `true` when `query` activates the Pass 2 Vault-24 superset filter.
+pub(super) const fn query_runs_vault(query: &FlatPreflightQuery) -> bool {
+    (query.flags & FlatPreflightQuery::FLAG_CHECK_VAULT_SUPERSET) != 0
+        && (query.flags & FlatPreflightQuery::FLAG_TRINKET_SELECTED_KNOWN) != 0
+}
+
 /// Sorted surviving seed offsets (relative to `header.start_seed`) and their
 /// matching depth-0 [`FlatRunState`] records (when requested).
 #[derive(Clone, Debug, Default)]
@@ -82,31 +95,46 @@ pub struct GpuPreflightResult {
 }
 
 /// Compiled Stage-A GPU compute pipelines and reusable scratch buffers.
+///
+/// Pass 1 (`run_init_preflight`) compiles eagerly in [`Self::new`]; Pass 2
+/// (`vault_preflight`), `prepare_indirect`, and Pass 3 (`pack_run_states`)
+/// compile lazily on first use so queries only pay for the shaders they run.
 pub struct GpuPreflightPipeline {
     pub(super) layouts: PreflightLayouts,
     pub(super) pass1: wgpu::ComputePipeline,
-    pub(super) indirect: wgpu::ComputePipeline,
-    pub(super) pass2: wgpu::ComputePipeline,
-    pub(super) pack: wgpu::ComputePipeline,
+    indirect: LazyPipeline,
+    pass2: LazyPipeline,
+    pack: LazyPipeline,
     pub(super) scratch: Mutex<Option<PreflightScratch>>,
 }
 
+fn get_or_compile<'a>(
+    cell: &'a LazyPipeline,
+    ctx: &GpuContext,
+    label: &str,
+    bundle: fn() -> WgslBundle,
+    entry: &str,
+    bgl: &wgpu::BindGroupLayout,
+) -> Result<&'a wgpu::ComputePipeline, GpuError> {
+    let res = cell.get_or_init(|| {
+        let src = bundle().build();
+        validate_wgsl_source(&src)?;
+        Ok(ctx.create_compute_pipeline(label, &src, entry, &[&ctx.luts.bind_group_layout, bgl]))
+    });
+    res.as_ref()
+        .map_err(|err| GpuError::ShaderValidation(err.clone()))
+}
+
 impl GpuPreflightPipeline {
-    /// Validates and compiles all Stage-A baseline WGSL 1.0 compute pipelines.
+    /// Validates and compiles Pass 1 (`run_init_preflight`); Pass 2, indirect,
+    /// and Pass 3 pipelines compile lazily on first use.
     ///
     /// # Errors
-    /// Returns [`GpuError::ShaderValidation`] if any WGSL bundle fails strict
-    /// baseline WGSL 1.0 (`Capabilities::empty()`) validation via `naga`.
+    /// Returns [`GpuError::ShaderValidation`] if the Pass 1 WGSL bundle fails
+    /// strict baseline WGSL 1.0 (`Capabilities::empty()`) validation via `naga`.
     pub fn new(ctx: &GpuContext, luts: &GpuLutBuffers) -> Result<Self, GpuError> {
         let p1_src = run_init_preflight_bundle().build();
-        let p2_src = vault_preflight_bundle().build();
-        let ind_src = preflight_indirect_bundle().build();
-        let pack_src = preflight_pack_bundle().build();
         validate_wgsl_source(&p1_src).map_err(GpuError::ShaderValidation)?;
-        validate_wgsl_source(&p2_src).map_err(GpuError::ShaderValidation)?;
-        validate_wgsl_source(&ind_src).map_err(GpuError::ShaderValidation)?;
-        validate_wgsl_source(&pack_src).map_err(GpuError::ShaderValidation)?;
-
         let layouts = PreflightLayouts::new(&ctx.device);
         let pass1 = ctx.create_compute_pipeline(
             "shpd-stage-a-run-init",
@@ -114,32 +142,89 @@ impl GpuPreflightPipeline {
             "run_init_preflight",
             &[&luts.bind_group_layout, &layouts.pass1],
         );
-        let indirect = ctx.create_compute_pipeline(
-            "shpd-stage-a-indirect",
-            &ind_src,
-            "prepare_indirect",
-            &[&luts.bind_group_layout, &layouts.indirect],
-        );
-        let pass2 = ctx.create_compute_pipeline(
-            "shpd-stage-a-vault",
-            &p2_src,
-            "vault_preflight",
-            &[&luts.bind_group_layout, &layouts.pass2],
-        );
-        let pack = ctx.create_compute_pipeline(
-            "shpd-stage-a-pack",
-            &pack_src,
-            "pack_run_states",
-            &[&luts.bind_group_layout, &layouts.pack],
-        );
         Ok(Self {
             layouts,
             pass1,
-            indirect,
-            pass2,
-            pack,
+            indirect: OnceLock::new(),
+            pass2: OnceLock::new(),
+            pack: OnceLock::new(),
             scratch: Mutex::new(None),
         })
+    }
+
+    /// Pre-compiles only the optional Stage-A shaders required by `query`
+    /// (never compiling `pack_run_states`, and skipping `vault_preflight` /
+    /// `prepare_indirect` when the query does not filter Imp Vault loot).
+    ///
+    /// # Errors
+    /// Returns [`GpuError::ShaderValidation`] if a lazily compiled bundle fails.
+    pub fn warmup_for_query(
+        &self,
+        ctx: &GpuContext,
+        query: &FlatPreflightQuery,
+    ) -> Result<(), GpuError> {
+        if query_runs_vault(query) {
+            let _ = self.indirect_pipeline(ctx)?;
+            let _ = self.pass2_pipeline(ctx)?;
+        }
+        Ok(())
+    }
+
+    /// Creates a double-buffered asynchronous preflight stream (`2` independent
+    /// GPU scratch slots) bound to `ctx` and `self`.
+    #[must_use]
+    pub fn stream<'a>(&'a self, ctx: &'a GpuContext) -> GpuPreflightStream<'a> {
+        GpuPreflightStream::new(ctx, self)
+    }
+
+    pub(super) fn indirect_pipeline(
+        &self,
+        ctx: &GpuContext,
+    ) -> Result<&wgpu::ComputePipeline, GpuError> {
+        get_or_compile(
+            &self.indirect,
+            ctx,
+            "shpd-stage-a-indirect",
+            preflight_indirect_bundle,
+            "prepare_indirect",
+            &self.layouts.indirect,
+        )
+    }
+
+    pub(super) fn pass2_pipeline(
+        &self,
+        ctx: &GpuContext,
+    ) -> Result<&wgpu::ComputePipeline, GpuError> {
+        get_or_compile(
+            &self.pass2,
+            ctx,
+            "shpd-stage-a-vault",
+            vault_preflight_bundle,
+            "vault_preflight",
+            &self.layouts.pass2,
+        )
+    }
+
+    pub(super) fn pack_pipeline(
+        &self,
+        ctx: &GpuContext,
+    ) -> Result<&wgpu::ComputePipeline, GpuError> {
+        get_or_compile(
+            &self.pack,
+            ctx,
+            "shpd-stage-a-pack",
+            preflight_pack_bundle,
+            "pack_run_states",
+            &self.layouts.pack,
+        )
+    }
+
+    pub(super) fn max_chunk_seeds(ctx: &GpuContext) -> u32 {
+        ctx.device
+            .limits()
+            .max_compute_workgroups_per_dimension
+            .saturating_mul(WORKGROUP_SIZE)
+            .min(PACKED_INDEX_MASK)
     }
 
     /// Evaluates Stage-A preflight filtering over `header` on the GPU, returning
@@ -171,8 +256,7 @@ impl GpuPreflightPipeline {
         if header.count == 0 || (query.flags & FlatPreflightQuery::FLAG_UNSATISFIABLE) != 0 {
             return Ok(GpuPreflightResult::default());
         }
-        let max_wg = ctx.device.limits().max_compute_workgroups_per_dimension;
-        let max_chunk = max_wg.saturating_mul(WORKGROUP_SIZE).min(PACKED_INDEX_MASK);
+        let max_chunk = Self::max_chunk_seeds(ctx);
         if header.count <= max_chunk {
             return self.run_single_chunk(ctx, header, query, emit_run_states);
         }

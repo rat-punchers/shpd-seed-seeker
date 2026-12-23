@@ -2,13 +2,14 @@
 //! Stage-A preflight dispatches (zero `unsafe`).
 
 use core::mem::size_of;
-use std::sync::mpsc;
 
 use bytemuck::{Pod, Zeroable};
 use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatRunState, FlatSeedBatchHeader};
 
 use crate::buffers::{create_staging_readback, create_storage_rw};
 use crate::device::GpuError;
+
+use super::readback::FAST_INLINE_WORDS;
 
 /// Packed 304-byte std430 parameter struct matching `PreflightParams` in
 /// `preflight_common.wgsl`.
@@ -78,76 +79,51 @@ impl PreflightLayouts {
     }
 }
 
+pub(crate) struct VaultBuffers {
+    pub(crate) pass2_out: wgpu::Buffer,
+    pub(crate) bg_pass2: wgpu::BindGroup,
+    pub(crate) bg_indirect_p2: wgpu::BindGroup,
+}
+
 pub(crate) struct StateBuffers {
     pub(crate) capacity: u32,
     pub(crate) states_buf: wgpu::Buffer,
     pub(crate) states_staging: wgpu::Buffer,
     pub(crate) bg_pack_p1: wgpu::BindGroup,
-    pub(crate) bg_pack_p2: wgpu::BindGroup,
+    pub(crate) bg_pack_p2: Option<wgpu::BindGroup>,
 }
 
 pub(crate) struct PreflightScratch {
     pub(crate) capacity: u32,
     pub(crate) params_buf: wgpu::Buffer,
     pub(crate) pass1_out: wgpu::Buffer,
-    pub(crate) pass2_out: wgpu::Buffer,
     pub(crate) indirect_buf: wgpu::Buffer,
     pub(crate) survivors_staging: wgpu::Buffer,
+    pub(crate) staging_words: usize,
     pub(crate) bg_pass1: wgpu::BindGroup,
     pub(crate) bg_indirect_p1: wgpu::BindGroup,
-    pub(crate) bg_pass2: wgpu::BindGroup,
-    pub(crate) bg_indirect_p2: wgpu::BindGroup,
+    pub(crate) vault: Option<VaultBuffers>,
     pub(crate) states: Option<StateBuffers>,
 }
 
-fn bg_two(
+fn create_bg(
     device: &wgpu::Device,
     label: &str,
     layout: &wgpu::BindGroupLayout,
-    b0: &wgpu::Buffer,
-    b1: &wgpu::Buffer,
+    bufs: &[&wgpu::Buffer],
 ) -> wgpu::BindGroup {
+    let entries: Vec<_> = bufs
+        .iter()
+        .enumerate()
+        .map(|(i, buf)| wgpu::BindGroupEntry {
+            binding: u32::try_from(i).expect("bind group index fits u32"),
+            resource: buf.as_entire_binding(),
+        })
+        .collect();
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some(label),
         layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: b0.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: b1.as_entire_binding(),
-            },
-        ],
-    })
-}
-
-fn bg_three(
-    device: &wgpu::Device,
-    label: &str,
-    layout: &wgpu::BindGroupLayout,
-    b0: &wgpu::Buffer,
-    b1: &wgpu::Buffer,
-    b2: &wgpu::Buffer,
-) -> wgpu::BindGroup {
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some(label),
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: b0.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: b1.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: b2.as_entire_binding(),
-            },
-        ],
+        entries: &entries,
     })
 }
 
@@ -162,7 +138,6 @@ impl PreflightScratch {
             mapped_at_creation: false,
         });
         let pass1_out = create_storage_rw(device, "shpd-stage-a-pass1-out", compact_bytes);
-        let pass2_out = create_storage_rw(device, "shpd-stage-a-pass2-out", compact_bytes);
         let indirect_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("shpd-stage-a-indirect"),
             size: 16,
@@ -171,51 +146,78 @@ impl PreflightScratch {
                 | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let staging_bytes = (FAST_INLINE_WORDS as u64) * 4;
         let survivors_staging =
-            create_staging_readback(device, "shpd-stage-a-survivors-staging", compact_bytes);
+            create_staging_readback(device, "shpd-stage-a-survivors-staging", staging_bytes);
 
-        let bg_pass1 = bg_two(
+        let bg_pass1 = create_bg(
             device,
             "shpd-stage-a-pass1-bg",
             &layouts.pass1,
-            &params_buf,
-            &pass1_out,
+            &[&params_buf, &pass1_out],
         );
-        let bg_indirect_p1 = bg_two(
+        let bg_indirect_p1 = create_bg(
             device,
             "shpd-stage-a-indirect-p1-bg",
             &layouts.indirect,
-            &pass1_out,
-            &indirect_buf,
-        );
-        let bg_pass2 = bg_three(
-            device,
-            "shpd-stage-a-pass2-bg",
-            &layouts.pass2,
-            &params_buf,
-            &pass1_out,
-            &pass2_out,
-        );
-        let bg_indirect_p2 = bg_two(
-            device,
-            "shpd-stage-a-indirect-p2-bg",
-            &layouts.indirect,
-            &pass2_out,
-            &indirect_buf,
+            &[&pass1_out, &indirect_buf],
         );
         Self {
             capacity: cap,
             params_buf,
             pass1_out,
-            pass2_out,
             indirect_buf,
             survivors_staging,
+            staging_words: FAST_INLINE_WORDS,
             bg_pass1,
             bg_indirect_p1,
-            bg_pass2,
-            bg_indirect_p2,
+            vault: None,
             states: None,
         }
+    }
+
+    pub(crate) fn ensure_vault(&mut self, device: &wgpu::Device, layouts: &PreflightLayouts) {
+        if self.vault.is_some() {
+            return;
+        }
+        let compact_bytes = (u64::from(self.capacity) + 1) * 4;
+        let pass2_out = create_storage_rw(device, "shpd-stage-a-pass2-out", compact_bytes);
+        let bg_pass2 = create_bg(
+            device,
+            "shpd-stage-a-pass2-bg",
+            &layouts.pass2,
+            &[&self.params_buf, &self.pass1_out, &pass2_out],
+        );
+        let bg_indirect_p2 = create_bg(
+            device,
+            "shpd-stage-a-indirect-p2-bg",
+            &layouts.indirect,
+            &[&pass2_out, &self.indirect_buf],
+        );
+        if let Some(st) = &mut self.states {
+            st.bg_pack_p2 = Some(create_bg(
+                device,
+                "shpd-stage-a-pack-p2-bg",
+                &layouts.pack,
+                &[&self.params_buf, &pass2_out, &st.states_buf],
+            ));
+        }
+        self.vault = Some(VaultBuffers {
+            pass2_out,
+            bg_pass2,
+            bg_indirect_p2,
+        });
+    }
+
+    pub(crate) fn ensure_staging(&mut self, device: &wgpu::Device, min_words: usize) {
+        if self.staging_words >= min_words {
+            return;
+        }
+        let words = min_words.max(FAST_INLINE_WORDS);
+        let bytes = (words as u64).saturating_mul(4);
+        self.survivors_staging =
+            create_staging_readback(device, "shpd-stage-a-survivors-staging", bytes);
+        self.staging_words = words;
     }
 
     pub(crate) fn ensure_states(
@@ -232,22 +234,20 @@ impl PreflightScratch {
         let states_buf = create_storage_rw(device, "shpd-stage-a-states", byte_size);
         let states_staging =
             create_staging_readback(device, "shpd-stage-a-states-staging", byte_size);
-        let bg_pack_p1 = bg_three(
+        let bg_pack_p1 = create_bg(
             device,
             "shpd-stage-a-pack-p1-bg",
             &layouts.pack,
-            &self.params_buf,
-            &self.pass1_out,
-            &states_buf,
+            &[&self.params_buf, &self.pass1_out, &states_buf],
         );
-        let bg_pack_p2 = bg_three(
-            device,
-            "shpd-stage-a-pack-p2-bg",
-            &layouts.pack,
-            &self.params_buf,
-            &self.pass2_out,
-            &states_buf,
-        );
+        let bg_pack_p2 = self.vault.as_ref().map(|v| {
+            create_bg(
+                device,
+                "shpd-stage-a-pack-p2-bg",
+                &layouts.pack,
+                &[&self.params_buf, &v.pass2_out, &states_buf],
+            )
+        });
         self.states = Some(StateBuffers {
             capacity: need,
             states_buf,
@@ -256,39 +256,15 @@ impl PreflightScratch {
             bg_pack_p2,
         });
     }
-}
 
-/// Maps an already-populated `MAP_READ` staging buffer and copies `count`
-/// `T: Pod` elements back to host memory (zero `unsafe`).
-pub(crate) fn map_staging_slice<T: Pod>(
-    device: &wgpu::Device,
-    staging: &wgpu::Buffer,
-    count: usize,
-) -> Result<Vec<T>, GpuError> {
-    if count == 0 {
-        return Ok(Vec::new());
+    pub(crate) fn final_output(&self, run_vault: bool) -> Result<&wgpu::Buffer, GpuError> {
+        if run_vault {
+            self.vault
+                .as_ref()
+                .map(|v| &v.pass2_out)
+                .ok_or_else(|| GpuError::BufferReadback("missing vault pass2 buffer".into()))
+        } else {
+            Ok(&self.pass1_out)
+        }
     }
-    let byte_len = count
-        .checked_mul(size_of::<T>())
-        .ok_or_else(|| GpuError::BufferReadback("staging readback byte overflow".into()))?;
-    let copy_len = u64::try_from(byte_len)
-        .map_err(|_| GpuError::BufferReadback("staging readback byte len exceeds u64".into()))?;
-    let slice = staging.slice(0..copy_len);
-    let (tx, rx) = mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |res| {
-        let _ = tx.send(res);
-    });
-    device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|err| GpuError::BufferReadback(format!("device poll failed: {err}")))?;
-    rx.recv()
-        .map_err(|err| GpuError::BufferReadback(format!("map callback closed: {err}")))?
-        .map_err(|err| GpuError::BufferReadback(format!("buffer map failed: {err}")))?;
-    let view = slice
-        .get_mapped_range()
-        .map_err(|err| GpuError::BufferReadback(format!("get_mapped_range failed: {err}")))?;
-    let out = bytemuck::cast_slice::<u8, T>(&view).to_vec();
-    drop(view);
-    staging.unmap();
-    Ok(out)
 }
