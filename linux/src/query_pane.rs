@@ -17,8 +17,10 @@ use shpd_seedfinder_core::main_world::normalize_floor_limit;
 use shpd_seedfinder_core::query::MAX_SEARCH_DEPTH;
 use shpd_seedfinder_core::quests::WandmakerQuestType;
 use shpd_seedfinder_session::available_workers;
+use shpd_seedfinder_session::gpu::GpuInfo;
 
 use crate::board::{self, BoardCache, Dragged, DropAnswer, Landing, StackField};
+use crate::gpu::{GpuRow, SearchReport};
 use crate::state::{AppState, FARMING_FLOORS, is_farming_requirement, wandmaker_quest_label};
 use crate::{glow, sprites};
 
@@ -64,6 +66,9 @@ pub enum BoardAction {
 /// What the window does with one board gesture.
 type BoardHandler = Box<dyn Fn(BoardAction)>;
 
+/// What the window does with a new switch position.
+type SwitchHandler = Box<dyn Fn(bool)>;
+
 pub struct QueryPane {
     pub page: adw::NavigationPage,
     /// Opens the results page while the window is too narrow to show it.
@@ -107,12 +112,17 @@ pub struct QueryPane {
     /// The search worker count, a device-local preference the window saves
     /// beside the query rather than inside it.
     workers_row: adw::SpinRow,
+    /// Whether searches may use the GPU, a device-local preference too.
+    gpu: GpuRow,
+    performance_group: adw::PreferencesGroup,
     start_content: adw::ButtonContent,
     start_button: gtk::Button,
     challenges_button: gtk::Button,
     updating: Cell<bool>,
     on_board: RefCell<Option<BoardHandler>>,
     on_changed: RefCell<Option<Box<dyn Fn()>>>,
+    on_gpu_toggled: RefCell<Option<SwitchHandler>>,
+    on_gpu_retry: RefCell<Option<Box<dyn Fn()>>>,
 }
 
 impl QueryPane {
@@ -269,13 +279,14 @@ impl QueryPane {
                 1.0,
                 0.0,
             ))
-            .build();
-        let performance_group = adw::PreferencesGroup::builder()
-            .title("Performance")
-            .description("Number of search threads to spawn.")
             .visible(ceiling > 1)
             .build();
+        let gpu = GpuRow::new();
+        let performance_group = adw::PreferencesGroup::builder()
+            .title("Performance")
+            .build();
         performance_group.add(&workers_row);
+        performance_group.add(&gpu.row);
 
         let rooms_expander = adw::ExpanderRow::builder()
             .title("Rooms and feelings")
@@ -406,12 +417,16 @@ impl QueryPane {
             exclude_row,
             wandmaker_row,
             workers_row,
+            gpu,
+            performance_group,
             start_content,
             start_button,
             challenges_button,
             updating: Cell::new(false),
             on_board: RefCell::new(None),
             on_changed: RefCell::new(None),
+            on_gpu_toggled: RefCell::new(None),
+            on_gpu_retry: RefCell::new(None),
         });
 
         pane.menu.set_parent(&pane.board_root);
@@ -480,6 +495,21 @@ impl QueryPane {
                 pane.notify_changed();
             }
         });
+        pane.gpu.row.connect_active_notify({
+            let pane = Rc::clone(&pane);
+            move |row| pane.gpu_switched(row.is_active())
+        });
+        pane.gpu.retry.connect_clicked({
+            let pane = Rc::clone(&pane);
+            move |_| {
+                pane.gpu.setting.borrow_mut().forget_failure();
+                pane.render_gpu();
+                if let Some(handler) = pane.on_gpu_retry.borrow().as_ref() {
+                    handler();
+                }
+            }
+        });
+        pane.render_gpu();
         pane
     }
 
@@ -536,6 +566,60 @@ impl QueryPane {
         self.workers_row
             .set_subtitle(&worker_subtitle(workers, available_workers()));
         self.updating.set(false);
+    }
+
+    /// Runs when the user flips the GPU switch, with its new position.
+    pub fn connect_gpu_toggled(&self, handler: impl Fn(bool) + 'static) {
+        self.on_gpu_toggled.replace(Some(Box::new(handler)));
+    }
+
+    /// Runs when the user asks for the GPU to be tried again after a failure.
+    pub fn connect_gpu_retry(&self, handler: impl Fn() + 'static) {
+        self.on_gpu_retry.replace(Some(Box::new(handler)));
+    }
+
+    /// Sets the saved GPU preference on the row.
+    pub fn set_gpu_enabled(&self, enabled: bool) {
+        self.gpu.setting.borrow_mut().set_enabled(enabled);
+        self.render_gpu();
+    }
+
+    /// Shows what the engine found out about this machine's GPU.
+    pub fn set_gpu_info(&self, info: GpuInfo) {
+        self.gpu.setting.borrow_mut().set_info(info);
+        self.render_gpu();
+    }
+
+    /// Shows what the running or last search reports about the GPU.
+    pub fn set_gpu_status(&self, search: Option<SearchReport>) {
+        self.gpu.setting.borrow_mut().set_search(search);
+        self.render_gpu();
+    }
+
+    /// Whether the row needs a fresh [`Self::set_gpu_info`].
+    pub fn needs_gpu_info(&self) -> bool {
+        self.gpu.setting.borrow().needs_info()
+    }
+
+    fn gpu_switched(&self, enabled: bool) {
+        if self.updating.get() {
+            return;
+        }
+        self.set_gpu_enabled(enabled);
+        if let Some(handler) = self.on_gpu_toggled.borrow().as_ref() {
+            handler(enabled);
+        }
+    }
+
+    /// Redraws the GPU row without echoing its switch back as an edit: an
+    /// unavailable GPU shows it off, which is not the user's choice.
+    fn render_gpu(&self) {
+        let updating = self.updating.replace(true);
+        let view = self.gpu.render();
+        self.updating.set(updating);
+        self.performance_group.set_description(view.notice());
+        self.performance_group
+            .set_visible(self.gpu.row.get_visible() || available_workers() > 1);
     }
 
     /// Rebuilds every control from `state` without echoing change signals.
@@ -1588,9 +1672,10 @@ fn requirements_title(entries: usize) -> String {
     }
 }
 
-/// The worker row's subtitle: how much of the machine the search will use.
+/// The worker row's subtitle: how much of the machine the search will use,
+/// and what the number counts.
 fn worker_subtitle(workers: usize, ceiling: usize) -> String {
-    format!("{workers} of {ceiling} cores")
+    format!("{workers} of {ceiling} cores · search threads to spawn")
 }
 
 /// A spin row's value as a count. Values come from an adjustment that is
@@ -1620,8 +1705,14 @@ mod tests {
 
     #[test]
     fn the_worker_row_says_how_much_of_the_machine_it_uses() {
-        assert_eq!(worker_subtitle(1, 8), "1 of 8 cores");
-        assert_eq!(worker_subtitle(8, 8), "8 of 8 cores");
+        assert_eq!(
+            worker_subtitle(1, 8),
+            "1 of 8 cores · search threads to spawn"
+        );
+        assert_eq!(
+            worker_subtitle(8, 8),
+            "8 of 8 cores · search threads to spawn"
+        );
     }
 
     #[test]

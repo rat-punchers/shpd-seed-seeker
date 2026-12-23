@@ -9,17 +9,17 @@
 //! queries an editor holds.
 //!
 //! Preferences that describe this machine rather than the search — the worker
-//! count so far — are kept in a separate file. A canonical query document
+//! count and GPU acceleration — are kept in a separate file. A canonical query document
 //! admits no keys of its own, so a device-local setting cannot ride along in
 //! `state.json` without making it unreadable to every other tool, and it has
 //! no business travelling with a preset, a share link or an exported results
 //! file either.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use shpd_seedfinder_core::json_query;
 use shpd_seedfinder_core::main_world::normalize_floor_limit;
 use shpd_seedfinder_core::query::{MAX_SEARCH_DEPTH, SearchQuery};
@@ -42,30 +42,82 @@ struct SavedPreset {
     query: Value,
 }
 
-/// The device-local preferences file. Unknown keys are accepted and a missing
-/// one falls back to its default, so a file written by any other build of the
-/// app still loads.
+/// The device-local preferences file. Unknown keys are accepted and kept, and
+/// a missing one falls back to its default, so a file written by any other
+/// build of the app still loads and loses nothing to this one.
 #[derive(Default, Deserialize, Serialize)]
 struct SavedPreferences {
     /// Search threads to spawn; unset means every core this machine has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     workers: Option<usize>,
+    /// Whether searches may use the GPU; unset means they may.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    gpu: Option<bool>,
+    /// Whether the note about the first sped-up search has been shown, or
+    /// made pointless by using the switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    gpu_intro_seen: Option<bool>,
+    #[serde(flatten)]
+    other: Map<String, Value>,
+}
+
+impl SavedPreferences {
+    /// Reads a preferences file. One the app cannot parse is treated as
+    /// absent rather than refused: these settings are a convenience, and
+    /// losing them must never cost the user anything else.
+    fn decode(contents: &str) -> Self {
+        serde_json::from_str(contents).unwrap_or_default()
+    }
+
+    fn read(path: &Path) -> Self {
+        Self::decode(&fs::read_to_string(path).unwrap_or_default())
+    }
+
+    /// Changes the preferences on disk and leaves the ones `change` does not
+    /// touch as they are, quietly giving up on filesystem errors. Every save
+    /// goes through here.
+    fn update(path: &Path, change: impl FnOnce(&mut Self)) {
+        let mut preferences = Self::read(path);
+        change(&mut preferences);
+        write_json(path, &preferences);
+    }
+
+    /// The worker count, falling back to every core of this machine.
+    fn workers(&self, ceiling: usize) -> usize {
+        clamp_workers(self.workers.unwrap_or(ceiling), ceiling)
+    }
+
+    fn gpu(&self) -> bool {
+        self.gpu.unwrap_or(true)
+    }
+
+    fn gpu_intro_seen(&self) -> bool {
+        self.gpu_intro_seen.unwrap_or(false)
+    }
+}
+
+fn config_dir() -> PathBuf {
+    gtk::glib::user_config_dir().join(APP_ID)
 }
 
 fn state_path() -> PathBuf {
-    gtk::glib::user_config_dir().join(APP_ID).join("state.json")
+    config_dir().join("state.json")
 }
 
 fn preferences_path() -> PathBuf {
-    gtk::glib::user_config_dir()
-        .join(APP_ID)
-        .join("preferences.json")
+    config_dir().join("preferences.json")
 }
 
 fn presets_path() -> PathBuf {
-    gtk::glib::user_config_dir()
-        .join(APP_ID)
-        .join("presets.json")
+    config_dir().join("presets.json")
+}
+
+/// The app's own directory, created if it is missing, for what the engine
+/// remembers about this machine's GPU. `None` when it cannot be created.
+#[must_use]
+pub fn state_dir() -> Option<PathBuf> {
+    let directory = config_dir();
+    fs::create_dir_all(&directory).ok().map(|()| directory)
 }
 
 /// Loads the previous session's query, falling back to defaults on any error.
@@ -78,38 +130,51 @@ pub fn load() -> AppState {
 
 /// Saves the current query, quietly giving up on filesystem errors.
 pub fn save(state: &AppState) {
-    write_json(state_path(), &save_document(state));
+    write_json(&state_path(), &save_document(state));
 }
 
 /// Loads the search worker count, falling back to every core when the
 /// preference has never been set or cannot be read.
 #[must_use]
 pub fn load_workers() -> usize {
-    let contents = fs::read_to_string(preferences_path()).unwrap_or_default();
-    decode_workers(&contents, available_workers())
+    SavedPreferences::read(&preferences_path()).workers(available_workers())
 }
 
 /// Saves the search worker count, quietly giving up on filesystem errors.
 pub fn save_workers(workers: usize) {
-    write_json(
-        preferences_path(),
-        &SavedPreferences {
-            workers: Some(clamp_workers(workers, available_workers())),
-        },
-    );
+    SavedPreferences::update(&preferences_path(), |preferences| {
+        preferences.workers = Some(clamp_workers(workers, available_workers()));
+    });
 }
 
-/// Reads the worker count out of a preferences file. A file the app cannot
-/// parse is treated as absent rather than refused: the setting is a
-/// convenience, and losing it must never cost the user anything else.
-fn decode_workers(contents: &str, ceiling: usize) -> usize {
-    serde_json::from_str::<SavedPreferences>(contents)
-        .ok()
-        .and_then(|preferences| preferences.workers)
-        .map_or_else(
-            || clamp_workers(ceiling, ceiling),
-            |workers| clamp_workers(workers, ceiling),
-        )
+/// Loads whether searches may use the GPU, which they may unless switched
+/// off.
+#[must_use]
+pub fn load_gpu() -> bool {
+    SavedPreferences::read(&preferences_path()).gpu()
+}
+
+/// Saves the GPU switch, quietly giving up on filesystem errors. Whoever has
+/// used it needs no note about it.
+pub fn save_gpu(enabled: bool) {
+    SavedPreferences::update(&preferences_path(), |preferences| {
+        preferences.gpu = Some(enabled);
+        preferences.gpu_intro_seen = Some(true);
+    });
+}
+
+/// Loads whether the note about the first sped-up search is done with.
+#[must_use]
+pub fn load_gpu_intro_seen() -> bool {
+    SavedPreferences::read(&preferences_path()).gpu_intro_seen()
+}
+
+/// Remembers that the note about the first sped-up search was shown, quietly
+/// giving up on filesystem errors.
+pub fn save_gpu_intro_seen() {
+    SavedPreferences::update(&preferences_path(), |preferences| {
+        preferences.gpu_intro_seen = Some(true);
+    });
 }
 
 /// Fits a worker count into what this machine offers. A count saved on a
@@ -156,7 +221,7 @@ pub fn save_presets(presets: &[UserPreset]) {
             query: save_document(&preset.state),
         })
         .collect();
-    write_json(presets_path(), &saved);
+    write_json(&presets_path(), &saved);
 }
 
 /// The editor state as a canonical query document.
@@ -196,7 +261,7 @@ fn restore(query: &SearchQuery) -> AppState {
     state
 }
 
-fn write_json(path: PathBuf, value: &impl Serialize) {
+fn write_json(path: &Path, value: &impl Serialize) {
     let Ok(contents) = serde_json::to_string_pretty(value) else {
         return;
     };
@@ -222,7 +287,7 @@ mod tests {
     use shpd_seedfinder_core::{deep_link, json_query};
 
     use super::{
-        SavedPreset, clamp_workers, decode_presets, decode_state, decode_workers, save_document,
+        SavedPreferences, SavedPreset, clamp_workers, decode_presets, decode_state, save_document,
     };
     use crate::state::AppState;
 
@@ -650,6 +715,10 @@ mod tests {
         assert!(save_document(&restored).get("fast_mode").is_none());
     }
 
+    fn decode_workers(contents: &str, ceiling: usize) -> usize {
+        SavedPreferences::decode(contents).workers(ceiling)
+    }
+
     #[test]
     fn preferences_saved_before_the_worker_count_existed_still_load() {
         // Mirror image of the retired-flag case: a preferences file written
@@ -693,6 +762,76 @@ mod tests {
         // A preset stores the same document, so it cannot carry the setting
         // either — and a preferences file is not a query the editor loads.
         assert!(decode_state(r#"{"requirements":[],"workers":3}"#).is_none());
+    }
+
+    #[test]
+    fn the_gpu_is_on_and_its_note_unseen_until_said_otherwise() {
+        for contents in ["", "{}", r#"{"workers":3}"#, "not json", r#"{"gpu":null}"#] {
+            let preferences = SavedPreferences::decode(contents);
+            assert!(preferences.gpu(), "{contents:?}");
+            assert!(!preferences.gpu_intro_seen(), "{contents:?}");
+        }
+        let saved = SavedPreferences::decode(r#"{"gpu":false,"gpu_intro_seen":true}"#);
+        assert!(!saved.gpu());
+        assert!(saved.gpu_intro_seen());
+    }
+
+    #[test]
+    fn saving_one_preference_keeps_the_others() {
+        let directory =
+            std::env::temp_dir().join(format!("seed-seeker-preferences-{}", std::process::id()));
+        let path = directory.join("nested").join("preferences.json");
+        let on_disk = || -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
+        };
+
+        // The first save creates the file and its directory.
+        SavedPreferences::update(&path, |preferences| preferences.gpu = Some(false));
+        assert_eq!(on_disk(), json!({ "gpu": false }));
+        SavedPreferences::update(&path, |preferences| preferences.workers = Some(3));
+        SavedPreferences::update(&path, |preferences| preferences.gpu_intro_seen = Some(true));
+        assert_eq!(
+            on_disk(),
+            json!({ "workers": 3, "gpu": false, "gpu_intro_seen": true })
+        );
+        SavedPreferences::update(&path, |preferences| preferences.workers = Some(5));
+        let saved = SavedPreferences::read(&path);
+        assert_eq!((saved.workers(8), saved.gpu()), (5, false));
+        assert!(saved.gpu_intro_seen());
+
+        // So does a setting only some other build knows.
+        std::fs::write(&path, r#"{"theme":"dark","workers":2}"#).unwrap();
+        SavedPreferences::update(&path, |preferences| preferences.gpu = Some(true));
+        assert_eq!(
+            on_disk(),
+            json!({ "theme": "dark", "workers": 2, "gpu": true })
+        );
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn gpu_preferences_never_leave_with_a_query() {
+        use shpd_seedfinder_core::results_export;
+
+        let state = populated_state();
+        let query = state.to_query().unwrap();
+        let document = save_document(&state).to_string();
+        let preset = serde_json::to_string(&SavedPreset {
+            name: "Mine".to_owned(),
+            query: save_document(&state),
+        })
+        .unwrap();
+        let copied =
+            results_export::encode_query_document(&json_query::encode(&query).to_string()).unwrap();
+        let exported = results_export::encode_recipes(&query, &[], "0.0.0");
+        for shared in [&document, &preset, &copied, &exported] {
+            assert!(!shared.to_lowercase().contains("gpu"), "{shared}");
+        }
+        // A share link holds a query and nothing else.
+        let link = deep_link::encode_link(&query).unwrap();
+        assert_eq!(deep_link::decode_text(&link), Ok(query));
+        // Nor is a query document read as preferences or the other way round.
+        assert!(decode_state(r#"{"requirements":[],"gpu":true}"#).is_none());
     }
 
     #[test]

@@ -26,11 +26,14 @@ push/pop navigation as the window narrows, down to a fully single-pane phone-siz
   and have no item-count control. Included and user-saved presets are available from the
   sidebar and main menu; user presets can be updated or deleted. Challenges live in a
   preferences dialog, and the whole query persists across sessions in the user configuration
-  directory. A Performance group sets how many search threads to spawn — a device-local
-  preference saved beside the query rather than in it, and hidden on a single-core host.
+  directory. A Performance group sets how many search threads to spawn (hidden on a single-core
+  host) and whether searches may use the GPU. Both are device-local preferences, saved in
+  `preferences.json` beside the query rather than in it. The GPU switch also works during a
+  search, and its subtitle says what the GPU did for the current or last one.
 - **Results** streams matching seed codes from a full-seed-space production session running
   on the chosen number of cores with a rotated start, with live match probability,
-  seeds-per-second, time-to-match, and a seeds-searched count. Impossible queries, empty completions, and
+  seeds-per-second, time-to-match, and a seeds-searched count. A **GPU** tag sits beside the
+  speed only while the GPU is ruling out seeds. Impossible queries, empty completions, and
   worker failures each get a dedicated status page. Sessions are cancellable and cap
   accepted results at 1,024, like the other app frontends.
 - **Seed** scouts one seed — typed in, or selected from the results — and lists every
@@ -104,6 +107,14 @@ The Release workflow runs the same builder for both architectures when a `v*` ta
 publishes the AppImages with the other GitHub Release assets. Release builds first compile the
 pinned GTK and libadwaita stack against Ubuntu 24.04 so they retain an older glibc baseline;
 `build-linux-appimage.sh` can use that stack locally through `APPIMAGE_GTK_PREFIX` as well.
+
+## GPU acceleration
+
+The `gpu` Cargo feature is on by default and links the Vulkan screening backend of
+`shpd-seedfinder-session`. Building with `--no-default-features` leaves it out and hides the
+switch. The app never probes the GPU at launch: it asks about the device when a search starts
+or the switch is used, off the GTK thread (`src/gpu/link.rs`). The engine keeps its driver
+crash marker in the app's configuration directory.
 
 ## Validate
 

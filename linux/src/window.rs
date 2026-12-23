@@ -13,9 +13,10 @@ use gtk::{gdk, gio, glib};
 use shpd_seedfinder_core::deep_link;
 use shpd_seedfinder_core::editor::{Draft, ResinOutcome, SaveResult};
 use shpd_seedfinder_core::{json_query, results_export};
-use shpd_seedfinder_session::MAX_RESULTS;
+use shpd_seedfinder_session::{MAX_RESULTS, gpu as engine_gpu};
 
 use crate::config::APP_NAME;
+use crate::gpu::{self, GpuLink};
 use crate::query_pane::BoardAction;
 use crate::state::AppState;
 use crate::{
@@ -36,6 +37,13 @@ pub fn present(app: &adw::Application) {
     // links and imported results all replace the state above without ever
     // touching how many threads this machine wants to run.
     let workers = Rc::new(Cell::new(persist::load_workers()));
+    // Also device-local. The engine leaves the GPU off until it is configured,
+    // which touches no driver and has to come before the first search.
+    let gpu_enabled = persist::load_gpu();
+    engine_gpu::configure(
+        persist::state_dir().as_deref(),
+        gpu::link::mode(gpu_enabled),
+    );
     // The query that produced the current results list, snapshotted at search
     // start (or import) so an export never reflects later editor changes.
     let exported_query: Rc<RefCell<Option<shpd_seedfinder_core::query::SearchQuery>>> =
@@ -47,6 +55,7 @@ pub fn present(app: &adw::Application) {
     let detail = detail_pane::DetailPane::new(&toasts);
     query.set_worker_count(workers.get());
     results.set_worker_count(workers.get());
+    let gpu_link = connect_gpu(&query, &results, gpu_enabled);
 
     // Results and seed detail form the inner split view; the query sidebar
     // wraps both in the outer one. Nesting the two split views is the
@@ -406,6 +415,9 @@ pub fn present(app: &adw::Application) {
                     if results.is_running() {
                         exported_query.replace(Some(search_query));
                         query.set_running(true);
+                        if query.needs_gpu_info() {
+                            gpu_link.load_info();
+                        }
                         outer_split.set_show_content(true);
                         inner_split.set_show_content(false);
                         refresh_all();
@@ -782,6 +794,57 @@ pub fn present(app: &adw::Application) {
     refresh_all();
     window.present();
     update::check_on_startup(&window);
+}
+
+/// Wires the GPU switch to the engine and to the results it speeds up.
+fn connect_gpu(
+    query: &Rc<query_pane::QueryPane>,
+    results: &Rc<results_pane::ResultsPane>,
+    enabled: bool,
+) -> Rc<GpuLink> {
+    query.set_gpu_enabled(enabled);
+    if persist::load_gpu_intro_seen() {
+        results.gpu.retire_intro();
+    }
+    let link = GpuLink::new({
+        let query = Rc::clone(query);
+        let results = Rc::clone(results);
+        move |info| {
+            results.gpu.set_device(info.device_name.as_deref());
+            query.set_gpu_info(info);
+        }
+    });
+    results.gpu.connect_intro(persist::save_gpu_intro_seen);
+    results.connect_gpu_status({
+        let query = Rc::clone(query);
+        let link = Rc::clone(&link);
+        move |search| {
+            query.set_gpu_status(search);
+            // A search can find out more than the engine last said. Without
+            // one there is nothing to ask for before the next.
+            if search.is_some() && query.needs_gpu_info() {
+                link.load_info();
+            }
+        }
+    });
+    query.connect_gpu_toggled({
+        let results = Rc::clone(results);
+        let link = Rc::clone(&link);
+        move |enabled| {
+            persist::save_gpu(enabled);
+            results.gpu.retire_intro();
+            link.set_enabled(enabled);
+        }
+    });
+    query.connect_gpu_retry({
+        let results = Rc::clone(results);
+        let link = Rc::clone(&link);
+        move || {
+            results.gpu.forget_failure();
+            link.retry();
+        }
+    });
+    link
 }
 
 fn build_menu() -> gio::Menu {
