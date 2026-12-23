@@ -18,13 +18,15 @@
 // `setupEquipmentAtTier` is deliberately one long method mirroring upstream.
 #![allow(clippy::missing_panics_doc, clippy::too_many_lines)]
 
-use crate::catalog::{ArmorEffect, Effect, ItemId, WeaponEffect};
+use crate::catalog::{ArmorEffect, Effect, ItemId, ItemKind, WeaponEffect, item as catalog_item};
 use crate::equipment::{EquipmentRoll, roll_wand};
 use crate::generator::{
     FoodKind, MISSILE_TIER_2_ITEMS, MISSILE_TIER_3_ITEMS, MISSILE_TIER_4_ITEMS,
     MISSILE_TIER_5_ITEMS, RING_ITEMS, SeedKind, StoneKind, WAND_ITEMS, WEAPON_TIER_2_ITEMS,
     WEAPON_TIER_3_ITEMS, WEAPON_TIER_4_ITEMS, WEAPON_TIER_5_ITEMS,
 };
+use crate::model::ItemSource;
+use crate::query::{EffectRequirement, Requirement};
 use crate::rng::RandomStack;
 use crate::run::{GeneratorCategory, PotionKind, ScrollKind};
 
@@ -760,6 +762,126 @@ impl VaultSpawnQueue {
             return Some(item);
         }
         self.find_t3_solve_item(random)
+    }
+}
+
+fn weapon_items_for_category(category: GeneratorCategory) -> &'static [Option<ItemId>] {
+    match category {
+        GeneratorCategory::WeaponTier2 => &WEAPON_TIER_2_ITEMS,
+        GeneratorCategory::WeaponTier3 => &WEAPON_TIER_3_ITEMS,
+        GeneratorCategory::WeaponTier4 => &WEAPON_TIER_4_ITEMS,
+        GeneratorCategory::WeaponTier5 => &WEAPON_TIER_5_ITEMS,
+        _ => &[],
+    }
+}
+
+fn missile_items_for_category(
+    category: GeneratorCategory,
+) -> &'static [crate::generator::MissileKind] {
+    match category {
+        GeneratorCategory::MissileTier2 => &MISSILE_TIER_2_ITEMS,
+        GeneratorCategory::MissileTier3 => &MISSILE_TIER_3_ITEMS,
+        GeneratorCategory::MissileTier4 => &MISSILE_TIER_4_ITEMS,
+        GeneratorCategory::MissileTier5 => &MISSILE_TIER_5_ITEMS,
+        _ => &[],
+    }
+}
+
+fn candidate_matches_req(
+    req: &Requirement,
+    item_id: ItemId,
+    upgrade: u8,
+    effect_possible: bool,
+) -> bool {
+    if !effect_possible || req.item.is_some_and(|wanted| wanted != item_id) {
+        return false;
+    }
+    let def = catalog_item(item_id);
+    def.kind == req.kind
+        && req
+            .weapon_category
+            .is_none_or(|wanted| def.weapon_category() == Some(wanted))
+        && req.tier.matches(def.tier)
+        && req.upgrade.matches(upgrade)
+}
+
+/// Conservative check for whether a refilled `setup_tier(tier)` batch could
+/// ever produce an item satisfying `req`, given that all 24 items in
+/// `initial_24` are permanently recorded in `generated_classes`.
+///
+/// Guarantees **zero false negatives**: returns `false` only when it is
+/// mathematically impossible for `setup_tier(tier)` to emit a match under any
+/// RNG state.
+pub(crate) fn tier_refill_could_match(
+    tier: u8,
+    req: &Requirement,
+    initial_24: &[VaultEquipment; 24],
+) -> bool {
+    if req.trinket_transmutations > 0
+        || req.artifact_transmutations > 0
+        || req
+            .source
+            .is_some_and(|src| src != ItemSource::VaultTreasure)
+    {
+        return false;
+    }
+    let t = usize::from(tier);
+    let in_initial = |id: ItemId| initial_24.iter().any(|eq| eq.item == id);
+    let enchant_possible = match req.effect {
+        EffectRequirement::Any => true,
+        EffectRequirement::OneOf(set) => {
+            tier > 0 && set.family() == req.kind && set.without_curses().is_some()
+        }
+    };
+
+    match req.kind {
+        ItemKind::Weapon => {
+            let first_upg = if tier == 0 { 0 } else { tier + 1 };
+            let first_ok = weapon_items_for_category(FIRST_WEAPON_CATEGORIES[t])
+                .iter()
+                .flatten()
+                .copied()
+                .any(|id| {
+                    !(tier > 1 && in_initial(id))
+                        && candidate_matches_req(req, id, first_upg, enchant_possible)
+                });
+            if first_ok {
+                return true;
+            }
+            let second_ok = weapon_items_for_category(SECOND_WEAPON_CATEGORIES[t])
+                .iter()
+                .flatten()
+                .copied()
+                .any(|id| {
+                    !(tier > 0 && in_initial(id))
+                        && candidate_matches_req(req, id, tier, enchant_possible)
+                });
+            if second_ok {
+                return true;
+            }
+            missile_items_for_category(MISSILE_CATEGORIES[t])
+                .iter()
+                .filter_map(|m| m.item_id())
+                .any(|id| !in_initial(id) && candidate_matches_req(req, id, tier, enchant_possible))
+        }
+        ItemKind::Armor => candidate_matches_req(req, ARMOR_CLASSES[t], tier, enchant_possible),
+        ItemKind::Wand => {
+            let eff_ok = req.effect.matches(None);
+            WAND_ITEMS.iter().copied().any(|id| {
+                !EXCLUDED_WANDS.contains(&id)
+                    && !in_initial(id)
+                    && candidate_matches_req(req, id, tier, eff_ok)
+            })
+        }
+        ItemKind::Ring => {
+            let eff_ok = req.effect.matches(None);
+            RING_ITEMS.iter().map(|r| r.item_id()).any(|id| {
+                !EXCLUDED_RINGS.contains(&id)
+                    && !in_initial(id)
+                    && candidate_matches_req(req, id, tier, eff_ok)
+            })
+        }
+        ItemKind::Artifact | ItemKind::Trinket => false,
     }
 }
 

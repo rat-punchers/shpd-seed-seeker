@@ -640,8 +640,38 @@ pub mod painter {
         map.set_point(point, value);
     }
 
+    #[inline]
     pub fn fill(map: &mut GridMap, x: i32, y: i32, width: i32, height: i32, value: i32) {
+        if height <= 0 {
+            return;
+        }
         let end_y = y.wrapping_add(height);
+        if y >= end_y {
+            return;
+        }
+        let w = usize::try_from(width).expect("Painter.fill has a negative width");
+        let h = usize::try_from(height).expect("Painter.fill has a negative height");
+        if let (Ok(map_w), Ok(start0)) = (
+            usize::try_from(map.width),
+            usize::try_from(y.wrapping_mul(map.width).wrapping_add(x)),
+        ) {
+            if let Some(last_start) = (h - 1)
+                .checked_mul(map_w)
+                .and_then(|d| start0.checked_add(d))
+            {
+                if let Some(last_end) = last_start.checked_add(w) {
+                    if last_end <= map.cells.len() {
+                        let cells = &mut map.cells[..last_end];
+                        let mut pos = start0;
+                        for _ in 0..h {
+                            cells[pos..pos + w].fill(value);
+                            pos += map_w;
+                        }
+                        return;
+                    }
+                }
+            }
+        }
         let mut row = y;
         let mut position = y.wrapping_mul(map.width).wrapping_add(x);
         while row < end_y {
@@ -693,6 +723,44 @@ pub mod painter {
     /// DDA line rasterization with Java f32 division and `Math.round(float)`.
     #[allow(clippy::cast_precision_loss, clippy::float_cmp)] // Exact Java DDA operations.
     pub fn draw_line(map: &mut GridMap, from: Point, to: Point, value: i32) {
+        // ~99% of room drawing lines are strictly horizontal or vertical with
+        // small integer coordinates, where Java's f32 DDA steps by exact +/-1.
+        if from.x.unsigned_abs() < (1 << 20)
+            && to.x.unsigned_abs() < (1 << 20)
+            && from.y.unsigned_abs() < (1 << 20)
+            && to.y.unsigned_abs() < (1 << 20)
+        {
+            if from.y == to.y {
+                let x0 = from.x.min(to.x);
+                let x1 = from.x.max(to.x);
+                fill(map, x0, from.y, x1 - x0 + 1, 1, value);
+                return;
+            }
+            if from.x == to.x {
+                let y0 = from.y.min(to.y);
+                let y1 = from.y.max(to.y);
+                if let (Ok(map_w), Ok(start), Ok(count)) = (
+                    usize::try_from(map.width),
+                    usize::try_from(y0.wrapping_mul(map.width).wrapping_add(from.x)),
+                    usize::try_from(y1 - y0 + 1),
+                ) {
+                    if let Some(last) = (count - 1)
+                        .checked_mul(map_w)
+                        .and_then(|d| start.checked_add(d))
+                    {
+                        if last < map.cells.len() {
+                            let cells = &mut map.cells[..=last];
+                            let mut pos = start;
+                            for _ in 0..count {
+                                cells[pos] = value;
+                                pos += map_w;
+                            }
+                            return;
+                        }
+                    }
+                }
+            }
+        }
         #[allow(clippy::cast_precision_loss)]
         let mut x = from.x as f32;
         #[allow(clippy::cast_precision_loss)]
@@ -736,8 +804,73 @@ pub mod painter {
         );
     }
 
+    const ELLIPSE_LUT_MAX: usize = 20;
+    type EllipseLut = [[(i8, u8); ELLIPSE_LUT_MAX]; ELLIPSE_LUT_MAX * ELLIPSE_LUT_MAX];
+
+    fn ellipse_lut() -> &'static EllipseLut {
+        static LUT: std::sync::OnceLock<Box<EllipseLut>> = std::sync::OnceLock::new();
+        LUT.get_or_init(|| {
+            let mut tbl =
+                Box::new([[(0_i8, 0_u8); ELLIPSE_LUT_MAX]; ELLIPSE_LUT_MAX * ELLIPSE_LUT_MAX]);
+            for w in 1..=ELLIPSE_LUT_MAX {
+                for h in 1..=ELLIPSE_LUT_MAX {
+                    let wi = i32::try_from(w).unwrap();
+                    let hi = i32::try_from(h).unwrap();
+                    #[allow(clippy::cast_precision_loss)]
+                    let radius_height = f64::from(hi as f32 / 2.0_f32);
+                    #[allow(clippy::cast_precision_loss)]
+                    let radius_width = f64::from(wi as f32 / 2.0_f32);
+                    let rad_h_square = radius_height * radius_height;
+                    let slot = &mut tbl[(w - 1) * ELLIPSE_LUT_MAX + (h - 1)];
+                    for (row_idx, entry) in slot.iter_mut().enumerate().take(h) {
+                        let row = i32::try_from(row_idx).unwrap();
+                        let row_y = -radius_height + 0.5 + f64::from(row);
+                        let row_width = 2.0
+                            * ((radius_width * radius_width)
+                                * (1.0 - (row_y * row_y) / rad_h_square))
+                                .sqrt();
+                        #[allow(clippy::cast_precision_loss)]
+                        let adjusted_width = if rem_i32(wi, 2) == 0 {
+                            (round_f64(row_width / 2.0) as f64) * 2.0
+                        } else {
+                            (row_width / 2.0).floor() * 2.0 + 1.0
+                        };
+                        let adjusted_width = f64_to_i32(adjusted_width);
+                        let off = div_i32(wi.wrapping_sub(adjusted_width), 2);
+                        *entry = (
+                            i8::try_from(off).unwrap(),
+                            u8::try_from(adjusted_width).unwrap(),
+                        );
+                    }
+                }
+            }
+            tbl
+        })
+    }
+
     /// Scanline ellipse port preserving the upstream `h / 2f` f32 operation.
     pub fn fill_ellipse(map: &mut GridMap, x: i32, y: i32, width: i32, height: i32, value: i32) {
+        if width >= 1
+            && height >= 1
+            && width <= i32::try_from(ELLIPSE_LUT_MAX).unwrap()
+            && height <= i32::try_from(ELLIPSE_LUT_MAX).unwrap()
+        {
+            let w = usize::try_from(width).unwrap();
+            let h = usize::try_from(height).unwrap();
+            let rows = &ellipse_lut()[(w - 1) * ELLIPSE_LUT_MAX + (h - 1)][..h];
+            for (row, &(off, adj_w)) in rows.iter().enumerate() {
+                let row_i32 = i32::try_from(row).unwrap();
+                fill(
+                    map,
+                    x.wrapping_add(i32::from(off)),
+                    y.wrapping_add(row_i32),
+                    i32::from(adj_w),
+                    1,
+                    value,
+                );
+            }
+            return;
+        }
         #[allow(clippy::cast_precision_loss)]
         let radius_height = f64::from(height as f32 / 2.0_f32);
         #[allow(clippy::cast_precision_loss)]
@@ -1208,6 +1341,12 @@ impl PathFinder {
         debug_assert!((1..=64).contains(&width));
         debug_assert!((1..=MAX_BITBOARD_ROWS).contains(&height));
         debug_assert!(start_x < width && start_y < height);
+        #[cfg(target_arch = "x86_64")]
+        if let Some(connected) = crate::patch_simd::try_all_open_rows_connected_16x16_x86(
+            open_rows, width, start_x, start_y,
+        ) {
+            return connected;
+        }
         if height <= 16 {
             let mut reach = [0_u64; 16];
             Self::all_open_rows_connected_buf(

@@ -1400,76 +1400,134 @@ where
     P: SecretPrizeContext,
 {
     fill_room(inputs.level, inputs.bounds, terrain::WALL);
-    fill_room_margin(inputs.level, inputs.bounds, 1, terrain::EMPTY);
     let width = inclusive_width(inputs.bounds);
     let height = inclusive_height(inputs.bounds);
-    let mut passable = vec![false; usize::try_from(width * height).expect("positive maze size")];
-    if (crate::maze::MIN_BIT_MAZE_SIDE..=crate::maze::MAX_BIT_MAZE_HEIGHT).contains(&height)
-        && (crate::maze::MIN_BIT_MAZE_SIDE..=65).contains(&width)
-    {
-        let w = usize::try_from(width).expect("positive maze width");
-        let h = usize::try_from(height).expect("positive maze height");
-        let mut cols = [0_u64; 65];
-        crate::maze::walled_border_cols_into(&mut cols[..w], width, height);
-        let ex = usize::try_from(inputs.entrance.point.x - inputs.bounds.left)
-            .expect("entrance is in the room");
-        cols[ex] &= !(1_u64 << (inputs.entrance.point.y - inputs.bounds.top));
-        crate::maze::grow_maze(&mut cols[..w], width, height, inputs.random);
-        fill_room_margin(inputs.level, inputs.bounds, 1, terrain::EMPTY);
-        for (x, &col) in cols[..w].iter().enumerate() {
-            let world_x = inputs.bounds.left + i32::try_from(x).expect("maze x fits i32");
-            for y in 0..h {
-                let filled = (col >> y) & 1 != 0;
-                if filled {
+    let best =
+        if (crate::maze::MIN_BIT_MAZE_SIDE..=crate::maze::MAX_BIT_MAZE_HEIGHT).contains(&height)
+            && (crate::maze::MIN_BIT_MAZE_SIDE..=65).contains(&width)
+        {
+            let w = usize::try_from(width).expect("positive maze width");
+            let h = usize::try_from(height).expect("positive maze height");
+            let mut cols = [0_u64; 65];
+            crate::maze::walled_border_cols_into(&mut cols[..w], width, height);
+            let ex = usize::try_from(inputs.entrance.point.x - inputs.bounds.left)
+                .expect("entrance is in the room");
+            let ey = usize::try_from(inputs.entrance.point.y - inputs.bounds.top)
+                .expect("entrance is in the room");
+            cols[ex] &= !(1_u64 << ey);
+            crate::maze::grow_maze(&mut cols[..w], width, height, inputs.random);
+            fill_room_margin(inputs.level, inputs.bounds, 1, terrain::EMPTY);
+            for (x, &col) in cols[..w].iter().enumerate() {
+                let world_x = inputs.bounds.left + i32::try_from(x).expect("maze x fits i32");
+                let mut bits = col;
+                while bits != 0 {
+                    #[allow(clippy::cast_possible_wrap)]
+                    let y = bits.trailing_zeros() as i32;
+                    bits &= bits - 1;
                     draw::set_xy(
                         inputs.level.map_mut(),
                         world_x,
-                        i32::try_from(y).expect("maze y fits i32") + inputs.bounds.top,
-                        terrain::WALL,
-                    );
-                }
-                passable[x + w * y] = !filled;
-            }
-        }
-    } else {
-        let maze = generate_maze(inputs.bounds, inputs.entrance.point, inputs.random);
-        fill_room_margin(inputs.level, inputs.bounds, 1, terrain::EMPTY);
-        for x in 0..width {
-            for y in 0..height {
-                let filled = maze[maze_index(height, x, y)];
-                if filled {
-                    draw::set_xy(
-                        inputs.level.map_mut(),
-                        x + inputs.bounds.left,
                         y + inputs.bounds.top,
                         terrain::WALL,
                     );
                 }
-                passable
-                    [usize::try_from(x + width * y).expect("maze path index is non-negative")] =
-                    !filled;
             }
-        }
-    }
-    let entrance = (inputs.entrance.point.x - inputs.bounds.left)
-        + width * (inputs.entrance.point.y - inputs.bounds.top);
-    let mut finder = PathFinder::new(width, height);
-    finder.build_distance_map(
-        usize::try_from(entrance).expect("maze entrance index is non-negative"),
-        &passable,
-    );
-    let mut best_distance = 0;
-    let mut best = Point::default();
-    for (index, distance) in finder.distance.iter().copied().enumerate() {
-        if distance != i32::MAX && distance > best_distance {
-            best_distance = distance;
-            let index = i32::try_from(index).expect("maze index fits Java int");
-            best = Point::new(
-                index % width + inputs.bounds.left,
-                index / width + inputs.bounds.top,
+            // Zero-allocation 8-connected bitboard wavefront BFS matching PathFinder.
+            let col_mask = if h == 64 { u64::MAX } else { (1_u64 << h) - 1 };
+            let mut open_cols = [0_u64; 65];
+            for x in 0..w {
+                open_cols[x] = (!cols[x]) & col_mask;
+            }
+            let mut visited = [0_u64; 65];
+            let mut frontier = [0_u64; 65];
+            let mut next_frontier = [0_u64; 65];
+            let mut last_frontier = [0_u64; 65];
+            visited[ex] = 1_u64 << ey;
+            frontier[ex] = 1_u64 << ey;
+            let mut has_far = false;
+            loop {
+                let mut any = false;
+                for x in 0..w {
+                    let mut nb = frontier[x];
+                    if x > 0 {
+                        nb |= frontier[x - 1];
+                    }
+                    if x + 1 < w {
+                        nb |= frontier[x + 1];
+                    }
+                    let expanded = (nb | (nb << 1) | (nb >> 1)) & open_cols[x] & !visited[x];
+                    next_frontier[x] = expanded;
+                    visited[x] |= expanded;
+                    any |= expanded != 0;
+                }
+                if !any {
+                    break;
+                }
+                has_far = true;
+                last_frontier[..w].copy_from_slice(&next_frontier[..w]);
+                frontier[..w].copy_from_slice(&next_frontier[..w]);
+            }
+            if has_far {
+                let mut best_y = u32::MAX;
+                let mut best_x = 0_usize;
+                for (x, &col) in last_frontier[..w].iter().enumerate() {
+                    if col != 0 {
+                        let y = col.trailing_zeros();
+                        if y < best_y {
+                            best_y = y;
+                            best_x = x;
+                        }
+                    }
+                }
+                #[allow(clippy::cast_possible_wrap)]
+                Point::new(
+                    i32::try_from(best_x).expect("maze x fits i32") + inputs.bounds.left,
+                    best_y as i32 + inputs.bounds.top,
+                )
+            } else {
+                Point::default()
+            }
+        } else {
+            let mut passable =
+                vec![false; usize::try_from(width * height).expect("positive maze size")];
+            let maze = generate_maze(inputs.bounds, inputs.entrance.point, inputs.random);
+            fill_room_margin(inputs.level, inputs.bounds, 1, terrain::EMPTY);
+            for x in 0..width {
+                for y in 0..height {
+                    let filled = maze[maze_index(height, x, y)];
+                    if filled {
+                        draw::set_xy(
+                            inputs.level.map_mut(),
+                            x + inputs.bounds.left,
+                            y + inputs.bounds.top,
+                            terrain::WALL,
+                        );
+                    }
+                    passable[usize::try_from(x + width * y)
+                        .expect("maze path index is non-negative")] = !filled;
+                }
+            }
+            let entrance = (inputs.entrance.point.x - inputs.bounds.left)
+                + width * (inputs.entrance.point.y - inputs.bounds.top);
+            let mut finder = PathFinder::new(width, height);
+            finder.build_distance_map(
+                usize::try_from(entrance).expect("maze entrance index is non-negative"),
+                &passable,
             );
-        }
-    }
+            let mut best_distance = 0;
+            let mut best = Point::default();
+            for (index, distance) in finder.distance.iter().copied().enumerate() {
+                if distance != i32::MAX && distance > best_distance {
+                    best_distance = distance;
+                    let index = i32::try_from(index).expect("maze index fits Java int");
+                    best = Point::new(
+                        index % width + inputs.bounds.left,
+                        index / width + inputs.bounds.top,
+                    );
+                }
+            }
+            best
+        };
     let floor_set = inputs.floor_set() + 1;
     let mut prize = if inputs.random.int_bound(2) == 0 {
         inputs.generate(SecretGeneratorRequest::Weapon {

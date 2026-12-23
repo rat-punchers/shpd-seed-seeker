@@ -44,6 +44,7 @@ unsafe fn pack4_bits(cols: &[u64], x: [usize; 4], y: [u32; 4]) -> u64 {
     }
 }
 
+#[cfg(target_arch = "aarch64")]
 #[inline]
 #[allow(
     clippy::cast_possible_wrap,
@@ -60,7 +61,6 @@ pub(crate) fn build_hit_masks<const X_POW2: bool, const Y_POW2: bool, const CHEC
     y_rem: FastRem31,
 ) -> (u128, u128, u32) {
     let (mut hit_lo, mut hit_hi, mut val_lo, mut val_hi) = (0_u64, 0_u64, 0_u64, 0_u64);
-    #[cfg(target_arch = "aarch64")]
     // SAFETY: `aarch64` guarantees NEON; `bits` has 128 elems, and `FastRem31`/shift
     // yields coordinates strictly `< cols.len() == valid_cols.len()`.
     let max_b = unsafe {
@@ -114,32 +114,51 @@ pub(crate) fn build_hit_masks<const X_POW2: bool, const Y_POW2: bool, const CHEC
         }
         vmaxvq_u32(v_max)
     };
-    #[cfg(not(target_arch = "aarch64"))]
-    let max_b = {
-        let mut max_bits = bits[124].max(bits[125]).max(bits[126]).max(bits[127]);
-        for idx in 0..124 {
-            let (bx, by) = (bits[idx], bits[idx + 1]);
-            max_bits = max_bits.max(bx);
-            let x = (if X_POW2 { bx >> x_shift } else { x_rem.rem(bx) }) as usize;
-            let y = if Y_POW2 { by >> y_shift } else { y_rem.rem(by) };
-            let (hit, valid) = ((cols[x] >> y) & 1, (valid_cols[x] >> y) & 1);
-            if idx < 64 {
-                hit_lo |= hit << idx;
-                if CHECK_VALID {
-                    val_lo |= valid << idx;
-                }
-            } else {
-                hit_hi |= hit << (idx - 64);
-                if CHECK_VALID {
-                    val_hi |= valid << (idx - 64);
-                }
-            }
-        }
-        max_bits
-    };
     (
         u128::from(hit_lo) | (u128::from(hit_hi) << 64),
         u128::from(val_lo) | (u128::from(val_hi) << 64),
         max_b,
+    )
+}
+
+#[cfg(not(target_arch = "aarch64"))]
+#[inline]
+#[allow(clippy::similar_names, clippy::too_many_arguments)]
+pub(crate) fn build_hit_masks_scalar(
+    cols: &[u64],
+    valid_cols: &[u64],
+    bits: &[u32; BLOCK_STATES],
+    x_pow2: bool,
+    y_pow2: bool,
+    check_valid: bool,
+    x_shift: u32,
+    y_shift: u32,
+    x_rem: FastRem31,
+    y_rem: FastRem31,
+) -> (u128, u128, u32) {
+    let (mut hit_lo, mut hit_hi, mut val_lo, mut val_hi) = (0_u64, 0_u64, 0_u64, 0_u64);
+    let mut max_bits = bits[124].max(bits[125]).max(bits[126]).max(bits[127]);
+    for idx in 0..124 {
+        let (bx, by) = (bits[idx], bits[idx + 1]);
+        max_bits = max_bits.max(bx);
+        let x = (if x_pow2 { bx >> x_shift } else { x_rem.rem(bx) }) as usize;
+        let y = if y_pow2 { by >> y_shift } else { y_rem.rem(by) };
+        let (hit, valid) = ((cols[x] >> y) & 1, (valid_cols[x] >> y) & 1);
+        if idx < 64 {
+            hit_lo |= hit << idx;
+            if check_valid {
+                val_lo |= valid << idx;
+            }
+        } else {
+            hit_hi |= hit << (idx - 64);
+            if check_valid {
+                val_hi |= valid << (idx - 64);
+            }
+        }
+    }
+    (
+        u128::from(hit_lo) | (u128::from(hit_hi) << 64),
+        u128::from(val_lo) | (u128::from(val_hi) << 64),
+        max_bits,
     )
 }

@@ -135,8 +135,98 @@ impl VaultRoomKind {
     }
 }
 
+/// Inline-buffered list that avoids heap allocation for small room edge lists
+/// while spilling to a `Vec` if a synthetic graph exceeds inline capacity.
+#[derive(Clone, Debug)]
+pub enum SmallList<T, const N: usize> {
+    Inline { buf: [T; N], len: usize },
+    Heap(Vec<T>),
+}
+
+impl<T: Copy + Default, const N: usize> SmallList<T, N> {
+    #[inline]
+    #[must_use]
+    pub fn new() -> Self {
+        Self::Inline {
+            buf: [T::default(); N],
+            len: 0,
+        }
+    }
+
+    #[inline]
+    pub fn clear(&mut self) {
+        match self {
+            Self::Inline { len, .. } => *len = 0,
+            Self::Heap(vec) => vec.clear(),
+        }
+    }
+
+    #[inline]
+    pub fn push(&mut self, value: T) {
+        match self {
+            Self::Inline { buf, len } if *len < N => {
+                buf[*len] = value;
+                *len += 1;
+            }
+            Self::Inline { buf, len } => {
+                let mut vec = Vec::with_capacity(N * 2);
+                vec.extend_from_slice(&buf[..*len]);
+                vec.push(value);
+                *self = Self::Heap(vec);
+            }
+            Self::Heap(vec) => vec.push(value),
+        }
+    }
+}
+
+impl<T: Copy + Default, const N: usize> Default for SmallList<T, N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T, const N: usize> std::ops::Deref for SmallList<T, N> {
+    type Target = [T];
+
+    #[inline]
+    fn deref(&self) -> &[T] {
+        match self {
+            Self::Inline { buf, len } => &buf[..*len],
+            Self::Heap(vec) => vec.as_slice(),
+        }
+    }
+}
+
+impl<T, const N: usize> std::ops::DerefMut for SmallList<T, N> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut [T] {
+        match self {
+            Self::Inline { buf, len } => &mut buf[..*len],
+            Self::Heap(vec) => vec.as_mut_slice(),
+        }
+    }
+}
+
+impl<T: PartialEq, const N: usize> PartialEq for SmallList<T, N> {
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+
+impl<T: Eq, const N: usize> Eq for SmallList<T, N> {}
+
+impl<'a, T, const N: usize> IntoIterator for &'a SmallList<T, N> {
+    type Item = &'a T;
+    type IntoIter = std::slice::Iter<'a, T>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
 /// One insertion-ordered `Room.connected` entry.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct VaultConnection {
     pub room: usize,
     pub door: Option<Door>,
@@ -150,9 +240,9 @@ pub struct VaultRoom {
     /// `VaultLongRoom.wide`, drawn in the field initializer.
     wide: bool,
     /// Java `ArrayList` order, including upstream's one-sided duplicates.
-    pub neighbours: Vec<usize>,
+    pub neighbours: SmallList<usize, 16>,
     /// Java `LinkedHashMap` key order.
-    pub connected: Vec<VaultConnection>,
+    pub connected: SmallList<VaultConnection, 8>,
 }
 
 impl VaultRoom {
@@ -168,8 +258,8 @@ impl VaultRoom {
             kind,
             bounds: Rect::default(),
             wide,
-            neighbours: Vec::new(),
-            connected: Vec::new(),
+            neighbours: SmallList::new(),
+            connected: SmallList::new(),
         }
     }
 
@@ -180,8 +270,8 @@ impl VaultRoom {
             kind: VaultRoomKind::Final,
             bounds: Rect::default(),
             wide: false,
-            neighbours: Vec::new(),
-            connected: Vec::new(),
+            neighbours: SmallList::new(),
+            connected: SmallList::new(),
         }
     }
 
@@ -655,25 +745,31 @@ impl VaultRoomChances {
     }
 }
 
+/// Stack-allocated form of [`generate_treasure_room_list`].
+pub(crate) fn generate_treasure_room_array(random: &mut RandomStack) -> [VaultRoomKind; 9] {
+    let mut tier_one = VaultRoomKind::TIER_ONE_TREASURES;
+    random.shuffle_list(&mut tier_one);
+    let mut tier_two = VaultRoomKind::TIER_TWO_TREASURES;
+    random.shuffle_list(&mut tier_two);
+    let mut tier_three = VaultRoomKind::TIER_THREE_TREASURES;
+    random.shuffle_list(&mut tier_three);
+    [
+        tier_one[0],
+        tier_two[0],
+        tier_three[0],
+        tier_one[1],
+        tier_two[1],
+        tier_three[1],
+        tier_one[2],
+        tier_two[2],
+        tier_three[2],
+    ]
+}
+
 /// `VaultTreasureRoom.generateRoomList()`: three list shuffles, then the
 /// tiers are interleaved one room at a time.
 pub fn generate_treasure_room_list(random: &mut RandomStack) -> Vec<VaultRoomKind> {
-    let mut tier_one = VaultRoomKind::TIER_ONE_TREASURES.to_vec();
-    random.shuffle_list(&mut tier_one);
-    let mut tier_two = VaultRoomKind::TIER_TWO_TREASURES.to_vec();
-    random.shuffle_list(&mut tier_two);
-    let mut tier_three = VaultRoomKind::TIER_THREE_TREASURES.to_vec();
-    random.shuffle_list(&mut tier_three);
-    let mut full_list = vec![tier_one, tier_two, tier_three];
-    let mut output = Vec::with_capacity(9);
-    while !full_list.is_empty() {
-        let mut current = full_list.remove(0);
-        output.push(current.remove(0));
-        if !current.is_empty() {
-            full_list.push(current);
-        }
-    }
-    output
+    generate_treasure_room_array(random).to_vec()
 }
 
 #[cfg(test)]

@@ -10,7 +10,13 @@ pub mod batch;
 mod bit_rows;
 mod boss_floor;
 pub mod builder;
+#[cfg(target_arch = "x86_64")]
+mod builder_neighbours_x86;
 mod builder_simd;
+#[cfg(target_arch = "x86_64")]
+mod builder_simd_avx2;
+#[cfg(target_arch = "x86_64")]
+mod builder_simd_x86;
 mod builder_soa;
 mod builder_sort;
 pub mod catalog;
@@ -48,14 +54,30 @@ pub mod level_prelude;
 pub mod main_world;
 mod maze;
 mod maze_tail;
+#[cfg(target_arch = "x86_64")]
+mod maze_tail_avx2;
+#[cfg(target_arch = "x86_64")]
+mod maze_tail_avx512;
 mod maze_tail_masks;
+#[cfg(target_arch = "x86_64")]
+mod maze_tail_x86;
 pub mod mining_floor;
 pub mod mobs;
 pub mod model;
 #[cfg(test)]
 mod oracle_fixture_tests;
 pub mod painter;
+#[cfg(target_arch = "x86_64")]
+mod patch_cluster_x86;
+#[cfg(target_arch = "x86_64")]
+mod patch_connect_x86;
 mod patch_fill;
+#[cfg(target_arch = "x86_64")]
+mod patch_fill_avx2;
+#[cfg(target_arch = "x86_64")]
+mod patch_fill_x86;
+#[cfg(target_arch = "x86_64")]
+mod patch_simd;
 pub mod prison_floor;
 pub mod prison_mobs;
 pub mod prison_rooms;

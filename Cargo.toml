@@ -16,7 +16,7 @@ resolver = "3"
 version = "0.24.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-rust-version = "1.85"
+rust-version = "1.89"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
@@ -27,6 +27,12 @@ pedantic = { level = "warn", priority = -1 }
 # Clippy 1.99's replacement, `assert_eq!(x, [] as [T; 0])`, reads worse than
 # the `assert!(x.is_empty())` it flags across the test suites.
 assert_is_empty = "allow"
+# Bumping MSRV to 1.89 for stable AVX-512 intrinsics enables 1.87/1.88 style
+# lints across untouched workspace files; defer that mechanical cleanup to a
+# dedicated tidy PR.
+chunks_exact_to_as_chunks = "allow"
+collapsible_if = "allow"
+manual_is_multiple_of = "allow"
 
 # Generation and complex query checks are prohibitively slow without optimization.
 # Keep the test profile's debug assertions and overflow checks, including when

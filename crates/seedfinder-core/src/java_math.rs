@@ -10,6 +10,7 @@
 
 /// Java's `(int) value` narrowing conversion for a `float`.
 #[must_use]
+#[inline]
 pub fn f32_to_i32(value: f32) -> i32 {
     // Since Rust 1.45, `as` deliberately has the same saturation and NaN rules
     // as Java's floating-point narrowing conversion.
@@ -20,6 +21,7 @@ pub fn f32_to_i32(value: f32) -> i32 {
 
 /// Java's `(int) value` narrowing conversion for a `double`.
 #[must_use]
+#[inline]
 pub fn f64_to_i32(value: f64) -> i32 {
     #[allow(clippy::cast_possible_truncation)]
     let narrowed = value as i32;
@@ -28,6 +30,7 @@ pub fn f64_to_i32(value: f64) -> i32 {
 
 /// Java's `(long) value` narrowing conversion for a `double`.
 #[must_use]
+#[inline]
 pub fn f64_to_i64(value: f64) -> i64 {
     #[allow(clippy::cast_possible_truncation)]
     let narrowed = value as i64;
@@ -42,6 +45,7 @@ pub fn f64_to_i64(value: f64) -> i64 {
 /// `Math.round` correctly returns zero.  Rust's `f32::round` is also incorrect
 /// for Java's negative half-way rule.
 #[must_use]
+#[inline]
 pub fn round_f32(value: f32) -> i32 {
     let value = f64::from(value);
     let floor = value.floor();
@@ -55,6 +59,7 @@ pub fn round_f32(value: f32) -> i32 {
 
 /// Exact equivalent of `Math.round(double)`.
 #[must_use]
+#[inline]
 pub fn round_f64(value: f64) -> i64 {
     let floor = value.floor();
     let rounded = if value - floor >= 0.5 {
@@ -67,12 +72,14 @@ pub fn round_f64(value: f64) -> i64 {
 
 /// Java's `(int)Math.floor(value)`.
 #[must_use]
+#[inline]
 pub fn floor_f64_to_i32(value: f64) -> i32 {
     f64_to_i32(value.floor())
 }
 
 /// Java's `(int)Math.ceil(value)`.
 #[must_use]
+#[inline]
 pub fn ceil_f64_to_i32(value: f64) -> i32 {
     f64_to_i32(value.ceil())
 }

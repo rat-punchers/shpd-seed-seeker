@@ -1813,14 +1813,68 @@ fn circle8(width: i32) -> [i32; 8] {
 }
 
 pub(crate) fn paint_perimeter(level: &mut Level, rooms: &[Room], room: RoomId, floor: i32) {
+    let bounds = rooms[room].bounds;
+    let conn_count = rooms[room].connected.len();
+    if conn_count <= 16 {
+        let mut to_fill = [Point::default(); 16];
+        let mut to_fill_len = 0_usize;
+        for connection in &rooms[room].connected {
+            let mut point = connection.door.expect("room door must be placed").point;
+            if point.y == bounds.top {
+                point.y += 1;
+            } else if point.y == bounds.bottom {
+                point.y -= 1;
+            } else if point.x == bounds.left {
+                point.x += 1;
+            } else {
+                point.x -= 1;
+            }
+            to_fill[to_fill_len] = point;
+            to_fill_len += 1;
+        }
+        if to_fill_len == 0 {
+            return;
+        }
+        let mut filled = [Point::default(); 16];
+        filled[0] = to_fill[0];
+        let mut filled_len = 1_usize;
+        to_fill.copy_within(1..to_fill_len, 0);
+        to_fill_len -= 1;
+        while to_fill_len > 0 {
+            let mut shortest = i32::MAX;
+            let mut selected = (Point::default(), Point::default(), 0_usize);
+            for &from in &filled[..filled_len] {
+                for (index, &to) in to_fill[..to_fill_len].iter().enumerate() {
+                    let distance = perimeter_distance(&rooms[room], from, to, 1);
+                    if distance < shortest {
+                        shortest = distance;
+                        selected = (from, to, index);
+                    }
+                }
+            }
+            fill_perimeter_between(
+                &mut level.map,
+                &rooms[room],
+                selected.0,
+                selected.1,
+                1,
+                floor,
+            );
+            filled[filled_len] = selected.1;
+            filled_len += 1;
+            to_fill.copy_within(selected.2 + 1..to_fill_len, selected.2);
+            to_fill_len -= 1;
+        }
+        return;
+    }
     let mut points_to_fill: Vec<Point> = room_doors(rooms, room)
         .into_iter()
         .map(|(_, mut point)| {
-            if point.y == rooms[room].bounds.top {
+            if point.y == bounds.top {
                 point.y += 1;
-            } else if point.y == rooms[room].bounds.bottom {
+            } else if point.y == bounds.bottom {
                 point.y -= 1;
-            } else if point.x == rooms[room].bounds.left {
+            } else if point.x == bounds.left {
                 point.x += 1;
             } else {
                 point.x -= 1;
@@ -2067,7 +2121,6 @@ fn paint_maze_connection(
     room: RoomId,
     random: &mut RandomStack,
 ) {
-    fill_room_margin(level, &rooms[room], 1, terrain::EMPTY);
     let width = rooms[room].width();
     let height = rooms[room].height();
     let bounds = rooms[room].bounds;

@@ -106,14 +106,14 @@ fn sort4(k: &mut [u64; 4]) {
     *k = v;
 }
 
-#[inline(always)]
+#[inline(never)]
 fn sort5(k: &mut [u64; 5]) {
     let mut v = *k;
     cswaps!(v; (0, 1), (3, 4), (2, 4), (2, 3), (0, 3), (0, 2), (1, 4), (1, 3), (1, 2));
     *k = v;
 }
 
-#[inline(always)]
+#[inline(never)]
 fn sort6(k: &mut [u64; 6]) {
     let mut v = *k;
     cswaps!(v;
@@ -123,7 +123,7 @@ fn sort6(k: &mut [u64; 6]) {
     *k = v;
 }
 
-#[inline(always)]
+#[inline(never)]
 fn sort7(k: &mut [u64; 7]) {
     let mut v = *k;
     cswaps!(v;
@@ -133,7 +133,7 @@ fn sort7(k: &mut [u64; 7]) {
     *k = v;
 }
 
-#[inline(always)]
+#[inline(never)]
 fn sort8(k: &mut [u64; 8]) {
     let mut v = *k;
     cswaps!(v;
@@ -144,7 +144,7 @@ fn sort8(k: &mut [u64; 8]) {
     *k = v;
 }
 
-#[inline(always)]
+#[inline(never)]
 fn sort9(k: &mut [u64; 9]) {
     let mut v = *k;
     cswaps!(v;
@@ -156,7 +156,7 @@ fn sort9(k: &mut [u64; 9]) {
     *k = v;
 }
 
-#[inline(always)]
+#[inline(never)]
 fn sort10(k: &mut [u64; 10]) {
     let mut v = *k;
     cswaps!(v;
@@ -168,7 +168,7 @@ fn sort10(k: &mut [u64; 10]) {
     *k = v;
 }
 
-#[inline(always)]
+#[inline(never)]
 fn sort11(k: &mut [u64; 11]) {
     let mut v = *k;
     cswaps!(v;
@@ -181,7 +181,7 @@ fn sort11(k: &mut [u64; 11]) {
     *k = v;
 }
 
-#[inline(always)]
+#[inline(never)]
 fn sort12(k: &mut [u64; 12]) {
     let mut v = *k;
     cswaps!(v;
