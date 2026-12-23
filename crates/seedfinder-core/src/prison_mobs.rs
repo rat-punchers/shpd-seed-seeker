@@ -12,7 +12,7 @@ use std::fmt;
 use crate::entrance_guard::EntranceExclusion;
 use crate::geometry::{Point, terrain};
 use crate::level::Level;
-use crate::level_flags::{FloorFlagsRef, LevelFlags, trample_mob_grass};
+use crate::level_flags::{LevelFlags, trample_mob_grass};
 use crate::mobs::ThiefLootCategory;
 use crate::model::WorldItem;
 use crate::quests::{QuestError, WandmakerQuest};
@@ -254,112 +254,15 @@ pub fn create_prison_mobs<R: RoomCharacterRules>(
     wandmaker_choice_group: u16,
     random: &mut RandomStack,
 ) -> Result<PrisonMobsResult, PrisonMobsError> {
-    create_prison_mobs_inner(
-        level,
-        Some(flags),
-        rooms,
-        entrance_room,
-        exit_room,
-        entrance_cell,
-        exit_cell,
-        rules,
-        wandmaker,
-        generator,
-        wandmaker_choice_group,
-        random,
-    )
-}
-
-#[allow(dead_code, clippy::too_many_arguments)]
-pub(crate) fn create_prison_mobs_flat<R: RoomCharacterRules>(
-    level: &mut Level,
-    rooms: &[Room],
-    entrance_room: RoomId,
-    exit_room: RoomId,
-    entrance_cell: usize,
-    exit_cell: usize,
-    rules: &R,
-    wandmaker: &mut WandmakerQuest,
-    generator: &mut GeneratorState,
-    wandmaker_choice_group: u16,
-    random: &mut RandomStack,
-) -> Result<PrisonMobsResult, PrisonMobsError> {
-    if !level.bits.active {
-        let mut flags = LevelFlags::build_for_generation(&level.map);
-        return create_prison_mobs_inner(
-            level,
-            Some(&mut flags),
-            rooms,
-            entrance_room,
-            exit_room,
-            entrance_cell,
-            exit_cell,
-            rules,
-            wandmaker,
-            generator,
-            wandmaker_choice_group,
-            random,
-        );
-    }
-    if !level.bits.terrain_built {
-        level.bits.build_terrain_flags(&level.map);
-    }
-    create_prison_mobs_inner(
-        level,
-        None,
-        rooms,
-        entrance_room,
-        exit_room,
-        entrance_cell,
-        exit_cell,
-        rules,
-        wandmaker,
-        generator,
-        wandmaker_choice_group,
-        random,
-    )
-}
-
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-fn create_prison_mobs_inner<R: RoomCharacterRules>(
-    level: &mut Level,
-    flags: Option<&mut LevelFlags>,
-    rooms: &[Room],
-    entrance_room: RoomId,
-    exit_room: RoomId,
-    entrance_cell: usize,
-    exit_cell: usize,
-    rules: &R,
-    wandmaker: &mut WandmakerQuest,
-    generator: &mut GeneratorState,
-    wandmaker_choice_group: u16,
-    random: &mut RandomStack,
-) -> Result<PrisonMobsResult, PrisonMobsError> {
     assert!((6..=9).contains(&level.depth), "Prison depths are 6..=9");
-    if let Some(flags) = flags.as_deref() {
-        assert_eq!(flags.passable.len(), level.len(), "flag/map size mismatch");
-    } else {
-        debug_assert!(level.bits.active && level.bits.terrain_built);
-    }
+    assert_eq!(flags.passable.len(), level.len(), "flag/map size mismatch");
     assert!(entrance_room < rooms.len() && exit_room < rooms.len());
     assert!(entrance_cell < level.len() && exit_cell < level.len());
 
     let mut wandmaker_cell = None;
     let depth = u8::try_from(level.depth).expect("Prison depth fits u8");
     if wandmaker.begin_mob_spawn(depth) {
-        let cell = {
-            let flags_ref = match flags.as_deref() {
-                Some(flags) => FloorFlagsRef::Legacy(flags),
-                None => FloorFlagsRef::Flat(&level.bits),
-            };
-            place_wandmaker(
-                level,
-                flags_ref,
-                &rooms[entrance_room],
-                entrance_cell,
-                random,
-            )
-        };
+        let cell = place_wandmaker(level, flags, &rooms[entrance_room], entrance_cell, random);
         level.mark_mob(cell);
         wandmaker_cell = Some(cell);
         // This must precede mobLimit(): Generator item constructors and wand
@@ -392,21 +295,13 @@ fn create_prison_mobs_inner<R: RoomCharacterRules>(
     );
     random.shuffle_list(&mut standard_rooms);
 
-    let entrance_exclusion = match flags.as_deref() {
-        Some(flags) => EntranceExclusion::build(
-            level.width(),
-            level.height(),
-            entrance_cell,
-            rooms[entrance_room].bounds,
-            flags,
-        ),
-        None => EntranceExclusion::from_flat_map(
-            &level.map,
-            entrance_cell,
-            rooms[entrance_room].bounds,
-            &mut level.bits,
-        ),
-    };
+    let entrance_exclusion = EntranceExclusion::build(
+        level.width(),
+        level.height(),
+        entrance_cell,
+        rooms[entrance_room].bounds,
+        flags,
+    );
 
     let mut queue = PrisonMobQueue::default();
     let requested = usize::try_from(requested_count).unwrap_or_default();
@@ -424,48 +319,34 @@ fn create_prison_mobs_inner<R: RoomCharacterRules>(
         let room = standard_rooms[room_index];
         room_index += 1;
 
-        let maybe_cell = {
-            let flags_ref = match flags.as_deref() {
-                Some(flags) => FloorFlagsRef::Legacy(flags),
-                None => FloorFlagsRef::Flat(&level.bits),
-            };
-            try_place_mob(
-                level,
-                flags_ref,
-                rooms,
-                room,
-                exit_cell,
-                rules,
-                mob,
-                &entrance_exclusion,
-                random,
-            )
-        };
-        if let Some(cell) = maybe_cell {
+        if let Some(cell) = try_place_mob(
+            level,
+            flags,
+            rooms,
+            room,
+            exit_cell,
+            rules,
+            mob,
+            &entrance_exclusion,
+            random,
+        ) {
             spawning.remove(0);
             level.mark_mob(cell);
             placed.push(PlacedPrisonMob { mob, cell });
 
             if level.depth > 1 && !spawning.is_empty() && random.int_bound(4) == 0 {
                 let second = spawning[0];
-                let maybe_second = {
-                    let flags_ref = match flags.as_deref() {
-                        Some(flags) => FloorFlagsRef::Legacy(flags),
-                        None => FloorFlagsRef::Flat(&level.bits),
-                    };
-                    try_place_mob(
-                        level,
-                        flags_ref,
-                        rooms,
-                        room,
-                        exit_cell,
-                        rules,
-                        second,
-                        &entrance_exclusion,
-                        random,
-                    )
-                };
-                if let Some(second_cell) = maybe_second {
+                if let Some(second_cell) = try_place_mob(
+                    level,
+                    flags,
+                    rooms,
+                    room,
+                    exit_cell,
+                    rules,
+                    second,
+                    &entrance_exclusion,
+                    random,
+                ) {
                     spawning.remove(0);
                     level.mark_mob(second_cell);
                     placed.push(PlacedPrisonMob {
@@ -479,7 +360,7 @@ fn create_prison_mobs_inner<R: RoomCharacterRules>(
 
     // Java iterates the complete Level.mobs set here, not just mobs created by
     // this loop. This therefore includes room-painted mobs and Wandmaker.
-    trample_mob_grass(level, flags);
+    trample_mob_grass(level, Some(flags));
 
     let mut quest_rewards = Vec::with_capacity(2);
     if wandmaker_cell.is_some() {
@@ -496,7 +377,7 @@ fn create_prison_mobs_inner<R: RoomCharacterRules>(
 
 fn place_wandmaker(
     level: &Level,
-    flags: FloorFlagsRef<'_>,
+    flags: &LevelFlags,
     entrance_room: &Room,
     entrance_cell: usize,
     random: &mut RandomStack,
@@ -518,10 +399,10 @@ fn place_wandmaker(
             level.map.cells[neighbour] == terrain::DOOR
         });
         let invalid = cell == entrance_cell
-            || flags.solid(cell)
+            || flags.solid[cell]
             || adjacent_to_door
             || level.has_trap(cell)
-            || !flags.passable(cell)
+            || !flags.passable[cell]
             || level.map.cells[cell] == terrain::EMPTY_SP;
         tries += 1;
         if !invalid {
@@ -533,7 +414,7 @@ fn place_wandmaker(
 #[allow(clippy::too_many_arguments)]
 fn try_place_mob<R: RoomCharacterRules>(
     level: &Level,
-    flags: FloorFlagsRef<'_>,
+    flags: &LevelFlags,
     rooms: &[Room],
     room: RoomId,
     exit_cell: usize,
@@ -549,13 +430,13 @@ fn try_place_mob<R: RoomCharacterRules>(
         tries -= 1;
         let invalid = level.has_mob(cell)
             || entrance_exclusion.is_blocked(point, cell)
-            || !flags.passable(cell)
-            || flags.solid(cell)
+            || !flags.passable[cell]
+            || flags.solid[cell]
             || !rules.can_place_character(level, rooms, room, point)
             || cell == exit_cell
             || level.has_trap(cell)
             || level.has_plant(cell)
-            || (!flags.open_space(cell) && mob.kind.is_large());
+            || (!flags.open_space[cell] && mob.kind.is_large());
         // Java decrements before the loop condition and then also requires
         // `tries >= 0` before accepting. Its 31st draw is therefore consumed
         // but cannot succeed.
@@ -945,73 +826,5 @@ mod tests {
         assert_eq!(result.quest_rewards[1].upgrade, 1);
         assert_eq!(wand_dropped, 2);
         assert_eq!(next, -6_893_842_221_463_739_271);
-    }
-
-    #[test]
-    fn flat_mode_matches_legacy_level_flags_for_prison_mobs() {
-        for (depth, seed, large, with_wandmaker, force_fallback) in [
-            (6, 123, false, false, false),
-            (8, 9_876, true, false, false),
-            (9, 54_321, false, true, false),
-            (9, 24_680, false, true, true),
-        ] {
-            let (legacy_level_init, _, rooms) = synthetic_floor(depth, large, force_fallback);
-            let feeling = legacy_level_init.feeling;
-            let mut flat_level = Level::new(depth, feeling);
-            flat_level.reset_for_floor(depth, feeling, true);
-            flat_level.set_size(legacy_level_init.map.width, legacy_level_init.map.height);
-            flat_level
-                .map
-                .cells
-                .copy_from_slice(&legacy_level_init.map.cells);
-            flat_level
-                .room_order
-                .clone_from(&legacy_level_init.room_order);
-            assert!(flat_level.passable.is_empty());
-            assert!(flat_level.mob_cells.is_empty());
-
-            let (expected, expected_next, expected_wands) =
-                spatial_fixture(depth, seed, large, with_wandmaker, force_fallback);
-
-            let mut wandmaker = WandmakerQuest::default();
-            if with_wandmaker {
-                let mut schedule_random = RandomStack::with_base_seed(0);
-                schedule_random.push(17);
-                assert!(
-                    wandmaker
-                        .schedule_room(
-                            &mut schedule_random,
-                            u8::try_from(depth).expect("fixture depth fits u8"),
-                        )
-                        .is_some()
-                );
-            }
-            let mut generator = initialize_run(0).generator;
-            let mut random = RandomStack::with_base_seed(0);
-            random.push(seed);
-            let actual = create_prison_mobs_flat(
-                &mut flat_level,
-                &rooms,
-                0,
-                3,
-                105,
-                539,
-                &SyntheticPrisonRules,
-                &mut wandmaker,
-                &mut generator,
-                71,
-                &mut random,
-            )
-            .expect("flat prison mobs");
-
-            assert_eq!(actual, expected, "depth={depth} seed={seed}");
-            assert_eq!(random.long(), expected_next);
-            assert_eq!(
-                generator
-                    .category(crate::run::GeneratorCategory::Wand)
-                    .dropped,
-                expected_wands
-            );
-        }
     }
 }

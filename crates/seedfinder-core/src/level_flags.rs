@@ -7,45 +7,6 @@
 //! barrel flammability override.
 
 use crate::geometry::{GridMap, terrain};
-use crate::level::bitboards::FloorBitboards;
-
-/// Read-only view over either inline Tier-1 [`FloorBitboards`] or legacy
-/// heap-allocated [`LevelFlags`], allowing mob and item placement to share one
-/// implementation without allocating [`LevelFlags`] in `flat_mode`.
-#[derive(Clone, Copy)]
-pub(crate) enum FloorFlagsRef<'a> {
-    Flat(&'a FloorBitboards),
-    Legacy(&'a LevelFlags),
-}
-
-impl FloorFlagsRef<'_> {
-    #[inline]
-    #[must_use]
-    pub(crate) fn passable(self, cell: usize) -> bool {
-        match self {
-            Self::Flat(bits) => bits.is_passable(cell),
-            Self::Legacy(flags) => flags.passable[cell],
-        }
-    }
-
-    #[inline]
-    #[must_use]
-    pub(crate) fn solid(self, cell: usize) -> bool {
-        match self {
-            Self::Flat(bits) => bits.is_solid(cell),
-            Self::Legacy(flags) => flags.solid[cell],
-        }
-    }
-
-    #[inline]
-    #[must_use]
-    pub(crate) fn open_space(self, cell: usize) -> bool {
-        match self {
-            Self::Flat(bits) => bits.is_open_space(cell),
-            Self::Legacy(flags) => flags.open_space[cell],
-        }
-    }
-}
 
 /// Converts high/furrowed grass under every mob into ordinary grass, matching
 /// the post-`createMobs` pass in v3.3.8 `RegularLevel`.

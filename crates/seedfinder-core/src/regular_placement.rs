@@ -8,7 +8,7 @@
 use crate::generator::GeneratedItem;
 use crate::geometry::{Point, Rect, terrain};
 use crate::level::{HeapKind, Level, PaintItem, PlacedTrap};
-use crate::level_flags::{FloorFlagsRef, LevelFlags};
+use crate::level_flags::LevelFlags;
 use crate::regular_items::{
     DropCellKind, RegularHeapKind, RegularItem, RegularItemPlacement, RegularMimicKind,
 };
@@ -207,28 +207,10 @@ pub struct PlacementMimic {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct PlacementHeapHandle(usize);
 
-#[allow(dead_code)]
-enum FlagsBacking<'a> {
-    Flat,
-    Legacy(&'a mut LevelFlags),
-    Fallback(Box<LevelFlags>),
-}
-
-impl FlagsBacking<'_> {
-    #[inline]
-    fn as_legacy_mut(&mut self) -> Option<&mut LevelFlags> {
-        match self {
-            Self::Flat => None,
-            Self::Legacy(flags) => Some(flags),
-            Self::Fallback(flags) => Some(flags),
-        }
-    }
-}
-
 /// Concrete adapter over one painted regular level.
 pub struct PaintedRegularPlacement<'a, R: RoomPlacementRules> {
     level: &'a mut Level,
-    flags: FlagsBacking<'a>,
+    flags: &'a mut LevelFlags,
     rooms: &'a [Room],
     rules: &'a mut R,
     entrance: RoomId,
@@ -254,31 +236,6 @@ impl<'a, R: RoomPlacementRules> PaintedRegularPlacement<'a, R> {
     ) -> Self {
         assert_eq!(level.len(), flags.passable.len(), "flag length differs");
         assert_eq!(level.len(), flags.solid.len(), "flag length differs");
-        Self::new_with_flags(level, FlagsBacking::Legacy(flags), rooms, rules)
-    }
-
-    /// Attaches to a painted Tier-1 level using its inline [`crate::level::bitboards::FloorBitboards`]
-    /// without allocating [`LevelFlags`].
-    #[allow(dead_code)]
-    #[must_use]
-    pub(crate) fn new_flat(level: &'a mut Level, rooms: &'a [Room], rules: &'a mut R) -> Self {
-        let flags = if level.bits.active {
-            if !level.bits.terrain_built {
-                level.bits.build_terrain_flags(&level.map);
-            }
-            FlagsBacking::Flat
-        } else {
-            FlagsBacking::Fallback(Box::new(LevelFlags::build_for_generation(&level.map)))
-        };
-        Self::new_with_flags(level, flags, rooms, rules)
-    }
-
-    fn new_with_flags(
-        level: &'a mut Level,
-        flags: FlagsBacking<'a>,
-        rooms: &'a [Room],
-        rules: &'a mut R,
-    ) -> Self {
         assert_eq!(
             level.room_order.len(),
             rooms.len(),
@@ -339,15 +296,6 @@ impl<'a, R: RoomPlacementRules> PaintedRegularPlacement<'a, R> {
         }
     }
 
-    #[inline]
-    fn flags_ref(&self) -> FloorFlagsRef<'_> {
-        match &self.flags {
-            FlagsBacking::Flat => FloorFlagsRef::Flat(&self.level.bits),
-            FlagsBacking::Legacy(flags) => FloorFlagsRef::Legacy(flags),
-            FlagsBacking::Fallback(flags) => FloorFlagsRef::Legacy(flags),
-        }
-    }
-
     pub(crate) fn set_record_attempts(&mut self, record: bool) {
         self.record_attempts = record;
     }
@@ -378,11 +326,10 @@ impl<'a, R: RoomPlacementRules> PaintedRegularPlacement<'a, R> {
         point: Point,
         cell: usize,
     ) -> Option<DropCellRejection> {
-        let flags = self.flags_ref();
-        if !flags.passable(cell) {
+        if !self.flags.passable[cell] {
             return Some(DropCellRejection::NotPassable);
         }
-        if flags.solid(cell) {
+        if self.flags.solid[cell] {
             return Some(DropCellRejection::Solid);
         }
         if self.level.exit().unwrap_or(0) == cell {
@@ -510,9 +457,7 @@ impl<R: RoomPlacementRules> RegularItemPlacement for PaintedRegularPlacement<'_,
             terrain::HIGH_GRASS | terrain::FURROWED_GRASS
         ) {
             self.level.map.cells[cell] = terrain::GRASS;
-            if let Some(flags) = self.flags.as_legacy_mut() {
-                flags.los_blocking[cell] = false;
-            }
+            self.flags.los_blocking[cell] = false;
         }
     }
 
@@ -945,94 +890,5 @@ mod tests {
             active: true,
         };
         assert!(!rules.trap_destroys_items(&harmless, 26, &level));
-    }
-
-    #[test]
-    fn flat_mode_placement_matches_legacy_flags_and_rules_exactly() {
-        let mut setup = RandomStack::with_base_seed(0);
-        let rooms = fixture_rooms(&mut setup);
-
-        let build = |flat_mode: bool| {
-            let mut level = Level::new(6, Feeling::None);
-            if flat_mode {
-                level.reset_for_floor(6, Feeling::None, true);
-            }
-            level.set_size(24, 12);
-            level.map.cells.fill(terrain::EMPTY);
-            level.map.cells[183] = terrain::HIGH_GRASS;
-            level.map.cells[184] = terrain::WALL;
-            level.mark_mob(182);
-            level.mark_heap(185);
-            level.set_trap(PlacedTrap {
-                spec: TrapSpec::new(TrapKind::Explosive),
-                cell: 159,
-                visible: false,
-                active: true,
-            });
-            level.set_trap(PlacedTrap {
-                spec: TrapSpec::new(TrapKind::Storm),
-                cell: 160,
-                visible: true,
-                active: true,
-            });
-            level.plant(crate::generator::SeedKind::Sungrass, 161);
-            level.room_order = (0..rooms.len()).collect();
-            level
-        };
-
-        let mut legacy_level = build(false);
-        let mut legacy_flags = LevelFlags::build_for_generation(&legacy_level.map);
-        let mut flat_level = build(true);
-        assert!(flat_level.passable.is_empty());
-        assert!(flat_level.heap_cells.is_empty());
-        assert!(flat_level.mob_cells.is_empty());
-
-        let mut legacy_rules = CanonicalRoomPlacementRules::default();
-        legacy_rules.set_bridge_space_rect(1, Rect::new(9, 3, 11, 6));
-        let mut flat_rules = legacy_rules.clone();
-
-        let mut legacy_rng = RandomStack::with_base_seed(0);
-        legacy_rng.push(777_123);
-        let mut flat_rng = legacy_rng.clone();
-
-        let mut legacy = PaintedRegularPlacement::new(
-            &mut legacy_level,
-            &mut legacy_flags,
-            &rooms,
-            &mut legacy_rules,
-        );
-        let mut flat = PaintedRegularPlacement::new_flat(&mut flat_level, &rooms, &mut flat_rules);
-
-        let item = RegularItem::Queued(QueuedItemKind::Stylus);
-        for i in 0..10 {
-            let kind = if i % 3 == 0 {
-                DropCellKind::SpecialRoom
-            } else {
-                DropCellKind::StandardRoom
-            };
-            let legacy_cell = legacy.random_drop_cell(&mut legacy_rng, kind);
-            let flat_cell = flat.random_drop_cell(&mut flat_rng, kind);
-            assert_eq!(flat_cell, legacy_cell, "drop #{i}");
-            legacy.clear_grass_if_needed(legacy_cell);
-            flat.clear_grass_if_needed(flat_cell);
-            if i == 4 {
-                legacy.spawn_mimic(legacy_cell, RegularMimicKind::Mimic, &[item]);
-                flat.spawn_mimic(flat_cell, RegularMimicKind::Mimic, &[item]);
-            } else {
-                let _ = legacy.drop_item(legacy_cell, item);
-                let _ = flat.drop_item(flat_cell, item);
-            }
-        }
-
-        assert_eq!(flat.heaps, legacy.heaps);
-        assert_eq!(flat.mimics, legacy.mimics);
-        assert_eq!(flat.attempts, legacy.attempts);
-        assert_eq!(flat_rng.long(), legacy_rng.long());
-        assert_eq!(flat.level().map.cells, legacy.level().map.cells);
-        assert_eq!(flat.level().room_order, legacy.level().room_order);
-        for cell in 0..legacy.level().len() {
-            assert_eq!(flat.level().has_heap(cell), legacy.level().has_heap(cell));
-            assert_eq!(flat.level().has_mob(cell), legacy.level().has_mob(cell));
-        }
     }
 }
