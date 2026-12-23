@@ -3,6 +3,7 @@ members = [
     "crates/seedfinder-cli",
     "crates/seedfinder-core",
     "crates/seedfinder-gpu",
+    "crates/seedfinder-gpu-wasm",
     "crates/seedfinder-session",
     "crates/seedfinder-wasm",
     "crates/seedfinder-editor-wasm",
