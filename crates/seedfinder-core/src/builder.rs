@@ -476,31 +476,6 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-#[cfg(test)]
-fn find_free_space_soa(
-    start: Point,
-    soa: &CollisionSoa,
-    max_size: i32,
-    rng: &mut RandomStack,
-    colliding: &mut Vec<u64>,
-) -> Rect {
-    let space = Rect::new(
-        start.x.wrapping_sub(max_size),
-        start.y.wrapping_sub(max_size),
-        start.x.wrapping_add(max_size),
-        start.y.wrapping_add(max_size),
-    );
-    let needed = soa.len() + FILTER_OUT_SLACK;
-    if colliding.len() < needed {
-        colliding.resize(needed, 0);
-    }
-    let buf = &mut colliding[..needed];
-    let Some(kept) = filter_and_distance_keys_soa(soa, start, space, buf) else {
-        return Rect::new(start.x, start.y, start.x, start.y);
-    };
-    clip_free_space_from_keys(start, soa, &mut buf[..kept], space, rng)
-}
-
 #[inline]
 fn find_free_space_soa_dir(
     start: Point,
@@ -3345,8 +3320,14 @@ mod tests {
                 space,
                 &mut expected_rng,
             );
-            let actual =
-                find_free_space_soa(start, &soa, max_size, &mut actual_rng, &mut colliding);
+            let actual = find_free_space_soa_dir(
+                start,
+                &soa,
+                max_size,
+                Direction::All,
+                &mut actual_rng,
+                &mut colliding,
+            );
             assert_eq!(actual, expected, "case {case}");
             assert_eq!(
                 actual_rng.current_generator(),
