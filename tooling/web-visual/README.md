@@ -1,7 +1,8 @@
 # web-v2 browser tests
 
 Playwright tests for `web-v2`, run in Chromium against the production build
-served by `vite preview` on `127.0.0.1:46001`. The run is pinned for
+served by a fresh `vite preview` process. It starts at `127.0.0.1:46001` and
+uses the next available port if another checkout occupies it. The run is pinned for
 reproducible pixels: UTC, `en-US`, light color scheme, reduced motion, a
 1440×1200 viewport at device scale 1.
 
@@ -27,6 +28,9 @@ Use `settleSearchResults(page, count)` before asserting result order.
   the return to a selected match from Analyze on narrow screens.
 - `find-recovery.spec.ts` covers manual copying, undoing preset changes
   and the interaction between room filters and the floor limit.
+- `github-star.spec.ts` checks the desktop star count fetch, compact
+  formatting, reload caching, mobile deferral, API failure backoff and
+  reduced-motion star swapping.
 - `workbench.spec.ts` verifies both title fire strips, their frame order
   and offset, reduced motion and the space around the Analyze heading.
 - `analyze-input.spec.ts`, `report-search.spec.ts` and `map-locator.spec.ts`
@@ -39,6 +43,9 @@ Use `settleSearchResults(page, count)` before asserting result order.
 
 `tests/helpers/`:
 
+- `test.ts` and `github-stars.ts`: the shared Playwright `test` fixture stubs
+  the GitHub repository API on every context so the suite never hits live rate
+  limits; individual tests override it with `page.route(...)`.
 - `app.ts`: `openApp(page, storage)` opens the app with cleared storage, the
   given `seed-seeker-v2-` entries, light theme and reduced motion. The GPU is
   off unless the entries say `gpu: 'on'`.

@@ -1,10 +1,10 @@
-import { expect, type JSHandle, type Page, test } from '@playwright/test'
 import { openApp } from './helpers/app'
 import {
   collectBrowserErrors,
   expectNoBrowserErrors,
 } from './helpers/browser-errors'
 import { screenshotPng } from './helpers/screenshot-png'
+import { expect, type JSHandle, type Page, test } from './helpers/test'
 
 interface FileSpec {
   name: string

@@ -9,7 +9,14 @@ import { TabsList, TabsTrigger } from '@seed-seeker/design/ui/tabs'
 import { CONFIG } from '../config'
 import { SHPD_VERSION } from '../engine/constants'
 import { useSearchRunning } from '../features/search/use-search-running'
+import { useMediaQuery } from '../shared/ui/use-media-query'
 import { Guide } from './Guide'
+import {
+  DESKTOP_HEADER_MEDIA,
+  formatStarCount,
+  githubStarLabel,
+  useGitHubStars,
+} from './github-stars'
 import { ThemeToggle } from './ThemeToggle'
 import { preloadWorkspace } from './workspaces'
 
@@ -18,6 +25,9 @@ const modeClass =
 
 export function AppHeader() {
   const searching = useSearchRunning()
+  const desktop = useMediaQuery(DESKTOP_HEADER_MEDIA)
+  const stars = useGitHubStars(desktop)
+  const starLabel = githubStarLabel(stars)
   return (
     <header className="masthead relative z-30 lg:sticky lg:top-0">
       <div className="mx-auto grid w-full max-w-[76rem] grid-cols-[1fr_auto] items-center gap-x-2 px-3 min-[360px]:px-4 sm:h-16 sm:grid-cols-[1fr_auto_auto] md:grid-cols-[1fr_auto_1fr] lg:px-6">
@@ -27,7 +37,7 @@ export function AppHeader() {
             alt=""
             width={40}
             height={40}
-            className="pixelated size-8 shrink-0 sm:size-10"
+            className="masthead-logo pixelated size-8 shrink-0 sm:size-10"
           />
           <div>
             <h1 className="font-pixel text-px-1">{CONFIG.appName}</h1>
@@ -69,22 +79,45 @@ export function AppHeader() {
             Analyze
           </TabsTrigger>
         </TabsList>
-        <div className="flex items-center justify-end gap-1 sm:gap-3">
+        <div className="flex items-center justify-end gap-1 sm:max-lg:gap-3 xl:gap-3">
           <Guide />
           <Button
             asChild
             variant="ghost"
-            className="h-10 gap-2 px-2 hover:bg-white/10 hover:text-white lg:px-3"
+            className="relative h-10 gap-2 px-2 hover:bg-white/10 hover:text-white lg:px-3"
           >
             <a
               href={CONFIG.links.github}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Seed Seeker on GitHub"
-              title="Seed Seeker on GitHub"
+              aria-label={starLabel}
+              title={starLabel}
             >
-              <GithubLogoIcon aria-hidden className="size-5" />
-              <span className="hidden lg:inline">GitHub</span>
+              <GithubLogoIcon aria-hidden className="size-5 lg:hidden" />
+              <span className="hidden lg:inline">Star on GitHub</span>
+              <span
+                aria-hidden
+                data-slot={stars === null ? undefined : 'github-star-count'}
+                className="contents items-center gap-1 font-pixel text-px-1 font-normal tabular-nums lg:inline-flex"
+              >
+                <picture className="pointer-events-none relative size-3 shrink-0 max-lg:absolute max-lg:right-0.5 max-lg:top-1 max-lg:drop-shadow-[0_1px_1px_#070c08] lg:size-5">
+                  <source
+                    media="(prefers-reduced-motion: no-preference)"
+                    type="image/webp"
+                    srcSet={`${CONFIG.base}github-star.webp 1x, ${CONFIG.base}github-star@2x.webp 2x`}
+                  />
+                  {/* The transparent margin leaves room for the rendered light. */}
+                  <img
+                    src={`${CONFIG.base}github-star.png`}
+                    srcSet={`${CONFIG.base}github-star@2x.png 2x`}
+                    alt=""
+                    width={30}
+                    height={30}
+                    className="absolute -inset-1/4 size-[150%] max-w-none"
+                  />
+                </picture>
+                {stars !== null && formatStarCount(stars)}
+              </span>
             </a>
           </Button>
           <ThemeToggle className="size-10 border-transparent bg-transparent hover:bg-white/10" />

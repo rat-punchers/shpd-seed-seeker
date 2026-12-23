@@ -33,11 +33,13 @@ export function appConfig(base = '/') {
       resultsTabs: `${STORAGE_PREFIX}results-tabs`,
       openSeeds: `${STORAGE_PREFIX}open-seeds`,
       activeSeed: `${STORAGE_PREFIX}active-seed`,
+      githubStars: `${STORAGE_PREFIX}github-stars`,
     }),
     links: Object.freeze({
       license: `${base}licenses/COPYING.txt`,
       attribution: `${base}third_party/shattered-pixel-dungeon/ATTRIBUTION.md`,
       github: 'https://github.com/rat-punchers/shpd-seed-seeker',
+      githubApi: 'https://api.github.com/repos/rat-punchers/shpd-seed-seeker',
       shpd: 'https://github.com/00-Evan/shattered-pixel-dungeon',
     }),
   })

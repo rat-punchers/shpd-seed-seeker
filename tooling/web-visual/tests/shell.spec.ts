@@ -1,10 +1,10 @@
-import { expect, type Page, test } from '@playwright/test'
 import { loadPreset, openOptions, sectionToggle } from './helpers/advanced'
 import { openApp, STORAGE_PREFIX } from './helpers/app'
 import {
   collectBrowserErrors,
   expectNoBrowserErrors,
 } from './helpers/browser-errors'
+import { expect, type Page, test } from './helpers/test'
 
 const stored = (page: Page, key: string) =>
   page.evaluate((name) => localStorage.getItem(name), STORAGE_PREFIX + key)

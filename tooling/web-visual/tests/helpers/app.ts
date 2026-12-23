@@ -39,7 +39,12 @@ export async function settleSearchResults(
   await page
     .getByRole('button', { name: 'Stop search', exact: true })
     .evaluateAll(([button]) => {
-      if (button instanceof HTMLButtonElement) button.click()
+      // React reuses the same button for Edit search when the run ends.
+      if (
+        button instanceof HTMLButtonElement &&
+        button.textContent.trim() === 'Stop search'
+      )
+        button.click()
     })
   await expect(page.getByText(/^(Cancelled|Completed)$/)).toBeVisible()
 }

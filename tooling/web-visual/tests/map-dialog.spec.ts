@@ -1,4 +1,3 @@
-import { expect, test } from '@playwright/test'
 import {
   collectBrowserErrors,
   expectNoBrowserErrors,
@@ -12,6 +11,7 @@ import {
   panXOf,
   zoomOf,
 } from './helpers/map-dialog'
+import { expect, test } from './helpers/test'
 
 const FLOOR_4 = { kind: 'main', depth: 4 } as const
 const IMP_VAULT = {

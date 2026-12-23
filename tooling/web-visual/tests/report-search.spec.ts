@@ -1,8 +1,8 @@
-import { expect, test } from '@playwright/test'
 import {
   collectBrowserErrors,
   expectNoBrowserErrors,
 } from './helpers/browser-errors'
+import { expect, test } from './helpers/test'
 
 test('search jumps to an exact drop, finds a landmark and returns to the seed', async ({
   page,

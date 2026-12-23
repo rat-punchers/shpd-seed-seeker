@@ -1,6 +1,6 @@
-import { expect, type Locator, test } from '@playwright/test'
 import { openOptions, openPresets } from './helpers/advanced'
 import { openApp } from './helpers/app'
+import { expect, type Locator, test } from './helpers/test'
 
 async function stripLength(control: Locator, aspect: number) {
   const dimensions = await control.evaluate(async (element) => {
