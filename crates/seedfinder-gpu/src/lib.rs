@@ -28,6 +28,6 @@ pub use preflight::{
     GpuPreflightPipeline, GpuPreflightStream, PIPE_FAST, PIPE_QUESTS_COMPACT, PIPE_QUESTS_DIRECT,
     PIPE_VAULT, PendingPreflightBatch,
 };
-pub use shader::{ABI_TYPES_WGSL, LCG48_WGSL, WgslBundle};
 #[cfg(not(target_arch = "wasm32"))]
-pub use shader::{validate_wgsl_module, validate_wgsl_source};
+pub use shader::validate_wgsl_source;
+pub use shader::{ABI_TYPES_WGSL, LCG48_WGSL, WgslBundle};

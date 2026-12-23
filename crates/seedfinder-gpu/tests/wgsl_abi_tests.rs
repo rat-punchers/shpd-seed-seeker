@@ -11,7 +11,6 @@ use naga::{Scalar, TypeInner, VectorSize};
 use shpd_seedfinder_core::flat_abi::U64LoHi;
 use shpd_seedfinder_gpu::{
     LUT_TABLES_BYTE_LEN, LUT_TABLES_FIELD_OFFSETS, WgslBundle, pack_lut_tables_bytes,
-    validate_wgsl_module,
 };
 
 const ALL_ABI_ENTRY_WGSL: &str = r"
@@ -84,11 +83,10 @@ fn assert_wgsl_struct_matches(
 
 #[test]
 fn wgsl_bundles_parse_and_validate_baseline_1_0() {
-    let abi_mod = WgslBundle::new()
+    WgslBundle::new()
         .with_entry(ALL_ABI_ENTRY_WGSL)
         .validate()
         .expect("abi_types.wgsl must validate under baseline WGSL 1.0");
-    let _ = validate_wgsl_module(&abi_mod).expect("validate_wgsl_module should succeed");
 }
 
 #[test]

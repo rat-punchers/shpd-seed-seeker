@@ -1,7 +1,7 @@
 //! Composable `include_str!` WGSL shader bundler and headless `naga` validator.
 
 #[cfg(not(target_arch = "wasm32"))]
-use naga::valid::{Capabilities, ModuleInfo, ValidationFlags, Validator};
+use naga::valid::{Capabilities, ValidationFlags, Validator};
 
 /// Shared std430 ABI struct definitions, status/flag constants, and `luts` binding.
 pub const ABI_TYPES_WGSL: &str = include_str!("../shaders/abi_types.wgsl");
@@ -71,21 +71,8 @@ impl WgslBundle {
     }
 }
 
-/// Validates a parsed [`naga::Module`] under strict baseline WGSL 1.0 rules
-/// (`ValidationFlags::all()`, `Capabilities::empty()` — zero extensions).
-///
-/// # Errors
-/// Returns a formatted `naga` validation diagnostic on any error.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn validate_wgsl_module(module: &naga::Module) -> Result<ModuleInfo, String> {
-    let mut validator = Validator::new(ValidationFlags::all(), Capabilities::empty());
-    validator
-        .validate(module)
-        .map_err(|err| err.emit_to_string(""))
-}
-
-/// Parses and validates a WGSL source string via `naga::front::wgsl::parse_str`
-/// and [`validate_wgsl_module`] (headless, zero-GPU, CI-safe).
+/// Parses a WGSL source string and validates it under strict baseline WGSL 1.0
+/// rules (`Capabilities::empty()`, zero extensions). Needs no GPU.
 ///
 /// # Errors
 /// Returns a formatted parse or validation diagnostic on any error.

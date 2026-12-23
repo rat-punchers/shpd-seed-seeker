@@ -107,7 +107,7 @@ pub struct GpuLutBuffers {
 
 impl GpuLutBuffers {
     /// Uploads all `flat_gpu_luts` and `flat_tables` tables once to a read-only
-    /// `var<storage, read>` GPU buffer (`std430`, matching #44 lock #4).
+    /// `var<storage, read>` GPU buffer (`std430`).
     #[must_use]
     pub fn new(device: &wgpu::Device) -> Self {
         let bytes = pack_lut_tables_bytes();

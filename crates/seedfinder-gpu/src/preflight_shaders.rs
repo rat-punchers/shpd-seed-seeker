@@ -11,8 +11,6 @@ pub const PREFLIGHT_ROOMS_WGSL: &str = include_str!("../shaders/preflight_rooms.
 pub const PREFLIGHT_FAST_WGSL: &str = include_str!("../shaders/preflight_fast.wgsl");
 /// Stage-A Pass 1B quest/room-deck compute shader (`run_init_preflight_quests_*`).
 pub const PREFLIGHT_QUESTS_WGSL: &str = include_str!("../shaders/preflight_quests.wgsl");
-/// Backwards-compatible alias for [`PREFLIGHT_FAST_WGSL`].
-pub const RUN_INIT_PREFLIGHT_WGSL: &str = PREFLIGHT_FAST_WGSL;
 /// Imp Vault 24-item equipment & refillable-tier WGSL helpers.
 pub const VAULT_PREFLIGHT_LOOT_WGSL: &str = include_str!("../shaders/vault_preflight_loot.wgsl");
 /// Stage-A Pass 2 compact survivor compute shader (`vault_preflight`).
@@ -37,12 +35,6 @@ pub fn preflight_quests_bundle() -> WgslBundle {
         .with_entry(PREFLIGHT_COMMON_WGSL)
         .with_entry(PREFLIGHT_ROOMS_WGSL)
         .with_entry(PREFLIGHT_QUESTS_WGSL)
-}
-
-/// Backwards-compatible alias for [`preflight_fast_bundle`].
-#[must_use]
-pub fn run_init_preflight_bundle() -> WgslBundle {
-    preflight_fast_bundle()
 }
 
 /// Builds the complete baseline WGSL 1.0 bundle for Pass 2 (`vault_preflight`).

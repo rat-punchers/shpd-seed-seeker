@@ -18,7 +18,7 @@ struct CompactionBuf {
     items: array<u32>,
 }
 
-// Read-only view of a previously compacted buffer for Pass 1B / Pass 2 / Pass 3.
+// Read-only view of a previously compacted buffer for Pass 1B / Pass 2.
 struct CompactionBufRead {
     count: u32,
     items: array<u32>,

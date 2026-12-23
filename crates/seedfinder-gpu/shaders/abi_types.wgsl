@@ -1,7 +1,7 @@
 // Pure baseline WGSL 1.0 std430 ABI mirrors of the `shpd_seedfinder_core::flat_abi`
 // structs Stage A uses, plus their flag constants and `LutTables`.
 //
-// Alignment rule (#82 catch #1): every Rust `[T; N]` is mirrored as `array<T, N>`
+// Alignment rule: every Rust `[T; N]` is mirrored as `array<T, N>`
 // (align 4, stride 4); `vec2<u32>` (align 8, size 8) is used ONLY for `U64LoHi`.
 
 alias U64LoHi = vec2<u32>;

@@ -6,7 +6,7 @@ use shpd_seedfinder_core::catalog::ItemId as I;
 use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery as Q, FlatSeedBatchHeader};
 use shpd_seedfinder_gpu::preflight::{
     GpuPreflightPipeline, preflight_fast_bundle, preflight_indirect_bundle,
-    preflight_quests_bundle, run_init_preflight_bundle, vault_preflight_bundle,
+    preflight_quests_bundle, vault_preflight_bundle,
 };
 use shpd_seedfinder_gpu::{GpuContext, require_gpu_env, validate_wgsl_source};
 
@@ -74,10 +74,6 @@ fn chk((ctx, pipe): &GpuPair, tag: &str, h: FlatSeedBatchHeader, q: Q) -> usize 
 /// CI-safe headless test: validates all Stage-A WGSL bundles under baseline WGSL 1.0.
 #[test]
 fn stage_a_shaders_validate_baseline_wgsl_1_0() {
-    assert_eq!(
-        run_init_preflight_bundle().build(),
-        preflight_fast_bundle().build()
-    );
     for (name, bundle) in [
         ("preflight_fast", preflight_fast_bundle()),
         ("preflight_quests", preflight_quests_bundle()),

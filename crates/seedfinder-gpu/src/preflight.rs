@@ -32,9 +32,8 @@ pub use self::plan::{
 };
 pub use self::shaders::{
     PREFLIGHT_COMMON_WGSL, PREFLIGHT_FAST_WGSL, PREFLIGHT_INDIRECT_WGSL, PREFLIGHT_QUESTS_WGSL,
-    PREFLIGHT_ROOMS_WGSL, RUN_INIT_PREFLIGHT_WGSL, VAULT_PREFLIGHT_LOOT_WGSL, VAULT_PREFLIGHT_WGSL,
-    preflight_fast_bundle, preflight_indirect_bundle, preflight_quests_bundle,
-    run_init_preflight_bundle, vault_preflight_bundle,
+    PREFLIGHT_ROOMS_WGSL, VAULT_PREFLIGHT_LOOT_WGSL, VAULT_PREFLIGHT_WGSL, preflight_fast_bundle,
+    preflight_indirect_bundle, preflight_quests_bundle, vault_preflight_bundle,
 };
 pub use self::stream::{GpuPreflightStream, PendingPreflightBatch};
 #[cfg(target_arch = "wasm32")]
