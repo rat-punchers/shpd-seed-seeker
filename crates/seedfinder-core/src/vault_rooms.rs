@@ -846,7 +846,8 @@ impl VaultRoomChances {
     }
 }
 
-/// Stack-allocated form of [`generate_treasure_room_list`].
+/// `VaultTreasureRoom.generateRoomList()`: three list shuffles, then the
+/// tiers are interleaved one room at a time.
 pub(crate) fn generate_treasure_room_array(random: &mut RandomStack) -> [VaultRoomKind; 9] {
     let mut tier_one = VaultRoomKind::TIER_ONE_TREASURES;
     random.shuffle_list(&mut tier_one);
@@ -865,12 +866,6 @@ pub(crate) fn generate_treasure_room_array(random: &mut RandomStack) -> [VaultRo
         tier_two[2],
         tier_three[2],
     ]
-}
-
-/// `VaultTreasureRoom.generateRoomList()`: three list shuffles, then the
-/// tiers are interleaved one room at a time.
-pub fn generate_treasure_room_list(random: &mut RandomStack) -> Vec<VaultRoomKind> {
-    generate_treasure_room_array(random).to_vec()
 }
 
 #[cfg(test)]
@@ -915,8 +910,7 @@ mod tests {
     fn treasure_room_list_interleaves_tiers() {
         let mut random = RandomStack::with_base_seed(0);
         random.push(3);
-        let list = generate_treasure_room_list(&mut random);
-        assert_eq!(list.len(), 9);
+        let list = generate_treasure_room_array(&mut random);
         for (index, kind) in list.iter().enumerate() {
             let expected: &[VaultRoomKind] = match index % 3 {
                 0 => &VaultRoomKind::TIER_ONE_TREASURES,
