@@ -5,21 +5,6 @@ use crate::generator::FLOOR_SET_TIER_PROBABILITIES;
 use crate::room::{ConnectionRoomKind, StandardRoomKind};
 use crate::run::{GENERATOR_CATEGORIES, GENERATOR_CATEGORY_COUNT, GeneratorCategory};
 
-/// Standard-room profile index (`0..7`) for regular/boss depths `1..=26`.
-#[inline]
-#[must_use]
-pub const fn standard_room_profile_index(depth: u32) -> usize {
-    match depth {
-        1 => 0,
-        2..=4 => 1,
-        5 => 2,
-        6..=10 => 3,
-        11..=15 => 4,
-        16..=20 => 5,
-        _ => 6,
-    }
-}
-
 /// Exact 24-bit thresholds for `create_standard_room` across the 7 depth profiles (15 active + 1 pad).
 pub const STANDARD_ROOM_THRESH_24BIT: [[u32; 16]; 7] = [
     chances_thresh_24bit([
@@ -232,10 +217,8 @@ pub const PRIMARY_DECK_PROBS: [f32; 160] = {
 
 pub const POTION_ALT_PROBS: [f32; 12] =
     [0.0, 3.0, 2.0, 2.0, 1.0, 2.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0];
-pub const SCROLL_ALT_PROBS: [f32; 12] = POTION_ALT_PROBS;
 pub const POTION_TOTAL_PROBS: [f32; 12] =
     [0.0, 6.0, 4.0, 3.0, 3.0, 3.0, 2.0, 2.0, 2.0, 2.0, 2.0, 1.0];
-pub const SCROLL_TOTAL_PROBS: [f32; 12] = POTION_TOTAL_PROBS;
 
 const _: () = {
     let mut sum = 0_usize;

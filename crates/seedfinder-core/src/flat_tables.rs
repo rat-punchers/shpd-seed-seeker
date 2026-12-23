@@ -1,4 +1,4 @@
-//! Single-source-of-truth constant tables for CPU Tier-1 and PR 3 GPU kernels.
+//! Single-source-of-truth constant tables for the CPU Tier-1 engine and the GPU kernels.
 //!
 //! All 24-bit threshold LUTs match [`crate::rng::RandomStack::chances`] bit-for-bit
 //! across all `16,777,216` outputs of `JavaRandom::next_bits(24)`.
@@ -7,6 +7,12 @@
 mod decks;
 #[path = "flat_tables_flags.rs"]
 mod flags;
+#[cfg(test)]
+#[path = "flat_tables_lut_tests.rs"]
+mod lut_tests;
+#[cfg(test)]
+#[path = "flat_tables_room_tests.rs"]
+mod room_tests;
 #[path = "flat_tables_rooms.rs"]
 mod rooms;
 #[path = "flat_tables_traps.rs"]
@@ -18,7 +24,6 @@ pub use rooms::*;
 pub use traps::*;
 
 use crate::geometry::terrain;
-use crate::room::StandardRoomKind;
 
 /// Exact 24-bit cumulative thresholds for [`crate::rng::RandomStack::chances`].
 ///
@@ -69,18 +74,11 @@ pub struct RegionConfig {
     pub grass_fill: f32,
     pub grass_feeling_fill: f32,
     pub grass_smoothness: u32,
-    pub std_room_base: u8,
-    pub std_room_max: u8,
-    pub std_room_count_lut: u8,
-    pub spec_room_base: u8,
-    pub spec_room_max: u8,
-    pub spec_room_count_lut: u8,
     pub trap_offset_d1: u8,
     pub trap_len_d1: u8,
     pub trap_offset: u8,
     pub trap_len: u8,
     pub prequeued_torches: u8,
-    pub transition_rooms: [StandardRoomKind; 4],
 }
 
 /// Unified table replacing the five per-region configuration modules.
@@ -92,23 +90,11 @@ pub const REGION_CONFIGS: [RegionConfig; 5] = [
         grass_fill: 0.20,
         grass_feeling_fill: 0.80,
         grass_smoothness: 4,
-        std_room_base: 4,
-        std_room_max: 6,
-        std_room_count_lut: 0,
-        spec_room_base: 1,
-        spec_room_max: 2,
-        spec_room_count_lut: 3,
         trap_offset_d1: 0,
         trap_len_d1: 1,
         trap_offset: 1,
         trap_len: 11,
         prequeued_torches: 0,
-        transition_rooms: [
-            StandardRoomKind::WaterBridge,
-            StandardRoomKind::RegionDecoPatch,
-            StandardRoomKind::Ring,
-            StandardRoomKind::CircleBasin,
-        ],
     },
     RegionConfig {
         water_fill: 0.30,
@@ -117,23 +103,11 @@ pub const REGION_CONFIGS: [RegionConfig; 5] = [
         grass_fill: 0.20,
         grass_feeling_fill: 0.80,
         grass_smoothness: 3,
-        std_room_base: 5,
-        std_room_max: 6,
-        std_room_count_lut: 1,
-        spec_room_base: 1,
-        spec_room_max: 3,
-        spec_room_count_lut: 0,
         trap_offset_d1: 12,
         trap_len_d1: 14,
         trap_offset: 12,
         trap_len: 14,
         prequeued_torches: 0,
-        transition_rooms: [
-            StandardRoomKind::RegionDecoLine,
-            StandardRoomKind::ChasmBridge,
-            StandardRoomKind::Pillars,
-            StandardRoomKind::CellBlock,
-        ],
     },
     RegionConfig {
         water_fill: 0.30,
@@ -142,23 +116,11 @@ pub const REGION_CONFIGS: [RegionConfig; 5] = [
         grass_fill: 0.15,
         grass_feeling_fill: 0.65,
         grass_smoothness: 3,
-        std_room_base: 6,
-        std_room_max: 7,
-        std_room_count_lut: 2,
-        spec_room_base: 2,
-        spec_room_max: 3,
-        spec_room_count_lut: 4,
         trap_offset_d1: 26,
         trap_len_d1: 14,
         trap_offset: 26,
         trap_len: 14,
         prequeued_torches: 0,
-        transition_rooms: [
-            StandardRoomKind::Cave,
-            StandardRoomKind::RegionDecoBridge,
-            StandardRoomKind::CavesFissure,
-            StandardRoomKind::CircleWall,
-        ],
     },
     RegionConfig {
         water_fill: 0.30,
@@ -167,23 +129,11 @@ pub const REGION_CONFIGS: [RegionConfig; 5] = [
         grass_fill: 0.20,
         grass_feeling_fill: 0.80,
         grass_smoothness: 3,
-        std_room_base: 6,
-        std_room_max: 8,
-        std_room_count_lut: 0,
-        spec_room_base: 2,
-        spec_room_max: 3,
-        spec_room_count_lut: 2,
         trap_offset_d1: 40,
         trap_len_d1: 17,
         trap_offset: 40,
         trap_len: 17,
         prequeued_torches: 0,
-        transition_rooms: [
-            StandardRoomKind::Hallway,
-            StandardRoomKind::Statues,
-            StandardRoomKind::LibraryHall,
-            StandardRoomKind::LibraryRing,
-        ],
     },
     RegionConfig {
         water_fill: 0.15,
@@ -192,23 +142,11 @@ pub const REGION_CONFIGS: [RegionConfig; 5] = [
         grass_fill: 0.10,
         grass_feeling_fill: 0.65,
         grass_smoothness: 3,
-        std_room_base: 8,
-        std_room_max: 9,
-        std_room_count_lut: 2,
-        spec_room_base: 2,
-        spec_room_max: 3,
-        spec_room_count_lut: 1,
         trap_offset_d1: 57,
         trap_len_d1: 18,
         trap_offset: 57,
         trap_len: 18,
         prequeued_torches: 2,
-        transition_rooms: [
-            StandardRoomKind::RegionDecoPatch,
-            StandardRoomKind::Ruins,
-            StandardRoomKind::Chasm,
-            StandardRoomKind::Ritual,
-        ],
     },
 ];
 

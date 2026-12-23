@@ -1,13 +1,13 @@
-//! Exhaustive verification of all 93 room classes, terrain flags, ellipses, and decks.
+//! Exhaustive verification of all 93 room classes, terrain flags, and decks.
 
 use crate::flat_tables::{
-    DECK_LEN, DECK_OFFSET, DECK_SLOT_TO_CAT, ELLIPSE_HALFWIDTHS, POTION_ALT_PROBS,
-    POTION_TOTAL_PROBS, PRIMARY_DECK_PROBS, ROOM_FLAG_BLACKSMITH_TOP_CAP,
-    ROOM_FLAG_CONNECT_POINT_USES_RNG, ROOM_FLAG_MAX_CONN_ONE, ROOM_FLAG_MAX_CONN_TWO, ROOM_FLAGS,
-    SCROLL_ALT_PROBS, SCROLL_TOTAL_PROBS, SEEDED_DECK_COUNT, TERRAIN_FLAGS_U32,
-    flat_room_has_ordinary_connect_points, flat_room_kind_and_role, flat_room_size_limits,
+    DECK_LEN, DECK_OFFSET, DECK_SLOT_TO_CAT, POTION_ALT_PROBS, POTION_TOTAL_PROBS,
+    PRIMARY_DECK_PROBS, ROOM_FLAG_BLACKSMITH_TOP_CAP, ROOM_FLAG_CONNECT_POINT_USES_RNG,
+    ROOM_FLAG_MAX_CONN_ONE, ROOM_FLAG_MAX_CONN_TWO, ROOM_FLAGS, SEEDED_DECK_COUNT,
+    TERRAIN_FLAGS_U32, flat_room_has_ordinary_connect_points, flat_room_kind_and_role,
+    flat_room_size_limits,
 };
-use crate::geometry::{GridMap, painter as draw, terrain};
+use crate::geometry::terrain;
 use crate::rng::RandomStack;
 use crate::room::{
     ConnectionRoomKind, Direction, QuestRoomKind, Room, SecretRoomKind, SizeCategory,
@@ -168,25 +168,9 @@ fn assert_room_matches_tables(r: &Room) {
 
 #[test]
 #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
-fn flat_abi_all_93_room_classes_terrain_ellipses_and_decks_match_engine() {
+fn flat_abi_all_93_room_classes_terrain_and_decks_match_engine() {
     for (&got, &expected) in TERRAIN_FLAGS_U32.iter().zip(&terrain::FLAGS) {
         assert_eq!(got, u32::from(expected));
-    }
-    for w in 3_usize..=18 {
-        for h in 3_usize..=18 {
-            let mut map = GridMap::new(20, 20, 0);
-            draw::fill_ellipse(&mut map, 0, 0, w as i32, h as i32, 1);
-            for row in 0..h {
-                let expected = (0..w)
-                    .filter(|&x| map[map.cell(x as i32, row as i32)] == 1)
-                    .count();
-                assert_eq!(
-                    usize::from(ELLIPSE_HALFWIDTHS[w - 3][h - 3][row]),
-                    expected,
-                    "ellipse {w}x{h} row {row}"
-                );
-            }
-        }
     }
     let mut rng = RandomStack::with_base_seed(7);
     for &k in &ALL_STANDARD {
@@ -240,8 +224,9 @@ fn flat_abi_all_93_room_classes_terrain_ellipses_and_decks_match_engine() {
         &POTION_ALT_PROBS[..],
         GeneratorCategory::Potion.alternate_probabilities().unwrap()
     );
+    // Scrolls share the potion tables.
     assert_eq!(
-        &SCROLL_ALT_PROBS[..],
+        &POTION_ALT_PROBS[..],
         GeneratorCategory::Scroll.alternate_probabilities().unwrap()
     );
     assert_eq!(
@@ -251,7 +236,7 @@ fn flat_abi_all_93_room_classes_terrain_ellipses_and_decks_match_engine() {
             .unwrap()
     );
     assert_eq!(
-        &SCROLL_TOTAL_PROBS[..],
+        &POTION_TOTAL_PROBS[..],
         GeneratorCategory::Scroll
             .default_probabilities_total()
             .unwrap()

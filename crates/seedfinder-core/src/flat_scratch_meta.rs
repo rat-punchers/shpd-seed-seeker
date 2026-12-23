@@ -131,9 +131,6 @@ impl FlatRoomMeta {
 }
 
 impl FlatDoor {
-    pub const FLAG_LOCKED: u8 = 1 << 0;
-    pub const FLAG_DIRTY: u8 = 1 << 1;
-
     #[inline]
     #[must_use]
     pub const fn new(x: i32, y: i32, r0: u8, r1: u8, door_type: DoorType, flags: u8) -> Self {
@@ -160,31 +157,5 @@ impl FlatDoor {
     #[allow(clippy::cast_possible_truncation)]
     pub const fn r1(self) -> u8 {
         ((self.rooms_packed >> 8) & 0xFF) as u8
-    }
-
-    #[inline]
-    #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
-    pub const fn door_type_u8(self) -> u8 {
-        ((self.rooms_packed >> 16) & 0xFF) as u8
-    }
-
-    #[inline]
-    #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
-    pub const fn flags(self) -> u8 {
-        ((self.rooms_packed >> 24) & 0xFF) as u8
-    }
-
-    #[inline]
-    pub const fn set_door_type(&mut self, door_type: DoorType, locked: bool) {
-        let mut fl = self.flags();
-        if locked {
-            fl |= Self::FLAG_LOCKED;
-        } else {
-            fl &= !Self::FLAG_LOCKED;
-        }
-        self.rooms_packed =
-            (self.rooms_packed & 0x0000_FFFF) | ((door_type as u32) << 16) | ((fl as u32) << 24);
     }
 }

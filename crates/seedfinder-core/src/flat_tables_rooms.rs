@@ -7,7 +7,6 @@ pub const CONNECTION_KIND_BASE: u8 = 44;
 pub const SPECIAL_KIND_BASE: u8 = 51;
 pub const SECRET_KIND_BASE: u8 = 74;
 pub const QUEST_KIND_BASE: u8 = 88;
-pub const FLAT_ROOM_KIND_COUNT: usize = 93;
 
 /// Role tag stored in `FlatRoomMeta::kind_cat_flags` bits `8..10`.
 pub const ROOM_ROLE_NORMAL: u8 = 0;

@@ -1,5 +1,8 @@
 //! Host L1d scratchpads, fallback errors, and flat ABI conversion helpers.
 
+#[cfg(test)]
+#[path = "flat_abi_conv_tests.rs"]
+mod conv_tests;
 #[path = "flat_convert_imp.rs"]
 mod imp_conv;
 #[path = "flat_scratch_meta.rs"]
@@ -19,7 +22,7 @@ pub use soa::FlatCollisionSoa;
 use std::fmt;
 
 use crate::flat_abi::{FlatDoor, FlatRoomMeta};
-use crate::room::{DoorType, Room};
+use crate::room::Room;
 
 pub const MAX_FLAT_ROOMS: usize = 48;
 pub const MAX_FLAT_EDGES: usize = 128;
@@ -29,7 +32,6 @@ pub const MAX_FLAT_GRID_EXTENT: i32 = 64;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FlatFallback {
     RoomCapExceeded(usize),
-    EdgeCapExceeded(usize),
     GridExtentExceeded { width: i32, height: i32 },
     UnsupportedField(&'static str),
     CorruptState(&'static str),
@@ -40,9 +42,6 @@ impl fmt::Display for FlatFallback {
         match *self {
             Self::RoomCapExceeded(n) => {
                 write!(f, "room count {n} exceeds flat cap {MAX_FLAT_ROOMS}")
-            }
-            Self::EdgeCapExceeded(n) => {
-                write!(f, "edge count {n} exceeds flat cap {MAX_FLAT_EDGES}")
             }
             Self::GridExtentExceeded { width, height } => {
                 write!(f, "grid {width}x{height} exceeds flat 64x64 cap")
@@ -142,76 +141,5 @@ impl BuilderGraphScratch {
         for meta in &mut self.rooms[..n] {
             meta.bounds = [0; 4];
         }
-    }
-
-    /// Records a symmetric neighbour pair if not already present (O(1) via `u64` mask).
-    #[inline]
-    #[allow(clippy::cast_possible_truncation)]
-    pub fn add_neighbour(&mut self, a: usize, b: usize) -> bool {
-        if a == b || a >= usize::from(self.room_count) || b >= usize::from(self.room_count) {
-            return false;
-        }
-        let bit_b = 1_u64 << b;
-        if self.nb_mask[a] & bit_b != 0 {
-            return false;
-        }
-        let (la, lb) = (usize::from(self.nb_len[a]), usize::from(self.nb_len[b]));
-        if la >= 16 || lb >= 16 {
-            return false;
-        }
-        self.nb_mask[a] |= bit_b;
-        self.nb_mask[b] |= 1_u64 << a;
-        self.nb_list[a][la] = b as u8;
-        self.nb_list[b][lb] = a as u8;
-        self.nb_len[a] = (la + 1) as u8;
-        self.nb_len[b] = (lb + 1) as u8;
-        true
-    }
-
-    /// Records a symmetric connection and appends one shared [`FlatDoor`] edge.
-    ///
-    /// # Errors
-    /// Returns [`FlatFallback::EdgeCapExceeded`] if `edge_count >= 128`.
-    #[inline]
-    #[allow(clippy::cast_possible_truncation)]
-    pub fn add_connection(
-        &mut self,
-        a: usize,
-        b: usize,
-        dir_a: usize,
-        dir_b: usize,
-        x: i32,
-        y: i32,
-    ) -> Result<bool, FlatFallback> {
-        if a == b || a >= usize::from(self.room_count) || b >= usize::from(self.room_count) {
-            return Ok(false);
-        }
-        let bit_b = 1_u64 << b;
-        if self.conn_mask[a] & bit_b != 0 {
-            return Ok(false);
-        }
-        let (la, lb) = (usize::from(self.conn_len[a]), usize::from(self.conn_len[b]));
-        if la >= 16 || lb >= 16 {
-            return Ok(false);
-        }
-        let edge_idx = usize::from(self.edge_count);
-        if edge_idx >= MAX_FLAT_EDGES {
-            return Err(FlatFallback::EdgeCapExceeded(edge_idx + 1));
-        }
-        self.conn_mask[a] |= bit_b;
-        self.conn_mask[b] |= 1_u64 << a;
-        self.conn_list[a][la] = b as u8;
-        self.conn_list[b][lb] = a as u8;
-        self.conn_len[a] = (la + 1) as u8;
-        self.conn_len[b] = (lb + 1) as u8;
-        if dir_a < 4 {
-            self.conn_dir_counts[a][dir_a] += 1;
-        }
-        if dir_b < 4 {
-            self.conn_dir_counts[b][dir_b] += 1;
-        }
-        self.edges[edge_idx] = FlatDoor::new(x, y, a as u8, b as u8, DoorType::Empty, 0);
-        self.edge_count += 1;
-        Ok(true)
     }
 }
