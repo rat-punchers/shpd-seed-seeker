@@ -1027,18 +1027,18 @@ impl RegularPainter {
             synchronize_room_doors(rooms, room);
         }
 
-        paint_doors_dyn(level, rooms, &order, dispatch, rng);
+        paint_doors(level, rooms, &order, dispatch, rng);
 
         let child_seed = rng.long();
         rng.push(child_seed);
         if self.water_fill > 0.0 {
-            self.paint_water_dyn(level, rooms, &order, dispatch, rng);
+            self.paint_water(level, rooms, &order, dispatch, rng);
         }
         if self.grass_fill > 0.0 {
-            self.paint_grass_dyn(level, rooms, &order, dispatch, rng);
+            self.paint_grass(level, rooms, &order, dispatch, rng);
         }
         if self.trap_count > 0 {
-            self.paint_traps_dyn(level, rooms, &order, dispatch, rng);
+            self.paint_traps(level, rooms, &order, dispatch, rng);
         }
         decorate(level, rooms, &order, rng);
         rng.pop();
@@ -1060,21 +1060,9 @@ impl RegularPainter {
         self.paint_with_decorator(level, rooms, dispatch, rng, |_, _, _, _| {})
     }
 
-    #[inline]
-    pub(crate) fn paint_water<D: RoomPaintDispatch>(
-        &self,
-        level: &mut Level,
-        rooms: &[Room],
-        order: &[RoomId],
-        dispatch: &D,
-        rng: &mut RandomStack,
-    ) {
-        self.paint_water_dyn(level, rooms, order, dispatch, rng);
-    }
-
     #[inline(never)]
     #[allow(clippy::too_many_lines)]
-    fn paint_water_dyn(
+    pub(crate) fn paint_water(
         &self,
         level: &mut Level,
         rooms: &[Room],
@@ -1199,21 +1187,9 @@ impl RegularPainter {
         }
     }
 
-    #[inline]
-    pub(crate) fn paint_grass<D: RoomPaintDispatch>(
-        &self,
-        level: &mut Level,
-        rooms: &[Room],
-        order: &[RoomId],
-        dispatch: &D,
-        rng: &mut RandomStack,
-    ) {
-        self.paint_grass_dyn(level, rooms, order, dispatch, rng);
-    }
-
     #[inline(never)]
     #[allow(clippy::too_many_lines)]
-    fn paint_grass_dyn(
+    pub(crate) fn paint_grass(
         &self,
         level: &mut Level,
         rooms: &[Room],
@@ -1403,23 +1379,10 @@ impl RegularPainter {
         }
     }
 
-    #[cfg(test)]
-    #[inline]
-    fn paint_traps<D: RoomPaintDispatch>(
-        &mut self,
-        level: &mut Level,
-        rooms: &[Room],
-        order: &[RoomId],
-        dispatch: &D,
-        rng: &mut RandomStack,
-    ) {
-        self.paint_traps_dyn(level, rooms, order, dispatch, rng);
-    }
-
     #[inline(never)]
     #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
     #[allow(clippy::too_many_lines)]
-    fn paint_traps_dyn(
+    fn paint_traps(
         &mut self,
         level: &mut Level,
         rooms: &[Room],
@@ -1797,33 +1760,9 @@ pub(crate) fn build_room_distance_map(rooms: &mut [Room], focus: RoomId) {
 
 /// `RegularPainter.mergeRooms`, including the otherwise surprising random
 /// draws made by `Rect.center()` when `start` is absent.
-#[inline]
-#[allow(clippy::too_many_arguments)] // Mirrors the complete Java call context.
-pub fn merge_rooms<D: RoomPaintDispatch>(
-    level: &mut Level,
-    rooms: &[Room],
-    room: RoomId,
-    neighbour: RoomId,
-    start: Option<Point>,
-    merge_terrain: u8,
-    dispatch: &mut D,
-    rng: &mut RandomStack,
-) -> bool {
-    merge_rooms_dyn(
-        level,
-        rooms,
-        room,
-        neighbour,
-        start,
-        merge_terrain,
-        dispatch,
-        rng,
-    )
-}
-
 #[inline(never)]
 #[allow(clippy::too_many_arguments)] // Mirrors the complete Java call context.
-fn merge_rooms_dyn(
+pub fn merge_rooms(
     level: &mut Level,
     rooms: &[Room],
     room: RoomId,
@@ -1905,7 +1844,7 @@ fn merge_rooms_dyn(
 
 #[inline(never)]
 #[allow(clippy::manual_midpoint)] // Preserve Java's written f32 operation order.
-fn paint_doors_dyn(
+fn paint_doors(
     level: &mut Level,
     rooms: &mut [Room],
     order: &[RoomId],
@@ -1939,7 +1878,7 @@ fn paint_doors_dyn(
             }
             if room_merges[room].is_none() && room_merges[neighbour].is_none() {
                 let start = shared_door(rooms, room, neighbour).point;
-                if merge_rooms_dyn(
+                if merge_rooms(
                     level,
                     rooms,
                     room,
