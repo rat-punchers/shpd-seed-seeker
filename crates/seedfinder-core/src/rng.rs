@@ -952,18 +952,6 @@ impl DepthSeedStream {
         }
     }
 
-    #[must_use]
-    pub(crate) const fn raw_parts(&self) -> (u64, u32) {
-        (self.rng.state(), self.next_depth)
-    }
-
-    #[must_use]
-    pub(crate) fn from_raw_parts(lcg_state: u64, next_depth: u32) -> Self {
-        let mut rng = JavaRandom::new(0);
-        rng.set_state(lcg_state);
-        Self { rng, next_depth }
-    }
-
     pub(crate) fn next_for_depth(&mut self, depth: u32) -> i64 {
         debug_assert!(depth >= self.next_depth);
         let skip = depth - self.next_depth;

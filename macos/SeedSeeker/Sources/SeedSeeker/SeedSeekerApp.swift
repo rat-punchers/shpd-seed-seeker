@@ -121,7 +121,7 @@ private struct ContentView: View {
                           onApplyPreset: apply,
                           onSavePreset: savePreset,
                           onDeletePreset: deletePreset,
-                          controller: controller, gpu: .shared)
+                          controller: controller)
                     .navigationSplitViewColumnWidth(min: 440, ideal: 540, max: 900)
                     // A sidebar column is hosted in Tahoe's concentric glass,
                     // which paints a hard specular streak across the pane —
@@ -131,7 +131,7 @@ private struct ContentView: View {
                     // ScrollView, so it has to supply one.
                     .background(Color(nsColor: .windowBackgroundColor))
             } content: {
-                ResultsView(controller: controller, gpu: .shared) { seed in scoutResult(seed) }
+                ResultsView(controller: controller) { seed in scoutResult(seed) }
                     .navigationSplitViewColumnWidth(min: 300, ideal: 380)
             } detail: {
                 SeedDetailView(model: scout, requirements: requirements, onScoutSeed: scoutResult,
@@ -620,7 +620,6 @@ private struct QueryView: View {
     let onSavePreset: (String) -> Void
     let onDeletePreset: (QueryPreset) -> Void
     let controller: SearchController
-    let gpu: GpuController
     /// A machine-local preference, so it lives in its own defaults key rather
     /// than in the saved query: it must not ride along in a preset, an export
     /// or a share link. `WorkerPersistence.unset` — the absent-value default —
@@ -716,10 +715,7 @@ private struct QueryView: View {
         WorkerPersistence.resolve(saved: workerCount, ceiling: workerCeiling)
     }
 
-    private var gpuSetting: GpuSetting {
-        GpuSetting(info: gpu.info, status: controller.gpuStatus, enabled: gpuEnabled,
-                   isSearching: controller.isRunning)
-    }
+    private var gpuSetting: GpuSetting { controller.gpuSetting(enabled: gpuEnabled) }
 
     private var workerSummary: String { "\(workers) of \(workerCeiling) cores" }
 
@@ -2103,12 +2099,11 @@ private struct NumberedResult: Identifiable {
 
 private struct ResultsView: View {
     let controller: SearchController
-    let gpu: GpuController
     let scout: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ResultsStatusView(controller: controller, gpu: gpu).padding([.horizontal, .top])
+            ResultsStatusView(controller: controller).padding([.horizontal, .top])
             GpuIntroNote(controller: controller)
             ResultsTable(controller: controller, scout: scout)
         }
@@ -2147,7 +2142,6 @@ private struct ResultsTable: View {
 
 struct ResultsStatusView: View {
     let controller: SearchController
-    let gpu: GpuController
     @ViewBuilder var body: some View {
         if controller.isImported {
             HStack(spacing: 8) {
@@ -2172,7 +2166,7 @@ struct ResultsStatusView: View {
                 if controller.showsGpuTag {
                     // At the pane's edge, so the changing figures do not move it.
                     Spacer(minLength: 0)
-                    GpuTag(info: gpu.info).transition(.opacity)
+                    GpuTag(info: controller.gpuInfo).transition(.opacity)
                 }
             }
             .animation(.easeOut(duration: 0.2), value: controller.showsGpuTag)

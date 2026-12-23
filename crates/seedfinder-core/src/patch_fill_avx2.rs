@@ -4,35 +4,15 @@
 #![allow(unsafe_code)]
 #![allow(clippy::similar_names)]
 
-#[cfg(any(
-    test,
-    not(all(target_feature = "avx512f", target_feature = "avx512dq"))
-))]
 use std::arch::x86_64::{
     __m128i, __m256i, _mm_cvtsi32_si128, _mm256_add_epi64, _mm256_loadu_si256, _mm256_mul_epu32,
     _mm256_set1_epi64x, _mm256_srl_epi32, _mm256_srl_epi64, _mm256_storeu_si256, _mm256_sub_epi32,
 };
 
-#[cfg(any(
-    test,
-    not(all(target_feature = "avx512f", target_feature = "avx512dq"))
-))]
 use crate::patch_fill::{apply_flip_3x3, pick_cell_slow_bounds};
-#[cfg(any(
-    test,
-    not(all(target_feature = "avx512f", target_feature = "avx512dq"))
-))]
 use crate::patch_fill_x86::PatchFillParams;
-#[cfg(any(
-    test,
-    not(all(target_feature = "avx512f", target_feature = "avx512dq"))
-))]
 use crate::rng::{JUMP_32, JavaRandom, LCG_MASK};
 
-#[cfg(any(
-    test,
-    not(all(target_feature = "avx512f", target_feature = "avx512dq"))
-))]
 #[inline]
 #[target_feature(enable = "avx2")]
 unsafe fn avx2_rem_4(
@@ -51,10 +31,6 @@ unsafe fn avx2_rem_4(
     }
 }
 
-#[cfg(any(
-    test,
-    not(all(target_feature = "avx512f", target_feature = "avx512dq"))
-))]
 #[inline]
 #[allow(clippy::cast_possible_truncation)]
 unsafe fn build_match_mask_4(rows: &[u64], xs: &[u64; 4], ys: &[u64; 4], xor_mask: u32) -> u32 {
@@ -68,10 +44,6 @@ unsafe fn build_match_mask_4(rows: &[u64], xs: &[u64; 4], ys: &[u64; 4], xor_mas
     raw ^ xor_mask
 }
 
-#[cfg(any(
-    test,
-    not(all(target_feature = "avx512f", target_feature = "avx512dq"))
-))]
 #[target_feature(enable = "avx2")]
 #[allow(
     clippy::cast_possible_truncation,

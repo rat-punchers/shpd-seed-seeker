@@ -1,4 +1,4 @@
-//! Flat Wall-1 `FigureEightBuilder` attempt engine over
+//! Flat `FigureEightBuilder` attempt engine over
 //! [`crate::flat_scratch::BuilderGraphScratch`].
 
 #![allow(

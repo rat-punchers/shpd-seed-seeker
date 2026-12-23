@@ -4,6 +4,7 @@ package dev.seedseeker.app.ui
 import dev.seedseeker.app.catalog.ItemCatalog
 import dev.seedseeker.app.catalog.PackagedCatalog
 import dev.seedseeker.app.engine.DemoNativeSeedFinder
+import dev.seedseeker.app.engine.GpuInfo
 import dev.seedseeker.app.engine.GpuReason
 import dev.seedseeker.app.engine.GpuState
 import dev.seedseeker.app.engine.GpuStatus
@@ -195,7 +196,7 @@ class SearchControllerGpuTest {
         var scanned: (Long) -> Long = { it * 1_000 }
         val sessions = mutableListOf<NativeSearchSession>()
         override fun impossibilityReason(request: SearchRequest) = impossible
-        override fun gpuInfo() = super.gpuInfo().also { infoCalls++ }
+        override fun gpuInfo() = GpuInfo.UNKNOWN.also { infoCalls++ }
         override fun startSearch(request: SearchRequest, workers: Int) = open()
         override fun startResumedSearch(request: SearchRequest, resumeFrom: Long, scanLen: Long, workers: Int) = open()
 

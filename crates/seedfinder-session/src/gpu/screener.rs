@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::time::Duration;
 
 use shpd_seedfinder_core::feasibility::QueryPlan;
-use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader, U64LoHi};
+use shpd_seedfinder_core::flat_abi::FlatSeedBatchHeader;
 use shpd_seedfinder_core::query::SearchQuery;
 use shpd_seedfinder_core::search::{FloorGate as _, ScreenOutcome, Screener};
 use shpd_seedfinder_gpu::GpuPreflightPipeline;
@@ -63,13 +63,9 @@ impl WindowSizer {
 }
 
 pub(super) struct SessionScreener {
-    compiled: FlatPreflightQuery,
     query_key: QueryKey,
     required_mask: u8,
     unsatisfiable: bool,
-    generation_depth: u8,
-    challenges: u16,
-    wants_vault: bool,
     state: AtomicI64,
     reason: AtomicI64,
     failed_reason: AtomicI64,
@@ -90,10 +86,12 @@ impl SessionScreener {
         } else {
             GpuPreflightPipeline::required_pipeline_mask(&compiled)
         };
-        let generation_depth = plan.generation_depth();
-        let challenges = query.challenges.bits();
-        let wants_vault = plan.wants_vault_treasure();
-        let query_key = QueryKey::from_parts(&compiled, challenges, generation_depth, wants_vault);
+        let query_key = QueryKey {
+            query: compiled,
+            challenges: query.challenges.bits(),
+            max_depth: plan.generation_depth(),
+            wants_vault: plan.wants_vault_treasure(),
+        };
         let mgr = manager();
         let snap = mgr.snapshot();
         let (st, rsn) = compute_initial_status(
@@ -103,13 +101,9 @@ impl SessionScreener {
             mgr.query_decision(&query_key),
         );
         Self {
-            compiled,
             query_key,
             required_mask,
             unsatisfiable,
-            generation_depth,
-            challenges,
-            wants_vault,
             state: AtomicI64::new(st as i64),
             reason: AtomicI64::new(rsn as i64),
             failed_reason: AtomicI64::new(GpuReason::None as i64),
@@ -153,11 +147,16 @@ impl SessionScreener {
         }
     }
 
-    fn park(&self, state: GpuState, reason: GpuReason, stop: &AtomicBool) -> Option<u32> {
+    /// Reports `state` and blocks until the mode is no longer `mode`.
+    fn park(
+        &self,
+        state: GpuState,
+        reason: GpuReason,
+        mode: GpuMode,
+        stop: &AtomicBool,
+    ) -> Option<u32> {
         self.set_status(state, reason);
-        let mgr = manager();
-        let initial_mode = mgr.mode();
-        mgr.wait_for_change(stop, |_, cur_mode| cur_mode == initial_mode);
+        manager().wait_while_mode(mode, stop);
         None
     }
 
@@ -204,26 +203,27 @@ impl Screener for SessionScreener {
         if stop.load(Ordering::Acquire) {
             return None;
         }
-        if mgr.mode() == GpuMode::Off {
-            return self.park(GpuState::Off, GpuReason::None, stop);
+        // Read once, so a switch during this call ends the wait below at once.
+        let mode = mgr.mode();
+        if mode == GpuMode::Off {
+            return self.park(GpuState::Off, GpuReason::None, mode, stop);
         }
         if self.failed_in_session.load(Ordering::Acquire) {
             let reason = GpuReason::from_raw(self.failed_reason.load(Ordering::Acquire));
-            return self.park(GpuState::Failed, reason, stop);
+            return self.park(GpuState::Failed, reason, mode, stop);
         }
         if self.unsatisfiable || self.required_mask == 0 {
             match mgr.ensure_probed(Some(stop)) {
-                Ok(_) => return self.park(GpuState::Idle, GpuReason::NoFilters, stop),
+                Ok(()) => return self.park(GpuState::Idle, GpuReason::NoFilters, mode, stop),
                 Err(err) => self.handle_err(err, mgr.mode() == GpuMode::Off),
             }
-            let initial_mode = mgr.mode();
-            mgr.wait_for_change(stop, |_, cur_mode| cur_mode == initial_mode);
+            mgr.wait_while_mode(mode, stop);
             return None;
         }
         if mgr.query_decision(&self.query_key) == Some(QueryDecision::LowGain) {
-            return self.park(GpuState::Idle, GpuReason::LowGain, stop);
+            return self.park(GpuState::Idle, GpuReason::LowGain, mode, stop);
         }
-        match mgr.prepare_pipelines(self.compiled, self.required_mask, stop) {
+        match mgr.prepare_pipelines(self.query_key.query, self.required_mask, stop) {
             Ok(max_chunk) => {
                 let mut sizer = self.lock_sizer();
                 sizer.set_max_chunk(max_chunk);
@@ -239,8 +239,7 @@ impl Screener for SessionScreener {
                 let is_off = err.0 == GpuState::Off;
                 self.handle_err(err, mgr.mode() == GpuMode::Off);
                 if !is_off {
-                    let initial_mode = mgr.mode();
-                    mgr.wait_for_change(stop, |_, cur_mode| cur_mode == initial_mode);
+                    mgr.wait_while_mode(mode, stop);
                 }
                 None
             }
@@ -249,15 +248,14 @@ impl Screener for SessionScreener {
 
     fn screen_window(&self, start_seed: u64, count: u32, stop: &AtomicBool) -> ScreenOutcome {
         let mgr = manager();
-        let header = FlatSeedBatchHeader {
-            start_seed: U64LoHi::from_u64(start_seed),
+        let header = FlatSeedBatchHeader::new(
+            start_seed,
             count,
-            max_depth: u32::from(self.generation_depth),
-            challenges: u32::from(self.challenges),
-            flags: u32::from(self.wants_vault),
-            ..FlatSeedBatchHeader::default()
-        };
-        let reply = match mgr.screen_batch(header, self.compiled, stop) {
+            u32::from(self.query_key.challenges),
+            u32::from(self.query_key.max_depth),
+            self.query_key.wants_vault,
+        );
+        let reply = match mgr.screen_batch(header, self.query_key.query, stop) {
             Ok(reply) => reply,
             Err(err) => {
                 self.handle_err(err, mgr.mode() == GpuMode::Off);

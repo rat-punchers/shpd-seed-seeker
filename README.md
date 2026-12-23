@@ -95,7 +95,7 @@ Searches print one matching seed per line to stdout. Pass `--output FILE` (`-o`)
 seed-seeker --items requirements.json --json --output results.json
 ```
 
-Stage-A GPU preflight acceleration (Metal, Vulkan, or DX12) activates automatically when a hardware GPU is detected and the query uses trinkets, early-deck, floor-feeling, quest, or Vault-24 filters:
+Stage-A GPU preflight acceleration (Metal, Vulkan, or DX12) activates automatically when a hardware GPU is detected and the query uses trinkets, early-deck, floor-feeling, quest, or Vault-24 filters. If the GPU fails, the search warns once and continues on the CPU; `--gpu on` or a named backend makes that an error instead:
 
 ```sh
 seed-seeker --gpu-info

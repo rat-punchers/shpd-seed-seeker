@@ -364,7 +364,7 @@ struct FinderView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(progressText).font(.caption.weight(.semibold))
                 EstimateLine(text: estimateText, shortText: shortEstimateText,
-                             gpu: controller.showsGpuTag ? model.gpu.info : nil)
+                             gpu: controller.showsGpuTag ? controller.gpuInfo : nil)
             }
             .monospacedDigit()
             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.8)

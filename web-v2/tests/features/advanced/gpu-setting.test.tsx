@@ -188,14 +188,19 @@ describe('the setting', () => {
     expect(localStorage.getItem('seed-seeker-v2-gpu')).toBeNull()
   })
 
-  it('is hidden in a build without GPU support', async () => {
-    $gpuStatus.setState((status) => ({
-      ...status,
-      info: { ...READY, state: 'unavailable', reason: 'notBuilt' },
-    }))
+  it('blames the graphics chip when the browser has WebGPU', async () => {
     await render()
-    expect(setting()).toBeNull()
-    expect(container.textContent).toContain('Workers')
+    await click(button('Performance'))
+    await act(async () =>
+      fromGpu({
+        type: 'gpu:info',
+        info: { ...READY, state: 'unavailable', reason: 'softwareOnly' },
+      })
+    )
+    expect(setting()?.textContent).toBe(
+      `GPU acceleration${HELP}No supported graphics chip found.`
+    )
+    expect(gpuSwitch()?.disabled).toBe(true)
   })
 
   it('follows the search from this one to the last one', async () => {

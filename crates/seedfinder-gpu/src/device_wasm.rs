@@ -1,6 +1,5 @@
 //! Browser WebGPU (`wasm32`) context initialization and JS adapter info probe.
 
-use core::fmt;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -9,7 +8,7 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
 use crate::buffers::GpuLutBuffers;
-use crate::device::{GpuContext, GpuDeviceInfo};
+use crate::device::{GpuContext, build_device_info};
 use crate::device_fault::DeviceFaultState;
 use crate::wasm_async::with_timeout;
 pub use crate::wasm_async::{
@@ -24,16 +23,7 @@ pub struct WebGpuContext {
     pub raw_vendor: String,
 }
 
-impl fmt::Debug for WebGpuContext {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("WebGpuContext")
-            .field("info", &self.ctx.info)
-            .field("raw_description", &self.raw_description)
-            .field("raw_vendor", &self.raw_vendor)
-            .finish_non_exhaustive()
-    }
-}
-
+/// Reads a string property; empty when `obj` is no object or lacks it.
 fn js_prop_string(obj: &JsValue, key: &str) -> String {
     Reflect::get(obj, &JsValue::from_str(key))
         .ok()
@@ -41,6 +31,7 @@ fn js_prop_string(obj: &JsValue, key: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Reads a boolean property; `false` when `obj` is no object or lacks it.
 fn js_prop_bool(obj: &JsValue, key: &str) -> bool {
     Reflect::get(obj, &JsValue::from_str(key))
         .ok()
@@ -81,22 +72,13 @@ async fn probe_js_adapter_info() -> Result<(String, String), WebGpuError> {
         return Err(WebGpuError::NoAdapter);
     }
     let info = Reflect::get(&adapter, &JsValue::from_str("info")).unwrap_or(JsValue::UNDEFINED);
-    let is_fallback = js_prop_bool(&adapter, "isFallbackAdapter")
-        || (!info.is_null() && !info.is_undefined() && js_prop_bool(&info, "isFallbackAdapter"));
-    if is_fallback {
+    if js_prop_bool(&adapter, "isFallbackAdapter") || js_prop_bool(&info, "isFallbackAdapter") {
         return Err(WebGpuError::SoftwareOnly);
     }
-    let description = if info.is_null() || info.is_undefined() {
-        String::new()
-    } else {
-        js_prop_string(&info, "description")
-    };
-    let vendor = if info.is_null() || info.is_undefined() {
-        String::new()
-    } else {
-        js_prop_string(&info, "vendor")
-    };
-    Ok((description, vendor))
+    Ok((
+        js_prop_string(&info, "description"),
+        js_prop_string(&info, "vendor"),
+    ))
 }
 
 fn install_health_callbacks(device: &wgpu::Device, health: &WebGpuHealth) {
@@ -189,18 +171,7 @@ pub async fn create_webgpu_context() -> Result<WebGpuContext, WebGpuError> {
     } else {
         js_desc
     };
-    let dev_limits = device.limits();
-    let info = GpuDeviceInfo {
-        adapter_name: raw_description.clone(),
-        backend: "webgpu".to_owned(),
-        device_type: format!("{:?}", adapter_info.device_type),
-        driver: adapter_info.driver,
-        driver_info: adapter_info.driver_info,
-        max_compute_workgroup_storage_size: dev_limits.max_compute_workgroup_storage_size,
-        max_buffer_size: dev_limits.max_buffer_size,
-        max_storage_buffer_binding_size: dev_limits.max_storage_buffer_binding_size,
-        max_compute_invocations_per_workgroup: dev_limits.max_compute_invocations_per_workgroup,
-    };
+    let info = build_device_info(&adapter_info, &device.limits());
 
     Ok(WebGpuContext {
         ctx: GpuContext {

@@ -52,7 +52,7 @@ impl GpuIndicator {
     }
 
     /// Runs when the search has something new to say about the GPU, with
-    /// `None` once there is no search to speak of.
+    /// `None` once a new search starts or the results go.
     pub fn connect_report(&self, handler: impl Fn(Option<SearchReport>) + 'static) {
         self.on_report.replace(Some(Box::new(handler)));
     }

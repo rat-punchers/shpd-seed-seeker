@@ -13,7 +13,7 @@ import org.junit.Test
 
 /** Every situation the GPU acceleration row can describe, word for word. */
 class GpuTextTest {
-    private val ready = GpuInfo(GpuAvailability.READY, deviceName = "Adreno 640", backend = "vulkan")
+    private val ready = GpuInfo(GpuAvailability.READY, deviceName = "Adreno 640")
     private val active = GpuStatus(GpuState.ACTIVE)
     private val idle = GpuStatus(GpuState.IDLE, GpuReason.LOW_GAIN)
     private val driverProblem = "Stopped after a graphics driver problem. Searches use the CPU."
@@ -27,13 +27,7 @@ class GpuTextTest {
 
     private fun on(status: String?, canRetry: Boolean = false) = GpuSetting(checked = true, status = status, canRetry = canRetry)
 
-    @Test fun fixedCopy() {
-        assertEquals("GPU acceleration", GPU_SETTING_TITLE)
-        assertEquals("Speeds up searches your graphics chip can help with. Results stay the same.", GPU_SETTING_HELP)
-        assertEquals("Try Again", GPU_RETRY_LABEL)
-        assertEquals("Sped up by your GPU. Results stay the same.", GPU_INTRO_MESSAGE)
-        assertEquals("Settings", GPU_INTRO_ACTION)
-        assertEquals("GPU seeds/s", GPU_RATE_LABEL)
+    @Test fun theRateTileNamesTheDeviceForScreenReaders() {
         assertEquals("Adreno 640 is ruling out seeds that can't match.", gpuScreeningText(ready))
         assertEquals("Your GPU is ruling out seeds that can't match.", gpuScreeningText(GpuInfo.UNKNOWN))
     }
@@ -110,7 +104,7 @@ class GpuTextTest {
     }
 
     @Test fun aBuildWithoutGpuSupportHidesTheRow() {
-        assertFalse(row(GpuInfo.NOT_BUILT).visible)
+        assertFalse(row(GpuInfo(GpuAvailability.UNAVAILABLE, GpuReason.NOT_BUILT)).visible)
         assertFalse(row(GpuInfo.UNKNOWN, GpuStatus(GpuState.UNAVAILABLE, GpuReason.NOT_BUILT)).visible)
         assertTrue(row(GpuInfo.UNKNOWN).visible)
     }

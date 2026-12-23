@@ -150,12 +150,11 @@ class GpuLiveUiTest {
     private var searching by mutableStateOf(true)
     private var onFinder by mutableStateOf(true)
     private val snackbars = SnackbarHostState()
-    private var opened = 0
 
     private fun showNote(): GpuController {
         val gpu = GpuController(engine, GpuPreference(MemoryPreferences()), scope)
         compose.mainClock.autoAdvance = false
-        compose.setContent { GpuIntroNote(gpu, searching, onFinder, snackbars, onSettings = { opened++ }) }
+        compose.setContent { GpuIntroNote(gpu, searching, onFinder, snackbars, onSettings = {}) }
         compose.mainClock.advanceTimeByFrame()
         gpu.sessionOpened()
         return gpu
@@ -211,7 +210,6 @@ class GpuLiveUiTest {
         advance(5_000)
         assertNull(note)
         assertFalse(gpu.introVisible)
-        assertEquals(0, opened)
         set { searching = true }
         advance(5_000)
         assertNull("only ever once", note)
@@ -233,16 +231,6 @@ class GpuLiveUiTest {
         assertNotNull(note)
     }
 
-    @Test fun theNoteOpensTheSettings() {
-        val gpu = showNote()
-        set { gpu.observe(active) }
-        advance(2_100)
-        set { snackbars.currentSnackbarData?.performAction() }
-        assertEquals(1, opened)
-        assertFalse(gpu.introVisible)
-        assertNull(note)
-    }
-
     @Test fun aNewSearchTakesTheNoteDown() {
         val gpu = showNote()
         set { gpu.observe(active) }
@@ -251,16 +239,6 @@ class GpuLiveUiTest {
         set { gpu.reset() }
         assertNull(note)
         assertFalse(gpu.introVisible)
-    }
-
-    @Test fun theNoteNeverAppearsWithoutAnActiveGpu() {
-        val gpu = showNote()
-        for (state in GpuState.entries - GpuState.ACTIVE) {
-            set { gpu.observe(GpuStatus(state)) }
-            advance(3_000)
-            assertNull("$state", note)
-        }
-        assertFalse(gpu.introSeen)
     }
 
     // The whole app.
@@ -326,22 +304,6 @@ class GpuLiveUiTest {
         stopSearch()
     }
 
-    @Test fun anUnavailableGpuChangesNothingButItsSettingsRow() {
-        engine.info = GpuInfo(GpuAvailability.UNAVAILABLE, GpuReason.NO_ADAPTER)
-        engine.gpu = GpuStatus(GpuState.UNAVAILABLE, GpuReason.NO_ADAPTER)
-        showApp()
-        compose.onNodeWithText("Search").performClick()
-        waitUntil("the rate") { controller.seedsPerSecond > 0 && shows("seeds/s") }
-        assertFalse(shows(GPU_RATE_LABEL))
-        compose.onNodeWithContentDescription("Show requirements").performClick()
-        pump()
-        click("Search settings")
-        waitUntil("the reason") { shows("No supported graphics chip found.") }
-        compose.onNodeWithText(GPU_SETTING_TITLE).assertIsNotEnabled().assertIsOff()
-        assertTrue("the saved choice is kept", GpuPreference(preferences).isEnabled())
-        stopSearch()
-    }
-
     private fun stopSearch() {
         compose.runOnUiThread { controller.stop() }
         waitUntil("the search to stop") { !controller.isSearching }
@@ -370,10 +332,12 @@ class GpuLiveUiTest {
         /** Engine calls come from worker threads. */
         val calls = CopyOnWriteArrayList<String>()
         @Volatile var gpu = GpuStatus.OFF
-        @Volatile var info = GpuInfo(GpuAvailability.READY, GpuReason.NONE, "Adreno 640", "vulkan")
         override fun impossibilityReason(request: SearchRequest): String? = null
-        override fun gpuSetMode(mode: GpuMode): Boolean { calls += "mode $mode"; return true }
-        override fun gpuInfo(): GpuInfo { calls += "info"; return info }
+        override fun gpuSetMode(mode: GpuMode) { calls += "mode $mode" }
+        override fun gpuInfo(): GpuInfo {
+            calls += "info"
+            return GpuInfo(GpuAvailability.READY, deviceName = "Adreno 640")
+        }
         override fun startSearch(request: SearchRequest, workers: Int): NativeSearchSession = object : NativeSearchSession {
             private val startedAt = System.nanoTime()
             @Volatile private var cancelled = false

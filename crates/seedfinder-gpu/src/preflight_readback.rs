@@ -48,7 +48,7 @@ where
     slice.map_async(wgpu::MapMode::Read, move |res| {
         let _ = tx.send(res);
     });
-    poll_and_recv_map(device, Some(fault), sub_idx, &rx, timeout)?;
+    poll_and_recv_map(device, fault, sub_idx, &rx, timeout)?;
     let out = match slice.get_mapped_range() {
         Ok(view) => Ok(f(bytemuck::cast_slice::<u8, T>(&view))),
         Err(err) => {
@@ -61,27 +61,6 @@ where
     staging.unmap();
     fault.check()?;
     out
-}
-
-/// Maps `count` elements of `T: Pod` from `staging` into a host `Vec<T>`.
-pub(crate) fn map_staging_slice<T: Pod>(
-    ctx: &GpuContext,
-    staging: &wgpu::Buffer,
-    count: usize,
-    sub_idx: Option<wgpu::SubmissionIndex>,
-) -> Result<Vec<T>, GpuError> {
-    if count == 0 {
-        return Ok(Vec::new());
-    }
-    poll_and_map(
-        &ctx.device,
-        &ctx.fault,
-        staging,
-        count,
-        sub_idx,
-        GPU_BATCH_TIMEOUT,
-        |items: &[T]| items.to_vec(),
-    )
 }
 
 /// Reads compacted survivors from a completed slot using the `16 KiB` inline

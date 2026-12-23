@@ -9,8 +9,8 @@ import { gpuLine } from './gpu-line'
 import { SettingCaption, SettingSwitch } from './parts'
 
 /**
- * Whether searches may use the GPU, and what it does. A browser without
- * WebGPU shows the switch off and disabled; the saved choice stays.
+ * Whether searches may use the GPU, and what it does. Without a usable GPU the
+ * switch is off and disabled; the saved choice stays.
  */
 export function GpuSetting() {
   const enabled = useStore($gpuEnabled)

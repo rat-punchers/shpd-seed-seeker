@@ -1585,7 +1585,7 @@ dependencies = [
 
 [[package]]
 name = "shpd-seedfinder-gpu"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
  "bytemuck",
  "js-sys",
@@ -1599,11 +1599,9 @@ dependencies = [
 
 [[package]]
 name = "shpd-seedfinder-gpu-wasm"
-version = "0.23.0"
+version = "0.24.0"
 dependencies = [
- "bytemuck",
  "js-sys",
- "serde",
  "serde_json",
  "shpd-seedfinder-core",
  "shpd-seedfinder-gpu",
@@ -1648,7 +1646,6 @@ dependencies = [
 name = "shpd-seedfinder-session"
 version = "0.24.0"
 dependencies = [
- "bytemuck",
  "serde",
  "serde_json",
  "shpd-seedfinder-core",

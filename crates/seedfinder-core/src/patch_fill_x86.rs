@@ -80,23 +80,15 @@ pub(crate) fn try_correct_fill_x86(
     if p.width > 64 || p.height > 255 {
         return false;
     }
-    #[cfg(all(target_feature = "avx512f", target_feature = "avx512dq"))]
-    {
+    if is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512dq") {
         unsafe { correct_fill_avx512(rows, p, diff, rng) };
-        true
+        return true;
     }
-    #[cfg(not(all(target_feature = "avx512f", target_feature = "avx512dq")))]
-    {
-        if is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512dq") {
-            unsafe { correct_fill_avx512(rows, p, diff, rng) };
-            return true;
-        }
-        if cfg!(target_feature = "avx2") || is_x86_feature_detected!("avx2") {
-            unsafe { crate::patch_fill_avx2::correct_fill_avx2(rows, p, diff, rng) };
-            return true;
-        }
-        false
+    if is_x86_feature_detected!("avx2") {
+        unsafe { crate::patch_fill_avx2::correct_fill_avx2(rows, p, diff, rng) };
+        return true;
     }
+    false
 }
 
 struct Axis(bool, __m128i, __m512i, __m128i, __m512i, __m512i);

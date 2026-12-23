@@ -4,7 +4,7 @@
 
 use serde_json::Value;
 use shpd_seedfinder_core::feasibility::QueryPlan;
-use shpd_seedfinder_core::flat_abi::{FlatSeedBatchHeader, U64LoHi};
+use shpd_seedfinder_core::flat_abi::FlatSeedBatchHeader;
 use shpd_seedfinder_core::json_query;
 use shpd_seedfinder_core::search::FloorGate as _;
 
@@ -27,14 +27,13 @@ fn screen_cpu(query_json: &str, start: u64, count: u32) -> Vec<u32> {
     let query = json_query::decode(query_json).expect("valid query");
     let plan = QueryPlan::analyze(&query);
     let compiled = plan.compile_flat_preflight();
-    let header = FlatSeedBatchHeader {
-        start_seed: U64LoHi::from_u64(start),
+    let header = FlatSeedBatchHeader::new(
+        start,
         count,
-        max_depth: u32::from(plan.generation_depth()),
-        challenges: u32::from(query.challenges.bits()),
-        flags: u32::from(plan.wants_vault_treasure()),
-        ..FlatSeedBatchHeader::default()
-    };
+        u32::from(query.challenges.bits()),
+        u32::from(plan.generation_depth()),
+        plan.wants_vault_treasure(),
+    );
     let mut survivors = Vec::new();
     let _ = header.eval_preflight_cpu(&compiled, &mut survivors);
     survivors

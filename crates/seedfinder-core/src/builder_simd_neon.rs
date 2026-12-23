@@ -18,7 +18,7 @@ use std::arch::aarch64::{
     vreinterpretq_u32_s32, vshlq_n_u32, vst1q_u8, vsubq_s32, vzip1q_u32, vzip2q_u32,
 };
 
-use crate::builder_simd::filter_and_distance_keys_neon;
+use crate::builder_simd::{filter_and_distance_keys_neon, half_space_for_dir};
 use crate::builder_soa::CollisionSoa;
 use crate::builder_sort::COMPRESS_LUTS;
 use crate::geometry::{Point, Rect};
@@ -28,16 +28,6 @@ use crate::room::Direction;
 /// single `u64` register (`full_nibbles` / `half_nibbles`), avoiding any stack
 /// array traffic; larger inputs fall back to `filter_and_distance_keys_neon`.
 const MAX_SCAN_CHUNKS_4: usize = 16;
-
-#[inline]
-pub(crate) const fn half_space_for_dir(space: Rect, start: Point, dir: u8) -> Rect {
-    match dir {
-        1 => Rect::new(space.left, space.top, start.x, space.bottom),
-        2 => Rect::new(space.left, space.top, space.right, start.y),
-        3 => Rect::new(start.x, space.top, space.right, space.bottom),
-        _ => Rect::new(space.left, start.y, space.right, space.bottom),
-    }
-}
 
 #[inline]
 pub(crate) const fn sliver_for_axis(space: Rect, start: Point, horiz: bool) -> Rect {

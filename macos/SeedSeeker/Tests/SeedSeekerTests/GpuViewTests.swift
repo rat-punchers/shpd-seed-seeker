@@ -29,7 +29,7 @@ private struct ActiveGpuEngine: SeedFinderEngine {
 private struct NamedGpuEngine: GpuEngine {
     let info: GpuInfo
     func gpuConfigure(stateDirectory: URL?, enabled: Bool) {}
-    func gpuSetMode(enabled: Bool) -> Bool { true }
+    func gpuSetMode(enabled: Bool) {}
     func gpuInfo() throws -> GpuInfo { info }
     func gpuRetry() {}
 }
@@ -38,11 +38,10 @@ private struct NamedGpuEngine: GpuEngine {
 /// words themselves are pinned in GpuPresentationTests.
 @MainActor
 final class GpuViewTests: XCTestCase {
-    private let ready = GpuInfo(state: .ready, deviceName: "Apple M4 Pro", backend: "metal")
+    private let ready = GpuInfo(state: .ready, deviceName: "Apple M4 Pro")
 
-    /// Lays a view out at `width` and draws it. `SEEDSEEKER_RENDER_DIR` also
-    /// keeps the picture, for looking at it.
-    private func draw(_ view: some View, width: CGFloat, name: String,
+    /// Lays a view out at `width` and draws it.
+    private func draw(_ view: some View, width: CGFloat,
                       _ appearance: NSAppearance.Name) throws -> (size: CGSize, pixels: Data) {
         let host = NSHostingView(rootView: view.frame(width: width).padding(10)
             .background(Color(nsColor: .windowBackgroundColor)))
@@ -55,9 +54,6 @@ final class GpuViewTests: XCTestCase {
         let picture = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: picture)
         let png = try XCTUnwrap(picture.representation(using: .png, properties: [:]))
-        if let folder = ProcessInfo.processInfo.environment["SEEDSEEKER_RENDER_DIR"] {
-            try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name)-\(appearance.rawValue).png"))
-        }
         return (host.fittingSize, png)
     }
 
@@ -79,7 +75,7 @@ final class GpuViewTests: XCTestCase {
             var heights: [String: CGFloat] = [:]
             for row in rows {
                 let drawn = try draw(GpuSettingRow(setting: row.setting, controller: controller),
-                                     width: 220, name: row.name, appearance)
+                                     width: 220, appearance)
                 pictures.append(drawn.pixels); heights[row.name] = drawn.size.height
             }
             XCTAssertEqual(Set(pictures).count, rows.count, "every situation looks different")
@@ -96,11 +92,11 @@ final class GpuViewTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let gpu = GpuController(engine: NamedGpuEngine(info: ready), defaults: defaults)
         let controller = SearchController(engine: ActiveGpuEngine(), gpu: gpu)
-        func pane(_ name: String, _ appearance: NSAppearance.Name) throws -> (size: CGSize, pixels: Data) {
+        func pane() throws -> (size: CGSize, pixels: Data) {
             try draw(VStack(alignment: .leading, spacing: 10) {
-                ResultsStatusView(controller: controller, gpu: gpu).padding([.horizontal, .top])
+                ResultsStatusView(controller: controller).padding([.horizontal, .top])
                 GpuIntroNote(controller: controller)
-            }, width: 300, name: name, appearance)
+            }, width: 300, .aqua)
         }
         let request = try SavedQuery(requirements: [
             try ItemRequirement(key: 1, item: nil, upgrade: 2, kind: .wand),
@@ -111,14 +107,12 @@ final class GpuViewTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertTrue(controller.showsGpuTag)
-        let tagged = try pane("results-tag", .aqua)
-        _ = try pane("results-tag", .darkAqua)
+        let tagged = try pane()
         await controller.introduceGpu(after: .zero, defaults: defaults)
-        let noted = try pane("results-note", .aqua)
-        _ = try pane("results-note", .darkAqua)
+        let noted = try pane()
         XCTAssertGreaterThan(noted.size.height, tagged.size.height + 30)
         controller.dismissGpuIntro()
-        XCTAssertEqual(try pane("results-dismissed", .aqua).size.height, tagged.size.height,
+        XCTAssertEqual(try pane().size.height, tagged.size.height,
                        "without the note the pane keeps no gap for it")
         controller.cancel()
         await controller.waitUntilSettled()

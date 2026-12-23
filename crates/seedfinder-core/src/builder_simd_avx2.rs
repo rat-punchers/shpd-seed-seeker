@@ -10,13 +10,9 @@
     clippy::too_many_lines
 )]
 
-#[cfg(any(test, not(target_feature = "avx512f")))]
-use crate::builder_simd_x86::half_space_for_dir;
-#[cfg(any(test, not(target_feature = "avx512f")))]
+use crate::builder_simd::half_space_for_dir;
 use crate::builder_soa::CollisionSoa;
-#[cfg(any(test, not(target_feature = "avx512f")))]
 use crate::geometry::{Point, Rect};
-#[cfg(any(test, not(target_feature = "avx512f")))]
 use std::arch::x86_64::{
     __m256i, _mm_unpackhi_epi32, _mm_unpacklo_epi32, _mm256_add_epi32, _mm256_and_si256,
     _mm256_castsi256_ps, _mm256_castsi256_si128, _mm256_cmpeq_epi32, _mm256_cmpgt_epi32,
@@ -25,10 +21,8 @@ use std::arch::x86_64::{
     _mm256_set1_epi32, _mm256_setzero_si256, _mm256_storeu_si256, _mm256_sub_epi32,
 };
 
-#[cfg(any(test, not(target_feature = "avx512f")))]
 const MAX_OTHER_CHUNKS_8: usize = 16;
 
-#[cfg(any(test, not(target_feature = "avx512f")))]
 const fn make_compress4_perm32() -> [[i32; 8]; 16] {
     let mut table = [[0_i32; 8]; 16];
     let mut mask = 0_usize;
@@ -48,10 +42,8 @@ const fn make_compress4_perm32() -> [[i32; 8]; 16] {
     table
 }
 
-#[cfg(any(test, not(target_feature = "avx512f")))]
 static COMPRESS4_PERM32: [[i32; 8]; 16] = make_compress4_perm32();
 
-#[cfg(any(test, not(target_feature = "avx512f")))]
 #[inline]
 #[target_feature(enable = "avx2")]
 unsafe fn store_compressed_8(
@@ -82,7 +74,6 @@ unsafe fn store_compressed_8(
     *kept += m1.count_ones() as usize;
 }
 
-#[cfg(any(test, not(target_feature = "avx512f")))]
 #[inline]
 #[target_feature(enable = "avx2")]
 #[allow(clippy::too_many_arguments)]
@@ -117,7 +108,6 @@ unsafe fn emit_distance_keys_8(
     unsafe { store_compressed_8(out_ptr, kept, keys0, keys1, mask) };
 }
 
-#[cfg(any(test, not(target_feature = "avx512f")))]
 #[target_feature(enable = "avx2")]
 pub(crate) unsafe fn filter_avx2(
     soa: &CollisionSoa,

@@ -21,7 +21,8 @@ public sealed class GpuController
     private bool scanning;
     /// <summary>The search moved to a new session, whose "starting" is not news.</summary>
     private bool reopened;
-    private bool retrying;
+    /// <summary>What the open session last said. A failed one repeats its failure until it closes, also after Try Again.</summary>
+    private GpuStatus? polled;
     private TimeSpan? activeSince;
     /// <summary>The last mode call or retry; the next one waits for it, so the engine sees them in order.</summary>
     private Task engineCalls = Task.CompletedTask;
@@ -49,7 +50,7 @@ public sealed class GpuController
         preference = GpuPreference.Load(path);
         var directory = Path.GetDirectoryName(path);
         try { Directory.CreateDirectory(directory!); } catch { directory = null; }
-        if (!engine.Configure(directory, preference.Enabled)) info = GpuInfo.NotBuilt;
+        engine.Configure(directory, preference.Enabled);
     }
 
     /// <summary>The user moved the switch. The task ends once the engine has followed.</summary>
@@ -65,14 +66,12 @@ public sealed class GpuController
     }
 
     /// <summary>Try Again: forgets the failure and asks the engine to probe once more.</summary>
-    public async Task Retry()
+    public Task Retry()
     {
-        if (retrying) return;
-        retrying = true;
         status = default; info = GpuInfo.Unknown;
         CallInOrder(engine.Retry);
         Changed?.Invoke();
-        try { await LoadInfo(); } finally { retrying = false; }
+        return LoadInfo();
     }
 
     /// <summary>A new search begins; it may still check saved seeds before it scans.</summary>
@@ -82,10 +81,10 @@ public sealed class GpuController
         return info.State == GpuInfoState.Unknown ? LoadInfo() : Task.CompletedTask;
     }
 
-    public void ScanStarted() { scanning = true; Changed?.Invoke(); }
+    public void ScanStarted() { scanning = true; polled = null; Changed?.Invoke(); }
 
     /// <summary>The running search continues in a new session.</summary>
-    public void ScanReopened() => reopened = true;
+    public void ScanReopened() { reopened = true; polled = null; }
 
     /// <summary>The scan is over. Its status stays, now about the last search, and so does the note.</summary>
     public void ScanEnded() { scanning = false; reopened = false; activeSince = null; Changed?.Invoke(); }
@@ -120,10 +119,12 @@ public sealed class GpuController
     private bool Accept(GpuStatus next)
     {
         if (reopened && next.State == GpuState.Starting) return false;
-        // Until the retry gets through, the session still reports the old failure.
-        if (retrying && next.State == GpuState.Failed) return false;
         reopened = false;
-        if (next.State == status.State && next.Reason == status.Reason) return false;
+        // Compared with what the session last said, not only with what is shown:
+        // repeating a failure must not bring it back after Try Again.
+        if (next == polled) return false;
+        polled = next;
+        if (next == status) return false;
         status = next;
         // A search that failed, or got past an earlier failure, has outdated
         // the answer the app holds; without a fresh one, clearing the results

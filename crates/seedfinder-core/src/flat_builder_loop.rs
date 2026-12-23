@@ -1,4 +1,4 @@
-//! Flat Wall-1 `LoopBuilder` attempt engine over [`crate::flat_scratch::BuilderGraphScratch`].
+//! Flat `LoopBuilder` attempt engine over [`crate::flat_scratch::BuilderGraphScratch`].
 
 #![allow(
     clippy::cast_possible_truncation,

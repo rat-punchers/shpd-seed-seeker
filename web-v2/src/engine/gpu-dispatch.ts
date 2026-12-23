@@ -1,7 +1,9 @@
 /** GPU time one dispatch should take: integrated GPUs also draw the page. */
 const TARGET_DISPATCH_MS = 12
 export const MIN_DISPATCH = 65_536
-export const MAX_DISPATCH = 4_194_304
+/** WebGPU's default limit: 65,535 workgroups of 64 seeds. One more seed costs a
+ * second dispatch and readback. */
+export const MAX_DISPATCH = 4_194_240
 
 /**
  * Sizes GPU dispatches from measured time. Browsers add a fixed wait to every

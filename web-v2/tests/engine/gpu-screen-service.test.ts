@@ -88,25 +88,19 @@ describe('setup', () => {
     [new TypeError('Failed to fetch'), 'failed', 'initFailed'],
   ] as const
   for (const [thrown, state, reason] of failures)
-    it(`reports ${thrown} as ${state}, also to a waiting search`, async () => {
+    it(`reports ${thrown} as ${state}`, async () => {
       const posted: GpuWorkerResponse[] = []
       const service = new GpuScreenService(
         () => Promise.reject(thrown),
         (message) => posted.push(message)
       )
+      // A waiting search gets no answer of its own: the page ends this worker.
       service.receive({ type: 'gpu:prepare', sessionId: 3, queryJson: '{}' })
       await waitFor(() =>
-        expect(posted.at(-1)).toEqual({
-          type: 'gpu:status',
-          sessionId: 3,
-          state,
-          reason,
-        })
+        expect(posted).toMatchObject([
+          { type: 'gpu:info', info: { state, reason } },
+        ])
       )
-      expect(posted[0]).toMatchObject({
-        type: 'gpu:info',
-        info: { state, reason },
-      })
     })
 })
 
@@ -216,9 +210,7 @@ describe('screening', () => {
     prepare()
     await active()
     ask({ sessionId: 6 })
-    await waitFor(() =>
-      expect(replies).toEqual([{ type: 'failed', id: 1, reason: 'noFilters' }])
-    )
+    await waitFor(() => expect(replies).toEqual([{ type: 'failed', id: 1 }]))
   })
 
   it('runs two at once, and stops a window whose search ended', async () => {
@@ -251,11 +243,7 @@ describe('screening', () => {
     await active()
     for (const id of [1, 2, 3]) ask({ id })
     await waitFor(() => expect(replies).toHaveLength(3))
-    expect(replies).toContainEqual({
-      type: 'failed',
-      id: 3,
-      reason: 'deviceLost',
-    })
+    expect(replies).toContainEqual({ type: 'failed', id: 3 })
     expect(statuses()).toEqual([
       [7, 'active', null],
       [7, 'failed', 'deviceLost'],

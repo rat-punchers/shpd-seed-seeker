@@ -2,11 +2,11 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use super::driver::DriverError;
 use super::markers::{CRASH_MARKER_FILE, engine_version_key};
 use super::tests_mock::{
     GpuTestGuard, MockDriver, MockFault, run_session, run_session_workers, temp_state_dir,
 };
+use super::worker::WorkerErr;
 use super::*;
 use crate::{ERROR_NONE, STATE_COMPLETED};
 
@@ -16,27 +16,8 @@ pub(super) const FAST_STAGE_A_QUERY: &str = r#"{"requirements":[{"item":"mimic_t
 pub(super) const BROAD_FAST_QUERY: &str = r#"{"requirements":[{"item":"mimic_tooth"},{"item":"ring_haste","upgrade":{"at_least":2}}],"max_depth":16}"#;
 
 #[test]
-fn device_name_cleaning_and_info_json_match_spec() {
-    assert_eq!(
-        clean_device_name("Adreno (TM) 640").as_deref(),
-        Some("Adreno 640")
-    );
-    assert_eq!(
-        clean_device_name("AMD Radeon RX 6600 (RADV NAVI23)").as_deref(),
-        Some("AMD Radeon RX 6600")
-    );
-    assert_eq!(
-        clean_device_name("Intel(R) Iris(tm) Xe (C)   (Mesa 24.1)").as_deref(),
-        Some("Intel Iris Xe")
-    );
-    assert_eq!(clean_device_name("   "), None);
-
-    let unknown = GpuInfo {
-        state: GpuState::Off,
-        reason: GpuReason::None,
-        device_name: None,
-        backend: None,
-    };
+fn info_json_reports_state_reason_device_and_backend() {
+    let unknown = GpuInfo::default();
     let doc: serde_json::Value = serde_json::from_str(&unknown.to_json()).unwrap();
     assert_eq!(doc["state"], "unknown");
     assert!(doc["reason"].is_null());
@@ -111,8 +92,7 @@ fn injected_init_and_check_failures_persist_and_fallback() {
     let (expected, _, _) = run_session_workers(BROAD_FAST_QUERY, 500, 1_024, 2);
     drop(base);
 
-    let (_, f_init) =
-        MockDriver::factory(MockFault::InitError(DriverError::InitFailed("x".into())));
+    let (_, f_init) = MockDriver::factory(MockFault::InitError(WorkerErr::InitFailed));
     let g = GpuTestGuard::acquire(
         Some(f_init),
         Duration::from_secs(5),
@@ -170,6 +150,31 @@ fn injected_init_and_check_failures_persist_and_fallback() {
     assert_eq!(info().state, GpuState::Idle);
     drop(g);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn panic_during_setup_fails_once_without_probing_again() {
+    let (stats, factory) = MockDriver::factory(MockFault::PanicOnWarmup);
+    let _g = GpuTestGuard::acquire(
+        Some(factory),
+        Duration::from_secs(5),
+        Duration::from_secs(5),
+        None,
+    );
+    let (expected, _, _) = run_session_workers(BROAD_FAST_QUERY, 500, 1_024, 2);
+    configure(None, GpuMode::Auto);
+    let (got, st, gs) = run_session_workers(BROAD_FAST_QUERY, 500, 1_024, 1);
+    assert_eq!(
+        (got, st[0], st[3], gs.state, gs.reason),
+        (
+            expected,
+            STATE_COMPLETED,
+            ERROR_NONE,
+            GpuState::Failed,
+            GpuReason::InitFailed
+        )
+    );
+    assert_eq!(stats.init_calls.load(Ordering::Acquire), 1);
 }
 
 #[test]

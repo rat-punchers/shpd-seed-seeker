@@ -26,8 +26,7 @@ use crate::builder_simd::{
     CollisionSoa, FILTER_OUT_SLACK, MAX_EXACTLY_ORDERED_SQUARE,
     filter_and_distance_keys_half_space_soa, filter_and_distance_keys_soa, sort_collision_keys,
 };
-use crate::flat_abi::FlatBuilderGraph;
-use crate::flat_scratch::{BuilderGraphScratch, FlatFallback};
+use crate::flat_scratch::BuilderGraphScratch;
 use crate::geometry::{Point, Rect};
 use crate::java_math::{f32_to_i32, round_f32, round_f64};
 use crate::rng::{JUMP_32, LCG_MASK, RandomStack};
@@ -36,19 +35,19 @@ use crate::room::{
     clear_connections, connect_rooms, create_connection_room,
 };
 
-#[path = "flat_builder_abi.rs"]
-pub(crate) mod flat_abi;
-#[cfg(test)]
-#[path = "flat_builder_abi_tests.rs"]
-mod flat_abi_tests;
 #[path = "flat_builder_branch.rs"]
 pub(crate) mod flat_branch;
 #[path = "flat_builder_core.rs"]
 pub(crate) mod flat_core;
 #[path = "flat_builder_driver.rs"]
 pub(crate) mod flat_driver;
+#[cfg(test)]
+#[path = "flat_builder_fallback_tests.rs"]
+mod flat_fallback_tests;
 #[path = "flat_builder_fig8.rs"]
 pub(crate) mod flat_fig8;
+#[path = "flat_builder_flush.rs"]
+pub(crate) mod flat_flush;
 #[path = "flat_builder_graph.rs"]
 pub(crate) mod flat_graph;
 #[path = "flat_builder_loop.rs"]
@@ -60,13 +59,6 @@ pub(crate) mod flat_post;
 #[cfg(test)]
 #[path = "flat_builder_tests.rs"]
 mod flat_tests;
-
-pub use flat_abi::{
-    BUILDER_KIND_FIGURE_EIGHT, BUILDER_KIND_LOOP, GRAPH_STATUS_BUILD_FAILED,
-    GRAPH_STATUS_NEEDS_CPU_FALLBACK, GRAPH_STATUS_OK, export_flat_builder_graph,
-    export_flat_builder_graph_from_rooms, flush_scratch_to_rooms, rooms_from_flat_builder_graph,
-};
-pub use flat_post::build_distance_map_flat;
 
 const ANGLE_FACTOR: f64 = 180.0 / std::f64::consts::PI;
 const DEG_TO_RAD: f64 = std::f64::consts::PI / 180.0;
@@ -474,31 +466,6 @@ fn sort_collisions(colliding: &mut [Collision]) {
 thread_local! {
     static COLLIDING_SCRATCH: std::cell::RefCell<Vec<Collision>> =
         const { std::cell::RefCell::new(Vec::new()) };
-}
-
-#[cfg(test)]
-fn find_free_space_soa(
-    start: Point,
-    soa: &CollisionSoa,
-    max_size: i32,
-    rng: &mut RandomStack,
-    colliding: &mut Vec<u64>,
-) -> Rect {
-    let space = Rect::new(
-        start.x.wrapping_sub(max_size),
-        start.y.wrapping_sub(max_size),
-        start.x.wrapping_add(max_size),
-        start.y.wrapping_add(max_size),
-    );
-    let needed = soa.len() + FILTER_OUT_SLACK;
-    if colliding.len() < needed {
-        colliding.resize(needed, 0);
-    }
-    let buf = &mut colliding[..needed];
-    let Some(kept) = filter_and_distance_keys_soa(soa, start, space, buf) else {
-        return Rect::new(start.x, start.y, start.x, start.y);
-    };
-    clip_free_space_from_keys(start, soa, &mut buf[..kept], space, rng)
 }
 
 #[inline]
@@ -1276,7 +1243,7 @@ pub(crate) fn compute_place_start(
     let (direction, mut start, slope_or_inv, is_fast) =
         if bounds_small && angle.is_finite() && (abs_deg - 45.0).abs() > 1e-6 {
             if abs_deg < 45.0 {
-                // |slope| = |cot(rad)| > 1.0 -> inv_slope = 1/slope = -tan(rad) (0 divsd!).
+                // |slope| = |cot(rad)| > 1.0 -> inv_slope = 1/slope = -tan(rad) (no division).
                 let inv_slope = -tan_small(deg * DEG_TO_RAD);
                 let (dir, edge_y) = if angle < 90.0 || angle > 270.0 {
                     (Direction::Top, previous_bounds.top)
@@ -1294,7 +1261,7 @@ pub(crate) fn compute_place_start(
                     (dir, Point::new(x, edge_y), inv_slope, true)
                 }
             } else {
-                // |slope| < 1.0 -> slope = tan(u_deg * DEG_TO_RAD) (0 divsd!).
+                // |slope| < 1.0 -> slope = tan(u_deg * DEG_TO_RAD) (no division).
                 let u_deg = if deg > 0.0 { deg - 90.0 } else { deg + 90.0 };
                 let slope = tan_small(u_deg * DEG_TO_RAD);
                 let (dir, edge_x) = if angle < 180.0 {
@@ -1929,55 +1896,6 @@ fn target_angle_fast(
 }
 
 impl LoopBuilder {
-    /// Runs a single attempt directly over a caller-owned [`BuilderGraphScratch`]
-    /// (zero heap allocations on retries).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FlatFallback`] when the room graph exceeds flat capacity (`>48`
-    /// rooms or `>16` neighbours/connections per room), leaving `rng` restored so
-    /// the caller can transparently fall back to legacy `Vec<Room>` building.
-    pub fn build_with_scratch(
-        &mut self,
-        scratch: &mut BuilderGraphScratch,
-        depth: u32,
-        rng: &mut RandomStack,
-        shop_size_hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
-    ) -> Result<bool, FlatFallback> {
-        flat_driver::run_single_with_scratch(
-            flat_driver::BuilderMut::Loop(self),
-            scratch,
-            depth,
-            rng,
-            shop_size_hook,
-        )
-    }
-
-    /// Exports the current [`BuilderGraphScratch`] into the 1:1 PR 3 WGSL
-    /// [`FlatBuilderGraph`] ABI.
-    #[must_use]
-    pub fn export_flat_graph(
-        &self,
-        scratch: &BuilderGraphScratch,
-        rng_state: u64,
-        depth: u32,
-        build_ok: bool,
-        needs_cpu_fallback: bool,
-        attempts: u32,
-    ) -> FlatBuilderGraph {
-        export_flat_builder_graph(
-            scratch,
-            rng_state,
-            depth,
-            BUILDER_KIND_LOOP,
-            self.curve_intensity,
-            self.curve_offset,
-            build_ok,
-            needs_cpu_fallback,
-            attempts,
-        )
-    }
-
     pub(crate) fn build_legacy_with_shop_size_hook(
         &mut self,
         rooms: &mut Vec<Room>,
@@ -2312,55 +2230,6 @@ impl FigureEightBuilder {
 }
 
 impl FigureEightBuilder {
-    /// Runs a single attempt directly over a caller-owned [`BuilderGraphScratch`]
-    /// (zero heap allocations on retries).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FlatFallback`] when the room graph exceeds flat capacity (`>48`
-    /// rooms or `>16` neighbours/connections per room), leaving `rng` and
-    /// `landmark_room` restored for transparent legacy fallback.
-    pub fn build_with_scratch(
-        &mut self,
-        scratch: &mut BuilderGraphScratch,
-        depth: u32,
-        rng: &mut RandomStack,
-        shop_size_hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
-    ) -> Result<bool, FlatFallback> {
-        flat_driver::run_single_with_scratch(
-            flat_driver::BuilderMut::FigureEight(self),
-            scratch,
-            depth,
-            rng,
-            shop_size_hook,
-        )
-    }
-
-    /// Exports the current [`BuilderGraphScratch`] into the 1:1 PR 3 WGSL
-    /// [`FlatBuilderGraph`] ABI.
-    #[must_use]
-    pub fn export_flat_graph(
-        &self,
-        scratch: &BuilderGraphScratch,
-        rng_state: u64,
-        depth: u32,
-        build_ok: bool,
-        needs_cpu_fallback: bool,
-        attempts: u32,
-    ) -> FlatBuilderGraph {
-        export_flat_builder_graph(
-            scratch,
-            rng_state,
-            depth,
-            BUILDER_KIND_FIGURE_EIGHT,
-            self.curve_intensity,
-            self.curve_offset,
-            build_ok,
-            needs_cpu_fallback,
-            attempts,
-        )
-    }
-
     pub(crate) fn build_legacy_with_shop_size_hook(
         &mut self,
         rooms: &mut Vec<Room>,
@@ -2752,30 +2621,13 @@ impl RegularLevelBuilder {
         }
     }
 
-    /// Runs a single attempt over a caller-owned [`BuilderGraphScratch`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FlatFallback`] if the graph exceeds flat scratch capacity.
-    pub fn build_with_scratch(
-        &mut self,
-        scratch: &mut BuilderGraphScratch,
-        depth: u32,
-        rng: &mut RandomStack,
-        shop_size_hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
-    ) -> Result<bool, FlatFallback> {
-        match self {
-            Self::Loop(b) => b.build_with_scratch(scratch, depth, rng, shop_size_hook),
-            Self::FigureEight(b) => b.build_with_scratch(scratch, depth, rng, shop_size_hook),
-        }
-    }
-
     /// Runs the full retry loop on a reusable [`BuilderGraphScratch`] using
     /// 4-store `reset_for_retry()`, flushing into `out_rooms` once on success.
     ///
     /// Returns `(attempts, stayed_flat)` with transparent lossless fallback to
     /// legacy `Vec<Room>` building if an extreme seed exceeds flat capacity.
-    pub fn build_until_success_with_scratch(
+    #[cfg(test)]
+    pub(crate) fn build_until_success_with_scratch(
         &mut self,
         initial_rooms: &[Room],
         scratch: &mut BuilderGraphScratch,
@@ -2821,38 +2673,6 @@ impl RegularLevelBuilder {
             rng,
             shop_size_hook,
         )
-    }
-
-    /// Exports the built [`BuilderGraphScratch`] into the 1:1 PR 3 WGSL
-    /// [`FlatBuilderGraph`] ABI.
-    #[must_use]
-    pub fn export_flat_graph(
-        &self,
-        scratch: &BuilderGraphScratch,
-        rng_state: u64,
-        depth: u32,
-        build_ok: bool,
-        needs_cpu_fallback: bool,
-        attempts: u32,
-    ) -> FlatBuilderGraph {
-        match self {
-            Self::Loop(b) => b.export_flat_graph(
-                scratch,
-                rng_state,
-                depth,
-                build_ok,
-                needs_cpu_fallback,
-                attempts,
-            ),
-            Self::FigureEight(b) => b.export_flat_graph(
-                scratch,
-                rng_state,
-                depth,
-                build_ok,
-                needs_cpu_fallback,
-                attempts,
-            ),
-        }
     }
 
     #[cfg(test)]
@@ -3345,8 +3165,14 @@ mod tests {
                 space,
                 &mut expected_rng,
             );
-            let actual =
-                find_free_space_soa(start, &soa, max_size, &mut actual_rng, &mut colliding);
+            let actual = find_free_space_soa_dir(
+                start,
+                &soa,
+                max_size,
+                Direction::All,
+                &mut actual_rng,
+                &mut colliding,
+            );
             assert_eq!(actual, expected, "case {case}");
             assert_eq!(
                 actual_rng.current_generator(),

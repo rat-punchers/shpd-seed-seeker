@@ -112,16 +112,8 @@ export class GpuScreenService {
 
   private async prepare(session: Session, queryJson: string): Promise<void> {
     const screener = await this.screener
-    if (this.session !== session) return
-    if (!screener) {
-      const { state, reason } = this.info
-      this.settle(
-        session,
-        state === 'unavailable' ? 'unavailable' : 'failed',
-        reason
-      )
-      return
-    }
+    // Without a screener the page has the reason from `gpu:info`.
+    if (!screener || this.session !== session) return
     try {
       const answer = JSON.parse(await screener.prepare(queryJson)) as {
         state: GpuState
@@ -160,7 +152,7 @@ export class GpuScreenService {
       // The screener applies the latest prepared query. Seeds screened with
       // another search's query would be lost, so check before every dispatch.
       if (!screener || session?.id !== sessionId || !session.active) {
-        reply({ type: 'failed', id, reason: this.info.reason ?? 'noFilters' })
+        reply({ type: 'failed', id })
         return
       }
       const seeds = Math.min(this.dispatch.size, count - done)
@@ -170,9 +162,12 @@ export class GpuScreenService {
         const base = done
         parts.push(base === 0 ? offsets : offsets.map((at) => at + base))
       } catch (error) {
-        const reason = isGpuReason(error) ? error : 'deviceLost'
-        this.settle(session, 'failed', reason)
-        reply({ type: 'failed', id, reason })
+        this.settle(
+          session,
+          'failed',
+          isGpuReason(error) ? error : 'deviceLost'
+        )
+        reply({ type: 'failed', id })
         return
       }
       this.dispatch.measured(seeds, performance.now() - began)

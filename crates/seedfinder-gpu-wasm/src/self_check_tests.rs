@@ -94,10 +94,8 @@ fn native_gpu_passes_all_self_check_cases() {
     ] {
         for case in cases_for(check) {
             let cpu = eval_case_cpu(&case);
-            let gpu = pipe
-                .run_preflight_batch_with_options(&ctx, &case.header, &case.query, false)
-                .unwrap();
-            assert_eq!(gpu.survivors, cpu, "mismatch on {}", case.name);
+            let gpu = pipe.run_survivors(&ctx, &case.header, &case.query).unwrap();
+            assert_eq!(gpu, cpu, "mismatch on {}", case.name);
         }
     }
 }

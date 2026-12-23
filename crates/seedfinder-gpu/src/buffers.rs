@@ -1,13 +1,6 @@
 //! Storage/staging buffer helpers and single-upload [`GpuLutBuffers`].
 
-use core::mem::size_of;
-use std::sync::mpsc;
-
-use bytemuck::Pod;
 use shpd_seedfinder_core::{flat_gpu_luts as gpu_luts, flat_tables as tables};
-
-use crate::device::{GPU_BATCH_TIMEOUT, GpuError};
-use crate::device_fault::poll_and_recv_map;
 
 /// Exact packed byte length of the `LutTables` std430 struct in `abi_types.wgsl`.
 pub const LUT_TABLES_BYTE_LEN: usize = 11_056;
@@ -114,11 +107,11 @@ pub struct GpuLutBuffers {
 
 impl GpuLutBuffers {
     /// Uploads all `flat_gpu_luts` and `flat_tables` tables once to a read-only
-    /// `var<storage, read>` GPU buffer (`std430`, matching #44 lock #4).
+    /// `var<storage, read>` GPU buffer (`std430`).
     #[must_use]
     pub fn new(device: &wgpu::Device) -> Self {
         let bytes = pack_lut_tables_bytes();
-        let buffer = create_storage_init_bytes(device, "shpd-lut-tables", &bytes, true);
+        let buffer = create_storage_init_bytes(device, "shpd-lut-tables", &bytes);
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("shpd-lut-bgl"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -153,26 +146,17 @@ const fn align_buffer_size(bytes: u64) -> u64 {
     clamped.next_multiple_of(4)
 }
 
-/// Creates a storage buffer initialized with raw bytes via `mapped_at_creation`.
+/// Creates a read-only storage buffer initialized with raw bytes via
+/// `mapped_at_creation`.
 ///
 /// # Panics
 /// Panics if mapping the newly created buffer fails.
 #[must_use]
-pub fn create_storage_init_bytes(
-    device: &wgpu::Device,
-    label: &str,
-    bytes: &[u8],
-    read_only: bool,
-) -> wgpu::Buffer {
-    let usage = if read_only {
-        wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST
-    } else {
-        wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST
-    };
+pub fn create_storage_init_bytes(device: &wgpu::Device, label: &str, bytes: &[u8]) -> wgpu::Buffer {
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
         size: align_buffer_size(bytes.len() as u64),
-        usage,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: true,
     });
     if !bytes.is_empty() {
@@ -184,17 +168,6 @@ pub fn create_storage_init_bytes(
     }
     buffer.unmap();
     buffer
-}
-
-/// Creates a GPU storage buffer initialized from a `Pod` slice (zero `unsafe`).
-#[must_use]
-pub fn create_storage_init<T: Pod>(
-    device: &wgpu::Device,
-    label: &str,
-    data: &[T],
-    read_only: bool,
-) -> wgpu::Buffer {
-    create_storage_init_bytes(device, label, bytemuck::cast_slice(data), read_only)
 }
 
 /// Creates a zeroed read-write GPU storage buffer (`STORAGE | COPY_SRC | COPY_DST`).
@@ -219,66 +192,4 @@ pub fn create_staging_readback(device: &wgpu::Device, label: &str, byte_size: u6
         usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
-}
-
-/// Reads `count` elements of `T: Pod` back from `src` through a caller-supplied
-/// `MAP_READ | COPY_DST` staging buffer.
-///
-/// # Errors
-/// Returns [`GpuError::BufferReadback`] on size overflow, poll error, or map error.
-pub fn read_back_with_staging<T: Pod>(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    src: &wgpu::Buffer,
-    staging: &wgpu::Buffer,
-    count: usize,
-) -> Result<Vec<T>, GpuError> {
-    if count == 0 {
-        return Ok(Vec::new());
-    }
-    let byte_len = count
-        .checked_mul(size_of::<T>())
-        .ok_or_else(|| GpuError::BufferReadback("readback byte count overflow".into()))?;
-    let copy_len = u64::try_from(byte_len)
-        .map_err(|_| GpuError::BufferReadback("readback byte count exceeds u64".into()))?;
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("shpd-readback-copy"),
-    });
-    encoder.copy_buffer_to_buffer(src, 0, staging, 0, copy_len);
-    let sub_idx = queue.submit(Some(encoder.finish()));
-    let slice = staging.slice(0..copy_len);
-    let (tx, rx) = mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |res| {
-        let _ = tx.send(res);
-    });
-    poll_and_recv_map(device, None, sub_idx, &rx, GPU_BATCH_TIMEOUT)?;
-
-    let view = slice
-        .get_mapped_range()
-        .map_err(|err| GpuError::BufferReadback(format!("get_mapped_range failed: {err}")))?;
-    let result = bytemuck::cast_slice::<u8, T>(&view).to_vec();
-    drop(view);
-    staging.unmap();
-    Ok(result)
-}
-
-/// Reads `count` elements of `T: Pod` back from a GPU storage buffer using a
-/// temporary staging buffer.
-///
-/// # Errors
-/// Propagates [`read_back_with_staging`] errors.
-pub fn read_back_slice<T: Pod>(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    src: &wgpu::Buffer,
-    count: usize,
-) -> Result<Vec<T>, GpuError> {
-    if count == 0 {
-        return Ok(Vec::new());
-    }
-    let byte_len = count
-        .checked_mul(size_of::<T>())
-        .ok_or_else(|| GpuError::BufferReadback("readback byte count overflow".into()))?;
-    let staging = create_staging_readback(device, "shpd-readback-staging", byte_len as u64);
-    read_back_with_staging(device, queue, src, &staging, count)
 }

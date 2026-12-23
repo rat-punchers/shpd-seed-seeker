@@ -16,6 +16,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Why a GPU worker command failed.
 #[derive(Clone, Debug)]
 pub(super) enum WorkerErr {
     Interrupted,
@@ -34,11 +35,14 @@ pub(super) struct BatchReply {
 }
 
 #[derive(Clone, Debug)]
-pub(super) enum WorkerResponse {
-    Init(Result<DeviceIdentity, WorkerErr>),
-    Prepare(Result<(DeviceIdentity, u8), WorkerErr>),
-    Screen(Result<BatchReply, WorkerErr>),
+pub(super) enum WorkerReply {
+    Ready(DeviceIdentity),
+    /// The device and every pipeline bit checked on it so far.
+    Prepared(DeviceIdentity, u8),
+    Screened(BatchReply),
 }
+
+pub(super) type WorkerResult = Result<WorkerReply, WorkerErr>;
 
 pub(super) enum WorkerCmd {
     Init,
@@ -53,7 +57,7 @@ pub(super) enum WorkerCmd {
 }
 
 pub(super) struct ReplySlot {
-    value: Mutex<Option<WorkerResponse>>,
+    value: Mutex<Option<WorkerResult>>,
     cv: Condvar,
     abandoned: AtomicBool,
 }
@@ -72,40 +76,36 @@ impl ReplySlot {
         self.cv.notify_all();
     }
 
-    fn abandon(&self) {
-        self.abandoned.store(true, Ordering::Release);
-        self.wake();
-    }
-
     pub(super) fn is_abandoned(&self) -> bool {
         self.abandoned.load(Ordering::Acquire)
     }
 
-    pub(super) fn complete(&self, response: WorkerResponse) {
-        *lock(&self.value) = Some(response);
+    pub(super) fn complete(&self, result: WorkerResult) {
+        *lock(&self.value) = Some(result);
         self.cv.notify_all();
     }
 
+    /// Waits for the worker's result, abandoning the command on interruption or timeout.
     fn wait(
         &self,
         timeout: Duration,
         mode_off: &AtomicBool,
         stop: Option<&AtomicBool>,
-    ) -> Result<WorkerResponse, WaitOutcome> {
+    ) -> WorkerResult {
         let deadline = Instant::now() + timeout;
         let mut guard = lock(&self.value);
         loop {
-            if let Some(resp) = guard.take() {
-                return Ok(resp);
+            if let Some(result) = guard.take() {
+                return result;
             }
             if mode_off.load(Ordering::Acquire) || stop.is_some_and(|s| s.load(Ordering::Acquire)) {
                 self.abandoned.store(true, Ordering::Release);
-                return Err(WaitOutcome::Interrupted);
+                return Err(WorkerErr::Interrupted);
             }
             let now = Instant::now();
             if now >= deadline {
                 self.abandoned.store(true, Ordering::Release);
-                return Err(WaitOutcome::TimedOut);
+                return Err(WorkerErr::TimedOut);
             }
             let (next, _) = self
                 .cv
@@ -114,11 +114,6 @@ impl ReplySlot {
             guard = next;
         }
     }
-}
-
-enum WaitOutcome {
-    Interrupted,
-    TimedOut,
 }
 
 pub(super) struct WorkerJob {
@@ -184,8 +179,7 @@ impl GpuWorkerClient {
         let mut q = lock(q_lock);
         q.discarded = true;
         while let Some(job) = q.jobs.pop_front() {
-            job.reply
-                .complete(WorkerResponse::Init(Err(WorkerErr::Interrupted)));
+            job.reply.complete(Err(WorkerErr::Interrupted));
         }
         cv.notify_all();
         drop(q);
@@ -218,12 +212,7 @@ impl GpuWorkerClient {
         true
     }
 
-    fn call(
-        &self,
-        cmd: WorkerCmd,
-        timeout: Duration,
-        stop: Option<&AtomicBool>,
-    ) -> Result<WorkerResponse, WaitOutcome> {
+    fn call(&self, cmd: WorkerCmd, timeout: Duration, stop: Option<&AtomicBool>) -> WorkerResult {
         let slot = ReplySlot::new();
         {
             let mut waiters = lock(&self.waiters);
@@ -234,7 +223,7 @@ impl GpuWorkerClient {
             let (q_lock, cv) = &*self.queue;
             let mut q = lock(q_lock);
             if q.discarded {
-                return Err(WaitOutcome::Interrupted);
+                return Err(WorkerErr::Interrupted);
             }
             q.jobs.push_back(WorkerJob {
                 cmd,
@@ -242,11 +231,7 @@ impl GpuWorkerClient {
             });
             cv.notify_one();
         }
-        let res = slot.wait(timeout, &self.mode_off, stop);
-        if res.is_err() {
-            slot.abandon();
-        }
-        res
+        slot.wait(timeout, &self.mode_off, stop)
     }
 
     pub(super) fn call_init(
@@ -254,10 +239,9 @@ impl GpuWorkerClient {
         timeout: Duration,
         stop: Option<&AtomicBool>,
     ) -> Result<DeviceIdentity, WorkerErr> {
-        match self.call(WorkerCmd::Init, timeout, stop) {
-            Ok(WorkerResponse::Init(res)) => res,
-            Ok(_) | Err(WaitOutcome::Interrupted) => Err(WorkerErr::Interrupted),
-            Err(WaitOutcome::TimedOut) => Err(WorkerErr::TimedOut),
+        match self.call(WorkerCmd::Init, timeout, stop)? {
+            WorkerReply::Ready(identity) => Ok(identity),
+            _ => Err(WorkerErr::InitFailed),
         }
     }
 
@@ -272,10 +256,9 @@ impl GpuWorkerClient {
             query,
             required_mask,
         };
-        match self.call(cmd, timeout, stop) {
-            Ok(WorkerResponse::Prepare(res)) => res,
-            Ok(_) | Err(WaitOutcome::Interrupted) => Err(WorkerErr::Interrupted),
-            Err(WaitOutcome::TimedOut) => Err(WorkerErr::TimedOut),
+        match self.call(cmd, timeout, stop)? {
+            WorkerReply::Prepared(identity, checked) => Ok((identity, checked)),
+            _ => Err(WorkerErr::InitFailed),
         }
     }
 
@@ -286,10 +269,9 @@ impl GpuWorkerClient {
         timeout: Duration,
         stop: Option<&AtomicBool>,
     ) -> Result<BatchReply, WorkerErr> {
-        match self.call(WorkerCmd::Screen { header, query }, timeout, stop) {
-            Ok(WorkerResponse::Screen(res)) => res,
-            Ok(_) | Err(WaitOutcome::Interrupted) => Err(WorkerErr::Interrupted),
-            Err(WaitOutcome::TimedOut) => Err(WorkerErr::TimedOut),
+        match self.call(WorkerCmd::Screen { header, query }, timeout, stop)? {
+            WorkerReply::Screened(batch) => Ok(batch),
+            _ => Err(WorkerErr::DeviceLost),
         }
     }
 }

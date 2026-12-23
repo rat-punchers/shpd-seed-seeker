@@ -37,8 +37,7 @@ swift test
 See [`SeedSeeker/LINKING.md`](SeedSeeker/LINKING.md) for SwiftPM linking details.
 
 `SEEDSEEKER_GPU_TESTS=1 swift test --filter GpuLiveTests` also runs a search on
-this Mac's real GPU. `SEEDSEEKER_RENDER_DIR=<existing folder>` keeps the pictures
-that `GpuViewTests` draws.
+this Mac's real GPU.
 
 The Trinket category selects one named trinket and supports the board's existing
 Either/or grouping. Scout shows the Magical Catalyst on its generated floor,

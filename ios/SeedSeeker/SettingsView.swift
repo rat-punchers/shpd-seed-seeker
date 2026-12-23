@@ -18,10 +18,7 @@ struct SearchSettingsView: View {
     private var workerCount: Int {
         WorkerPersistence.resolve(saved: savedWorkers, ceiling: workerCeiling)
     }
-    private var gpuSetting: GpuSetting {
-        GpuSetting(info: gpu.info, status: controller.gpuStatus, enabled: gpuEnabled,
-                   isSearching: controller.isRunning)
-    }
+    private var gpuSetting: GpuSetting { controller.gpuSetting(enabled: gpuEnabled) }
     private var blacksmithGuaranteed: Bool {
         query.maximumDepth >= ScoutQuestKind.blacksmith.depthRange.upperBound
     }

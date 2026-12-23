@@ -16,30 +16,10 @@ use super::{GpuInfo, GpuMode, GpuReason, GpuState};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) struct QueryKey {
-    pub(super) query_words: [u32; 64],
+    pub(super) query: FlatPreflightQuery,
     pub(super) challenges: u16,
     pub(super) max_depth: u8,
     pub(super) wants_vault: bool,
-}
-
-impl QueryKey {
-    pub(super) fn from_parts(
-        query: &FlatPreflightQuery,
-        challenges: u16,
-        max_depth: u8,
-        wants_vault: bool,
-    ) -> Self {
-        let mut query_words = [0_u32; 64];
-        query_words.copy_from_slice(bytemuck::cast_slice::<FlatPreflightQuery, u32>(
-            std::slice::from_ref(query),
-        ));
-        Self {
-            query_words,
-            challenges,
-            max_depth,
-            wants_vault,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -79,12 +59,7 @@ impl ManagerInner {
         Self {
             state_dir: None,
             version_key: engine_version_key(),
-            cached_info: GpuInfo {
-                state: GpuState::Off,
-                reason: GpuReason::None,
-                device_name: None,
-                backend: None,
-            },
+            cached_info: GpuInfo::default(),
             checked_pipelines: 0,
             max_chunk_seeds: 2_097_152,
             transient_failures: 0,
@@ -110,6 +85,23 @@ impl ManagerInner {
         );
         self.worker = Some(Arc::clone(&worker));
         worker
+    }
+
+    /// Claims the worker for device setup, using up the automatic retry if one
+    /// is left. Fails while the GPU is unavailable or has failed for good.
+    /// Returns the worker, its setup timeout, and whether the retry was used.
+    pub(super) fn begin_setup(
+        &mut self,
+        mode_off: &Arc<AtomicBool>,
+    ) -> Result<(Arc<GpuWorkerClient>, Duration, bool), (GpuState, GpuReason)> {
+        let GpuInfo { state, reason, .. } = self.cached_info;
+        if state == GpuState::Unavailable
+            || (state == GpuState::Failed && !self.allow_one_auto_retry)
+        {
+            return Err((state, reason));
+        }
+        let used_retry = std::mem::take(&mut self.allow_one_auto_retry);
+        Ok((self.ensure_worker(mode_off), self.setup_timeout, used_retry))
     }
 
     pub(super) fn discard_worker(&mut self) {
@@ -154,23 +146,18 @@ impl ManagerInner {
     pub(super) fn record_error(&mut self, err: WorkerErr) -> (GpuState, GpuReason) {
         match err {
             WorkerErr::Interrupted => (GpuState::Off, GpuReason::None),
-            WorkerErr::NoAdapter => {
+            WorkerErr::NoAdapter | WorkerErr::SoftwareOnly => {
+                let reason = if matches!(err, WorkerErr::SoftwareOnly) {
+                    GpuReason::SoftwareOnly
+                } else {
+                    GpuReason::NoAdapter
+                };
                 self.cached_info = GpuInfo {
                     state: GpuState::Unavailable,
-                    reason: GpuReason::NoAdapter,
-                    device_name: None,
-                    backend: None,
+                    reason,
+                    ..GpuInfo::default()
                 };
-                (GpuState::Unavailable, GpuReason::NoAdapter)
-            }
-            WorkerErr::SoftwareOnly => {
-                self.cached_info = GpuInfo {
-                    state: GpuState::Unavailable,
-                    reason: GpuReason::SoftwareOnly,
-                    device_name: None,
-                    backend: None,
-                };
-                (GpuState::Unavailable, GpuReason::SoftwareOnly)
+                (GpuState::Unavailable, reason)
             }
             WorkerErr::InitFailed => {
                 self.discard_worker();

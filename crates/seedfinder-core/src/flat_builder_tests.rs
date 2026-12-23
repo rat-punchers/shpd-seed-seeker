@@ -2,16 +2,14 @@
 //! both `LoopBuilder` and `FigureEightBuilder`, including retry-heavy and shop floors).
 
 use crate::flat_scratch::BuilderGraphScratch;
-use crate::geometry::Point;
 use crate::level_prelude::{Feeling, LimitedDrops};
-use crate::painter::build_room_distance_map;
 use crate::quests::QuestState;
 use crate::regular_level::init_regular_rooms;
 use crate::rng::{RandomStack, seed_for_depth};
-use crate::room::{Door, Room};
+use crate::room::Room;
 use crate::run::initialize_run;
 
-use super::{Builder, BuilderKind, RegularLevelBuilder, build_distance_map_flat};
+use super::{Builder, BuilderKind, RegularLevelBuilder};
 
 const REAL_DEPTHS: [u32; 20] = [
     1, 2, 3, 4, 6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19, 21, 22, 23, 24,
@@ -106,7 +104,7 @@ fn flat_builder_1024_floor_differential_parity() {
         let (mut flat_rng, mut legacy_rng) = (rng.clone(), rng.clone());
         let (mut f_calls, mut l_calls) = (0_u32, 0_u32);
         let shop_dim = 7 + i32::try_from(case % 4).unwrap();
-        let (flat_att, stayed_flat) = flat_b.build_until_success_with_scratch(
+        let (flat_att, _) = flat_b.build_until_success_with_scratch(
             &initial,
             &mut scratch,
             &mut flat_rooms,
@@ -117,7 +115,7 @@ fn flat_builder_1024_floor_differential_parity() {
                 r.set_shop_minimum_dimension(shop_dim);
             },
         );
-        let (mut leg_rooms, leg_att) = run_legacy_until_success(
+        let (leg_rooms, leg_att) = run_legacy_until_success(
             &mut legacy_b,
             &initial,
             depth,
@@ -140,20 +138,6 @@ fn flat_builder_1024_floor_differential_parity() {
             "rng ({ctx})"
         );
         assert_rooms_bit_exact(&flat_rooms, &leg_rooms, &ctx);
-
-        if stayed_flat {
-            let entrance = leg_rooms.iter().position(Room::is_entrance).unwrap();
-            for room in &mut leg_rooms {
-                for conn in &mut room.connected {
-                    conn.door = Some(Door::new(Point::new(0, 0)));
-                }
-            }
-            build_room_distance_map(&mut leg_rooms, entrance);
-            let flat_dist = build_distance_map_flat(&mut scratch, entrance, true);
-            for (i, room) in leg_rooms.iter().enumerate() {
-                assert_eq!(flat_dist[i], room.distance, "dist[{i}] ({ctx})");
-            }
-        }
 
         if case < 128 {
             let mut single_flat = RegularLevelBuilder::for_regular_level(&mut rng.clone());

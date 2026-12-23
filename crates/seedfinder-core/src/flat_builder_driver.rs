@@ -8,9 +8,9 @@ use crate::flat_scratch::{BuilderGraphScratch, FlatFallback};
 use crate::rng::RandomStack;
 use crate::room::{Room, RoomId};
 
-use super::flat_abi::flush_scratch_to_rooms;
 use super::flat_core::{flat_is_shop, flat_min_ov};
 use super::flat_fig8::figure_eight_build_flat_attempt;
+use super::flat_flush::flush_scratch_to_rooms;
 use super::flat_loop::loop_build_flat_attempt;
 use super::flat_pool::{FlatAttemptOutcome, FlatPoolGuard, finish_legacy_tail};
 use super::{FigureEightBuilder, LoopBuilder, RegularLevelBuilder};
@@ -125,38 +125,9 @@ pub(crate) fn run_single_flat(
     }
 }
 
-pub(crate) fn run_single_with_scratch(
-    mut builder: BuilderMut<'_>,
-    scratch: &mut BuilderGraphScratch,
-    depth: u32,
-    rng: &mut RandomStack,
-    hook: &mut dyn FnMut(&mut Room, &mut RandomStack),
-) -> Result<bool, FlatFallback> {
-    let (saved_rng, saved_lm) = (rng.current_generator().state(), builder.saved_landmark());
-    let mut guard = FlatPoolGuard::acquire();
-    let pool = guard.get_mut();
-    let mut shop_out = None;
-    let soa = (
-        &mut pool.active_soa,
-        &mut pool.loop_soa,
-        &mut pool.colliding,
-    );
-    match builder.run_flat(scratch, soa, depth, rng, hook, &mut shop_out) {
-        Ok(FlatAttemptOutcome::Built) => Ok(true),
-        Ok(FlatAttemptOutcome::Failed) => Ok(false),
-        Ok(FlatAttemptOutcome::LegacyTail { .. }) => {
-            Err(FlatFallback::UnsupportedField("nb_len > 16"))
-        }
-        Err(err) => {
-            rng.current_generator().set_state(saved_rng);
-            builder.restore_landmark(saved_lm);
-            Err(err)
-        }
-    }
-}
-
 /// Runs the full retry loop using 4-store `BuilderGraphScratch::reset_for_retry()`,
 /// flushing into `out_rooms` only once on success. Returns `(attempts, stayed_flat)`.
+#[cfg(test)]
 pub(crate) fn build_until_success_flat(
     builder: &mut RegularLevelBuilder,
     initial_rooms: &[Room],

@@ -37,7 +37,7 @@ pub(crate) fn try_clustering_16x16_x86(
     if !(2..=16).contains(&width) || !(2..=16).contains(&height) || passes <= 0 {
         return false;
     }
-    if cfg!(target_feature = "avx2") || is_x86_feature_detected!("avx2") {
+    if is_x86_feature_detected!("avx2") {
         // SAFETY: AVX2 verified above; bounds `2..=16` checked above.
         unsafe { clustering_16x16_avx2(rows, width, height, passes) };
         return true;
@@ -141,15 +141,13 @@ pub(crate) fn clustering_interior_rows_x86(
     let edge_mask = 1_u64 | (1_u64 << (width - 1));
     let int_mask = row_mask & !edge_mask;
 
-    if interior_count >= 8
-        && (cfg!(target_feature = "avx512f") || is_x86_feature_detected!("avx512f"))
-    {
+    if interior_count >= 8 && is_x86_feature_detected!("avx512f") {
         // SAFETY: AVX-512F verified above; `rows` and `next_rows` have length `height`.
         return unsafe {
             clustering_interior_avx512(rows, next_rows, interior_count, int_mask, edge_mask)
         };
     }
-    if interior_count >= 4 && (cfg!(target_feature = "avx2") || is_x86_feature_detected!("avx2")) {
+    if interior_count >= 4 && is_x86_feature_detected!("avx2") {
         // SAFETY: AVX2 verified above; `rows` and `next_rows` have length `height`.
         return unsafe {
             clustering_interior_avx2(rows, next_rows, interior_count, int_mask, edge_mask)

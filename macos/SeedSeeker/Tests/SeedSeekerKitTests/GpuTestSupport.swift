@@ -29,7 +29,7 @@ final class SpyGpuEngine: GpuEngine, @unchecked Sendable {
         }
     }
     func gpuConfigure(stateDirectory: URL?, enabled: Bool) { record(.configure(stateDirectory, enabled: enabled)) }
-    func gpuSetMode(enabled: Bool) -> Bool { record(.setMode(enabled)); return true }
+    func gpuSetMode(enabled: Bool) { record(.setMode(enabled)) }
     func gpuInfo() throws -> GpuInfo { record(.info); probe?(); return lock.withLock { answer } }
     func gpuRetry() { record(.retry) }
 }

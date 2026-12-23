@@ -1,15 +1,14 @@
-//! Shared WGSL-ready (`std430`) Pod ABI structs for CPU Tier-1 and PR 3 GPU kernels.
+//! `Pod` structs shared with the WGSL kernels (`std430` layout), plus the room
+//! and door records of the flat builder.
 //!
-//! This is the ONLY file in `shpd-seedfinder-core` with `#[allow(unsafe_code)]`,
-//! scoped strictly to `bytemuck`'s `Pod`/`Zeroable` derive macros (zero manual `unsafe`).
+//! `unsafe_code` is allowed only for `bytemuck`'s `Pod`/`Zeroable` derives;
+//! there is no manual `unsafe` here.
 #![allow(unsafe_code, clippy::pub_underscore_fields)]
 
-#[path = "flat_abi_jobs.rs"]
-mod jobs;
+#[path = "flat_jobs_preflight.rs"]
+mod preflight;
 
-pub use jobs::{FlatGridBuilderJobIn, FlatGridBuilderJobOut, FlatMazeJob, FlatPatchJob};
-
-use core::mem::{align_of as al, offset_of as off, size_of as sz};
+use core::mem::{align_of as al, size_of as sz};
 
 use bytemuck::{Pod, Zeroable};
 
@@ -63,9 +62,30 @@ pub struct FlatSeedBatchHeader {
     pub _pad: [u32; 2],
 }
 
+impl FlatSeedBatchHeader {
+    /// Describes the `count` seeds from `start_seed` on. `vault` also rolls the Imp vault.
+    #[must_use]
+    pub const fn new(
+        start_seed: u64,
+        count: u32,
+        challenges: u32,
+        max_depth: u32,
+        vault: bool,
+    ) -> Self {
+        Self {
+            start_seed: U64LoHi::from_u64(start_seed),
+            count,
+            challenges,
+            max_depth,
+            flags: if vault { Self::FLAG_GENERATE_VAULT } else { 0 },
+            _pad: [0; 2],
+        }
+    }
+}
+
 /// Pre-compiled query bitmasks for Stage-A preflight pruning (256 B).
 #[repr(C, align(16))]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Pod, Zeroable)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq, Pod, Zeroable)]
 pub struct FlatPreflightQuery {
     pub flags: u32,
     pub max_depth: u32,
@@ -93,42 +113,7 @@ pub struct FlatPreflightQuery {
     pub reserved: [u32; 8],
 }
 
-/// Complete cross-floor persistent run state (1,312 B, `std430` 16B-aligned).
-#[repr(C, align(16))]
-#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
-pub struct FlatRunState {
-    pub dungeon_seed: U64LoHi,
-    pub depth_seed_lcg: U64LoHi,
-    pub challenges: u32,
-    pub run_flags: u32,
-    pub trinket_state: u32,
-    pub progress_state: u32,
-    pub limited_counts: u32,
-    pub limited_flags: u32,
-    pub shop_bag_hourglass: u32,
-    pub shop_bag_savings: [i32; 4],
-    pub _pad_drops_shop: u32,
-    pub run_specials: [u32; 5],
-    pub special_meta: u32,
-    pub region_secrets: [u32; 2],
-    pub run_secrets: [u32; 3],
-    pub ring_gems: [u32; 3],
-    pub _pad_rooms: [u32; 2],
-    pub ghost: [u32; 6],
-    pub wandmaker: [u32; 6],
-    pub blacksmith: [u32; 12],
-    pub imp: [u32; 14],
-    pub _pad_quests: [u32; 2],
-    pub gen_flags: u32,
-    pub _pad_gen: [u32; 3],
-    pub category_probs: [f32; 24],
-    pub cat_seeds: [U64LoHi; 20],
-    pub cat_dropped: [u32; 20],
-    pub deck_probs: [f32; 160],
-    pub artifact_dropped_per_depth: [u32; 8],
-}
-
-/// Fixed-size room metadata inside [`FlatBuilderGraph`] (32 B).
+/// Fixed-size room metadata used by the flat builder (32 B).
 #[repr(C, align(16))]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Pod, Zeroable)]
 pub struct FlatRoomMeta {
@@ -149,119 +134,10 @@ pub struct FlatDoor {
     pub _pad: u32,
 }
 
-/// Regular-level builder graph handoff (3,888 B; #44 lock #3: `conn_list_u32` stores `nb_id: u8`).
-#[repr(C, align(16))]
-#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
-pub struct FlatBuilderGraph {
-    pub rng_state: U64LoHi,
-    pub depth: u32,
-    pub room_count: u32,
-    pub builder_kind: u32,
-    pub curve_intensity: f32,
-    pub curve_offset: f32,
-    pub status_flags: u32,
-    pub rooms: [FlatRoomMeta; 48],
-    pub nb_mask: [U64LoHi; 48],
-    pub conn_mask: [U64LoHi; 48],
-    pub nb_list_u32: [[u32; 4]; 48],
-    pub conn_list_u32: [[u32; 4]; 48],
-    pub edge_header: [u32; 4],
-}
-
-/// Complete per-floor flat scratchpad (9,408 B; #44 lock #2: 512 B aux block with `aux_meta`).
-#[repr(C, align(16))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Pod, Zeroable)]
-pub struct FlatFloorScratch {
-    pub width: i32,
-    pub height: i32,
-    pub depth: u32,
-    pub feeling: u32,
-    pub entrance_cell: u32,
-    pub exit_cell: u32,
-    pub floor_flags: u32,
-    pub _pad_hdr: u32,
-    pub map_u32: [u32; 1024],
-    pub empty_rows: [U64LoHi; 64],
-    pub passable_rows: [U64LoHi; 64],
-    pub solid_rows: [U64LoHi; 64],
-    pub open_space_rows: [U64LoHi; 64],
-    pub heap_rows: [U64LoHi; 64],
-    pub mob_rows: [U64LoHi; 64],
-    pub trap_rows: [U64LoHi; 64],
-    pub destructive_trap_rows: [U64LoHi; 64],
-    pub plant_rows: [U64LoHi; 64],
-    pub entrance_los_17x17: [u32; 20],
-    pub entrance_excl_17x17: [u32; 20],
-    pub bridge_rects: [[i32; 4]; 8],
-    pub primary_heap_cells: [u32; 16],
-    pub aux_meta: [u32; 16],
-    pub patch_rows_scratch: [U64LoHi; 32],
-}
-
-/// Compact world-item output record (16 B).
-#[repr(C, align(16))]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Pod, Zeroable)]
-pub struct FlatWorldItem {
-    pub item_upg_depth: u32,
-    pub src_eff_flags_grp: u32,
-    pub scenario_mask: U64LoHi,
-}
-
-/// Complete searchable world output buffer (4,544 B; #44 lock #1: `ring_gems: [u32; 4]`).
-#[repr(C, align(16))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Pod, Zeroable)]
-pub struct FlatWorldOut {
-    pub seed: U64LoHi,
-    pub item_count: u32,
-    pub status_flags: u32,
-    pub feelings_packed: [u32; 8],
-    pub floor_rooms: [[u32; 4]; 20],
-    pub quests_summary: [u32; 4],
-    pub ring_gems: [u32; 4],
-    pub initial_artifact_seed: U64LoHi,
-    pub artifact_dropped_count: u32,
-    pub _pad_hdr: u32,
-    pub artifact_dropped: [u32; 8],
-    pub items: [FlatWorldItem; 256],
-}
-
 const _: () = {
     assert!(sz::<U64LoHi>() == 8 && al::<U64LoHi>() == 8);
     assert!(sz::<FlatSeedBatchHeader>() == 32 && al::<FlatSeedBatchHeader>() == 16);
     assert!(sz::<FlatPreflightQuery>() == 256 && al::<FlatPreflightQuery>() == 16);
-    assert!(sz::<FlatRunState>() == 1_312 && al::<FlatRunState>() == 16);
-    assert!(off!(FlatRunState, limited_counts) == 32 && off!(FlatRunState, run_specials) == 64);
-    assert!(off!(FlatRunState, ghost) == 128 && off!(FlatRunState, gen_flags) == 288);
-    assert!(off!(FlatRunState, cat_seeds) == 400 && off!(FlatRunState, deck_probs) == 640);
-    assert!(off!(FlatRunState, artifact_dropped_per_depth) == 1_280);
     assert!(sz::<FlatRoomMeta>() == 32 && al::<FlatRoomMeta>() == 16);
     assert!(sz::<FlatDoor>() == 16 && al::<FlatDoor>() == 16);
-    assert!(sz::<FlatBuilderGraph>() == 3_888 && al::<FlatBuilderGraph>() == 16);
-    assert!(off!(FlatBuilderGraph, rooms) == 32 && off!(FlatBuilderGraph, nb_mask) == 1_568);
-    assert!(
-        off!(FlatBuilderGraph, conn_mask) == 1_952 && off!(FlatBuilderGraph, nb_list_u32) == 2_336
-    );
-    assert!(
-        off!(FlatBuilderGraph, conn_list_u32) == 3_104
-            && off!(FlatBuilderGraph, edge_header) == 3_872
-    );
-    assert!(sz::<FlatFloorScratch>() == 9_408 && al::<FlatFloorScratch>() == 16);
-    assert!(off!(FlatFloorScratch, map_u32) == 32 && off!(FlatFloorScratch, empty_rows) == 4_128);
-    assert!(
-        off!(FlatFloorScratch, heap_rows) == 6_176 && off!(FlatFloorScratch, mob_rows) == 6_688
-    );
-    assert!(
-        off!(FlatFloorScratch, entrance_los_17x17) == 8_736
-            && off!(FlatFloorScratch, bridge_rects) == 8_896
-    );
-    assert!(
-        off!(FlatFloorScratch, aux_meta) == 9_088
-            && off!(FlatFloorScratch, patch_rows_scratch) == 9_152
-    );
-    assert!(sz::<FlatWorldItem>() == 16 && al::<FlatWorldItem>() == 16);
-    assert!(sz::<FlatWorldOut>() == 4_544 && al::<FlatWorldOut>() == 16);
-    assert!(
-        off!(FlatWorldOut, ring_gems) == 384 && off!(FlatWorldOut, initial_artifact_seed) == 400
-    );
-    assert!(off!(FlatWorldOut, artifact_dropped) == 416 && off!(FlatWorldOut, items) == 448);
 };

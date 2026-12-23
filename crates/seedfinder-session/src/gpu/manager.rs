@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader};
 
-use super::driver::DeviceIdentity;
 pub(super) use super::manager_state::{ManagerInner, ManagerSnapshot, QueryDecision, QueryKey};
 use super::markers::{PersistedMarker, clear_crash_marker, inspect_state_dir};
 use super::worker::BatchReply;
@@ -66,13 +65,10 @@ impl GpuManager {
         self.lock_inner().query_decisions.insert(*key, decision);
     }
 
-    pub(super) fn wait_for_change(
-        &self,
-        stop: &AtomicBool,
-        wait_while: impl Fn(&ManagerInner, GpuMode) -> bool,
-    ) {
+    /// Blocks until the mode is no longer `mode` or `stop` is set.
+    pub(super) fn wait_while_mode(&self, mode: GpuMode, stop: &AtomicBool) {
         let mut inner = self.lock_inner();
-        while !stop.load(Ordering::Acquire) && wait_while(&inner, self.mode()) {
+        while !stop.load(Ordering::Acquire) && self.mode() == mode {
             inner = self
                 .mode_cv
                 .wait(inner)
@@ -91,37 +87,23 @@ impl GpuManager {
     pub(super) fn ensure_probed(
         &self,
         stop: Option<&AtomicBool>,
-    ) -> Result<DeviceIdentity, (GpuState, GpuReason)> {
+    ) -> Result<(), (GpuState, GpuReason)> {
         let (worker, timeout, used_retry) = {
             let mut inner = self.lock_inner();
             if self.mode() == GpuMode::Off {
                 return Err((GpuState::Off, GpuReason::None));
             }
             if inner.cached_info.state == GpuState::Idle {
-                return Ok(DeviceIdentity {
-                    device_name: inner.cached_info.device_name.clone(),
-                    backend: inner.cached_info.backend,
-                    max_chunk_seeds: inner.max_chunk_seeds,
-                });
+                return Ok(());
             }
-            if inner.cached_info.state == GpuState::Unavailable
-                || (inner.cached_info.state == GpuState::Failed && !inner.allow_one_auto_retry)
-            {
-                return Err((inner.cached_info.state, inner.cached_info.reason));
-            }
-            let used = std::mem::take(&mut inner.allow_one_auto_retry);
-            (
-                inner.ensure_worker(&self.mode_off),
-                inner.setup_timeout,
-                used,
-            )
+            inner.begin_setup(&self.mode_off)?
         };
         let res = worker.call_init(timeout, stop);
         let mut inner = self.lock_inner();
         match res {
             Ok(id) => {
-                inner.apply_identity(id.clone());
-                Ok(id)
+                inner.apply_identity(id);
+                Ok(())
             }
             Err(err) => Err(inner.record_error_with_retry(err, used_retry)),
         }
@@ -138,22 +120,12 @@ impl GpuManager {
             if self.mode() == GpuMode::Off {
                 return Err((GpuState::Off, GpuReason::None));
             }
-            if inner.cached_info.state == GpuState::Unavailable
-                || (inner.cached_info.state == GpuState::Failed && !inner.allow_one_auto_retry)
-            {
-                return Err((inner.cached_info.state, inner.cached_info.reason));
-            }
             if inner.cached_info.state == GpuState::Idle
                 && (inner.checked_pipelines & required_mask) == required_mask
             {
                 return Ok(inner.max_chunk_seeds);
             }
-            let used = std::mem::take(&mut inner.allow_one_auto_retry);
-            (
-                inner.ensure_worker(&self.mode_off),
-                inner.setup_timeout,
-                used,
-            )
+            inner.begin_setup(&self.mode_off)?
         };
         let res = worker.call_prepare(query, required_mask, timeout, Some(stop));
         let mut inner = self.lock_inner();
@@ -260,12 +232,7 @@ pub(super) fn retry() {
     inner.discard_worker();
     inner.transient_failures = 0;
     inner.allow_one_auto_retry = false;
-    inner.cached_info = GpuInfo {
-        state: GpuState::Off,
-        reason: GpuReason::None,
-        device_name: None,
-        backend: None,
-    };
+    inner.cached_info = GpuInfo::default();
     mgr.mode_cv.notify_all();
 }
 

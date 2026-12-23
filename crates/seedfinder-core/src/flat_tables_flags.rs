@@ -1,4 +1,4 @@
-//! Static room-class flags and scanline ellipse LUT (re-exported by [`crate::flat_tables`]).
+//! Static room-class flags (re-exported by [`crate::flat_tables`]).
 
 use crate::flat_tables::{
     CONNECTION_KIND_BASE, QUEST_KIND_BASE, ROOM_ROLE_NORMAL, SECRET_KIND_BASE, SPECIAL_KIND_BASE,
@@ -123,68 +123,3 @@ pub const fn flat_room_has_ordinary_connect_points(flat_kind: u8, role: u8) -> b
     (ROOM_FLAGS[flat_kind as usize] & ROOM_FLAG_ORDINARY_CONNECT_POINTS) != 0
         || (flat_kind == StandardRoomKind::SewerPipe as u8 && role != ROOM_ROLE_NORMAL)
 }
-
-/// Exact `f64::sqrt` in `const` via IEEE-754 bit-pattern binary search (`x >= 0`).
-#[allow(clippy::manual_midpoint)]
-const fn const_sqrt_f64(x: f64) -> f64 {
-    if x <= 0.0 {
-        return 0.0;
-    }
-    let mut lo = 0_u64;
-    let mut hi = (x + 1.0).to_bits();
-    while lo + 1 < hi {
-        let mid = lo + ((hi - lo) >> 1);
-        let d = f64::from_bits(mid);
-        if d * d <= x {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    let d0 = f64::from_bits(lo);
-    let d1 = f64::from_bits(lo + 1);
-    let m = 0.5 * (d0 + d1);
-    if x < m * m {
-        d0
-    } else if x > m * m || (lo & 1) == 1 {
-        d1
-    } else {
-        d0
-    }
-}
-
-/// Exact `adjusted_width` per scanline for ellipses of size `w, h in 3..=18`,
-/// indexed as `ELLIPSE_HALFWIDTHS[w - 3][h - 3][row]` (offset = `(w - adj_w) / 2`).
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_precision_loss,
-    clippy::cast_sign_loss
-)]
-pub const ELLIPSE_HALFWIDTHS: [[[u8; 18]; 16]; 16] = {
-    let mut tbl = [[[0_u8; 18]; 16]; 16];
-    let mut wi = 3_usize;
-    while wi <= 18 {
-        let mut hi = 3_usize;
-        while hi <= 18 {
-            let rh = (hi as f32 / 2.0_f32) as f64;
-            let rw = (wi as f32 / 2.0_f32) as f64;
-            let rh2 = rh * rh;
-            let rw2 = rw * rw;
-            let mut row = 0_usize;
-            while row < hi {
-                let ry = -rh + 0.5 + (row as f64);
-                let row_w = 2.0 * const_sqrt_f64(rw2 * (1.0 - (ry * ry) / rh2));
-                let adj = if wi % 2 == 0 {
-                    (((row_w / 2.0) + 0.5) as i32) * 2
-                } else {
-                    ((row_w / 2.0) as i32) * 2 + 1
-                };
-                tbl[wi - 3][hi - 3][row] = adj as u8;
-                row += 1;
-            }
-            hi += 1;
-        }
-        wi += 1;
-    }
-    tbl
-};

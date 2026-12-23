@@ -40,8 +40,6 @@ mod entrance_guard;
 pub mod equipment;
 pub mod feasibility;
 pub mod flat_abi;
-#[cfg(test)]
-mod flat_abi_tests;
 pub mod flat_engine;
 pub mod flat_gpu_luts;
 pub mod flat_preflight_compile;

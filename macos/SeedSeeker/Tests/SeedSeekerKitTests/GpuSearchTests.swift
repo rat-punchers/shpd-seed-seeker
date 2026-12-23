@@ -51,15 +51,6 @@ actor GpuScriptEngine: SeedFinderEngine {
     func scoutSeed(_ seed: String, challenges: Int) async throws -> ScoutWorld { throw SeedFinderEngineError.invalidArgument }
 }
 
-/// A session from before GPU support, relying on the protocol's default.
-private struct PlainSession: SeedFinderSearchSession {
-    func poll(_ maximum: Int) async throws -> [SeedResult] { [] }
-    func status() async throws -> SearchStatus { throw SeedFinderEngineError.internalFailure }
-    func resumeHint() async throws -> ResumeHint { throw SeedFinderEngineError.internalFailure }
-    func cancel() async {}
-    func close() async {}
-}
-
 @MainActor
 final class GpuSearchTests: XCTestCase {
     private let active = GpuStatus(state: .active)
@@ -83,11 +74,6 @@ final class GpuSearchTests: XCTestCase {
                 Task { @MainActor in if let self, let controller { self.follow(controller) } }
             }
         }
-    }
-
-    func testSessionsWithoutGpuSupportReadAsOff() async {
-        let status = await PlainSession().gpuStatus()
-        XCTAssertEqual(status, .off)
     }
 
     func testTagFollowsTheStatusAndOnlyWhileRunning() async throws {

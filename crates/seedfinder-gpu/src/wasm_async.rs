@@ -14,12 +14,12 @@ use js_sys::{Function, Reflect};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 
-/// Setup timeout budget (30 s, per spec Section 6.6).
+/// Setup timeout budget (30 s).
 pub const SETUP_TIMEOUT_MS: i32 = 30_000;
-/// Per-batch readback timeout budget (5 s, per spec Sections 6.6 & 6.7).
+/// Per-batch readback timeout budget (5 s).
 pub const BATCH_TIMEOUT_MS: i32 = 5_000;
 
-/// Browser WebGPU failure variants mapping cleanly to Section 6.4 reason codes.
+/// Why browser WebGPU cannot be used; see [`Self::reason`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WebGpuError {
     NoAdapter,
@@ -30,7 +30,7 @@ pub enum WebGpuError {
 }
 
 impl WebGpuError {
-    /// Section 6.4 wire reason string for `gpu_info` and JS rejections.
+    /// The reason string in `gpu_info` and JS rejections.
     #[must_use]
     pub const fn reason(&self) -> &'static str {
         match self {
@@ -188,7 +188,7 @@ pub(crate) fn oneshot<T>() -> (OneshotSender<T>, OneshotReceiver<T>) {
 /// RAII JS `setTimeout` guard working on both `Window` and `WorkerGlobalScope`.
 pub(crate) struct JsTimerGuard {
     id: Option<JsValue>,
-    _closure: Option<Closure<dyn FnMut()>>,
+    _closure: Closure<dyn FnMut()>,
 }
 
 impl JsTimerGuard {
@@ -213,7 +213,7 @@ impl JsTimerGuard {
             });
         Self {
             id,
-            _closure: Some(closure),
+            _closure: closure,
         }
     }
 }

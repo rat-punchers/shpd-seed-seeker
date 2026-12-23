@@ -11,19 +11,15 @@
 )]
 
 use std::arch::x86_64::{
-    _CMP_EQ_OQ, _mm256_andnot_ps, _mm256_blend_ps, _mm256_broadcastss_ps, _mm256_castps256_ps128,
-    _mm256_cmp_ps, _mm256_cvtepi32_ps, _mm256_min_ps, _mm256_movehdup_ps, _mm256_movemask_ps,
-    _mm256_mul_ps, _mm256_permute_ps, _mm256_permute2f128_ps, _mm256_set1_ps, _mm256_storeu_ps,
-    _mm256_sub_ps, _mm512_add_epi64, _mm512_and_si512, _mm512_cvtepi64_epi32, _mm512_loadu_si512,
-    _mm512_mask_cmpeq_epi32_mask, _mm512_mask_cmpge_epi32_mask, _mm512_mask_cmple_epi32_mask,
-    _mm512_max_epi32, _mm512_min_epi32, _mm512_mullo_epi64, _mm512_set1_epi32, _mm512_set1_epi64,
-    _mm512_srli_epi64, _mm512_sub_epi32,
-};
-#[cfg(any(test, not(target_feature = "avx512f")))]
-use std::arch::x86_64::{
-    _mm256_and_si256, _mm256_castsi256_ps, _mm256_cmpeq_epi32, _mm256_cmpgt_epi32,
-    _mm256_loadu_si256, _mm256_max_epi32, _mm256_min_epi32, _mm256_or_si256, _mm256_set1_epi32,
-    _mm256_sub_epi32,
+    _CMP_EQ_OQ, _mm256_and_si256, _mm256_andnot_ps, _mm256_blend_ps, _mm256_broadcastss_ps,
+    _mm256_castps256_ps128, _mm256_castsi256_ps, _mm256_cmp_ps, _mm256_cmpeq_epi32,
+    _mm256_cmpgt_epi32, _mm256_cvtepi32_ps, _mm256_loadu_si256, _mm256_max_epi32, _mm256_min_epi32,
+    _mm256_min_ps, _mm256_movehdup_ps, _mm256_movemask_ps, _mm256_mul_ps, _mm256_or_si256,
+    _mm256_permute_ps, _mm256_permute2f128_ps, _mm256_set1_epi32, _mm256_set1_ps, _mm256_storeu_ps,
+    _mm256_sub_epi32, _mm256_sub_ps, _mm512_add_epi64, _mm512_and_si512, _mm512_cvtepi64_epi32,
+    _mm512_loadu_si512, _mm512_mask_cmpeq_epi32_mask, _mm512_mask_cmpge_epi32_mask,
+    _mm512_mask_cmple_epi32_mask, _mm512_max_epi32, _mm512_min_epi32, _mm512_mullo_epi64,
+    _mm512_set1_epi32, _mm512_set1_epi64, _mm512_srli_epi64, _mm512_sub_epi32,
 };
 
 use crate::builder::flat_graph::add_neighbour_flat;
@@ -33,19 +29,11 @@ use crate::room::{Room, RoomId, add_neighbour};
 
 /// 5-lane branchless `random_angle_from_target`: returns `(best_angle, new_state)`.
 #[inline]
-#[allow(clippy::unnecessary_wraps)]
 pub(crate) fn random_angle_from_target_x86(to_center: f32, state: u64) -> Option<(f32, u64)> {
-    #[cfg(all(target_feature = "avx512f", target_feature = "avx512dq"))]
-    {
-        Some(unsafe { random_angle_avx512(to_center, state) })
+    if std::is_x86_feature_detected!("avx512f") && std::is_x86_feature_detected!("avx512dq") {
+        return Some(unsafe { random_angle_avx512(to_center, state) });
     }
-    #[cfg(not(all(target_feature = "avx512f", target_feature = "avx512dq")))]
-    {
-        if std::is_x86_feature_detected!("avx512f") && std::is_x86_feature_detected!("avx512dq") {
-            return Some(unsafe { random_angle_avx512(to_center, state) });
-        }
-        None
-    }
+    None
 }
 
 #[target_feature(enable = "avx512f,avx512dq")]
@@ -102,26 +90,18 @@ fn pack_bounds(iter: impl Iterator<Item = [i32; 4]>) -> BoundsSoa {
 }
 
 #[inline]
-#[allow(clippy::unnecessary_wraps)]
 fn run_neighbours_x86<E>(
     b: &BoundsSoa,
     n: usize,
     on_hit: impl FnMut(usize, usize) -> Result<(), E>,
 ) -> Option<Result<(), E>> {
-    #[cfg(target_feature = "avx512f")]
-    {
-        Some(unsafe { scan_neighbours_avx512(b, n, on_hit) })
+    if std::is_x86_feature_detected!("avx512f") {
+        return Some(unsafe { scan_neighbours_avx512(b, n, on_hit) });
     }
-    #[cfg(not(target_feature = "avx512f"))]
-    {
-        if std::is_x86_feature_detected!("avx512f") {
-            return Some(unsafe { scan_neighbours_avx512(b, n, on_hit) });
-        }
-        if std::is_x86_feature_detected!("avx2") {
-            return Some(unsafe { scan_neighbours_avx2(b, n, on_hit) });
-        }
-        None
+    if std::is_x86_feature_detected!("avx2") {
+        return Some(unsafe { scan_neighbours_avx2(b, n, on_hit) });
     }
+    None
 }
 
 #[inline]
@@ -221,7 +201,6 @@ pub(crate) unsafe fn find_neighbours_avx512(rooms: &mut [Room], order: &[RoomId]
     };
 }
 
-#[cfg(any(test, not(target_feature = "avx512f")))]
 #[inline]
 #[target_feature(enable = "avx2")]
 unsafe fn scan_neighbours_avx2<E>(

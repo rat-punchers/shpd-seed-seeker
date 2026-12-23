@@ -552,8 +552,7 @@ public sealed class NativeSearch : IDisposable
     public GpuStatus? ReadGpuStatus()
     {
         var raw = new long[4];
-        try { return Native.seedfinder_gpu_status(handle, raw) == 0 ? GpuStatus.FromRaw(raw) : null; }
-        catch (EntryPointNotFoundException) { return null; }
+        return Native.seedfinder_gpu_status(handle, raw) == 0 ? GpuStatus.FromRaw(raw) : null;
     }
     public (long ResumeFrom, long Remaining) ResumeHint()
     {

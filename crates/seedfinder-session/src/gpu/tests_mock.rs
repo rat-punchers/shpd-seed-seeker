@@ -8,10 +8,13 @@ use std::time::{Duration, Instant};
 
 use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader};
 use shpd_seedfinder_core::json_query;
+use shpd_seedfinder_gpu::device_name::clean_device_name;
 
-use super::driver::{DeviceIdentity, DriverError, GpuBackendDriver, LiveGpuHandle};
+use super::driver::{DeviceIdentity, GpuBackendDriver, LiveGpuHandle};
 use super::manager::test_hooks;
-use super::{GpuStatus, clean_device_name, self_check};
+use super::manager_state::DriverFactory;
+use super::worker::WorkerErr;
+use super::{GpuStatus, self_check};
 use crate::NativeSession;
 
 pub(super) static GPU_TEST_LOCK: Mutex<()> = Mutex::new(());
@@ -22,7 +25,7 @@ pub(super) struct GpuTestGuard {
 
 impl GpuTestGuard {
     pub(super) fn acquire(
-        driver: Option<Arc<dyn Fn() -> Box<dyn GpuBackendDriver> + Send + Sync>>,
+        driver: Option<DriverFactory>,
         setup_timeout: Duration,
         batch_timeout: Duration,
         version: Option<String>,
@@ -44,7 +47,8 @@ impl Drop for GpuTestGuard {
 #[derive(Clone, Debug)]
 pub(super) enum MockFault {
     None,
-    InitError(DriverError),
+    InitError(WorkerErr),
+    PanicOnWarmup,
     CorruptSelfCheck,
     DeviceLostOnRealBatch { fail_for_init_attempts: usize },
     BlockRealBatch(Arc<(Mutex<bool>, Condvar)>),
@@ -80,8 +84,6 @@ struct MockLive {
     init_attempt: usize,
 }
 
-pub(super) type DriverFactory = Arc<dyn Fn() -> Box<dyn GpuBackendDriver> + Send + Sync>;
-
 impl MockDriver {
     pub(super) fn factory(fault: MockFault) -> (Arc<MockStats>, DriverFactory) {
         let stats = Arc::new(MockStats {
@@ -101,7 +103,7 @@ impl MockDriver {
 }
 
 impl GpuBackendDriver for MockDriver {
-    fn init(&self) -> Result<Box<dyn LiveGpuHandle>, DriverError> {
+    fn init(&self) -> Result<Box<dyn LiveGpuHandle>, WorkerErr> {
         let attempt = self.stats.init_calls.fetch_add(1, Ordering::AcqRel) + 1;
         if let MockFault::InitError(err) = &self.fault {
             return Err(err.clone());
@@ -123,7 +125,11 @@ impl LiveGpuHandle for MockLive {
         }
     }
 
-    fn warmup(&mut self, _query: &FlatPreflightQuery) -> Result<(), DriverError> {
+    fn warmup(&mut self, _query: &FlatPreflightQuery) -> Result<(), WorkerErr> {
+        assert!(
+            !matches!(self.fault, MockFault::PanicOnWarmup),
+            "injected warmup panic"
+        );
         Ok(())
     }
 
@@ -131,7 +137,7 @@ impl LiveGpuHandle for MockLive {
         &mut self,
         header: &FlatSeedBatchHeader,
         query: &FlatPreflightQuery,
-    ) -> Result<Vec<u32>, DriverError> {
+    ) -> Result<Vec<u32>, WorkerErr> {
         if header.start_seed.to_u64() == self_check::SELF_CHECK_BASE_SEED {
             if matches!(self.fault, MockFault::CorruptSelfCheck) {
                 return Ok(vec![0]);
@@ -150,7 +156,7 @@ impl LiveGpuHandle for MockLive {
             MockFault::DeviceLostOnRealBatch {
                 fail_for_init_attempts,
             } if self.init_attempt <= *fail_for_init_attempts => {
-                return Err(DriverError::DeviceLost("injected loss".into()));
+                return Err(WorkerErr::DeviceLost);
             }
             MockFault::BlockRealBatch(release) => {
                 let (lock, cv) = &**release;

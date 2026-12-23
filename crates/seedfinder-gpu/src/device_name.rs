@@ -1,4 +1,4 @@
-//! Display-name cleaning (Section 6.4) and WebGPU vendor fallback (Section 6.7).
+//! GPU names for display, from an adapter description or a WebGPU vendor.
 
 /// Cleans a raw GPU adapter description for display:
 /// strips `(TM)`, `(R)`, `(C)` in any case and a trailing parenthesised driver
@@ -27,22 +27,11 @@ pub fn vendor_display_name(raw_vendor: &str) -> Option<String> {
     }
     let normalized = trimmed.to_ascii_lowercase();
     let proper = match normalized.as_str() {
-        "apple" => "Apple".to_owned(),
         "nvidia" => "NVIDIA".to_owned(),
         "amd" | "ati" => "AMD".to_owned(),
-        "intel" => "Intel".to_owned(),
-        "qualcomm" => "Qualcomm".to_owned(),
         "arm" => "ARM".to_owned(),
-        "imagination" | "imgtec" => "Imagination".to_owned(),
-        "mesa" => "Mesa".to_owned(),
-        "microsoft" => "Microsoft".to_owned(),
-        "google" => "Google".to_owned(),
-        "samsung" => "Samsung".to_owned(),
-        "broadcom" => "Broadcom".to_owned(),
-        "vivante" => "Vivante".to_owned(),
-        "huawei" => "Huawei".to_owned(),
-        "moore-threads" | "moore threads" => "Moore Threads".to_owned(),
-        _ => title_case_vendor(trimmed),
+        "imgtec" => "Imagination".to_owned(),
+        _ => title_case_vendor(&normalized),
     };
     if proper.is_empty() {
         return None;
@@ -151,6 +140,10 @@ mod tests {
         assert_eq!(
             clean_device_name("Intel(r) Iris(tm) Xe Graphics (c)").as_deref(),
             Some("Intel Iris Xe Graphics")
+        );
+        assert_eq!(
+            clean_device_name("Intel(R) Iris(tm) Xe (C)   (Mesa 24.1)").as_deref(),
+            Some("Intel Iris Xe")
         );
         assert_eq!(
             clean_device_name("  Apple   M4   Pro  ").as_deref(),

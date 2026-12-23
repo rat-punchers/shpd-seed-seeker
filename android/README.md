@@ -133,14 +133,7 @@ itself is first touched when a search starts or the settings open, always off
 the main thread. `GpuController` holds the state, `GpuText.kt` all wording.
 The JNI contract is documented in `NativeSeedFinder.kt`.
 
-Debug builds pretend to have a GPU. Relaunch with `fake_gpu` to review a state:
-`active` (the default), `idle`, `driver_failure`, `check_failed`,
-`crashed_last_run`, `unavailable` or `not_built`.
-
-```shell
-adb shell am start -S -n dev.seedseeker.unofficial.debug/dev.seedseeker.app.MainActivity --es fake_gpu driver_failure
-```
-
+Debug builds pretend to have a GPU that speeds up every search.
 `GpuLiveUiTest` and `SearchSettingsUiTest` render the states to
 `app/build/outputs/gpu-ui/` and `app/build/outputs/search-settings-ui/`.
 

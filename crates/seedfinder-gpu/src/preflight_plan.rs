@@ -149,7 +149,6 @@ pub(crate) struct PreflightLayouts {
     pub(crate) quests_compact: wgpu::BindGroupLayout,
     pub(crate) indirect: wgpu::BindGroupLayout,
     pub(crate) pass2: wgpu::BindGroupLayout,
-    pub(crate) pack: wgpu::BindGroupLayout,
 }
 
 impl PreflightLayouts {
@@ -178,20 +177,11 @@ impl PreflightLayouts {
                 storage_entry(2, false),
             ],
         });
-        let pack = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("shpd-stage-a-pack-bgl"),
-            entries: &[
-                storage_entry(0, true),
-                storage_entry(1, true),
-                storage_entry(2, false),
-            ],
-        });
         Self {
             pass1,
             quests_compact,
             indirect,
             pass2,
-            pack,
         }
     }
 }

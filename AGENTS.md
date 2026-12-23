@@ -20,9 +20,9 @@ lints only those workspaces and the root config files.
 - Commands from the repository root: `bun install`, `bun run check`
   (`check:fix` to apply fixes), `bun run check:types` (`tsc -b`, TypeScript
   native compiler), `bun run build`, `bun run test`, `bun run dev`.
-- `bun run build:wasm` builds the engine and editor wasm packages and copies
-  the game assets into `web-v2/` (`scripts/build-web-wasm.sh web-v2`). Run it
-  before building or testing web-v2, and again after engine changes.
+- `bun run build:wasm` builds the engine, editor and GPU wasm packages and
+  copies the game assets into `web-v2/` (`scripts/build-web-wasm.sh web-v2`).
+  Run it before building or testing web-v2, and again after engine changes.
 - `bun run dev:web-v2` and `bun run dev:design` start one dev server each.
   Do not start or leave a dev server running yourself; tell the user the
   command instead.

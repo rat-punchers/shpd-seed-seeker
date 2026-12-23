@@ -16,12 +16,10 @@ const GPU_REASONS = [
   'lowGain',
   'noAdapter',
   'softwareOnly',
-  'notBuilt',
   'initFailed',
   'checkFailed',
   'deviceLost',
   'timedOut',
-  'crashedLastRun',
 ] as const
 
 /** Why the GPU is idle, unavailable or failed; null in every other state. */
@@ -84,7 +82,7 @@ export interface ScreenRequest {
 /** `offsets` are ascending and relative to the request's `startSeed`. */
 export type ScreenResponse =
   | { type: 'screened'; id: number; offsets: Uint32Array }
-  | { type: 'failed'; id: number; reason: GpuReason }
+  | { type: 'failed'; id: number }
 
 /** How long the GPU may take to answer one window. */
 export const SCREEN_TIMEOUT_MS = 5_000

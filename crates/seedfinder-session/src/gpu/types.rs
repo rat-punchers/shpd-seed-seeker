@@ -1,5 +1,4 @@
-//! Public value types, status codes, JSON serialization, and device-name
-//! normalization for [`crate::gpu`].
+//! Public value types, status codes, and JSON serialization for [`crate::gpu`].
 
 /// Process-wide GPU preference (`0 = off`, `1 = auto`). Defaults to [`Self::Off`].
 #[repr(i32)]
@@ -113,9 +112,22 @@ pub struct GpuStatus {
     pub passed: u64,
 }
 
+impl GpuStatus {
+    /// `[state, reason, screened, passed]`, as the C ABI and JNI report it.
+    #[must_use]
+    pub fn to_raw(self) -> [i64; 4] {
+        [
+            self.state as i64,
+            self.reason as i64,
+            i64::try_from(self.screened).unwrap_or(i64::MAX),
+            i64::try_from(self.passed).unwrap_or(i64::MAX),
+        ]
+    }
+}
+
 /// Process-wide GPU probe summary returned by [`super::info`].
 /// Uses [`GpuState::Idle`] for JSON `"ready"` and [`GpuState::Off`] for JSON `"unknown"`.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct GpuInfo {
     pub state: GpuState,
     pub reason: GpuReason,
@@ -144,49 +156,4 @@ impl GpuInfo {
         })
         .to_string()
     }
-}
-
-/// Cleans an adapter name for display: strips `(TM)`, `(R)`, `(C)` in any case,
-/// removes a trailing parenthesised driver name, and collapses whitespace.
-#[must_use]
-pub fn clean_device_name(raw: &str) -> Option<String> {
-    let mut cleaned = String::with_capacity(raw.len());
-    let mut i = 0;
-    while i < raw.len() {
-        let rest = &raw[i..];
-        let b = rest.as_bytes();
-        let skip = if b.len() >= 4
-            && b[0] == b'('
-            && b[3] == b')'
-            && rest[1..3].eq_ignore_ascii_case("tm")
-        {
-            4
-        } else if b.len() >= 3
-            && b[0] == b'('
-            && b[2] == b')'
-            && matches!(b[1].to_ascii_lowercase(), b'r' | b'c')
-        {
-            3
-        } else {
-            0
-        };
-        if skip > 0 {
-            i += skip;
-            continue;
-        }
-        let ch = rest.chars().next()?;
-        cleaned.push(ch);
-        i += ch.len_utf8();
-    }
-    let trimmed = cleaned.trim();
-    let without_trailing = trimmed
-        .strip_suffix(')')
-        .and_then(|s| s.rfind('(').map(|open| s[..open].trim()))
-        .filter(|p| !p.is_empty())
-        .unwrap_or(trimmed);
-    let collapsed = without_trailing
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    (!collapsed.is_empty()).then_some(collapsed)
 }

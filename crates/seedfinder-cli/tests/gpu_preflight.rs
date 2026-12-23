@@ -116,6 +116,29 @@ fn explicit_gpu_mode_fails_closed_when_no_gpu_is_present() {
     );
 }
 
+#[cfg(feature = "gpu")]
+#[test]
+fn auto_mode_still_rejects_an_unknown_backend_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let query = dir.path().join("trinket.json");
+    fs::write(
+        &query,
+        r#"{"max_depth":4,"requirements":[{"item":"mimic_tooth","select_trinket":true}]}"#,
+    )
+    .unwrap();
+    let out = cli_cmd()
+        .env("SEEDFINDER_GPU_BACKEND", "cuda")
+        .env_remove("SEEDFINDER_GPU")
+        .arg("-i")
+        .arg(&query)
+        .args(["-b", "16"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "expected an error");
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(stderr.contains("invalid GPU backend"), "{stderr}");
+}
+
 #[test]
 fn gpu_and_cpu_benchmarks_have_bit_exact_match_parity_across_filters() {
     let has_gpu = hardware_gpu_available();

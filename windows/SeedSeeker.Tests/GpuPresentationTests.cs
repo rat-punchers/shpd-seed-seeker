@@ -3,14 +3,14 @@ using Xunit;
 namespace SeedSeeker.Tests;
 
 /// <summary>
-/// What the Performance section and the live tag say in every situation. The
-/// wording is shared with the other platforms, so it is pinned verbatim.
+/// What the Performance section and the live tag say in every situation, word
+/// for word.
 /// </summary>
 public sealed class GpuPresentationTests
 {
     private const string DriverProblem = "Stopped after a graphics driver problem. Searches use the CPU.";
     private const string NoChip = "No supported graphics chip found.";
-    private static readonly GpuInfo Ready = new(GpuInfoState.Ready, DeviceName: "Radeon RX 6600", Backend: "vulkan");
+    private static readonly GpuInfo Ready = new(GpuInfoState.Ready, DeviceName: "Radeon RX 6600");
     private static readonly GpuStatus NoSearch = default;
 
     private static GpuPresentation View(GpuInfo info, GpuStatus status = default, bool scanning = false, bool enabled = true) =>
@@ -136,7 +136,7 @@ public sealed class GpuPresentationTests
     [Fact]
     public void AnEngineWithoutGpuSupportHidesTheRow()
     {
-        Assert.False(View(GpuInfo.NotBuilt).RowVisible);
+        Assert.False(View(new(GpuInfoState.Unavailable, GpuReason.NotBuilt)).RowVisible);
         Assert.False(View(GpuInfo.Unknown, new(GpuState.Unavailable, GpuReason.NotBuilt)).RowVisible);
     }
 

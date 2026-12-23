@@ -62,23 +62,17 @@ enum class GpuState(val code: Long) {
     }
 }
 
-/** [screened] and [passed] count seeds for tests and diagnostics; the app never shows them. */
 data class GpuStatus(
     val state: GpuState,
     val reason: GpuReason = GpuReason.NONE,
-    val screened: Long = 0,
-    val passed: Long = 0,
 ) {
     companion object {
         val OFF = GpuStatus(GpuState.OFF)
 
-        /** Reads the native `[state, reason, screened, passed]`. */
+        /** Reads the native `[state, reason, screened, passed]`; the app has no use for the two seed counts. */
         fun decode(values: LongArray): GpuStatus {
             check(values.size == 4) { "Native GPU status must contain four values" }
-            return GpuStatus(
-                GpuState.of(values[0]), GpuReason.of(values[1]),
-                values[2].coerceAtLeast(0), values[3].coerceAtLeast(0),
-            )
+            return GpuStatus(GpuState.of(values[0]), GpuReason.of(values[1]))
         }
     }
 }
@@ -93,16 +87,14 @@ enum class GpuAvailability(val wireName: String) {
     UNKNOWN("unknown"),
 }
 
-/** The engine's `gpuInfo` document. [backend] is for bug reports; the app never shows it. */
+/** The engine's `gpuInfo` document, without its `backend`, which the app never shows. */
 data class GpuInfo(
     val state: GpuAvailability,
     val reason: GpuReason = GpuReason.NONE,
     val deviceName: String? = null,
-    val backend: String? = null,
 ) {
     companion object {
         val UNKNOWN = GpuInfo(GpuAvailability.UNKNOWN)
-        val NOT_BUILT = GpuInfo(GpuAvailability.UNAVAILABLE, GpuReason.NOT_BUILT)
 
         fun decode(document: ByteArray): GpuInfo {
             val json = JSONObject(String(document, StandardCharsets.UTF_8))
@@ -111,83 +103,7 @@ data class GpuInfo(
                 state = GpuAvailability.entries.find { it.wireName == text("state") } ?: GpuAvailability.UNKNOWN,
                 reason = GpuReason.of(text("reason")),
                 deviceName = text("deviceName"),
-                backend = text("backend"),
             )
         }
-    }
-}
-
-/**
- * What [DemoNativeSeedFinder]'s pretend GPU does. Debug builds pick one with
- * the `fake_gpu` launch extra (see `MainActivity`), which puts every state the
- * GPU interface can show within reach of a device without that GPU.
- */
-enum class DemoGpu {
-    ACTIVE, IDLE, DRIVER_FAILURE, CHECK_FAILED, CRASHED_LAST_RUN, UNAVAILABLE, NOT_BUILT;
-
-    companion object {
-        /** The script called [name] in any case, or null when there is none. */
-        fun named(name: String?): DemoGpu? = entries.find { it.name.equals(name, ignoreCase = true) }
-    }
-}
-
-/** The demo engine's process-wide GPU: scripted, but following the native contract. */
-internal class DemoGpuDevice(script: DemoGpu) {
-    @Volatile private var mode = GpuMode.OFF
-    @Volatile private var lost = false
-    @Volatile private var retried = false
-
-    /** Changing the script starts it from the beginning. */
-    @Volatile var script: DemoGpu = script
-        set(value) {
-            lost = false
-            retried = false
-            field = value
-        }
-
-    fun setMode(next: GpuMode) { mode = next }
-
-    fun retry() { retried = true }
-
-    fun info(): GpuInfo = when {
-        mode == GpuMode.OFF -> GpuInfo.UNKNOWN
-        script == DemoGpu.NOT_BUILT -> GpuInfo.NOT_BUILT
-        script == DemoGpu.UNAVAILABLE -> GpuInfo(GpuAvailability.UNAVAILABLE, GpuReason.NO_ADAPTER)
-        else -> {
-            val failure = failure()
-            GpuInfo(
-                if (failure == null) GpuAvailability.READY else GpuAvailability.FAILED,
-                failure ?: GpuReason.NONE, DEVICE_NAME, "vulkan",
-            )
-        }
-    }
-
-    /** The status of a session that has run for [elapsedMillis]. */
-    fun status(elapsedMillis: Long): GpuStatus {
-        if (script == DemoGpu.DRIVER_FAILURE && elapsedMillis >= FAILS_AFTER_MS) lost = true
-        val failure = failure()
-        return when {
-            mode == GpuMode.OFF -> GpuStatus.OFF
-            script == DemoGpu.NOT_BUILT -> GpuStatus(GpuState.UNAVAILABLE, GpuReason.NOT_BUILT)
-            script == DemoGpu.UNAVAILABLE -> GpuStatus(GpuState.UNAVAILABLE, GpuReason.NO_ADAPTER)
-            failure != null -> GpuStatus(GpuState.FAILED, failure)
-            elapsedMillis < STARTING_MS -> GpuStatus(GpuState.STARTING)
-            script == DemoGpu.IDLE -> GpuStatus(GpuState.IDLE, GpuReason.LOW_GAIN)
-            else -> GpuStatus(GpuState.ACTIVE)
-        }
-    }
-
-    private fun failure(): GpuReason? = when {
-        script == DemoGpu.CHECK_FAILED -> GpuReason.CHECK_FAILED // Retry never forgives this one.
-        retried -> null
-        script == DemoGpu.CRASHED_LAST_RUN -> GpuReason.CRASHED_LAST_RUN
-        script == DemoGpu.DRIVER_FAILURE && lost -> GpuReason.DEVICE_LOST
-        else -> null
-    }
-
-    private companion object {
-        const val DEVICE_NAME = "Demo GPU"
-        const val STARTING_MS = 600L
-        const val FAILS_AFTER_MS = 2_000L
     }
 }

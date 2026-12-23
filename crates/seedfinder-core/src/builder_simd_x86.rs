@@ -1,7 +1,5 @@
-//! x86-64 AVX-512 dispatch and kernels for `builder`:
-//! - Single-pass 16-wide AVX-512 (`vpcompressq`) `filter_and_distance_keys`
-//!   with Half-Space Pre-Clipping and zero double-scan fallback;
-//! - 5-lane branchless `random_angle_from_target`.
+//! x86-64 dispatch for `filter_and_distance_keys` and its single-pass 16-wide
+//! AVX-512 (`vpcompressq`) kernel with half-space pre-clipping.
 
 #![allow(unsafe_code)]
 #![allow(
@@ -25,6 +23,7 @@ use std::arch::x86_64::{
 pub(crate) use crate::builder_neighbours_x86::{
     random_angle_from_target_x86, try_find_neighbours_x86,
 };
+use crate::builder_simd::half_space_for_dir;
 use crate::builder_soa::CollisionSoa;
 use crate::geometry::{Point, Rect};
 use crate::room::Direction;
@@ -43,37 +42,20 @@ pub(crate) const fn dir_code(dir: Direction) -> u8 {
 }
 
 #[inline]
-pub(crate) const fn half_space_for_dir(space: Rect, start: Point, dir: u8) -> Rect {
-    match dir {
-        1 => Rect::new(space.left, space.top, start.x, space.bottom),
-        2 => Rect::new(space.left, space.top, space.right, start.y),
-        3 => Rect::new(start.x, space.top, space.right, space.bottom),
-        _ => Rect::new(space.left, start.y, space.right, space.bottom),
-    }
-}
-
-#[inline]
 pub(crate) fn filter_and_distance_keys_x86(
     soa: &CollisionSoa,
     start: Point,
     space: Rect,
     out: &mut [u64],
 ) -> Option<usize> {
-    #[cfg(target_feature = "avx512f")]
-    {
-        unsafe { filter_avx512(soa, start, space, 0, out) }.map(|(kept, _)| kept)
+    if std::is_x86_feature_detected!("avx512f") {
+        return unsafe { filter_avx512(soa, start, space, 0, out) }.map(|(kept, _)| kept);
     }
-    #[cfg(not(target_feature = "avx512f"))]
-    {
-        if std::is_x86_feature_detected!("avx512f") {
-            return unsafe { filter_avx512(soa, start, space, 0, out) }.map(|(kept, _)| kept);
-        }
-        if std::is_x86_feature_detected!("avx2") {
-            return unsafe { crate::builder_simd_avx2::filter_avx2(soa, start, space, 0, out) }
-                .map(|(kept, _)| kept);
-        }
-        crate::builder_simd::filter_and_distance_keys_scalar(soa, start, space, out)
+    if std::is_x86_feature_detected!("avx2") {
+        return unsafe { crate::builder_simd_avx2::filter_avx2(soa, start, space, 0, out) }
+            .map(|(kept, _)| kept);
     }
+    crate::builder_simd::filter_and_distance_keys_scalar(soa, start, space, out)
 }
 
 #[inline]
@@ -85,21 +67,14 @@ pub(crate) fn filter_and_distance_keys_half_space_x86(
     out: &mut [u64],
 ) -> Option<(usize, Rect)> {
     let code = dir_code(dir);
-    #[cfg(target_feature = "avx512f")]
-    {
-        unsafe { filter_avx512(soa, start, space, code, out) }
+    if std::is_x86_feature_detected!("avx512f") {
+        return unsafe { filter_avx512(soa, start, space, code, out) };
     }
-    #[cfg(not(target_feature = "avx512f"))]
-    {
-        if std::is_x86_feature_detected!("avx512f") {
-            return unsafe { filter_avx512(soa, start, space, code, out) };
-        }
-        if std::is_x86_feature_detected!("avx2") {
-            return unsafe { crate::builder_simd_avx2::filter_avx2(soa, start, space, code, out) };
-        }
-        crate::builder_simd::filter_and_distance_keys_scalar(soa, start, space, out)
-            .map(|kept| (kept, space))
+    if std::is_x86_feature_detected!("avx2") {
+        return unsafe { crate::builder_simd_avx2::filter_avx2(soa, start, space, code, out) };
     }
+    crate::builder_simd::filter_and_distance_keys_scalar(soa, start, space, out)
+        .map(|kept| (kept, space))
 }
 
 #[inline]

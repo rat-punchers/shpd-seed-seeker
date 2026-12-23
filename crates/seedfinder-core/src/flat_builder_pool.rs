@@ -14,12 +14,12 @@ use crate::java_math::f32_to_i32;
 use crate::rng::RandomStack;
 use crate::room::{Direction, Room, RoomId};
 
-use super::flat_abi::flush_scratch_to_rooms;
 use super::flat_branch::place_room_flat;
 use super::flat_core::{
     SmallU8Buf, create_connection_meta_flat, flat_is_shop, flat_is_standard, flat_size_factor,
     push_flat_room,
 };
+use super::flat_flush::flush_scratch_to_rooms;
 use super::flat_graph::flat_max_connections;
 use super::flat_post::{
     SetupRoomsFlat, add_extra_connections_flat, compact_scratch_to_active_order,

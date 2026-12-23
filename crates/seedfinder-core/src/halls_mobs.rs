@@ -14,7 +14,7 @@
 use crate::entrance_guard::EntranceExclusion;
 use crate::geometry::Point;
 use crate::level::Level;
-use crate::level_flags::{FloorFlagsRef, LevelFlags, trample_mob_grass};
+use crate::level_flags::{LevelFlags, trample_mob_grass};
 use crate::rng::RandomStack;
 use crate::room::{Room, RoomId};
 use crate::sewer_mob_placement::RoomCharacterRules;
@@ -176,78 +176,8 @@ pub fn create_halls_mobs<R: RoomCharacterRules>(
     rules: &R,
     random: &mut RandomStack,
 ) -> HallsMobsResult {
-    create_halls_mobs_inner(
-        level,
-        Some(flags),
-        rooms,
-        entrance_room,
-        exit_room,
-        entrance_cell,
-        exit_cell,
-        rules,
-        random,
-    )
-}
-
-#[allow(dead_code, clippy::too_many_arguments)]
-pub(crate) fn create_halls_mobs_flat<R: RoomCharacterRules>(
-    level: &mut Level,
-    rooms: &[Room],
-    entrance_room: RoomId,
-    exit_room: RoomId,
-    entrance_cell: usize,
-    exit_cell: usize,
-    rules: &R,
-    random: &mut RandomStack,
-) -> HallsMobsResult {
-    if !level.bits.active {
-        let mut flags = LevelFlags::build_for_generation(&level.map);
-        return create_halls_mobs_inner(
-            level,
-            Some(&mut flags),
-            rooms,
-            entrance_room,
-            exit_room,
-            entrance_cell,
-            exit_cell,
-            rules,
-            random,
-        );
-    }
-    if !level.bits.terrain_built {
-        level.bits.build_terrain_flags(&level.map);
-    }
-    create_halls_mobs_inner(
-        level,
-        None,
-        rooms,
-        entrance_room,
-        exit_room,
-        entrance_cell,
-        exit_cell,
-        rules,
-        random,
-    )
-}
-
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-fn create_halls_mobs_inner<R: RoomCharacterRules>(
-    level: &mut Level,
-    flags: Option<&mut LevelFlags>,
-    rooms: &[Room],
-    entrance_room: RoomId,
-    exit_room: RoomId,
-    entrance_cell: usize,
-    exit_cell: usize,
-    rules: &R,
-    random: &mut RandomStack,
-) -> HallsMobsResult {
     assert!((21..=24).contains(&level.depth), "Halls depths are 21..=24");
-    if let Some(flags) = flags.as_deref() {
-        assert_eq!(flags.passable.len(), level.len(), "flag/map size mismatch");
-    } else {
-        debug_assert!(level.bits.active && level.bits.terrain_built);
-    }
+    assert_eq!(flags.passable.len(), level.len(), "flag/map size mismatch");
     assert!(entrance_room < rooms.len() && exit_room < rooms.len());
     assert!(entrance_cell < level.len() && exit_cell < level.len());
 
@@ -276,21 +206,13 @@ fn create_halls_mobs_inner<R: RoomCharacterRules>(
     );
     random.shuffle_list(&mut standard_rooms);
 
-    let entrance_exclusion = match flags.as_deref() {
-        Some(flags) => EntranceExclusion::build(
-            level.width(),
-            level.height(),
-            entrance_cell,
-            rooms[entrance_room].bounds,
-            flags,
-        ),
-        None => EntranceExclusion::from_flat_map(
-            &level.map,
-            entrance_cell,
-            rooms[entrance_room].bounds,
-            &mut level.bits,
-        ),
-    };
+    let entrance_exclusion = EntranceExclusion::build(
+        level.width(),
+        level.height(),
+        entrance_cell,
+        rooms[entrance_room].bounds,
+        flags,
+    );
 
     let mut queue = HallsMobQueue::default();
     let requested = usize::try_from(requested_count).unwrap_or_default();
@@ -308,48 +230,34 @@ fn create_halls_mobs_inner<R: RoomCharacterRules>(
         let room = standard_rooms[room_index];
         room_index += 1;
 
-        let maybe_cell = {
-            let flags_ref = match flags.as_deref() {
-                Some(flags) => FloorFlagsRef::Legacy(flags),
-                None => FloorFlagsRef::Flat(&level.bits),
-            };
-            try_place_mob(
-                level,
-                flags_ref,
-                rooms,
-                room,
-                exit_cell,
-                rules,
-                mob,
-                &entrance_exclusion,
-                random,
-            )
-        };
-        if let Some(cell) = maybe_cell {
+        if let Some(cell) = try_place_mob(
+            level,
+            flags,
+            rooms,
+            room,
+            exit_cell,
+            rules,
+            mob,
+            &entrance_exclusion,
+            random,
+        ) {
             spawning.remove(0);
             level.mark_mob(cell);
             placed.push(PlacedHallsMob { mob, cell });
 
             if level.depth > 1 && !spawning.is_empty() && random.int_bound(4) == 0 {
                 let second = spawning[0];
-                let maybe_second = {
-                    let flags_ref = match flags.as_deref() {
-                        Some(flags) => FloorFlagsRef::Legacy(flags),
-                        None => FloorFlagsRef::Flat(&level.bits),
-                    };
-                    try_place_mob(
-                        level,
-                        flags_ref,
-                        rooms,
-                        room,
-                        exit_cell,
-                        rules,
-                        second,
-                        &entrance_exclusion,
-                        random,
-                    )
-                };
-                if let Some(second_cell) = maybe_second {
+                if let Some(second_cell) = try_place_mob(
+                    level,
+                    flags,
+                    rooms,
+                    room,
+                    exit_cell,
+                    rules,
+                    second,
+                    &entrance_exclusion,
+                    random,
+                ) {
                     spawning.remove(0);
                     level.mark_mob(second_cell);
                     placed.push(PlacedHallsMob {
@@ -363,7 +271,7 @@ fn create_halls_mobs_inner<R: RoomCharacterRules>(
 
     // Java iterates the complete Level.mobs set here, including the painted
     // Demon Spawner and actors from other special rooms.
-    trample_mob_grass(level, flags);
+    trample_mob_grass(level, Some(flags));
 
     HallsMobsResult {
         requested_count,
@@ -375,7 +283,7 @@ fn create_halls_mobs_inner<R: RoomCharacterRules>(
 #[allow(clippy::too_many_arguments)]
 fn try_place_mob<R: RoomCharacterRules>(
     level: &Level,
-    flags: FloorFlagsRef<'_>,
+    flags: &LevelFlags,
     rooms: &[Room],
     room: RoomId,
     exit_cell: usize,
@@ -391,13 +299,13 @@ fn try_place_mob<R: RoomCharacterRules>(
         tries -= 1;
         let invalid = level.has_mob(cell)
             || entrance_exclusion.is_blocked(point, cell)
-            || !flags.passable(cell)
-            || flags.solid(cell)
+            || !flags.passable[cell]
+            || flags.solid[cell]
             || !rules.can_place_character(level, rooms, room, point)
             || cell == exit_cell
             || level.has_trap(cell)
             || level.has_plant(cell)
-            || (!flags.open_space(cell) && mob.kind.is_large());
+            || (!flags.open_space[cell] && mob.kind.is_large());
         // Java decrements before the loop condition and then also requires
         // `tries >= 0` before accepting. Its 31st draw is consumed but cannot
         // succeed.
@@ -669,47 +577,5 @@ mod tests {
         assert_eq!(level.map.cells[182], terrain::GRASS);
         assert!(!flags.los_blocking[182]);
         assert_eq!(next, -1_682_492_321_092_770_821);
-    }
-
-    #[test]
-    fn flat_mode_matches_legacy_level_flags_for_halls_mobs() {
-        for (depth, seed, large, spawner) in [
-            (21, 123, false, false),
-            (23, 9_876, true, false),
-            (24, 54_321, false, true),
-        ] {
-            let (expected, expected_next, expected_level, _) =
-                spatial_fixture(depth, seed, large, spawner);
-            let (init_level, _, rooms) = synthetic_floor(depth, large, spawner);
-            let mut flat_level = Level::new(depth, init_level.feeling);
-            flat_level.reset_for_floor(depth, init_level.feeling, true);
-            flat_level.set_size(init_level.map.width, init_level.map.height);
-            flat_level.map.cells.copy_from_slice(&init_level.map.cells);
-            flat_level.room_order.clone_from(&init_level.room_order);
-            if spawner {
-                flat_level.mark_mob(182);
-            }
-            assert!(flat_level.passable.is_empty());
-            assert!(flat_level.mob_cells.is_empty());
-
-            let mut random = RandomStack::with_base_seed(0);
-            random.push(seed);
-            let actual = create_halls_mobs_flat(
-                &mut flat_level,
-                &rooms,
-                0,
-                3,
-                105,
-                539,
-                &SyntheticHallsRules,
-                &mut random,
-            );
-            assert_eq!(actual, expected, "depth={depth} seed={seed}");
-            assert_eq!(random.long(), expected_next);
-            assert_eq!(flat_level.map.cells, expected_level.map.cells);
-            for cell in 0..expected_level.len() {
-                assert_eq!(flat_level.has_mob(cell), expected_level.has_mob(cell));
-            }
-        }
     }
 }
