@@ -111,6 +111,13 @@ final class GpuViewTests: XCTestCase {
         await controller.introduceGpu(after: .zero, defaults: defaults)
         let noted = try pane()
         XCTAssertGreaterThan(noted.size.height, tagged.size.height + 30)
+        // The split view measures its panes at zero width. A note that is tall
+        // there makes the split view outgrow the window and hides Stop.
+        let note = NSHostingController(rootView: GpuIntroNote(controller: controller))
+        XCTAssertLessThan(note.sizeThatFits(in: .zero).height, 100)
+        XCTAssertGreaterThan(note.sizeThatFits(in: CGSize(width: 300, height: 600)).height,
+                             note.sizeThatFits(in: CGSize(width: 600, height: 600)).height,
+                             "a narrow pane wraps the note rather than truncating it")
         controller.dismissGpuIntro()
         XCTAssertEqual(try pane().size.height, tagged.size.height,
                        "without the note the pane keeps no gap for it")

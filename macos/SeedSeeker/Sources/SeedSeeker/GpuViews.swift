@@ -55,8 +55,10 @@ struct GpuIntroNote: View {
                 Image(systemName: "cpu").foregroundStyle(.secondary).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(GpuCopy.introTitle).font(.caption.bold())
+                    // No vertical `fixedSize`: a pane is measured at zero width, where
+                    // it makes the text one word per line and the split view taller
+                    // than the window, which hides the Stop button.
                     Text(GpuCopy.introBody).font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
                 Button { controller.dismissGpuIntro() } label: {
