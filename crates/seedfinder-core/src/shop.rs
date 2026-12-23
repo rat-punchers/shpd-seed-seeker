@@ -148,17 +148,6 @@ impl ShopBagState {
         }
     }
 
-    pub(crate) const fn raw_parts(self) -> (u16, [i32; 4]) {
-        (self.possible_remaining_masks, self.savings)
-    }
-
-    pub(crate) const fn from_raw_parts(possible_remaining_masks: u16, savings: [i32; 4]) -> Self {
-        Self {
-            possible_remaining_masks,
-            savings,
-        }
-    }
-
     /// Union of bags that may remain after all unresolved runtime ties.
     #[must_use]
     pub fn possibly_remaining(self) -> ShopBagSet {

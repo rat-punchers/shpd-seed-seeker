@@ -8,9 +8,7 @@
 #[path = "flat_jobs_preflight.rs"]
 mod preflight;
 
-pub use preflight::eval_preflight_batch_cpu;
-
-use core::mem::{align_of as al, offset_of as off, size_of as sz};
+use core::mem::{align_of as al, size_of as sz};
 
 use bytemuck::{Pod, Zeroable};
 
@@ -115,41 +113,6 @@ pub struct FlatPreflightQuery {
     pub reserved: [u32; 8],
 }
 
-/// Complete cross-floor persistent run state (1,312 B, `std430` 16B-aligned).
-#[repr(C, align(16))]
-#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
-pub struct FlatRunState {
-    pub dungeon_seed: U64LoHi,
-    pub depth_seed_lcg: U64LoHi,
-    pub challenges: u32,
-    pub run_flags: u32,
-    pub trinket_state: u32,
-    pub progress_state: u32,
-    pub limited_counts: u32,
-    pub limited_flags: u32,
-    pub shop_bag_hourglass: u32,
-    pub shop_bag_savings: [i32; 4],
-    pub _pad_drops_shop: u32,
-    pub run_specials: [u32; 5],
-    pub special_meta: u32,
-    pub region_secrets: [u32; 2],
-    pub run_secrets: [u32; 3],
-    pub ring_gems: [u32; 3],
-    pub _pad_rooms: [u32; 2],
-    pub ghost: [u32; 6],
-    pub wandmaker: [u32; 6],
-    pub blacksmith: [u32; 12],
-    pub imp: [u32; 14],
-    pub _pad_quests: [u32; 2],
-    pub gen_flags: u32,
-    pub _pad_gen: [u32; 3],
-    pub category_probs: [f32; 24],
-    pub cat_seeds: [U64LoHi; 20],
-    pub cat_dropped: [u32; 20],
-    pub deck_probs: [f32; 160],
-    pub artifact_dropped_per_depth: [u32; 8],
-}
-
 /// Fixed-size room metadata used by the flat builder (32 B).
 #[repr(C, align(16))]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Pod, Zeroable)]
@@ -175,11 +138,6 @@ const _: () = {
     assert!(sz::<U64LoHi>() == 8 && al::<U64LoHi>() == 8);
     assert!(sz::<FlatSeedBatchHeader>() == 32 && al::<FlatSeedBatchHeader>() == 16);
     assert!(sz::<FlatPreflightQuery>() == 256 && al::<FlatPreflightQuery>() == 16);
-    assert!(sz::<FlatRunState>() == 1_312 && al::<FlatRunState>() == 16);
-    assert!(off!(FlatRunState, limited_counts) == 32 && off!(FlatRunState, run_specials) == 64);
-    assert!(off!(FlatRunState, ghost) == 128 && off!(FlatRunState, gen_flags) == 288);
-    assert!(off!(FlatRunState, cat_seeds) == 400 && off!(FlatRunState, deck_probs) == 640);
-    assert!(off!(FlatRunState, artifact_dropped_per_depth) == 1_280);
     assert!(sz::<FlatRoomMeta>() == 32 && al::<FlatRoomMeta>() == 16);
     assert!(sz::<FlatDoor>() == 16 && al::<FlatDoor>() == 16);
 };

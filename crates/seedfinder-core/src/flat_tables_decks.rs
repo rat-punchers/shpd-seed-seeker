@@ -160,7 +160,7 @@ pub const ROOM_COUNT_THRESH_24BIT: [[u32; 4]; 6] = [
 pub const SEEDED_DECK_COUNT: usize = 19;
 pub const TOTAL_DECK_FLOATS: usize = 155;
 
-/// Starting float offset in `FlatRunState::deck_probs` for each seeded deck slot `0..19` (`[19]=155`).
+/// Starting float offset in [`PRIMARY_DECK_PROBS`] for each seeded deck slot `0..19` (`[19]=155`).
 pub const DECK_OFFSET: [u16; 20] = [
     0, 17, 23, 30, 36, 43, 50, 54, 57, 60, 63, 66, 79, 91, 104, 107, 119, 131, 143, 155,
 ];

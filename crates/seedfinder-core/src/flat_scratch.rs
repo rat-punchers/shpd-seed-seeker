@@ -1,22 +1,10 @@
-//! Host L1d scratchpads, fallback errors, and flat ABI conversion helpers.
+//! Host L1d builder scratchpad and flat-path fallback errors.
 
-#[cfg(test)]
-#[path = "flat_abi_conv_tests.rs"]
-mod conv_tests;
-#[path = "flat_convert_imp.rs"]
-mod imp_conv;
 #[path = "flat_scratch_meta.rs"]
 mod meta;
-#[path = "flat_convert_pack.rs"]
-mod pack;
-#[path = "flat_convert_quests.rs"]
-mod quests_conv;
-#[path = "flat_convert_run.rs"]
-mod run_conv;
 #[path = "flat_scratch_soa.rs"]
 mod soa;
 
-pub use run_conv::FlatRunParts;
 pub use soa::FlatCollisionSoa;
 
 use std::fmt;

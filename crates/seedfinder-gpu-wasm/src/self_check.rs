@@ -1,7 +1,7 @@
 //! Fixed per-pipeline self-check reference queries.
 //!
 //! Each pipeline is checked once per process over 4,096 fixed seeds against
-//! `eval_preflight_batch_cpu`, covering every filter family and both trinket
+//! `eval_preflight_cpu`, covering every filter family and both trinket
 //! modes (`all` and `any`) with 10–50% survival rates, plus one larger batch
 //! with > 4,095 survivors to verify the second staging readback copy.
 

@@ -56,7 +56,7 @@ fn assert_zero_false_negatives(name: &str, query: &SearchQuery, start_seed: u64,
         ..FlatSeedBatchHeader::default()
     };
     let mut survivors = Vec::new();
-    let _ = header.eval_preflight_cpu(&compiled, &mut survivors);
+    header.eval_preflight_cpu(&compiled, &mut survivors);
     let surv_set: std::collections::HashSet<u32> = survivors.iter().copied().collect();
 
     let seeds: Vec<DungeonSeed> = (0..count)

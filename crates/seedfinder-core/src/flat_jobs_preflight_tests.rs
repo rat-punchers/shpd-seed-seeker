@@ -1,4 +1,4 @@
-//! Differential parity tests for Stage-A `eval_preflight_batch_cpu` vs canonical preflight.
+//! Differential parity tests for Stage-A `eval_preflight_cpu` vs canonical preflight.
 
 #![forbid(unsafe_code)]
 #![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -18,8 +18,6 @@ use crate::rng::{DepthSeedStream, RandomStack};
 use crate::run::{GeneratorCategory, RunState};
 use crate::trinkets::TrinketEffects;
 use crate::vault_floor::vault_equipment_superset_preflight;
-
-use super::eval_preflight_batch_cpu;
 
 const START: i64 = 100_000;
 const COUNT: u32 = 256;
@@ -61,7 +59,7 @@ fn run_at(idx: u32) -> RunState {
 
 fn eval_ids(hdr: &FlatSeedBatchHeader, q: &FlatPreflightQuery) -> Vec<u32> {
     let mut got = Vec::new();
-    let _ = eval_preflight_batch_cpu(hdr, q, &mut got);
+    hdr.eval_preflight_cpu(q, &mut got);
     got
 }
 
@@ -72,35 +70,19 @@ fn canonical_survivors(plan: &QueryPlan, check_feelings: bool) -> Vec<u32> {
 }
 
 #[test]
-fn preflight_unsatisfiable_and_run_state_roundtrip() {
+fn preflight_replaces_survivors_and_honours_unsatisfiable_queries() {
     let hdr = header(Challenges::LEVEL_GENERATION, true);
+    let mut survivors = vec![99, 100];
+    let count = hdr.eval_preflight_cpu(&FlatPreflightQuery::default(), &mut survivors);
+    assert_eq!(count, COUNT as usize);
+    assert_eq!(survivors, (0..COUNT).collect::<Vec<_>>());
+
     let unsat = FlatPreflightQuery {
         flags: FlatPreflightQuery::FLAG_UNSATISFIABLE,
         ..FlatPreflightQuery::default()
     };
-    let mut survivors = vec![99, 100];
-    assert!(eval_preflight_batch_cpu(&hdr, &unsat, &mut survivors).is_empty());
+    assert_eq!(hdr.eval_preflight_cpu(&unsat, &mut survivors), 0);
     assert!(survivors.is_empty());
-
-    let pid = (ItemId::ParchmentScrap as usize - ItemId::RatSkull as usize) as u32;
-    let pass = FlatPreflightQuery {
-        flags: FlatPreflightQuery::FLAG_TRINKET_SELECTED_KNOWN,
-        trinket_selected_id: pid,
-        ..FlatPreflightQuery::default()
-    };
-    let states = hdr.eval_preflight_cpu(&pass, &mut survivors);
-    assert_eq!((survivors.len(), states.len()), (256, 256));
-    for (&idx, state) in survivors.iter().zip(&states).take(32) {
-        let parts = state.to_parts().expect("valid FlatRunState");
-        let seed = START + i64::from(idx);
-        let exp = RunState::with_challenges(seed, Challenges::LEVEL_GENERATION);
-        assert_eq!(parts.run.dungeon_seed, seed);
-        assert!(parts.run.generate_vault && parts.run.challenges == exp.challenges);
-        assert_eq!(parts.run.generator, exp.generator);
-        let exp_tr = TrinketEffects::new(Some(ItemId::ParchmentScrap), seed);
-        assert_eq!(parts.trinket.selected, exp_tr.selected);
-        assert_eq!(parts.trinket.pack_state(), exp_tr.pack_state());
-    }
 }
 
 #[test]

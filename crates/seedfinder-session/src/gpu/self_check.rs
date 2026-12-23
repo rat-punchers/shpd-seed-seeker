@@ -1,5 +1,5 @@
 //! Per-pipeline Stage-A GPU self-check suite verified against
-//! `eval_preflight_batch_cpu` before trusting any GPU survivors.
+//! `eval_preflight_cpu` before trusting any GPU survivors.
 
 use shpd_seedfinder_core::feasibility::QueryPlan;
 use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader};
@@ -249,7 +249,7 @@ pub(super) fn cases_for_pipeline(pipe_bit: u8) -> Vec<SelfCheckCase> {
 }
 
 /// Runs the self-check suite for all unchecked pipeline bits in `mask`,
-/// comparing every GPU survivor list bit-for-bit against `eval_preflight_batch_cpu`.
+/// comparing every GPU survivor list bit-for-bit against `eval_preflight_cpu`.
 pub(super) fn run_pipeline_self_check(
     live: &mut dyn LiveGpuHandle,
     mask: u8,

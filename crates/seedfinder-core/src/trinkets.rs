@@ -100,28 +100,6 @@ impl TrinketEffects {
             ..Self::default()
         }
     }
-    pub(crate) fn pack_state(&self) -> u32 {
-        let mut bits = 0_u32;
-        for (idx, &flag) in self.feelings.iter().take(6).enumerate() {
-            if flag {
-                bits |= 1_u32 << idx;
-            }
-        }
-        let len = u32::try_from(self.feelings.len().min(6)).unwrap_or(0);
-        (self.shuffles & 0xFFFF) | (bits << 16) | (len << 22)
-    }
-    pub(crate) fn from_packed(selected: Option<ItemId>, dungeon_seed: i64, packed: u32) -> Self {
-        let shuffles = packed & 0xFFFF;
-        let bits = (packed >> 16) & 0x3F;
-        let len = ((packed >> 22) & 0xF).min(6) as usize;
-        let feelings = (0..len).map(|i| (bits & (1_u32 << i)) != 0).collect();
-        Self {
-            selected,
-            dungeon_seed,
-            feelings,
-            shuffles,
-        }
-    }
     pub fn is(&self, id: ItemId) -> bool {
         self.selected == Some(id)
     }

@@ -2,7 +2,7 @@
 //!
 //! Guarantees **zero false negatives**: every seed accepted by the full exact
 //! CPU search engine passes the compiled [`FlatPreflightQuery`] on both CPU
-//! (`eval_preflight_batch_cpu`) and GPU (`GpuPreflightPipeline`). Any filter
+//! (`eval_preflight_cpu`) and GPU (`GpuPreflightPipeline`). Any filter
 //! that depends on seed-varying state not modeled by Stage A is conservatively
 //! omitted rather than over-pruned.
 

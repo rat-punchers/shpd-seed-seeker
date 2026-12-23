@@ -12,15 +12,13 @@ use crate::artifacts::ArtifactDeck;
 use crate::builder::RegularLevelBuilder;
 use crate::catalog::{Effect, ITEMS, ItemId};
 use crate::challenges::Challenges;
-use crate::flat_abi::{FlatPreflightQuery, FlatRunState, FlatSeedBatchHeader};
-use crate::flat_scratch::FlatRunParts;
+use crate::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader};
 use crate::generator::deck_sequence_from_category;
 use crate::level_prelude::{Feeling, LimitedDrops, roll_feeling};
-use crate::quests::{BlacksmithQuest, ImpQuest, QuestState, WandmakerQuest, WandmakerQuestType};
+use crate::quests::{BlacksmithQuest, ImpQuest, WandmakerQuest, WandmakerQuestType};
 use crate::regular_level::init_base_rooms_into;
 use crate::rng::{DepthSeedStream, RandomStack};
 use crate::run::{GeneratorCategory as Cat, GeneratorState, RunState};
-use crate::shop::ShopRunState;
 use crate::trinkets::{self, TrinketEffects};
 use crate::vault_floor::{VaultEquipmentSuperset, vault_equipment_superset_preflight};
 
@@ -34,14 +32,35 @@ const OVERRIDE_FEELINGS: u8 = (1 << Feeling::None as u8)
 impl FlatSeedBatchHeader {
     pub const FLAG_GENERATE_VAULT: u32 = 1 << 0;
 
-    /// Evaluates Stage-A preflight filtering over this seed batch on the CPU.
-    #[must_use]
+    /// Runs the Stage-A filters over this seed batch on the CPU, replacing
+    /// `out_survivors` with the offsets of the surviving seeds. Returns how many
+    /// survived.
     pub fn eval_preflight_cpu(
         &self,
         query: &FlatPreflightQuery,
         out_survivors: &mut Vec<u32>,
-    ) -> Vec<FlatRunState> {
-        eval_preflight_batch_cpu(self, query, out_survivors)
+    ) -> usize {
+        out_survivors.clear();
+        if (query.flags & FlatPreflightQuery::FLAG_UNSATISFIABLE) != 0 {
+            return 0;
+        }
+        let challenges = Challenges::new(self.challenges as u16).unwrap_or(Challenges::NONE);
+        let selected =
+            ((query.flags & FlatPreflightQuery::FLAG_TRINKET_SELECTED_KNOWN) != 0).then(|| {
+                let id = query.trinket_selected_id as usize;
+                (id < 17).then(|| ITEMS[ItemId::RatSkull as usize + id].id)
+            });
+        let base_seed = self.start_seed.to_u64();
+        for idx in 0..self.count {
+            let seed = base_seed.wrapping_add(u64::from(idx)).cast_signed();
+            let run = RunState::with_challenges(seed, challenges);
+            if check_trinkets_and_decks(&run.generator, query)
+                && check_floors_quests_and_vault(&run, query, selected)
+            {
+                out_survivors.push(idx);
+            }
+        }
+        out_survivors.len()
     }
 }
 
@@ -242,55 +261,6 @@ fn check_floors_quests_and_vault(
         return false;
     };
     (0..(query.vault_slot_count as usize).min(4)).all(|s| vault_slot_matches(&sup, query, depth, s))
-}
-
-/// Executes Stage-A `RunInit` + `SeedPreflight` + Vault-24 Superset filtering
-/// over a seed batch, writing survivor indices into `out_survivors`.
-#[must_use]
-pub fn eval_preflight_batch_cpu(
-    header: &FlatSeedBatchHeader,
-    query: &FlatPreflightQuery,
-    out_survivors: &mut Vec<u32>,
-) -> Vec<FlatRunState> {
-    out_survivors.clear();
-    let mut states = Vec::new();
-    if (query.flags & FlatPreflightQuery::FLAG_UNSATISFIABLE) != 0 {
-        return states;
-    }
-    let challenges = Challenges::new(header.challenges as u16).unwrap_or(Challenges::NONE);
-    let gen_vault = (header.flags & FlatSeedBatchHeader::FLAG_GENERATE_VAULT) != 0;
-    let sel = ((query.flags & FlatPreflightQuery::FLAG_TRINKET_SELECTED_KNOWN) != 0).then(|| {
-        let id = query.trinket_selected_id as usize;
-        (id < 17).then(|| ITEMS[ItemId::RatSkull as usize + id].id)
-    });
-    let base_seed = header.start_seed.to_u64();
-    for idx in 0..header.count {
-        let seed = base_seed.wrapping_add(u64::from(idx)).cast_signed();
-        let mut run = RunState::with_challenges(seed, challenges);
-        run.generate_vault = gen_vault;
-        if !check_trinkets_and_decks(&run.generator, query)
-            || !check_floors_quests_and_vault(&run, query, sel)
-        {
-            continue;
-        }
-        let parts = FlatRunParts {
-            run,
-            limited_drops: LimitedDrops::default(),
-            shop: ShopRunState::default(),
-            quests: QuestState::default(),
-            trinket: TrinketEffects::new(sel.flatten(), seed),
-            depth_stream: DepthSeedStream::new(seed),
-            depth: 0,
-            choice_group: 0,
-            status: 0,
-            artifact_dropped_per_depth: [0xFF; 25],
-        };
-        if let Ok(packed) = FlatRunState::from_parts(&parts) {
-            out_survivors.push(idx);
-            states.push(packed);
-        }
-    }
-    states
 }
 
 #[cfg(test)]
