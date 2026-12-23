@@ -44,4 +44,14 @@ class SearchEstimateTextTest {
         assertEquals("2m 5s", formatElapsedTime(125))
         assertEquals("1h 2m", formatElapsedTime(3_725))
     }
+
+    @Test
+    fun formatsRatesUpToBillions() {
+        assertEquals("—", formatSeedRate(0.0))
+        assertEquals("950", formatSeedRate(950.0))
+        assertEquals("184.3k", formatSeedRate(184_300.0))
+        assertEquals("291.0M", formatSeedRate(291_000_000.0))
+        assertEquals("1.0B", formatSeedRate(1_000_000_000.0))
+        assertEquals("1.2B", formatSeedRate(1_240_000_000.0))
+    }
 }

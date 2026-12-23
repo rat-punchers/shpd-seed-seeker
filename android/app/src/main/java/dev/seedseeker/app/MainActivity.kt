@@ -9,6 +9,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.seedseeker.app.engine.DemoGpu
+import dev.seedseeker.app.engine.DemoNativeSeedFinder
 import dev.seedseeker.app.ui.SeedFinderApp
 import dev.seedseeker.app.ui.SharedLink
 import dev.seedseeker.app.ui.theme.SeedSeekerTheme
@@ -24,6 +26,14 @@ class MainActivity : ComponentActivity() {
         //       --es fake_latest_version 9.9.9
         val fakeLatestVersion =
             if (BuildConfig.DEBUG) intent.getStringExtra("fake_latest_version") else null
+        // Debug-only test hook for the GPU states of the demo engine, named as in DemoGpu:
+        //   adb shell am start -S -n dev.seedseeker.unofficial.debug/dev.seedseeker.app.MainActivity \
+        //       --es fake_gpu driver_failure
+        if (BuildConfig.DEBUG) {
+            DemoGpu.named(intent.getStringExtra("fake_gpu"))?.let { script ->
+                ((application as SeedSeekerApplication).engine as? DemoNativeSeedFinder)?.gpuScript = script
+            }
+        }
         sharedLink = intent?.dataString?.let(::SharedLink)
         setContent {
             SeedSeekerTheme {

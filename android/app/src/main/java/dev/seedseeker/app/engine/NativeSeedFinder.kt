@@ -75,7 +75,27 @@ interface NativeSeedFinder {
      */
     fun scoutMatches(seed: String, challenges: Int, request: SearchRequest): ScoutMatches?
 
+    /**
+     * Sets the process-wide GPU mode at launch, before any search can start; the engine keeps the
+     * GPU off until then. Does not touch the GPU. [stateDir] is an existing private directory for
+     * the engine's crash marker, or null to do without one.
+     */
+    fun gpuConfigure(stateDir: String?, mode: GpuMode) {}
 
+    /**
+     * Applies [mode] at once, also to a running search. Turning the GPU off can block for 250 ms
+     * while submitted work finishes; false means some still runs after that.
+     */
+    fun gpuSetMode(mode: GpuMode): Boolean = true
+
+    /**
+     * Describes this device's GPU. Blocks, possibly for seconds, while it probes the first time.
+     * With the mode off it never probes and may answer [GpuInfo.UNKNOWN].
+     */
+    fun gpuInfo(): GpuInfo = GpuInfo.NOT_BUILT
+
+    /** Forgets a driver failure, so the next use probes the GPU again. */
+    fun gpuRetry() {}
 }
 
 /**
@@ -100,6 +120,8 @@ data class ScoutMatches(
 interface NativeSearchSession : AutoCloseable {
     fun poll(maxResults: Int = 32): SearchBatch
     fun status(): SearchStatus
+    /** What the GPU is doing for this session. Never affects [status] or the results. */
+    fun gpuStatus(): GpuStatus = GpuStatus.OFF
     fun resumeHint(): ResumeHint
     fun cancel()
     override fun close()
@@ -119,11 +141,24 @@ object NativeSeedFinderFactory {
  * stubbed: wire codecs such as the share-link format always go through [JniBindings], whose
  * library every APK packages.
  */
-class DemoNativeSeedFinder : NativeSeedFinder {
+class DemoNativeSeedFinder(gpu: DemoGpu = DemoGpu.ACTIVE) : NativeSeedFinder {
+    private val gpuDevice = DemoGpuDevice(gpu)
+
+    /** What the pretend GPU does from now on. */
+    var gpuScript: DemoGpu by gpuDevice::script
+
+    override fun gpuConfigure(stateDir: String?, mode: GpuMode) = gpuDevice.setMode(mode)
+    override fun gpuSetMode(mode: GpuMode): Boolean {
+        gpuDevice.setMode(mode)
+        return true
+    }
+    override fun gpuInfo(): GpuInfo = gpuDevice.info()
+    override fun gpuRetry() = gpuDevice.retry()
+
     // The demo emits its samples on a timer rather than scanning, so it has no
     // workers to spawn and the requested count is simply not used here.
     override fun startSearch(request: SearchRequest, workers: Int): NativeSearchSession =
-        DemoSession(request)
+        DemoSession(request, gpuDevice)
 
     override fun startResumedSearch(
         request: SearchRequest,
@@ -135,6 +170,7 @@ class DemoNativeSeedFinder : NativeSeedFinder {
         // Emit the odd-indexed samples so a refine visibly appends seeds the demo filter dropped.
         return DemoSession(
             request,
+            gpuDevice,
             seeds = SAMPLE_SEEDS.filterIndexed { index, _ -> index % 2 == 1 },
             durationMs = RESUMED_DEMO_DURATION_MS,
             totalSeeds = scanLen,
@@ -243,6 +279,7 @@ class DemoNativeSeedFinder : NativeSeedFinder {
 
     private class DemoSession(
         private val request: SearchRequest,
+        private val gpuDevice: DemoGpuDevice,
         private val seeds: List<String> = SAMPLE_SEEDS,
         private val durationMs: Long = DEMO_DURATION_MS,
         private val totalSeeds: Long = TOTAL_SEEDS,
@@ -279,6 +316,11 @@ class DemoNativeSeedFinder : NativeSeedFinder {
                 totalSeeds = totalSeeds,
                 matchProbability = DEMO_MATCH_PROBABILITY,
             )
+        }
+
+        override fun gpuStatus(): GpuStatus = synchronized(this) {
+            check(!closed) { "Search session is closed" }
+            gpuDevice.status(elapsedMillis())
         }
 
         override fun resumeHint(): ResumeHint = synchronized(this) {
@@ -339,6 +381,16 @@ class DemoNativeSeedFinder : NativeSeedFinder {
  *    against the full query and returns the survivors, in input order, as a result packet.
  * 11. `availableWorkers() -> int` reports the logical processors available to search workers,
  *    never less than one: the ceiling the app's worker selector offers.
+ * 12. `gpuConfigure(stateDir, mode)` sets the process-wide GPU mode (0 off, 1 auto) at launch
+ *    without touching the GPU. `stateDir` is the UTF-8 path of an existing private directory for
+ *    the crash marker; an empty array does without one.
+ * 13. `gpuSetMode(mode) -> int` applies at once, also to a running search. Mode 0 waits up to
+ *    250 ms for submitted work and returns 0 when the GPU is quiet, 1 when work still runs.
+ * 14. `gpuInfo() -> jsonBytes` describes the GPU as UTF-8 JSON (`state`, `reason`, `deviceName`,
+ *    `backend`). The first call in mode 1 probes and may take seconds; mode 0 never probes.
+ * 15. `gpuRetry()` forgets every failure except `checkFailed`, so the next use probes again.
+ * 16. `gpuStatus(handle) -> long[4]` returns state, reason, screened, and passed; the codes are
+ *    [GpuState]'s and [GpuReason]'s. A failed GPU never changes `status` or the results.
  *
  * Every query-taking call receives the canonical UTF-8 JSON query document
  * (docs/results-export-format.md) that [QueryDocument] writes; an invalid document fails the
@@ -435,6 +487,15 @@ class JniNativeSeedFinder(
         return ResultCodec.decode(bindings.filterSeeds(envelope.toString().toByteArray(), values), request.slotCount)
     }
 
+    override fun gpuConfigure(stateDir: String?, mode: GpuMode) =
+        bindings.gpuConfigure(stateDir.orEmpty().toByteArray(StandardCharsets.UTF_8), mode.code)
+
+    override fun gpuSetMode(mode: GpuMode): Boolean = bindings.gpuSetMode(mode.code) == 0
+
+    override fun gpuInfo(): GpuInfo = GpuInfo.decode(bindings.gpuInfo())
+
+    override fun gpuRetry() = bindings.gpuRetry()
+
     private class JniSession(
         private val handle: Long,
         private val requirementCount: Int,
@@ -465,6 +526,11 @@ class JniNativeSeedFinder(
                 errorCode = values[3],
                 matchProbability = Double.fromBits(values[4]).coerceIn(0.0, 1.0),
             )
+        }
+
+        override fun gpuStatus(): GpuStatus = synchronized(this) {
+            check(!closed) { "Search session is closed" }
+            GpuStatus.decode(bindings.gpuStatus(handle))
         }
 
         override fun resumeHint(): ResumeHint = synchronized(this) {
@@ -505,6 +571,12 @@ interface NativeBindings {
     fun scoutMatches(request: ByteArray, query: ByteArray): ByteArray
     fun filterSeeds(request: ByteArray, seeds: LongArray): ByteArray
 
+    // Defaults of an engine built without GPU support.
+    fun gpuConfigure(stateDir: ByteArray, mode: Int) {}
+    fun gpuSetMode(mode: Int): Int = 0
+    fun gpuInfo(): ByteArray = """{"state":"unavailable","reason":"notBuilt","deviceName":null,"backend":null}""".toByteArray()
+    fun gpuRetry() {}
+    fun gpuStatus(handle: Long): LongArray = longArrayOf(GpuState.OFF.code, GpuReason.NONE.code, 0, 0)
 }
 
 /** Exact class and static method names are retained by ProGuard for Rust's exported JNI symbols. */
@@ -568,6 +640,17 @@ object JniBindings {
 
     /** The engine's own constants as UTF-8 JSON; see [EngineInfo]. */
     @JvmStatic external fun engineInfo(): ByteArray
+
+    // GPU acceleration; see JniNativeSeedFinder's contract. Modes are 0 (off) and 1 (auto).
+    /** An empty [stateDir] runs without a crash marker. */
+    @JvmStatic external fun gpuConfigure(stateDir: ByteArray, mode: Int)
+    /** 0 when the GPU is quiet, 1 while work submitted earlier is still running. */
+    @JvmStatic external fun gpuSetMode(mode: Int): Int
+    /** UTF-8 JSON; may block for seconds on the first call. */
+    @JvmStatic external fun gpuInfo(): ByteArray
+    @JvmStatic external fun gpuRetry()
+    /** Four values: state, reason, screened, passed. */
+    @JvmStatic external fun gpuStatus(handle: Long): LongArray
 }
 
 private object JniBindingsAdapter : NativeBindings {
@@ -592,7 +675,11 @@ private object JniBindingsAdapter : NativeBindings {
         JniBindings.scoutMatches(request, query)
     override fun filterSeeds(request: ByteArray, seeds: LongArray) =
         JniBindings.filterSeeds(request, seeds)
-
+    override fun gpuConfigure(stateDir: ByteArray, mode: Int) = JniBindings.gpuConfigure(stateDir, mode)
+    override fun gpuSetMode(mode: Int) = JniBindings.gpuSetMode(mode)
+    override fun gpuInfo() = JniBindings.gpuInfo()
+    override fun gpuRetry() = JniBindings.gpuRetry()
+    override fun gpuStatus(handle: Long) = JniBindings.gpuStatus(handle)
 }
 
 /**

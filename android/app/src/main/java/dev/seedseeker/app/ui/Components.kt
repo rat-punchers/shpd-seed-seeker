@@ -462,6 +462,7 @@ private fun formatProbabilityPercent(probability: Double): String {
 
 internal fun formatSeedRate(rate: Double): String = when {
     rate <= 0.0 -> "—"
+    rate >= 1_000_000_000.0 -> String.format(Locale.US, "%.1fB", rate / 1_000_000_000.0)
     rate >= 1_000_000.0 -> String.format(Locale.US, "%.1fM", rate / 1_000_000.0)
     rate >= 1_000.0 -> String.format(Locale.US, "%.1fk", rate / 1_000.0)
     else -> String.format(Locale.US, "%.0f", rate)
