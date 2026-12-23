@@ -1,4 +1,4 @@
-//! 4-wide SIMD filter/distance kernel for `Builder.findFreeSpace`.
+//! SIMD filter/distance kernels for `Builder.findFreeSpace`.
 //!
 //! Consumes [`CollisionSoa`] and emits packed keys
 //! `((distance as u32 as u64) << 32) | (active_idx << 16) | soa_pos` so sorting

@@ -1251,7 +1251,7 @@ pub(crate) fn compute_place_start(
     let (direction, mut start, slope_or_inv, is_fast) =
         if bounds_small && angle.is_finite() && (abs_deg - 45.0).abs() > 1e-6 {
             if abs_deg < 45.0 {
-                // |slope| = |cot(rad)| > 1.0 -> inv_slope = 1/slope = -tan(rad) (0 divsd!).
+                // |slope| = |cot(rad)| > 1.0 -> inv_slope = 1/slope = -tan(rad) (no division).
                 let inv_slope = -tan_small(deg * DEG_TO_RAD);
                 let (dir, edge_y) = if angle < 90.0 || angle > 270.0 {
                     (Direction::Top, previous_bounds.top)
@@ -1269,7 +1269,7 @@ pub(crate) fn compute_place_start(
                     (dir, Point::new(x, edge_y), inv_slope, true)
                 }
             } else {
-                // |slope| < 1.0 -> slope = tan(u_deg * DEG_TO_RAD) (0 divsd!).
+                // |slope| < 1.0 -> slope = tan(u_deg * DEG_TO_RAD) (no division).
                 let u_deg = if deg > 0.0 { deg - 90.0 } else { deg + 90.0 };
                 let slope = tan_small(u_deg * DEG_TO_RAD);
                 let (dir, edge_x) = if angle < 180.0 {

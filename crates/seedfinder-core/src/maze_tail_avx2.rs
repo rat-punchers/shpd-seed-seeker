@@ -1,4 +1,4 @@
-//! Single non-monomorphized AVX2 128-state block stepper for `maze::grow_maze`.
+//! AVX2 128-state block stepper for `maze::grow_maze`.
 
 #![allow(unsafe_code)]
 #![allow(clippy::similar_names)]

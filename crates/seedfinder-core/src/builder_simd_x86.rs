@@ -1,7 +1,5 @@
-//! x86-64 AVX-512 dispatch and kernels for `builder`:
-//! - Single-pass 16-wide AVX-512 (`vpcompressq`) `filter_and_distance_keys`
-//!   with Half-Space Pre-Clipping and zero double-scan fallback;
-//! - 5-lane branchless `random_angle_from_target`.
+//! x86-64 dispatch for `filter_and_distance_keys` and its single-pass 16-wide
+//! AVX-512 (`vpcompressq`) kernel with half-space pre-clipping.
 
 #![allow(unsafe_code)]
 #![allow(

@@ -1,5 +1,5 @@
-//! Single non-monomorphized AVX-512 (`vpmullq` + `vpmuludq` + `vpermt2d`)
-//! 128-state block stepper for `maze::grow_maze`.
+//! AVX-512 (`vpmullq` + `vpmuludq` + `vpermt2d`) 128-state block stepper for
+//! `maze::grow_maze`.
 
 #![allow(unsafe_code)]
 #![allow(clippy::similar_names)]

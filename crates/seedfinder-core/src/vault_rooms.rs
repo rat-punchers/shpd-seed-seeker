@@ -135,8 +135,8 @@ impl VaultRoomKind {
     }
 }
 
-/// Inline-buffered list that avoids heap allocation for small room edge lists
-/// while spilling to a `Vec` if a synthetic graph exceeds inline capacity.
+/// Inline-buffered list that avoids heap allocation for short lists and spills
+/// to a `Vec` past its inline capacity.
 #[derive(Clone, Debug)]
 pub enum SmallList<T, const N: usize> {
     Inline { buf: [T; N], len: usize },
