@@ -1,25 +1,21 @@
-//! Lossless round-trip tests for [`FlatRunState`] and [`FlatWorldOut`].
+//! Lossless round-trip tests for [`FlatRunState`].
 
 use crate::catalog::{ArmorEffect, Effect, ItemId, WeaponEffect};
 use crate::challenges::Challenges;
 use crate::equipment::EquipmentRoll;
-use crate::flat_abi::{FlatRunState, FlatWorldOut};
-use crate::flat_abi_tests::assert_pod_roundtrip;
+use crate::flat_abi::FlatRunState;
 use crate::flat_scratch::FlatRunParts;
 use crate::generator::{
     ArtifactKind, GeneratedArtifact, GeneratedEquipment, GeneratedMissile, GeneratedRing,
     MissileKind,
 };
 use crate::level_prelude::LimitedDrops;
-use crate::main_world::{generate_main_world, generate_main_world_with_challenges};
-use crate::model::GeneratedWorld;
 use crate::quests::{
     BlacksmithQuest, BlacksmithQuestType, BlacksmithRewards, DeckDraw, GhostQuest, GhostQuestType,
     ImpQuest, ImpRewardOption, QuestState, WandmakerQuest, WandmakerQuestType,
 };
 use crate::rng::DepthSeedStream;
 use crate::run::{GeneratorCategory, RingKind, RunState, ScrollKind};
-use crate::seed::DungeonSeed;
 use crate::shop::{ShopBagKind, ShopBagSet, ShopBagState, ShopHourglassState, ShopRunState};
 use crate::trinkets::TrinketEffects;
 
@@ -158,7 +154,6 @@ fn flat_abi_run_state_initial_and_populated_roundtrip() {
     let seed = 5_094_463_672_158_i64;
     let init = FlatRunParts::new_initial(seed, Challenges::NONE, true);
     let init_flat = FlatRunState::from_parts(&init).unwrap();
-    assert_pod_roundtrip(&init_flat);
     let init_back = init_flat.to_parts().unwrap();
     assert_eq!(init_back.run.dungeon_seed, seed);
     assert_eq!(init_back.run.generator, init.run.generator);
@@ -196,7 +191,6 @@ fn flat_abi_run_state_initial_and_populated_roundtrip() {
         artifact_dropped_per_depth: art_per_depth,
     };
     let flat = FlatRunState::from_parts(&parts).unwrap();
-    assert_pod_roundtrip(&flat);
     let back = flat.to_parts().unwrap();
     assert_eq!(back.run.dungeon_seed, parts.run.dungeon_seed);
     assert_eq!(back.run.challenges, parts.run.challenges);
@@ -218,44 +212,4 @@ fn flat_abi_run_state_initial_and_populated_roundtrip() {
     );
     assert_eq!((back.depth, back.choice_group, back.status), (19, 42, 1));
     assert_eq!(back.artifact_dropped_per_depth, art_per_depth);
-}
-
-fn assert_world_roundtrip(world: &GeneratedWorld, init_run: &RunState) {
-    let init_art_seed = init_run
-        .generator
-        .category(GeneratorCategory::Artifact)
-        .seed
-        .unwrap();
-    let full_art_len = world.artifact_decks[0].order.len();
-    let ad: Vec<(u8, i32)> = world
-        .artifact_decks
-        .iter()
-        .map(|d| {
-            (
-                d.depth,
-                i32::try_from(full_art_len - d.order.len()).unwrap(),
-            )
-        })
-        .collect();
-    let flat = FlatWorldOut::from_generated_world(world, init_art_seed, &ad).unwrap();
-    assert_pod_roundtrip(&flat);
-    assert_eq!(&flat.to_generated_world().unwrap(), world);
-}
-
-#[test]
-fn flat_abi_world_out_roundtrip_matches_real_generated_worlds() {
-    for raw_seed in [1_u64, 42, 1234, 8_687_205_886] {
-        let seed = DungeonSeed::new(raw_seed).unwrap();
-        let init_run = RunState::new(raw_seed.cast_signed());
-        for max_depth in [4_u8, 20, 24] {
-            let world = generate_main_world(seed, max_depth).unwrap();
-            assert_world_roundtrip(&world, &init_run);
-        }
-    }
-    let seed = DungeonSeed::new(99).unwrap();
-    let ch_world = generate_main_world_with_challenges(seed, 24, Challenges::NO_ARMOR).unwrap();
-    assert_world_roundtrip(
-        &ch_world,
-        &RunState::with_challenges(99, Challenges::NO_ARMOR),
-    );
 }

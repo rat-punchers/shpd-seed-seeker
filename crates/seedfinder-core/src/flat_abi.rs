@@ -219,33 +219,6 @@ pub struct FlatFloorScratch {
     pub patch_rows_scratch: [U64LoHi; 32],
 }
 
-/// Compact world-item output record (16 B).
-#[repr(C, align(16))]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Pod, Zeroable)]
-pub struct FlatWorldItem {
-    pub item_upg_depth: u32,
-    pub src_eff_flags_grp: u32,
-    pub scenario_mask: U64LoHi,
-}
-
-/// Complete searchable world output buffer (4,544 B; #44 lock #1: `ring_gems: [u32; 4]`).
-#[repr(C, align(16))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Pod, Zeroable)]
-pub struct FlatWorldOut {
-    pub seed: U64LoHi,
-    pub item_count: u32,
-    pub status_flags: u32,
-    pub feelings_packed: [u32; 8],
-    pub floor_rooms: [[u32; 4]; 20],
-    pub quests_summary: [u32; 4],
-    pub ring_gems: [u32; 4],
-    pub initial_artifact_seed: U64LoHi,
-    pub artifact_dropped_count: u32,
-    pub _pad_hdr: u32,
-    pub artifact_dropped: [u32; 8],
-    pub items: [FlatWorldItem; 256],
-}
-
 const _: () = {
     assert!(sz::<U64LoHi>() == 8 && al::<U64LoHi>() == 8);
     assert!(sz::<FlatSeedBatchHeader>() == 32 && al::<FlatSeedBatchHeader>() == 16);
@@ -279,10 +252,4 @@ const _: () = {
         off!(FlatFloorScratch, aux_meta) == 9_088
             && off!(FlatFloorScratch, patch_rows_scratch) == 9_152
     );
-    assert!(sz::<FlatWorldItem>() == 16 && al::<FlatWorldItem>() == 16);
-    assert!(sz::<FlatWorldOut>() == 4_544 && al::<FlatWorldOut>() == 16);
-    assert!(
-        off!(FlatWorldOut, ring_gems) == 384 && off!(FlatWorldOut, initial_artifact_seed) == 400
-    );
-    assert!(off!(FlatWorldOut, artifact_dropped) == 416 && off!(FlatWorldOut, items) == 448);
 };

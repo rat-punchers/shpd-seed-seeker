@@ -14,9 +14,6 @@ use shpd_seedfinder_core::{
     auto_trinkets,
     challenges::Challenges,
     feasibility::QueryPlan,
-    flat_engine::{
-        BATCH_K, FlatFloorError, Tier1Pool, generate_batch_flat, generate_batch_flat_out,
-    },
     json_query,
     level_map::{generate_level_map, generate_level_map_in_branch},
     main_world::{CanonicalMainWorldGenerator, generate_main_world, generate_main_world_gated},
@@ -210,49 +207,6 @@ fn run_bench(args: &[String]) {
     bench_seed("full19_novault", 8, 12_000 * scale, runs, 40_000, full19);
 }
 
-fn run_batch32(args: &[String]) {
-    let (runs, scale) = parse_runs_scale(args);
-    let specs: &[(&str, usize, u64, u64, u8, bool, bool)] = &[
-        ("batch32_full24_out", 1, 1024, 10_000, 24, true, false),
-        ("batch32_full24_out", 8, 8192, 20_000, 24, true, false),
-        ("batch32_full24", 1, 1024, 10_000, 24, true, true),
-        ("batch32_full24", 8, 8192, 20_000, 24, true, true),
-        ("batch32_19nv_out", 1, 1536, 30_000, 19, false, false),
-        ("batch32_19nv_out", 8, 12_288, 40_000, 19, false, false),
-    ];
-    let ch = Challenges::NONE;
-    for &(name, th, n, off, d, v, mat) in specs {
-        bench_range(name, th, n * scale, runs, off, move |s0, count| {
-            let mut pool = Tier1Pool::new();
-            let mut seeds = [DungeonSeed::new(0).unwrap(); BATCH_K];
-            let mut outs = vec![Err(FlatFloorError::InvalidDepth(0)); BATCH_K];
-            let (mut acc, mut done) = (0usize, 0u64);
-            while done < count {
-                let k = usize::try_from((count - done).min(BATCH_K as u64)).unwrap();
-                for (i, slot) in seeds[..k].iter_mut().enumerate() {
-                    *slot = DungeonSeed::new(s0 + done + i as u64).unwrap();
-                }
-                if mat {
-                    for r in generate_batch_flat(&seeds[..k], d, ch, None, v, &mut pool) {
-                        let w = r.expect("batch32");
-                        acc = acc.wrapping_add(w.items.len() ^ w.feelings.len());
-                    }
-                } else {
-                    generate_batch_flat_out(&seeds[..k], d, ch, None, v, &mut pool, &mut outs[..k]);
-                    for r in &outs[..k] {
-                        let o = r.as_ref().expect("batch32_out");
-                        acc = acc.wrapping_add(
-                            o.item_count as usize ^ o.artifact_dropped_count as usize,
-                        );
-                    }
-                }
-                done += k as u64;
-            }
-            acc
-        });
-    }
-}
-
 fn run_vault_preflight_bench(runs: usize) {
     let cases = [
         (
@@ -283,10 +237,9 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("verify") => run_verify(&args[1..]),
         Some("bench") => run_bench(&args[1..]),
-        Some("batch32") => run_batch32(&args[1..]),
         Some("vault-preflight") => run_vault_preflight_bench(3),
         _ => panic!(
-            "usage: raw_seed_bench <verify [--write|--check PATH] | bench [--runs N] [--scale K] | batch32 [--runs N] [--scale K] | vault-preflight>"
+            "usage: raw_seed_bench <verify [--write|--check PATH] | bench [--runs N] [--scale K] | vault-preflight>"
         ),
     }
 }

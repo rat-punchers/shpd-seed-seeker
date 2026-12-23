@@ -12,8 +12,6 @@ mod quests_conv;
 mod run_conv;
 #[path = "flat_scratch_soa.rs"]
 mod soa;
-#[path = "flat_convert_world.rs"]
-mod world_conv;
 
 pub use run_conv::FlatRunParts;
 pub use soa::FlatCollisionSoa;
@@ -35,7 +33,6 @@ pub enum FlatFallback {
     RoomCapExceeded(usize),
     EdgeCapExceeded(usize),
     GridExtentExceeded { width: i32, height: i32 },
-    OutputItemCapExceeded(usize),
     UnsupportedField(&'static str),
     CorruptState(&'static str),
 }
@@ -51,9 +48,6 @@ impl fmt::Display for FlatFallback {
             }
             Self::GridExtentExceeded { width, height } => {
                 write!(f, "grid {width}x{height} exceeds flat 64x64 cap")
-            }
-            Self::OutputItemCapExceeded(n) => {
-                write!(f, "world item count {n} exceeds flat cap 256")
             }
             Self::UnsupportedField(msg) => write!(f, "unsupported flat field: {msg}"),
             Self::CorruptState(msg) => write!(f, "corrupt flat state: {msg}"),

@@ -1,21 +1,13 @@
-//! Floor setup, static 5-region Tier-1 mob dispatch, and zero-alloc `FlatWorldOut` packing.
-
-use bytemuck::Zeroable;
+//! Tier-1 room-graph setup and quest build bookkeeping.
 
 use crate::builder::RegularLevelBuilder;
-use crate::flat_abi::{FlatWorldItem, FlatWorldOut, U64LoHi};
 use crate::flat_engine::init_rooms::init_regular_rooms_into_scratch;
 use crate::flat_engine::{FlatFloorError, ImpCheck, Tier1Pool};
-use crate::flat_scratch::FlatFallback;
-use crate::floor_filters::RoomSet;
 use crate::level_prelude::{Feeling, LimitedDrops};
-use crate::model::WorldItem;
 use crate::quests::QuestState;
 use crate::rng::RandomStack;
 use crate::room::{Room, RoomKind, SpecialRoomKind};
 use crate::run::RunState;
-use crate::seed::DungeonSeed;
-use crate::sewer_floor::remap_floor_choice_groups;
 use crate::shop::ShopRunState;
 use crate::special_consumable::is_consumable_special;
 use crate::special_equipment::is_equipment_special;
@@ -119,91 +111,4 @@ pub(crate) fn build_graph_into_pool(
     let ent = pool.rooms.iter().position(Room::is_entrance).expect("ent");
     let exit = pool.rooms.iter().position(Room::is_exit).expect("exit");
     Ok(Some((ent, exit, shop_room)))
-}
-
-#[inline]
-fn set_u8(words: &mut [u32], idx: usize, val: u8) {
-    let shift = (idx & 3) * 8;
-    let slot = &mut words[idx >> 2];
-    *slot = (*slot & !(0xFF_u32 << shift)) | (u32::from(val) << shift);
-}
-
-#[inline]
-pub(crate) fn init_world_out(
-    seed: DungeonSeed,
-    initial_artifact_seed: i64,
-    out: &mut FlatWorldOut,
-) {
-    *out = FlatWorldOut::zeroed();
-    out.seed = U64LoHi::from_u64(seed.value());
-    out.initial_artifact_seed = U64LoHi::from_i64(initial_artifact_seed);
-    out.artifact_dropped = [u32::MAX; 8];
-    set_u8(&mut out.artifact_dropped, 0, 0);
-    out.artifact_dropped_count = 1;
-}
-
-#[allow(clippy::cast_possible_truncation)]
-pub(crate) fn record_floor_out(
-    depth: u8,
-    meta: Option<(Feeling, RoomSet)>,
-    floor_items: &mut [WorldItem],
-    choice_group: &mut u16,
-    art_dropped: i32,
-    out: &mut FlatWorldOut,
-) -> Result<(), FlatFallback> {
-    if let Some((feeling, rooms)) = meta {
-        set_u8(
-            &mut out.feelings_packed,
-            usize::from(depth),
-            feeling as u8 + 1,
-        );
-        let slot = usize::from(depth - 1 - depth / 5);
-        let m = rooms.0;
-        out.floor_rooms[slot] = [
-            m as u32,
-            (m >> 32) as u32,
-            (m >> 64) as u32,
-            (m >> 96) as u32,
-        ];
-    }
-    *choice_group = remap_floor_choice_groups(floor_items, *choice_group);
-    let dropped_u8 = u8::try_from(art_dropped.clamp(0, 254)).unwrap_or(254);
-    set_u8(&mut out.artifact_dropped, usize::from(depth), dropped_u8);
-    out.artifact_dropped_count += 1;
-    let start = out.item_count as usize;
-    if start + floor_items.len() > 256 {
-        return Err(FlatFallback::OutputItemCapExceeded(
-            start + floor_items.len(),
-        ));
-    }
-    for (idx, item) in floor_items.iter().enumerate() {
-        out.items[start + idx] = FlatWorldItem::from_world_item(item)?;
-    }
-    out.item_count = (start + floor_items.len()) as u32;
-    Ok(())
-}
-
-pub(crate) fn finalize_world_out(dungeon_seed: i64, quests: &QuestState, out: &mut FlatWorldOut) {
-    let summary = quests.summary();
-    let pack_q = |var: u8, depth: u8| u32::from(var) | (u32::from(depth) << 8);
-    out.quests_summary = [
-        summary
-            .ghost
-            .map_or(0, |q| pack_q(q.variant as u8, q.depth)),
-        summary
-            .wandmaker
-            .map_or(0, |q| pack_q(q.variant as u8, q.depth)),
-        summary
-            .blacksmith
-            .map_or(0, |q| pack_q(q.variant as u8, q.depth)),
-        summary.imp.map_or(0, |q| pack_q(q.variant as u8, q.depth)),
-    ];
-    let g = RunState::ring_gems_for_seed(dungeon_seed).ordinals();
-    out.ring_gems = [
-        u32::from_le_bytes([g[0], g[1], g[2], g[3]]),
-        u32::from_le_bytes([g[4], g[5], g[6], g[7]]),
-        u32::from_le_bytes([g[8], g[9], g[10], g[11]]),
-        0,
-    ];
-    out.status_flags = 1;
 }

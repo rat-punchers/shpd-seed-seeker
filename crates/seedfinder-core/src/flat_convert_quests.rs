@@ -10,7 +10,7 @@ use crate::flat_scratch::pack::{
 use crate::generator::GeneratedMissile;
 use crate::quests::{
     BlacksmithQuest, BlacksmithQuestType, BlacksmithRewards, GhostQuest, GhostQuestType,
-    ImpQuestType, QuestState, QuestSummary, ScheduledQuest, WandmakerQuest, WandmakerQuestType,
+    QuestState, WandmakerQuest, WandmakerQuestType,
 };
 
 pub(crate) type PackedQuests = ([u32; 6], [u32; 6], [u32; 12], [u32; 14]);
@@ -180,45 +180,5 @@ pub(crate) fn unpack_quests(
         wandmaker,
         blacksmith,
         imp: unpack_imp(imp)?,
-    })
-}
-
-#[allow(clippy::cast_possible_truncation)]
-const fn sched<T>(word: u32, variant: T) -> ScheduledQuest<T> {
-    ScheduledQuest {
-        variant,
-        depth: (word >> 8) as u8,
-    }
-}
-
-#[allow(clippy::cast_possible_truncation)]
-pub(crate) fn unpack_summary(s: &[u32; 4]) -> Result<QuestSummary, FlatFallback> {
-    Ok(QuestSummary {
-        ghost: match s[0] & 0xFF {
-            0 => None,
-            1 => Some(sched(s[0], GhostQuestType::FetidRat)),
-            2 => Some(sched(s[0], GhostQuestType::GnollTrickster)),
-            3 => Some(sched(s[0], GhostQuestType::GreatCrab)),
-            _ => return Err(FlatFallback::CorruptState("GhostSummary")),
-        },
-        wandmaker: match s[1] & 0xFF {
-            0 => None,
-            v => Some(sched(
-                s[1],
-                WandmakerQuestType::from_wire_id(v as u8)
-                    .ok_or(FlatFallback::CorruptState("WandmakerSummary"))?,
-            )),
-        },
-        blacksmith: match s[2] & 0xFF {
-            0 => None,
-            1 => Some(sched(s[2], BlacksmithQuestType::Crystal)),
-            2 => Some(sched(s[2], BlacksmithQuestType::Gnoll)),
-            _ => return Err(FlatFallback::CorruptState("BlacksmithSummary")),
-        },
-        imp: match s[3] & 0xFF {
-            0 => None,
-            1 => Some(sched(s[3], ImpQuestType::Vault)),
-            _ => return Err(FlatFallback::CorruptState("ImpSummary")),
-        },
     })
 }

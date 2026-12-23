@@ -1,8 +1,6 @@
-//! Unified Tier-1 flat floor engine, Phase 4C fused painter, `K=32` region
-//! batching, and pooled Imp Vault painting.
+//! Unified Tier-1 flat floor engine, fused painter, and pooled Imp Vault
+//! painting.
 
-#[path = "flat_batch.rs"]
-pub mod batch;
 #[path = "flat_engine_deco.rs"]
 pub(crate) mod deco;
 #[path = "flat_engine_deco_halls.rs"]
@@ -38,12 +36,6 @@ pub(crate) mod placement;
 #[path = "flat_floor_tests.rs"]
 mod tests;
 
-pub use batch::{
-    BATCH_K, generate_batch_flat, generate_batch_flat_out, generate_world_flat,
-    generate_world_flat_out,
-};
-pub use floor::generate_regular_floor_flat;
-
 pub(crate) type ImpCheck<'a> = &'a dyn Fn(&[crate::quests::ImpRewardOption]) -> bool;
 
 use std::fmt;
@@ -51,10 +43,10 @@ use std::fmt;
 use bytemuck::Zeroable;
 
 use crate::builder_simd::CollisionSoa;
-use crate::flat_abi::{FlatFloorScratch, FlatWorldOut};
+use crate::flat_abi::FlatFloorScratch;
 use crate::flat_engine::dispatch_scratch::FlatDispatcherScratch;
 use crate::flat_engine::placement::FlatPlacementHeap;
-use crate::flat_scratch::{BuilderGraphScratch, FlatFallback, FlatRunParts};
+use crate::flat_scratch::{BuilderGraphScratch, FlatFallback};
 use crate::floor_filters::{FloorRooms, RoomSet};
 use crate::generator::GeneratorError;
 use crate::geometry::Rect;
@@ -106,7 +98,7 @@ impl From<PaintError> for FlatPaintError {
     }
 }
 
-/// Error returned by the unified Tier-1 floor and batch drivers.
+/// Error returned by the unified Tier-1 floor driver.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FlatFloorError {
     InvalidDepth(u8),
@@ -163,7 +155,7 @@ impl From<FlatPaintError> for FlatFloorError {
 }
 
 /// Reusable per-worker L1d scratch pool shared across all 20 regular floors,
-/// Imp Vaults, and seeds in a batch with zero per-floor `Level` allocations.
+/// Imp Vaults, and seeds with zero per-floor `Level` allocations.
 pub struct Tier1Pool {
     pub level: Level,
     pub rooms: Vec<Room>,
@@ -192,8 +184,6 @@ pub struct Tier1Pool {
     pub(crate) forced_events: Vec<ForcedPaintEvent>,
     pub(crate) secret_events: Vec<SecretPaintEvent>,
     pub(crate) quest_events: Vec<QuestPaintEvent>,
-    pub(crate) batch_outs: Vec<Result<FlatWorldOut, FlatFloorError>>,
-    pub(crate) batch_parts: Vec<FlatRunParts>,
     pub(crate) gated_items: Vec<WorldItem>,
     pub(crate) gated_feelings: Vec<FloorFeeling>,
     pub(crate) gated_floor_rooms: Vec<FloorRooms>,
@@ -238,8 +228,6 @@ impl Tier1Pool {
             forced_events: Vec::new(),
             secret_events: Vec::new(),
             quest_events: Vec::new(),
-            batch_outs: Vec::new(),
-            batch_parts: Vec::with_capacity(batch::BATCH_K),
             gated_items: Vec::with_capacity(128),
             gated_feelings: Vec::with_capacity(20),
             gated_floor_rooms: Vec::with_capacity(20),
@@ -259,7 +247,7 @@ impl Tier1Pool {
     }
 }
 
-/// Compact metadata produced by [`generate_regular_floor_flat`].
+/// Compact metadata for one generated regular floor.
 /// Floor world items are left in `pool.floor_items`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FlatFloorSummary {

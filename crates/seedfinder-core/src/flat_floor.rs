@@ -39,28 +39,13 @@ use crate::special_equipment::PrizePool;
 
 pub use crate::flat_engine::FlatFloorError;
 
-/// Generates one regular floor strictly on the Tier-1 flat path (`<= 64×64`, `<= 64` rooms).
-/// Generated searchable items are stored in `pool.floor_items`.
+/// Generates one regular floor, leaving its searchable items in
+/// `pool.floor_items`. Returns `Ok(None)` when `filter` or `imp_check` rejects
+/// the floor. Floors over `64×64` or `64` rooms take the cold Tier-2 path.
 ///
 /// # Errors
-/// Returns [`FlatFloorError::Fallback`] if the floor exceeds `64×64` or `64` rooms,
-/// or wraps any structural/generator error.
-#[allow(clippy::missing_panics_doc)]
-pub fn generate_regular_floor_flat(
-    run: &mut RunState,
-    limited: &mut LimitedDrops,
-    quests: &mut QuestState,
-    shop_run: &mut ShopRunState,
-    depth: u32,
-    pool: &mut Tier1Pool,
-    rng: &mut RandomStack,
-) -> Result<FlatFloorSummary, FlatFloorError> {
-    generate_regular_floor_gated(
-        run, limited, quests, shop_run, depth, None, None, pool, rng, false,
-    )
-    .map(|opt| opt.expect("unfiltered floor never rejects"))
-}
-
+/// Returns [`FlatFloorError`] on an invalid depth or a structural or generator
+/// error.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(crate) fn generate_regular_floor_gated(
     run: &mut RunState,
@@ -72,7 +57,6 @@ pub(crate) fn generate_regular_floor_gated(
     imp_check: Option<ImpCheck<'_>>,
     pool: &mut Tier1Pool,
     rng: &mut RandomStack,
-    allow_tier2: bool,
 ) -> Result<Option<FlatFloorSummary>, FlatFloorError> {
     let depth_u8 = u8::try_from(depth).map_err(|_| FlatFloorError::InvalidDepth(u8::MAX))?;
     if !(1..=24).contains(&depth_u8) || depth_u8 % 5 == 0 {
@@ -98,14 +82,7 @@ pub(crate) fn generate_regular_floor_gated(
         finish_quest(reg, quests, false);
         return Err(err);
     }
-    let flat_ok = match check_flat_bounds(&pool.rooms, feeling) {
-        Ok(_) => true,
-        Err(_) if allow_tier2 => false,
-        Err(fb) => {
-            finish_quest(reg, quests, false);
-            return Err(fb.into());
-        }
-    };
+    let flat_ok = check_flat_bounds(&pool.rooms, feeling).is_ok();
 
     let traps = draw_regular_trap_count(depth, rng);
     pool.clear_events();

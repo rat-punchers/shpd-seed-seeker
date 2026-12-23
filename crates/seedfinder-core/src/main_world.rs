@@ -13,7 +13,7 @@ use crate::city_boss_shop::{generate_city_boss_shop, generate_city_boss_shop_int
 use crate::city_floor::{CityFloorError, CityPaintError};
 use crate::flat_engine::floor::generate_regular_floor_gated;
 use crate::flat_engine::floor_helpers::generate_vault_pooled_items;
-use crate::flat_engine::{FlatFloorError, Tier1Pool, generate_batch_flat};
+use crate::flat_engine::{FlatFloorError, Tier1Pool};
 use crate::halls_floor::{HallsFloorError, HallsPaintError};
 use crate::level_prelude::LimitedDrops;
 use crate::model::{FloorFeeling, GeneratedWorld};
@@ -117,40 +117,6 @@ fn map_flat_floor_error(depth: u32, err: FlatFloorError) -> MainWorldError {
     }
 }
 
-fn generate_batch_tier1(
-    seeds: &[DungeonSeed],
-    max_depth: u8,
-    challenges: Challenges,
-) -> Vec<GeneratedWorld> {
-    assert!(
-        (1..=24).contains(&max_depth),
-        "CanonicalMainWorldGenerator accepts depths 1..=24"
-    );
-    if seeds.len() < 4 {
-        return seeds
-            .iter()
-            .copied()
-            .map(|seed| {
-                generate_ungated_world_flat(seed, max_depth, challenges, None)
-                    .expect("validated Tier-1 batch satisfies canonical invariants")
-            })
-            .collect();
-    }
-    let mut guard = Tier1PoolGuard::acquire();
-    let results = generate_batch_flat(seeds, max_depth, challenges, None, true, guard.get_mut());
-    drop(guard);
-    seeds
-        .iter()
-        .copied()
-        .zip(results)
-        .map(|(seed, res)| match res {
-            Ok(world) => world,
-            Err(_) => generate_ungated_world_flat(seed, max_depth, challenges, None)
-                .expect("validated Tier-1 batch satisfies canonical invariants"),
-        })
-        .collect()
-}
-
 /// Exact version-pinned generator used by production search sessions.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CanonicalMainWorldGenerator;
@@ -175,10 +141,6 @@ impl WorldGenerator for ConfiguredMainWorldGenerator {
             .expect("ConfiguredMainWorldGenerator accepts depths 1..=24")
     }
 
-    fn generate_batch(&self, seeds: &[DungeonSeed], max_depth: u8) -> Vec<GeneratedWorld> {
-        generate_batch_tier1(seeds, max_depth, self.challenges)
-    }
-
     fn generate_batch_gated(
         &self,
         seeds: &[DungeonSeed],
@@ -193,10 +155,6 @@ impl WorldGenerator for CanonicalMainWorldGenerator {
     fn generate(&self, seed: DungeonSeed, max_depth: u8) -> GeneratedWorld {
         generate_main_world(seed, max_depth)
             .expect("CanonicalMainWorldGenerator accepts depths 1..=24")
-    }
-
-    fn generate_batch(&self, seeds: &[DungeonSeed], max_depth: u8) -> Vec<GeneratedWorld> {
-        generate_batch_tier1(seeds, max_depth, Challenges::NONE)
     }
 
     fn generate_batch_gated(
@@ -559,7 +517,6 @@ fn generate_ungated_world_flat(
                 None,
                 pool,
                 &mut random,
-                true,
             )
             .map_err(|err| map_flat_floor_error(depth, err))?
             .expect("ungated flat floor never rejects");
@@ -736,7 +693,6 @@ fn generate_gated_world_flat_floors(
                 imp_check,
                 pool,
                 &mut random,
-                true,
             );
             run.generate_vault = wanted_vault;
             let Some(summary) = floor_res.map_err(|err| map_flat_floor_error(depth, err))? else {
@@ -1322,11 +1278,10 @@ mod tests {
     }
 
     #[test]
-    fn feelings_match_across_prefix_scalar_batch_and_gated_generation() {
+    fn feelings_match_across_prefix_scalar_and_gated_generation() {
         let seeds = [0, 5, 26, 66, 4_093].map(|value| DungeonSeed::new(value).unwrap());
-        let complete = CanonicalMainWorldGenerator.generate_batch(&seeds, 24);
+        let complete = seeds.map(|seed| generate_main_world(seed, 24).unwrap());
         for depth in [1, 4, 5, 9, 10, 14, 15, 19, 20, 21, 24] {
-            let batched = CanonicalMainWorldGenerator.generate_batch(&seeds, depth);
             let gated = CanonicalMainWorldGenerator.generate_batch_gated(&seeds, depth, &OpenGate);
             for (index, &seed) in seeds.iter().enumerate() {
                 let scalar = generate_main_world(seed, depth).unwrap();
@@ -1337,7 +1292,6 @@ mod tests {
                     .filter(|floor| floor.depth <= depth)
                     .collect::<Vec<_>>();
                 assert_eq!(scalar.feelings, expected, "seed {seed}, depth {depth}");
-                assert_eq!(scalar, batched[index]);
                 assert_eq!(Some(&scalar), gated[index].as_ref());
                 assert!(scalar.feelings.iter().all(|floor| floor.depth % 5 != 0));
             }
@@ -1350,18 +1304,16 @@ mod tests {
     }
 
     #[test]
-    fn challenge_feelings_match_scalar_batch_gated_and_truncated_worlds() {
+    fn challenge_feelings_match_scalar_gated_and_truncated_worlds() {
         let configured = CanonicalMainWorldGenerator::with_challenges(
             crate::challenges::Challenges::LEVEL_GENERATION,
         );
         let seeds = [DungeonSeed::MIN, DungeonSeed::new(66).unwrap()];
-        let full = configured.generate_batch(&seeds, 24);
+        let full = seeds.map(|seed| configured.generate(seed, 24));
         for depth in [4, 9, 14, 19, 20, 24] {
-            let batched = configured.generate_batch(&seeds, depth);
             let gated = configured.generate_batch_gated(&seeds, depth, &OpenGate);
             for (index, &seed) in seeds.iter().enumerate() {
                 let scalar = configured.generate(seed, depth);
-                assert_eq!(scalar, batched[index]);
                 assert_eq!(Some(&scalar), gated[index].as_ref());
                 assert_eq!(
                     scalar.feelings,
@@ -1729,29 +1681,6 @@ mod tests {
             ..query
         };
         assert!(!different_ring_query.matches(&world));
-    }
-
-    #[test]
-    fn canonical_depth_twenty_four_batch_matches_scalar_generation() {
-        let seeds = [
-            DungeonSeed::MIN,
-            DungeonSeed::new(1).unwrap(),
-            DungeonSeed::new(2).unwrap(),
-            DungeonSeed::new(3).unwrap(),
-            DungeonSeed::new(26).unwrap(),
-            DungeonSeed::from_code("ABC-DEF-GHI").unwrap(),
-            DungeonSeed::new(DungeonSeed::MAX.value() - 1).unwrap(),
-            DungeonSeed::MAX,
-        ];
-        let scalar = seeds
-            .iter()
-            .copied()
-            .map(|seed| CanonicalMainWorldGenerator.generate(seed, 24))
-            .collect::<Vec<_>>();
-        assert_eq!(
-            CanonicalMainWorldGenerator.generate_batch(&seeds, 24),
-            scalar
-        );
     }
 
     #[test]
