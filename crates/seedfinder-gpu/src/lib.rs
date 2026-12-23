@@ -26,8 +26,8 @@ pub use device::{
     GpuError, require_gpu_env,
 };
 pub use preflight::{
-    GpuPreflightPipeline, GpuPreflightResult, GpuPreflightStream, PIPE_FAST, PIPE_QUESTS_COMPACT,
-    PIPE_QUESTS_DIRECT, PIPE_VAULT, PendingPreflightBatch,
+    GpuPreflightPipeline, GpuPreflightStream, PIPE_FAST, PIPE_QUESTS_COMPACT, PIPE_QUESTS_DIRECT,
+    PIPE_VAULT, PendingPreflightBatch,
 };
 pub use shader::{ABI_TYPES_WGSL, LCG48_WGSL, WgslBundle};
 #[cfg(not(target_arch = "wasm32"))]

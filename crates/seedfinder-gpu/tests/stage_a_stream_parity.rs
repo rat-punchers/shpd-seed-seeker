@@ -1,8 +1,6 @@
 //! Live GPU parity tests for Stage-A 4-mode Pass 1 split routing, inline-prefix
-//! / tail-copy survivor readback, inline vs deferred `FlatRunState` packing,
-//! lazy pipeline/buffer allocation, and double-buffered `GpuPreflightStream`.
+//! / tail-copy survivor readback, lazy pipeline/buffer allocation, and double-buffered `GpuPreflightStream`.
 
-use bytemuck::bytes_of;
 use shpd_seedfinder_core::catalog::ItemId as I;
 use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery as Q, FlatSeedBatchHeader};
 use shpd_seedfinder_gpu::{GpuContext, GpuPreflightPipeline, require_gpu_env};
@@ -33,7 +31,7 @@ fn pass_through_query() -> Q {
 
 fn vault_pass_through_query() -> Q {
     // Pass 1B direct + Pass 2 (`QuestsDirect` + `run_vault`) with 0 slots so
-    // every seed survives Pass 2, exercising Vault tail copy + deferred pack.
+    // every seed survives Pass 2, exercising the Vault tail copy.
     let mut q = Q {
         flags: Q::FLAG_CHECK_VAULT_SUPERSET | Q::FLAG_TRINKET_SELECTED_KNOWN,
         ..Q::default()
@@ -45,8 +43,8 @@ fn vault_pass_through_query() -> Q {
 
 fn quest_pass_through_query() -> Q {
     // Pass 1A (trinket masks=0 -> all pass) + Pass 1B compact (any Wandmaker by
-    // depth 9 -> all pass) with no vault, exercising `OutputSlot::Quest` tail
-    // copy and deferred `FlatRunState` packing.
+    // depth 9 -> all pass) with no vault, exercising the `OutputSlot::Quest`
+    // tail copy.
     let mut q = Q {
         flags: Q::FLAG_CHECK_TRINKETS | Q::FLAG_CHECK_WANDMAKER,
         ..Q::default()
@@ -109,23 +107,13 @@ fn check_batch_parity(
     expected_len: Option<usize>,
 ) {
     let mut cpu_surv = Vec::new();
-    let cpu_states = h.eval_preflight_cpu(&q, &mut cpu_surv);
+    let _ = h.eval_preflight_cpu(&q, &mut cpu_surv);
     if let Some(exp) = expected_len {
         assert_eq!(cpu_surv.len(), exp, "{tag}: cpu len");
     }
 
-    let fast = pipe
-        .run_preflight_batch_with_options(ctx, &h, &q, false)
-        .expect(tag);
-    assert_eq!(fast.survivors, cpu_surv, "{tag}: fast survivors");
-    assert!(fast.run_states.is_empty(), "{tag}: unexpected states");
-
-    let full = pipe.run_preflight_batch(ctx, &h, &q).expect(tag);
-    assert_eq!(full.survivors, cpu_surv, "{tag}: full survivors");
-    assert_eq!(full.run_states.len(), cpu_states.len(), "{tag}: state len");
-    for (idx, (g, c)) in full.run_states.iter().zip(&cpu_states).enumerate() {
-        assert_eq!(bytes_of(g), bytes_of(c), "{tag}: state diff #{idx}");
-    }
+    let gpu = pipe.run_survivors(ctx, &h, &q).expect(tag);
+    assert_eq!(gpu, cpu_surv, "{tag}: survivors");
 }
 
 #[test]
@@ -137,9 +125,9 @@ fn stage_a_inline_and_tail_readback_boundary_parity() {
         ..Q::default()
     };
 
-    // Exercise 0, <4095, exact 4095, 4096 (1-word tail + inline pack cap),
-    // 8192 (deferred pack + staging growth) on Pass1, plus Quest (inline &
-    // deferred/tail) and Vault (deferred/tail) across all 3 OutputSlots.
+    // Exercise 0, <4095, exact 4095, 4096 (1-word tail), 8192 (staging
+    // growth) on Pass1, plus Quest (inline & tail) and Vault (tail) across all
+    // 3 OutputSlots.
     let cases = [
         ("zero", hdr(0, 256, false), unsat_q, Some(0)),
         ("inline_1024", hdr(10, 1024, false), pass_q, Some(1024)),
@@ -168,7 +156,7 @@ fn stage_a_inline_and_tail_readback_boundary_parity() {
             None,
         ),
         (
-            "quest_tail_deferred_4600",
+            "quest_tail_4600",
             hdr(30_000, 4600, false),
             quest_pass_through_query(),
             Some(4600),
@@ -180,7 +168,7 @@ fn stage_a_inline_and_tail_readback_boundary_parity() {
             Some(4600),
         ),
         (
-            "combined_vault_deferred_5000",
+            "combined_vault_5000",
             hdr(45_000, 5000, true),
             combined_vault_query(),
             None,

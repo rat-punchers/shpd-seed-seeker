@@ -20,7 +20,6 @@ struct AllAbiStorageMirror {
     u64_pair_pad: U64LoHi,
     batch_header: FlatSeedBatchHeader,
     preflight_query: FlatPreflightQuery,
-    run_state: FlatRunState,
 }
 
 @group(1) @binding(0) var<storage, read> all_abi: AllAbiStorageMirror;
@@ -30,7 +29,7 @@ struct AllAbiStorageMirror {
 fn verify_abi_entry() {
     var acc = luts.jump_pow2[0][0];
     acc = acc ^ all_abi.u64_pair.x ^ all_abi.batch_header.count;
-    acc = acc ^ all_abi.preflight_query.flags ^ all_abi.run_state.challenges;
+    acc = acc ^ all_abi.preflight_query.flags;
     sink[0] = acc;
 }
 ";

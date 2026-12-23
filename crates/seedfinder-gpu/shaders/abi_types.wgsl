@@ -6,9 +6,6 @@
 
 alias U64LoHi = vec2<u32>;
 
-// FlatSeedBatchHeader flags
-const BATCH_FLAG_GENERATE_VAULT: u32 = 1u << 0u;
-
 // FlatPreflightQuery flags
 const PREFLIGHT_FLAG_UNSATISFIABLE: u32 = 1u << 0u;
 const PREFLIGHT_FLAG_CHECK_FEELINGS: u32 = 1u << 1u;
@@ -57,39 +54,6 @@ struct FlatPreflightQuery {
     vault_slot_masks: array<array<u32, 4>, 4>,
     floor_feeling_masks: array<u32, 8>,
     reserved: array<u32, 8>,
-}
-
-// Complete cross-floor persistent run state (1,312 B).
-struct FlatRunState {
-    dungeon_seed: U64LoHi,
-    depth_seed_lcg: U64LoHi,
-    challenges: u32,
-    run_flags: u32,
-    trinket_state: u32,
-    progress_state: u32,
-    limited_counts: u32,
-    limited_flags: u32,
-    shop_bag_hourglass: u32,
-    shop_bag_savings: array<i32, 4>,
-    _pad_drops_shop: u32,
-    run_specials: array<u32, 5>,
-    special_meta: u32,
-    region_secrets: array<u32, 2>,
-    run_secrets: array<u32, 3>,
-    ring_gems: array<u32, 3>,
-    _pad_rooms: array<u32, 2>,
-    ghost: array<u32, 6>,
-    wandmaker: array<u32, 6>,
-    blacksmith: array<u32, 12>,
-    imp: array<u32, 14>,
-    _pad_quests: array<u32, 2>,
-    gen_flags: u32,
-    _pad_gen: array<u32, 3>,
-    category_probs: array<f32, 24>,
-    cat_seeds: array<U64LoHi, 20>,
-    cat_dropped: array<u32, 20>,
-    deck_probs: array<f32, 160>,
-    artifact_dropped_per_depth: array<u32, 8>,
 }
 
 // Single-source-of-truth 16B-padded read-only LUT blob uploaded once via GpuLutBuffers (11,056 B).

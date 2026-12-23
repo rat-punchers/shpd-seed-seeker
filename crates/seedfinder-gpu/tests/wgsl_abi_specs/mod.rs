@@ -2,7 +2,7 @@
 
 use core::mem::{offset_of, size_of};
 
-use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatRunState, FlatSeedBatchHeader};
+use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader};
 
 pub type StructSpec = (&'static str, usize, Vec<(&'static str, usize)>);
 
@@ -27,13 +27,6 @@ pub fn all_struct_specs() -> Vec<StructSpec> {
             potion_req_mask, quest_req_packed, vault_item_mask, vault_tier_min_upg,
             vault_effect_mask, vault_slot_count, floor_req_count, depth_bounds, vault_slot_masks,
             floor_feeling_masks, reserved
-        ),
-        spec!(
-            FlatRunState: dungeon_seed, depth_seed_lcg, challenges, run_flags, trinket_state,
-            progress_state, limited_counts, limited_flags, shop_bag_hourglass, shop_bag_savings,
-            _pad_drops_shop, run_specials, special_meta, region_secrets, run_secrets, ring_gems,
-            _pad_rooms, ghost, wandmaker, blacksmith, imp, _pad_quests, gen_flags, _pad_gen,
-            category_probs, cat_seeds, cat_dropped, deck_probs, artifact_dropped_per_depth
         ),
     ]
 }

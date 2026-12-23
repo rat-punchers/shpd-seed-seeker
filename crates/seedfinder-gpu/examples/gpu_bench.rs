@@ -1,6 +1,6 @@
 //! GPU vs 1T/MT CPU compute benchmark and live parity harness for `shpd-seedfinder-gpu`.
 //!
-//! Benchmarks Stage A (`RunInit` + `SeedPreflight` + Vault-24 superset + `FlatRunState` pack)
+//! Benchmarks Stage A (`RunInit` + `SeedPreflight` + Vault-24 superset)
 //! with warmup + median of 5 runs and byte-for-byte parity verification against CPU oracles.
 
 #![allow(clippy::cast_precision_loss)]

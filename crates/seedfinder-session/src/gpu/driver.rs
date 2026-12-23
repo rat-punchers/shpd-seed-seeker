@@ -90,9 +90,6 @@ impl LiveGpuHandle for LiveWgpuHandle {
         header: &FlatSeedBatchHeader,
         query: &FlatPreflightQuery,
     ) -> Result<Vec<u32>, WorkerErr> {
-        let res = self
-            .pipeline
-            .run_preflight_batch_with_options(&self.ctx, header, query, false)?;
-        Ok(res.survivors)
+        Ok(self.pipeline.run_survivors(&self.ctx, header, query)?)
     }
 }

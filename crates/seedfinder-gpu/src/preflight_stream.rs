@@ -72,11 +72,7 @@ impl<'a> GpuPreflightStream<'a> {
             });
         }
         if header.count > GpuPreflightPipeline::max_chunk_seeds(self.ctx) {
-            let mut survivors = self
-                .pipeline
-                .run_preflight_batch_with_options(self.ctx, header, query, false)?
-                .survivors;
-            survivors.sort_unstable();
+            let survivors = self.pipeline.run_survivors(self.ctx, header, query)?;
             return Ok(PendingPreflightBatch {
                 slot: None,
                 count: header.count,
@@ -107,7 +103,7 @@ impl<'a> GpuPreflightStream<'a> {
             .ok_or_else(|| GpuError::BufferReadback("missing preflight stream slot".into()))?;
         let (final_slot, sub_idx) = self
             .pipeline
-            .encode_and_submit_chunk(self.ctx, scratch, header, query, false)?;
+            .encode_and_submit_chunk(self.ctx, scratch, header, query)?;
         self.in_flight[slot] = true;
         self.next_slot = 1 - slot;
 

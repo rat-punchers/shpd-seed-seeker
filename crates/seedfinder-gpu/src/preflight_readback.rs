@@ -63,27 +63,6 @@ where
     out
 }
 
-/// Maps `count` elements of `T: Pod` from `staging` into a host `Vec<T>`.
-pub(crate) fn map_staging_slice<T: Pod>(
-    ctx: &GpuContext,
-    staging: &wgpu::Buffer,
-    count: usize,
-    sub_idx: Option<wgpu::SubmissionIndex>,
-) -> Result<Vec<T>, GpuError> {
-    if count == 0 {
-        return Ok(Vec::new());
-    }
-    poll_and_map(
-        &ctx.device,
-        &ctx.fault,
-        staging,
-        count,
-        sub_idx,
-        GPU_BATCH_TIMEOUT,
-        |items: &[T]| items.to_vec(),
-    )
-}
-
 /// Reads compacted survivors from a completed slot using the `16 KiB` inline
 /// prefix and, only when `n > 4,095`, an exact on-demand second tail copy.
 pub(crate) fn read_survivors_from_slot(

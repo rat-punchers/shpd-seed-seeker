@@ -1,11 +1,8 @@
-//! Stage-A (`RunInit` + `SeedPreflight` + Vault-24 superset + `FlatRunState` pack)
+//! Stage-A (`RunInit` + `SeedPreflight` + Vault-24 superset)
 //! GPU vs 1T/MT CPU benchmark and live bit-exact parity verification.
 
-use bytemuck::bytes_of;
 use shpd_seedfinder_core::catalog::ItemId as I;
-use shpd_seedfinder_core::flat_abi::{
-    FlatPreflightQuery as Q, FlatRunState, FlatSeedBatchHeader, U64LoHi,
-};
+use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery as Q, FlatSeedBatchHeader, U64LoHi};
 use shpd_seedfinder_gpu::{GpuContext, GpuPreflightPipeline};
 
 use crate::{median_ms, speedup};
@@ -74,13 +71,9 @@ fn full_vault24_query() -> Q {
     q
 }
 
-fn eval_preflight_cpu_mt(
-    header: &FlatSeedBatchHeader,
-    query: &Q,
-    threads: usize,
-) -> (Vec<u32>, Vec<FlatRunState>) {
+fn eval_preflight_cpu_mt(header: &FlatSeedBatchHeader, query: &Q, threads: usize) -> Vec<u32> {
     if header.count == 0 {
-        return (Vec::new(), Vec::new());
+        return Vec::new();
     }
     let workers = u32::try_from(threads.max(1)).unwrap_or(u32::MAX);
     let chunk = header.count.div_ceil(workers).max(1);
@@ -103,22 +96,19 @@ fn eval_preflight_cpu_mt(
                 sub.count = count;
                 s.spawn(move || {
                     let mut surv = Vec::new();
-                    let states = sub.eval_preflight_cpu(query, &mut surv);
+                    let _ = sub.eval_preflight_cpu(query, &mut surv);
                     for idx in &mut surv {
                         *idx += offset;
                     }
-                    (surv, states)
+                    surv
                 })
             })
             .collect();
         let mut all_surv = Vec::new();
-        let mut all_states = Vec::new();
         for h in handles {
-            let (sv, st) = h.join().expect("Stage A CPU worker panicked");
-            all_surv.extend(sv);
-            all_states.extend(st);
+            all_surv.extend(h.join().expect("Stage A CPU worker panicked"));
         }
-        (all_surv, all_states)
+        all_surv
     })
 }
 
@@ -128,16 +118,6 @@ fn count_u32_diffs(a: &[u32], b: &[u32]) -> usize {
         .iter()
         .zip(&b[..common])
         .filter(|(x, y)| x != y)
-        .count();
-    elem + a.len().abs_diff(b.len())
-}
-
-fn count_state_diffs(a: &[FlatRunState], b: &[FlatRunState]) -> usize {
-    let common = a.len().min(b.len());
-    let elem = a[..common]
-        .iter()
-        .zip(&b[..common])
-        .filter(|(x, y)| bytes_of(*x) != bytes_of(*y))
         .count();
     elem + a.len().abs_diff(b.len())
 }
@@ -177,63 +157,34 @@ pub(crate) fn run_stage_a(ctx: &GpuContext, seeds: u32, threads: usize) -> usize
     let mut total_diffs = 0_usize;
     for (name, query) in cases {
         let mut ref_surv = Vec::new();
-        let ref_states = header.eval_preflight_cpu(&query, &mut ref_surv);
-        let (mt_surv, mt_states) = eval_preflight_cpu_mt(&header, &query, threads);
-        let mt_diffs =
-            count_u32_diffs(&mt_surv, &ref_surv) + count_state_diffs(&mt_states, &ref_states);
-
+        let _ = header.eval_preflight_cpu(&query, &mut ref_surv);
+        let mt_surv = eval_preflight_cpu_mt(&header, &query, threads);
         let gpu_surv = pipe
-            .run_preflight_batch_with_options(ctx, &header, &query, false)
-            .expect("Stage A GPU survivors-only dispatch failed");
-        let gpu_full = pipe
-            .run_preflight_batch(ctx, &header, &query)
-            .expect("Stage A GPU full dispatch failed");
+            .run_survivors(ctx, &header, &query)
+            .expect("Stage A GPU dispatch failed");
+        let diffs = count_u32_diffs(&gpu_surv, &ref_surv) + count_u32_diffs(&mt_surv, &ref_surv);
+        total_diffs += diffs;
 
-        let surv_diffs = count_u32_diffs(&gpu_surv.survivors, &ref_surv) + mt_diffs;
-        let full_diffs = count_u32_diffs(&gpu_full.survivors, &ref_surv)
-            + count_state_diffs(&gpu_full.run_states, &ref_states)
-            + mt_diffs;
-        total_diffs += surv_diffs + full_diffs;
-
-        let gpu_surv_ms = median_ms(|| {
-            pipe.run_preflight_batch_with_options(ctx, &header, &query, false)
-                .expect("Stage A GPU surv bench")
-                .survivors
+        let gpu_ms = median_ms(|| {
+            pipe.run_survivors(ctx, &header, &query)
+                .expect("Stage A GPU bench")
                 .len()
-        });
-        let gpu_full_ms = median_ms(|| {
-            let res = pipe
-                .run_preflight_batch(ctx, &header, &query)
-                .expect("Stage A GPU full bench");
-            (res.survivors.len(), res.run_states.len())
         });
         let single_ms = median_ms(|| {
             let mut sv = Vec::new();
-            let st = header.eval_preflight_cpu(&query, &mut sv);
-            (sv.len(), st.len())
+            let _ = header.eval_preflight_cpu(&query, &mut sv);
+            sv.len()
         });
-        let parallel_ms = median_ms(|| {
-            let (sv, st) = eval_preflight_cpu_mt(&header, &query, threads);
-            (sv.len(), st.len())
-        });
+        let parallel_ms = median_ms(|| eval_preflight_cpu_mt(&header, &query, threads).len());
 
         print_stage_a_row(
-            &format!("{name} (surv)"),
+            name,
             seeds,
-            gpu_surv_ms,
+            gpu_ms,
             single_ms,
             parallel_ms,
             ref_surv.len(),
-            surv_diffs,
-        );
-        print_stage_a_row(
-            &format!("{name} (+st)"),
-            seeds,
-            gpu_full_ms,
-            single_ms,
-            parallel_ms,
-            ref_surv.len(),
-            full_diffs,
+            diffs,
         );
     }
     total_diffs

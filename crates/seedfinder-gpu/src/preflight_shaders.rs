@@ -19,8 +19,6 @@ pub const VAULT_PREFLIGHT_LOOT_WGSL: &str = include_str!("../shaders/vault_prefl
 pub const VAULT_PREFLIGHT_WGSL: &str = include_str!("../shaders/vault_preflight.wgsl");
 /// Indirect dispatch argument helper (`prepare_indirect`).
 pub const PREFLIGHT_INDIRECT_WGSL: &str = include_str!("../shaders/preflight_indirect.wgsl");
-/// Stage-A Pass 3 depth-0 `FlatRunState` packer (`pack_run_states`).
-pub const PREFLIGHT_PACK_WGSL: &str = include_str!("../shaders/preflight_pack.wgsl");
 
 /// Builds the baseline WGSL 1.0 bundle for Pass 1A (`run_init_preflight_fast`).
 #[must_use]
@@ -64,13 +62,4 @@ pub fn preflight_indirect_bundle() -> WgslBundle {
         .with_lcg48()
         .with_entry(PREFLIGHT_COMMON_WGSL)
         .with_entry(PREFLIGHT_INDIRECT_WGSL)
-}
-
-/// Builds the complete baseline WGSL 1.0 bundle for Pass 3 (`pack_run_states`).
-#[must_use]
-pub fn preflight_pack_bundle() -> WgslBundle {
-    WgslBundle::new()
-        .with_lcg48()
-        .with_entry(PREFLIGHT_COMMON_WGSL)
-        .with_entry(PREFLIGHT_PACK_WGSL)
 }

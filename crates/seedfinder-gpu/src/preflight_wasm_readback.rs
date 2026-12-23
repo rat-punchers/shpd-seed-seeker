@@ -52,7 +52,7 @@ pub(super) async fn run_chunk_on_scratch(
     let deadline = js_sys::Date::now() + f64::from(timeout_ms.max(1));
     let count = header.count;
     let (final_slot, _) = pipeline
-        .encode_and_submit_chunk(&web.ctx, scratch, header, query, false)
+        .encode_and_submit_chunk(&web.ctx, scratch, header, query)
         .map_err(|err| map_gpu_error(&web.health, &err))?;
 
     let inline_words = (count as usize).saturating_add(1).min(FAST_INLINE_WORDS);

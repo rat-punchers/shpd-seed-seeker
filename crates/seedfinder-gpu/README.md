@@ -19,8 +19,6 @@ layer (`shpd-seedfinder-session`), and the browser package
     compacted room-deck / Wandmaker / Blacksmith / Imp-depth scheduling pass.
   - **Pass 2 (`vault_preflight.wgsl`):** indirect compact survivor pass for the
     Imp Vault 24-item equipment superset filter (0% false negatives).
-  - **Pass 3 (`preflight_pack.wgsl`):** indirect/deferred depth-0 `FlatRunState`
-    packer for surviving seeds.
 
 ## Environment Variables
 
