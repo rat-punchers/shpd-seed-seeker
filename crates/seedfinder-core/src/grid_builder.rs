@@ -247,6 +247,10 @@ fn find_free_grid_space_fast(
 struct GridCells {
     keys: Vec<i32>,
     values: Vec<usize>,
+    /// Slots holding a live key, ascending: `keyArray()` kept incrementally
+    /// so a lookup is an index instead of a scan of the whole table. The
+    /// builder reads one key per placement try and places barely thirty, so
+    /// paying an insert per put to make reads O(1) is heavily in profit.
     order: Vec<usize>,
     size: usize,
     threshold: usize,
@@ -256,6 +260,7 @@ struct GridCells {
 
 impl GridCells {
     fn new() -> Self {
+        // ObjectSet.tableSize(51, 0.8f) == 64.
         Self::with_table_size(64, 0.8)
     }
 
@@ -278,6 +283,7 @@ impl GridCells {
         }
     }
 
+    /// `IntMap.place(item)`: the top bits of a Fibonacci-hashed key.
     fn place(&self, key: i32) -> usize {
         #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
         let hashed = (i64::from(key).wrapping_mul(FIB_HASH_MULT) as u64) >> self.shift;
@@ -350,11 +356,14 @@ impl GridCells {
         *self = grown;
     }
 
+    /// `SparseArray.keyArray()`: table iteration order.
     #[cfg(test)]
     fn key_array(&self) -> Vec<i32> {
         self.keys.iter().copied().filter(|&key| key != 0).collect()
     }
 
+    /// `keyArray()[index]` and the room it maps to, without materialising the
+    /// array.
     fn nth_entry(&self, index: usize) -> (i32, usize) {
         let slot = self.order[index];
         (self.keys[slot], self.values[slot])
@@ -427,7 +436,6 @@ fn find_free_grid_space(
 
 /// `GridBuilder.build(rooms)`. Returns `false` where Java returns `null`;
 /// the caller retries with cleared graph state and the continuing stream.
-#[allow(clippy::too_many_lines)]
 pub fn build_grid(rooms: &mut [VaultRoom], random: &mut RandomStack) -> bool {
     for room in rooms.iter_mut() {
         room.set_empty();
@@ -791,6 +799,7 @@ fn build_grid_slow(
 
             let mut x = rem_i32(room_index, 1000) - 100;
             let mut y = div_i32(room_index, 1000) - 100;
+            // Upstream checks x against maxHeight; keep the quirk.
             let mut valid = if x < 0
                 || x >= max_height
                 || y < 0
@@ -846,6 +855,9 @@ fn build_grid_slow(
 
     find_neighbours(rooms);
     for room in 0..rooms.len() {
+        // `connect_rooms` only ever reaches `add_neighbour` for a room that is
+        // not already a neighbour, so this list cannot grow underneath the
+        // loop and indexing it avoids cloning it for every room.
         let mut index = 0;
         while index < rooms[room].neighbours.len() {
             let other = rooms[room].neighbours[index];
@@ -926,6 +938,8 @@ mod tests {
         let keys = cells.key_array();
         assert_eq!(keys.len(), 3);
         let mut slots: Vec<usize> = keys.iter().map(|&key| cells.place(key)).collect();
+        // Keys are listed by slot, so their placements must be ascending
+        // unless probing wrapped them.
         let mut sorted = slots.clone();
         sorted.sort_unstable();
         slots.dedup();
@@ -937,6 +951,8 @@ mod tests {
     #[test]
     fn the_incremental_key_order_tracks_the_key_array() {
         let mut cells = GridCells::new();
+        // Enough keys to force the 64-slot table to grow to 128, so the
+        // rehash path has to rebuild the order too.
         for (index, (x, y)) in (0..12)
             .flat_map(|x| (0..6).map(move |y| (x, y)))
             .enumerate()
