@@ -153,15 +153,6 @@ class GpuControllerTest {
         assertEquals("a new search starts afresh", GpuState.STARTING, gpu.status.state)
     }
 
-    @Test fun seedCountsAloneAreNotAChange() = runTest {
-        val gpu = controller()
-        gpu.sessionOpened()
-        gpu.observe(GpuStatus(GpuState.ACTIVE, screened = 10))
-        val first = gpu.status
-        gpu.observe(GpuStatus(GpuState.ACTIVE, screened = 20, passed = 1))
-        assertTrue(first === gpu.status)
-    }
-
     @Test fun theNoteIsShownOnceAndRememberedAcrossLaunches() = runTest {
         val gpu = controller()
         assertFalse(gpu.introVisible)
@@ -198,7 +189,7 @@ class GpuControllerTest {
             failure?.let { throw it }
             calls += name
         }
-        override fun gpuSetMode(mode: GpuMode): Boolean { call("mode $mode"); return true }
+        override fun gpuSetMode(mode: GpuMode) = call("mode $mode")
         override fun gpuInfo(): GpuInfo { call("info"); return info }
         override fun gpuRetry() = call("retry")
     }

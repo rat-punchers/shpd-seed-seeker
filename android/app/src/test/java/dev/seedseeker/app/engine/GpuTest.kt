@@ -6,10 +6,8 @@ import dev.seedseeker.app.catalog.PackagedCatalog
 import dev.seedseeker.app.model.ItemRequirement
 import dev.seedseeker.app.model.SearchRequest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The GPU half of the JNI contract: the `gpuInfo` document, the `gpuStatus` codes, and their bridge. */
@@ -19,9 +17,9 @@ class GpuTest {
 
     private fun info(json: String) = GpuInfo.decode(json.toByteArray())
 
-    @Test fun aReadyGpuIsReadWithItsNameAndBackend() {
+    @Test fun aReadyGpuIsReadWithItsName() {
         assertEquals(
-            GpuInfo(GpuAvailability.READY, GpuReason.NONE, "Adreno 640", "vulkan"),
+            GpuInfo(GpuAvailability.READY, GpuReason.NONE, "Adreno 640"),
             info("""{"state":"ready","reason":null,"deviceName":"Adreno 640","backend":"vulkan"}"""),
         )
     }
@@ -44,7 +42,6 @@ class GpuTest {
     @Test fun missingNamesAndFutureInfoValuesAreReadSafely() {
         val unnamed = info("""{"state":"ready","reason":null,"deviceName":null,"backend":null}""")
         assertNull(unnamed.deviceName)
-        assertNull(unnamed.backend)
         assertNull(info("""{"state":"ready","deviceName":"  "}""").deviceName)
         assertEquals(GpuInfo.UNKNOWN, info("""{"state":"hibernating"}"""))
         assertEquals(GpuInfo.UNKNOWN, info("{}"))
@@ -63,7 +60,7 @@ class GpuTest {
             22L to GpuReason.DEVICE_LOST, 23L to GpuReason.TIMED_OUT, 24L to GpuReason.CRASHED_LAST_RUN,
         )
         for ((code, reason) in reasons) assertEquals(reason, GpuStatus.decode(longArrayOf(4, code, 0, 0)).reason)
-        assertEquals(GpuStatus(GpuState.ACTIVE, GpuReason.NONE, 5_000_000_000, 7), GpuStatus.decode(longArrayOf(2, 0, 5_000_000_000, 7)))
+        assertEquals(GpuStatus(GpuState.ACTIVE), GpuStatus.decode(longArrayOf(2, 0, 5_000_000_000, 7)))
     }
 
     @Test fun futureStatusCodesReadAsOffAndAsAnUnknownFailure() {
@@ -77,7 +74,7 @@ class GpuTest {
         val calls = mutableListOf<String>()
         val bindings = object : NativeBindings by StubBindings {
             override fun gpuConfigure(stateDir: ByteArray, mode: Int) { calls += "configure '${String(stateDir)}' $mode" }
-            override fun gpuSetMode(mode: Int): Int { calls += "mode $mode"; return if (mode == 0) 1 else 0 }
+            override fun gpuSetMode(mode: Int): Int { calls += "mode $mode"; return 0 }
             override fun gpuInfo() = """{"state":"ready","reason":null,"deviceName":"Mali-G78","backend":"vulkan"}""".toByteArray()
             override fun gpuRetry() { calls += "retry" }
             override fun gpuStatus(handle: Long) = longArrayOf(3, 2, handle, 0)
@@ -85,62 +82,15 @@ class GpuTest {
         val finder = JniNativeSeedFinder(bindings)
         finder.gpuConfigure("/data/é", GpuMode.AUTO)
         finder.gpuConfigure(null, GpuMode.OFF)
-        assertTrue(finder.gpuSetMode(GpuMode.AUTO))
-        assertFalse("work is still draining", finder.gpuSetMode(GpuMode.OFF))
+        finder.gpuSetMode(GpuMode.AUTO)
+        finder.gpuSetMode(GpuMode.OFF)
         finder.gpuRetry()
         assertEquals(listOf("configure '/data/é' 1", "configure '' 0", "mode 1", "mode 0", "retry"), calls)
         assertEquals("Mali-G78", finder.gpuInfo().deviceName)
         val session = finder.startSearch(request, 1)
-        assertEquals(GpuStatus(GpuState.IDLE, GpuReason.LOW_GAIN, 42, 0), session.gpuStatus())
+        assertEquals(GpuStatus(GpuState.IDLE, GpuReason.LOW_GAIN), session.gpuStatus())
         session.close()
         assertThrows(IllegalStateException::class.java) { session.gpuStatus() }
-    }
-
-    @Test fun enginesWithoutGpuSupportReportItMissingAndOff() {
-        val finder = JniNativeSeedFinder(StubBindings)
-        assertEquals(GpuInfo.NOT_BUILT, finder.gpuInfo())
-        assertTrue(finder.gpuSetMode(GpuMode.AUTO))
-        finder.gpuConfigure(null, GpuMode.AUTO)
-        finder.gpuRetry()
-        assertEquals(GpuStatus.OFF, finder.startSearch(request, 1).gpuStatus())
-        // The interfaces' own defaults, which test fakes rely on.
-        val plain = object : NativeSeedFinder {
-            override fun startSearch(request: SearchRequest, workers: Int) = error("unused")
-            override fun startResumedSearch(request: SearchRequest, resumeFrom: Long, scanLen: Long, workers: Int) = error("unused")
-            override fun filterSeeds(request: SearchRequest, seeds: List<String>) = seeds
-            override fun scoutSeed(seed: String, challenges: Int) = error("unused")
-            override fun scoutMatches(seed: String, challenges: Int, request: SearchRequest): ScoutMatches? = null
-        }
-        assertEquals(GpuInfo.NOT_BUILT, plain.gpuInfo())
-    }
-
-    @Test fun theDemoEngineFollowsTheModeAndRecoversOnRetry() {
-        val engine = DemoNativeSeedFinder(DemoGpu.CRASHED_LAST_RUN)
-        assertEquals("off until configured, like the native engine", GpuInfo.UNKNOWN, engine.gpuInfo())
-        engine.gpuConfigure(null, GpuMode.AUTO)
-        assertEquals(GpuReason.CRASHED_LAST_RUN, engine.gpuInfo().reason)
-        engine.startSearch(request, 1).use { assertEquals(GpuState.FAILED, it.gpuStatus().state) }
-        engine.gpuRetry()
-        assertEquals(GpuAvailability.READY, engine.gpuInfo().state)
-        engine.startSearch(request, 1).use {
-            assertEquals(GpuState.STARTING, it.gpuStatus().state)
-            engine.gpuSetMode(GpuMode.OFF)
-            assertEquals(GpuStatus.OFF, it.gpuStatus())
-        }
-    }
-
-    @Test fun demoScriptsReachEveryStateAnAppCanShow() {
-        fun device(script: DemoGpu) = DemoGpuDevice(script).apply { setMode(GpuMode.AUTO) }
-        fun states(script: DemoGpu) = device(script).let { gpu -> listOf(0L, 1_000L, 3_000L).map { gpu.status(it).state } }
-        assertEquals(listOf(GpuState.STARTING, GpuState.ACTIVE, GpuState.ACTIVE), states(DemoGpu.ACTIVE))
-        assertEquals(listOf(GpuState.STARTING, GpuState.IDLE, GpuState.IDLE), states(DemoGpu.IDLE))
-        assertEquals(listOf(GpuState.STARTING, GpuState.ACTIVE, GpuState.FAILED), states(DemoGpu.DRIVER_FAILURE))
-        assertEquals(GpuReason.CHECK_FAILED, device(DemoGpu.CHECK_FAILED).apply { retry() }.info().reason)
-        assertEquals(GpuReason.NO_ADAPTER, device(DemoGpu.UNAVAILABLE).info().reason)
-        assertEquals(GpuInfo.NOT_BUILT, device(DemoGpu.NOT_BUILT).info())
-        assertEquals(DemoGpu.DRIVER_FAILURE, DemoGpu.named("driver_failure"))
-        assertNull(DemoGpu.named("nonsense"))
-        assertNull(DemoGpu.named(null))
     }
 
     /** Only what starting a session needs; the GPU calls keep [NativeBindings]' defaults. */

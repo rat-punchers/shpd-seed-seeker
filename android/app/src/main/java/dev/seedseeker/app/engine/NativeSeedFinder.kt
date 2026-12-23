@@ -80,22 +80,22 @@ interface NativeSeedFinder {
      * GPU off until then. Does not touch the GPU. [stateDir] is an existing private directory for
      * the engine's crash marker, or null to do without one.
      */
-    fun gpuConfigure(stateDir: String?, mode: GpuMode) {}
+    fun gpuConfigure(stateDir: String?, mode: GpuMode)
 
     /**
      * Applies [mode] at once, also to a running search. Turning the GPU off can block for 250 ms
-     * while submitted work finishes; false means some still runs after that.
+     * while submitted work finishes.
      */
-    fun gpuSetMode(mode: GpuMode): Boolean = true
+    fun gpuSetMode(mode: GpuMode)
 
     /**
      * Describes this device's GPU. Blocks, possibly for seconds, while it probes the first time.
      * With the mode off it never probes and may answer [GpuInfo.UNKNOWN].
      */
-    fun gpuInfo(): GpuInfo = GpuInfo.NOT_BUILT
+    fun gpuInfo(): GpuInfo
 
     /** Forgets a driver failure, so the next use probes the GPU again. */
-    fun gpuRetry() {}
+    fun gpuRetry()
 }
 
 /**
@@ -141,24 +141,22 @@ object NativeSeedFinderFactory {
  * stubbed: wire codecs such as the share-link format always go through [JniBindings], whose
  * library every APK packages.
  */
-class DemoNativeSeedFinder(gpu: DemoGpu = DemoGpu.ACTIVE) : NativeSeedFinder {
-    private val gpuDevice = DemoGpuDevice(gpu)
+class DemoNativeSeedFinder : NativeSeedFinder {
+    /** A pretend GPU that speeds up every search while it is on. */
+    @Volatile private var gpuMode = GpuMode.OFF
 
-    /** What the pretend GPU does from now on. */
-    var gpuScript: DemoGpu by gpuDevice::script
-
-    override fun gpuConfigure(stateDir: String?, mode: GpuMode) = gpuDevice.setMode(mode)
-    override fun gpuSetMode(mode: GpuMode): Boolean {
-        gpuDevice.setMode(mode)
-        return true
-    }
-    override fun gpuInfo(): GpuInfo = gpuDevice.info()
-    override fun gpuRetry() = gpuDevice.retry()
+    override fun gpuConfigure(stateDir: String?, mode: GpuMode) { gpuMode = mode }
+    override fun gpuSetMode(mode: GpuMode) { gpuMode = mode }
+    override fun gpuInfo(): GpuInfo =
+        if (gpuMode == GpuMode.OFF) GpuInfo.UNKNOWN else GpuInfo(GpuAvailability.READY, deviceName = "Demo GPU")
+    override fun gpuRetry() = Unit
+    private fun gpuStatus(): GpuStatus =
+        if (gpuMode == GpuMode.OFF) GpuStatus.OFF else GpuStatus(GpuState.ACTIVE)
 
     // The demo emits its samples on a timer rather than scanning, so it has no
     // workers to spawn and the requested count is simply not used here.
     override fun startSearch(request: SearchRequest, workers: Int): NativeSearchSession =
-        DemoSession(request, gpuDevice)
+        DemoSession(request, ::gpuStatus)
 
     override fun startResumedSearch(
         request: SearchRequest,
@@ -170,7 +168,7 @@ class DemoNativeSeedFinder(gpu: DemoGpu = DemoGpu.ACTIVE) : NativeSeedFinder {
         // Emit the odd-indexed samples so a refine visibly appends seeds the demo filter dropped.
         return DemoSession(
             request,
-            gpuDevice,
+            ::gpuStatus,
             seeds = SAMPLE_SEEDS.filterIndexed { index, _ -> index % 2 == 1 },
             durationMs = RESUMED_DEMO_DURATION_MS,
             totalSeeds = scanLen,
@@ -279,7 +277,7 @@ class DemoNativeSeedFinder(gpu: DemoGpu = DemoGpu.ACTIVE) : NativeSeedFinder {
 
     private class DemoSession(
         private val request: SearchRequest,
-        private val gpuDevice: DemoGpuDevice,
+        private val readGpuStatus: () -> GpuStatus,
         private val seeds: List<String> = SAMPLE_SEEDS,
         private val durationMs: Long = DEMO_DURATION_MS,
         private val totalSeeds: Long = TOTAL_SEEDS,
@@ -320,7 +318,7 @@ class DemoNativeSeedFinder(gpu: DemoGpu = DemoGpu.ACTIVE) : NativeSeedFinder {
 
         override fun gpuStatus(): GpuStatus = synchronized(this) {
             check(!closed) { "Search session is closed" }
-            gpuDevice.status(elapsedMillis())
+            readGpuStatus()
         }
 
         override fun resumeHint(): ResumeHint = synchronized(this) {
@@ -490,7 +488,7 @@ class JniNativeSeedFinder(
     override fun gpuConfigure(stateDir: String?, mode: GpuMode) =
         bindings.gpuConfigure(stateDir.orEmpty().toByteArray(StandardCharsets.UTF_8), mode.code)
 
-    override fun gpuSetMode(mode: GpuMode): Boolean = bindings.gpuSetMode(mode.code) == 0
+    override fun gpuSetMode(mode: GpuMode) { bindings.gpuSetMode(mode.code) }
 
     override fun gpuInfo(): GpuInfo = GpuInfo.decode(bindings.gpuInfo())
 
@@ -571,7 +569,7 @@ interface NativeBindings {
     fun scoutMatches(request: ByteArray, query: ByteArray): ByteArray
     fun filterSeeds(request: ByteArray, seeds: LongArray): ByteArray
 
-    // Defaults of an engine built without GPU support.
+    // Defaults for test bindings; JniBindingsAdapter overrides them all.
     fun gpuConfigure(stateDir: ByteArray, mode: Int) {}
     fun gpuSetMode(mode: Int): Int = 0
     fun gpuInfo(): ByteArray = """{"state":"unavailable","reason":"notBuilt","deviceName":null,"backend":null}""".toByteArray()

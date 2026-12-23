@@ -120,14 +120,6 @@ class SearchSettingsUiTest {
         screenshot("gpu-active")
     }
 
-    @Test fun showingTheSwitchFromCodeNeverCountsAsAChange() {
-        show()
-        for (next in listOf(GpuSetting(), GpuSetting(available = false, status = "No supported graphics chip found."), GpuSetting(checked = true))) {
-            compose.runOnIdle { gpu = next }
-        }
-        compose.runOnIdle { assertTrue(gpuChanges.isEmpty()) }
-    }
-
     @Test fun aDriverProblemOffersTryAgainBelowTheSwitch() {
         gpu = GpuSetting(checked = true, status = "Stopped after a graphics driver problem. Searches use the CPU.", canRetry = true)
         show()

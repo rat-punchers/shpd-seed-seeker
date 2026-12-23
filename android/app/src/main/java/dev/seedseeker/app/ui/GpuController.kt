@@ -119,7 +119,7 @@ internal class GpuController(
         if (next.state == GpuState.STARTING && sessions > 1) return
         // Compared with what this session last said, not with what is shown: a session that keeps
         // repeating a failure must not bring it back after Try Again.
-        if (next.state == polled?.state && next.reason == polled?.reason) return
+        if (next == polled) return
         polled = next
         status = next
     }
