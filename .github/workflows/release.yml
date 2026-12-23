@@ -63,8 +63,8 @@ jobs:
           if-no-files-found: error
 
   # Deploys as soon as the web build passes, without waiting for the native
-  # builds. `bun run deploy` carries over the AltStore source already online;
-  # altstore-deploy updates it once the release is published.
+  # builds. It keeps the AltStore source already online; altstore-deploy
+  # updates that once the release is published.
   web-deploy:
     name: Deploy web
     needs: web
@@ -90,6 +90,23 @@ jobs:
         with:
           name: seed-seeker-web-dist
           path: web-v2/dist
+
+      # Before the first release with an AltStore source there is nothing to
+      # keep. If the latest release has one, failing to fetch it is an error:
+      # deploying without it would take the source offline.
+      - name: Keep the published AltStore source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/stage-altstore-source.sh --allow-missing
+          if [ ! -f web-v2/dist/altstore.json ]; then
+            assets="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.assets[].name')"
+            if grep -qx 'altstore.json' <<< "$assets"; then
+              echo "::error::The latest release has an altstore.json, but it could not be fetched."
+              exit 1
+            fi
+            echo "SKIP_ALTSTORE_FETCH=1" >> "$GITHUB_ENV"
+          fi
 
       - name: Deploy to Cloudflare Workers
         working-directory: web-v2
