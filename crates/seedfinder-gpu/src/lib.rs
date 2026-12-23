@@ -1,0 +1,25 @@
+//! Cross-platform `wgpu` + pure baseline WGSL 1.0 compute backend for
+//! Shattered Pixel Dungeon seed search (`Metal`, `Vulkan`, `DX12`).
+//!
+//! This crate inherits workspace `unsafe_code = "deny"` with zero `unsafe`
+//! blocks: all shared Pod ABI types come from `shpd_seedfinder_core::flat_abi`.
+
+pub mod buffers;
+pub mod device;
+pub mod preflight;
+pub mod shader;
+pub mod stage_b_grid_maze;
+pub mod stage_b_patch_builder;
+
+pub use buffers::{
+    GpuLutBuffers, LUT_TABLES_BYTE_LEN, LUT_TABLES_FIELD_OFFSETS, create_staging_readback,
+    create_storage_init, create_storage_init_bytes, create_storage_rw, pack_lut_tables_bytes,
+    read_back_slice, read_back_with_staging,
+};
+pub use device::{GpuContext, GpuDeviceInfo, GpuError, require_gpu_env};
+pub use preflight::{GpuPreflightPipeline, GpuPreflightResult};
+pub use shader::{
+    ABI_TYPES_WGSL, DF64_WGSL, LCG48_WGSL, WgslBundle, validate_wgsl_module, validate_wgsl_source,
+};
+pub use stage_b_grid_maze::{GpuGridBuilderPipeline, GpuMazePipeline};
+pub use stage_b_patch_builder::{GpuBuilderPipeline, GpuPatchPipeline};

@@ -1,0 +1,20 @@
+[package]
+name = "shpd-seedfinder-gpu"
+description = "Cross-platform wgpu/WGSL compute backend for Shattered Pixel Dungeon seed search"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "shpd_seedfinder_gpu"
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+naga = { version = "31", features = ["wgsl-in"] }
+pollster = "0.4"
+shpd-seedfinder-core = { path = "../seedfinder-core" }
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "metal", "vulkan", "dx12"] }
+
+[lints]
+workspace = true
