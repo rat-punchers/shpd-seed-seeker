@@ -18,9 +18,7 @@ pub use soa::FlatCollisionSoa;
 
 use std::fmt;
 
-use bytemuck::Zeroable;
-
-use crate::flat_abi::{FlatBuilderGraph, FlatDoor, FlatRoomMeta, U64LoHi};
+use crate::flat_abi::{FlatDoor, FlatRoomMeta};
 use crate::room::{DoorType, Room};
 
 pub const MAX_FLAT_ROOMS: usize = 48;
@@ -57,7 +55,7 @@ impl fmt::Display for FlatFallback {
 
 impl std::error::Error for FlatFallback {}
 
-/// Host L1d builder graph scratch with fast retry reset and 1:1 [`FlatBuilderGraph`] ABI export.
+/// Host L1d builder graph scratch with fast retry reset.
 #[derive(Clone, Debug)]
 pub struct BuilderGraphScratch {
     pub rooms: [FlatRoomMeta; MAX_FLAT_ROOMS],
@@ -215,57 +213,5 @@ impl BuilderGraphScratch {
         self.edges[edge_idx] = FlatDoor::new(x, y, a as u8, b as u8, DoorType::Empty, 0);
         self.edge_count += 1;
         Ok(true)
-    }
-
-    /// Exports the current graph to the 3,888 B WGSL-ready [`FlatBuilderGraph`] ABI (#44 lock #3).
-    #[must_use]
-    #[allow(clippy::too_many_arguments)]
-    pub fn export_abi(
-        &self,
-        rng_state: u64,
-        depth: u32,
-        builder_kind: u32,
-        curve_intensity: f32,
-        curve_offset: f32,
-        status_flags: u32,
-        entrance_idx: u32,
-        exit_idx: u32,
-        attempts: u32,
-    ) -> FlatBuilderGraph {
-        let mut out = FlatBuilderGraph::zeroed();
-        out.rng_state = U64LoHi::from_u64(rng_state);
-        out.depth = depth;
-        out.room_count = u32::from(self.room_count);
-        out.builder_kind = builder_kind;
-        out.curve_intensity = curve_intensity;
-        out.curve_offset = curve_offset;
-        out.status_flags = status_flags;
-        let n = usize::from(self.room_count).min(MAX_FLAT_ROOMS);
-        for i in 0..n {
-            let mut meta = self.rooms[i];
-            meta.dist_price_nb_conn = (meta.dist_price_nb_conn & 0x0000_FFFF)
-                | (u32::from(self.nb_len[i]) << 16)
-                | (u32::from(self.conn_len[i]) << 24);
-            out.rooms[i] = meta;
-            out.nb_mask[i] = U64LoHi::from_u64(self.nb_mask[i]);
-            out.conn_mask[i] = U64LoHi::from_u64(self.conn_mask[i]);
-            for w in 0..4 {
-                let b = w * 4;
-                out.nb_list_u32[i][w] = u32::from_le_bytes([
-                    self.nb_list[i][b],
-                    self.nb_list[i][b + 1],
-                    self.nb_list[i][b + 2],
-                    self.nb_list[i][b + 3],
-                ]);
-                out.conn_list_u32[i][w] = u32::from_le_bytes([
-                    self.conn_list[i][b],
-                    self.conn_list[i][b + 1],
-                    self.conn_list[i][b + 2],
-                    self.conn_list[i][b + 3],
-                ]);
-            }
-        }
-        out.edge_header = [u32::from(self.edge_count), entrance_idx, exit_idx, attempts];
-        out
     }
 }

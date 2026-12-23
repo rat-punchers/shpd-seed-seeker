@@ -4,10 +4,10 @@
 //! scoped strictly to `bytemuck`'s `Pod`/`Zeroable` derive macros (zero manual `unsafe`).
 #![allow(unsafe_code, clippy::pub_underscore_fields)]
 
-#[path = "flat_abi_jobs.rs"]
-mod jobs;
+#[path = "flat_jobs_preflight.rs"]
+mod preflight;
 
-pub use jobs::{FlatGridBuilderJobIn, FlatGridBuilderJobOut, FlatMazeJob, FlatPatchJob};
+pub use preflight::eval_preflight_batch_cpu;
 
 use core::mem::{align_of as al, offset_of as off, size_of as sz};
 
@@ -149,7 +149,7 @@ pub struct FlatRunState {
     pub artifact_dropped_per_depth: [u32; 8],
 }
 
-/// Fixed-size room metadata inside [`FlatBuilderGraph`] (32 B).
+/// Fixed-size room metadata used by the flat builder (32 B).
 #[repr(C, align(16))]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Pod, Zeroable)]
 pub struct FlatRoomMeta {
@@ -168,25 +168,6 @@ pub struct FlatDoor {
     pub y: i32,
     pub rooms_packed: u32,
     pub _pad: u32,
-}
-
-/// Regular-level builder graph handoff (3,888 B; #44 lock #3: `conn_list_u32` stores `nb_id: u8`).
-#[repr(C, align(16))]
-#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
-pub struct FlatBuilderGraph {
-    pub rng_state: U64LoHi,
-    pub depth: u32,
-    pub room_count: u32,
-    pub builder_kind: u32,
-    pub curve_intensity: f32,
-    pub curve_offset: f32,
-    pub status_flags: u32,
-    pub rooms: [FlatRoomMeta; 48],
-    pub nb_mask: [U64LoHi; 48],
-    pub conn_mask: [U64LoHi; 48],
-    pub nb_list_u32: [[u32; 4]; 48],
-    pub conn_list_u32: [[u32; 4]; 48],
-    pub edge_header: [u32; 4],
 }
 
 /// Complete per-floor flat scratchpad (9,408 B; #44 lock #2: 512 B aux block with `aux_meta`).
@@ -230,15 +211,6 @@ const _: () = {
     assert!(off!(FlatRunState, artifact_dropped_per_depth) == 1_280);
     assert!(sz::<FlatRoomMeta>() == 32 && al::<FlatRoomMeta>() == 16);
     assert!(sz::<FlatDoor>() == 16 && al::<FlatDoor>() == 16);
-    assert!(sz::<FlatBuilderGraph>() == 3_888 && al::<FlatBuilderGraph>() == 16);
-    assert!(off!(FlatBuilderGraph, rooms) == 32 && off!(FlatBuilderGraph, nb_mask) == 1_568);
-    assert!(
-        off!(FlatBuilderGraph, conn_mask) == 1_952 && off!(FlatBuilderGraph, nb_list_u32) == 2_336
-    );
-    assert!(
-        off!(FlatBuilderGraph, conn_list_u32) == 3_104
-            && off!(FlatBuilderGraph, edge_header) == 3_872
-    );
     assert!(sz::<FlatFloorScratch>() == 9_408 && al::<FlatFloorScratch>() == 16);
     assert!(off!(FlatFloorScratch, map_u32) == 32 && off!(FlatFloorScratch, empty_rows) == 4_128);
     assert!(

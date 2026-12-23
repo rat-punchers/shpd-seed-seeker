@@ -19,8 +19,7 @@ use crate::run::{GeneratorCategory, RunState};
 use crate::trinkets::TrinketEffects;
 use crate::vault_floor::vault_equipment_superset_preflight;
 
-use super::super::cpu::pack_bytes_u32;
-use super::super::eval_preflight_batch_cpu;
+use super::eval_preflight_batch_cpu;
 
 const START: i64 = 100_000;
 const COUNT: u32 = 256;
@@ -154,7 +153,9 @@ fn preflight_trinkets_and_feelings_match_seed_preflight_across_256_seeds() {
     let q_feel = FlatPreflightQuery {
         flags: Q::FLAG_CHECK_FEELINGS | Q::FLAG_FEELINGS_TRINKET_OVERRIDE,
         depth_bounds: [14, 0, 0, 0],
-        floor_feeling_masks: pack_bytes_u32(&fbytes),
+        floor_feeling_masks: core::array::from_fn(|i| {
+            u32::from_le_bytes(fbytes[i * 4..i * 4 + 4].try_into().unwrap())
+        }),
         ..FlatPreflightQuery::default()
     };
     let got_f = eval_ids(&hdr, &q_feel);

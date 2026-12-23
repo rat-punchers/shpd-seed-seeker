@@ -1,5 +1,5 @@
 //! Flat builder post-pass operations: `find_neighbours_flat`, `add_extra_connections_flat`,
-//! zero-heap BFS `build_distance_map_flat`, and in-place active-order compaction.
+//! and in-place active-order compaction.
 
 #![allow(clippy::cast_possible_truncation)]
 
@@ -130,71 +130,6 @@ pub(crate) fn add_extra_connections_flat(
         }
     }
     Ok(())
-}
-
-/// Zero-heap BFS/SPFA shortest-path distance map over [`BuilderGraphScratch`].
-/// Updates `dist_price_nb_conn` bits `0..8` on each room and returns exact `i32` distances.
-#[must_use]
-pub fn build_distance_map_flat(
-    scratch: &mut BuilderGraphScratch,
-    focus: usize,
-    passable_only: bool,
-) -> [i32; MAX_FLAT_ROOMS] {
-    let n = usize::from(scratch.room_count).min(MAX_FLAT_ROOMS);
-    let mut dist = [i32::MAX; MAX_FLAT_ROOMS];
-    if focus >= n {
-        return dist;
-    }
-    let mut pass_mask = [0_u64; MAX_FLAT_ROOMS];
-    if passable_only {
-        for edge in &scratch.edges[..usize::from(scratch.edge_count).min(MAX_FLAT_EDGES)] {
-            if matches!(edge.door_type_u8(), 0 | 1 | 3 | 4) {
-                let (r0, r1) = (usize::from(edge.r0()), usize::from(edge.r1()));
-                if r0 < n && r1 < n {
-                    pass_mask[r0] |= 1_u64 << r1;
-                    pass_mask[r1] |= 1_u64 << r0;
-                }
-            }
-        }
-    }
-    let mut queue = [0_u8; 64];
-    let (mut head, mut tail) = (0_usize, 1_usize);
-    queue[0] = focus as u8;
-    let mut in_queue = 1_u64 << focus;
-    dist[focus] = 0;
-    while head != tail {
-        let r = usize::from(queue[head & 63]);
-        head += 1;
-        in_queue &= !(1_u64 << r);
-        let d = dist[r];
-        let price = i32::from(((scratch.rooms[r].dist_price_nb_conn >> 8) & 0xFF) as u8);
-        let allowed = if passable_only {
-            pass_mask[r]
-        } else {
-            scratch.conn_mask[r]
-        };
-        for &e_u8 in &scratch.conn_list[r][..usize::from(scratch.conn_len[r])] {
-            let e = usize::from(e_u8);
-            if (allowed & (1_u64 << e)) == 0 {
-                continue;
-            }
-            let cand = d.wrapping_add(price);
-            if dist[e] > cand {
-                dist[e] = cand;
-                if (in_queue & (1_u64 << e)) == 0 {
-                    queue[tail & 63] = e as u8;
-                    tail += 1;
-                    in_queue |= 1_u64 << e;
-                }
-            }
-        }
-    }
-    for (i, &d) in dist[..n].iter().enumerate() {
-        let packed = u8::try_from(d.clamp(0, 255)).unwrap_or(255);
-        scratch.rooms[i].dist_price_nb_conn =
-            (scratch.rooms[i].dist_price_nb_conn & !0xFF) | u32::from(packed);
-    }
-    dist
 }
 
 /// Compacts `scratch` into exact `active` room order in place (zero heap allocations).

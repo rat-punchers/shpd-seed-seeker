@@ -28,13 +28,6 @@ fn flat_abi_builder_scratch_retry_and_export_preserve_insertion_order() {
     assert!(scratch.add_connection(0, 3, 0, 2, 5, 6).unwrap());
     assert!(scratch.add_connection(0, 1, 1, 3, 9, 2).unwrap());
 
-    let abi = scratch.export_abi(0xABCD, 2, 1, 0.5, 0.25, 1, 0, 1, 3);
-    assert_eq!(abi.room_count, 4);
-    assert_eq!(abi.edge_header, [2, 0, 1, 3]);
-    assert_eq!(abi.nb_list_u32[0][0].to_le_bytes(), [3, 1, 0, 0]);
-    assert_eq!(abi.conn_list_u32[0][0].to_le_bytes(), [3, 1, 0, 0]);
-    assert_eq!(abi.nb_mask[0].to_u64(), (1 << 3) | (1 << 1));
-
     scratch.reset_for_retry();
     assert_eq!(scratch.room_count, 4);
     assert_eq!(scratch.edge_count, 0);

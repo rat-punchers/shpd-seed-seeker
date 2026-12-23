@@ -7,7 +7,6 @@
     clippy::option_option
 )]
 
-use super::byte_from_u32s;
 use crate::artifacts::ArtifactDeck;
 use crate::builder::RegularLevelBuilder;
 use crate::catalog::{Effect, ITEMS, ItemId};
@@ -56,6 +55,10 @@ impl FlatPreflightQuery {
     pub const FLAG_FEELINGS_TRINKET_OVERRIDE: u32 = 1 << 7;
     pub const FLAG_TRINKET_SELECTED_KNOWN: u32 = 1 << 8;
     pub const FLAG_TRINKET_MODE_ANY: u32 = 1 << 9;
+}
+
+const fn byte_from_u32s(words: &[u32], idx: usize) -> u8 {
+    ((words[idx >> 2] >> ((idx & 3) * 8)) & 0xFF) as u8
 }
 
 fn mask_hit(ids: impl IntoIterator<Item = ItemId>, base: ItemId, want: u32, any: bool) -> bool {
@@ -288,3 +291,7 @@ pub fn eval_preflight_batch_cpu(
     }
     states
 }
+
+#[cfg(test)]
+#[path = "flat_jobs_preflight_tests.rs"]
+mod tests;
