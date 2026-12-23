@@ -1,8 +1,8 @@
 import { useEffect } from 'react'
 import { firstImageFile } from './seed-ocr/read-image'
 import {
-  dropScreenshot,
   hideScreenshotDropTarget,
+  readScreenshotFiles,
   scanScreenshot,
   showScreenshotDropTarget,
 } from './store'
@@ -56,7 +56,7 @@ export function useScreenshotPasteDrop(active: boolean) {
       event.preventDefault()
       depth = 0
       clearTimeout(watchdog)
-      void dropScreenshot(event.dataTransfer.files)
+      void readScreenshotFiles(event.dataTransfer.files)
     }
     function onPaste(event: ClipboardEvent) {
       const image = firstImageFile(event.clipboardData?.files)

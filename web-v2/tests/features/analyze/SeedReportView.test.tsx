@@ -189,7 +189,7 @@ describe('the engine-filled sections of AAA-AAA-AAA', () => {
       `[role="radio"][aria-label="${offer?.name}"]`
     ) as HTMLElement
     act(() => {
-      button.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+      button.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }))
     })
     expect(offer?.description).toBeTruthy()
     expect(detail()).toContain(offer?.description ?? '')

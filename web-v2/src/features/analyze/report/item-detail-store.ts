@@ -13,7 +13,7 @@ const HIDE_MS = 160
 
 /** What the panel describes. */
 export type DetailSubject =
-  | { kind: 'item'; item: ReportItem }
+  | { kind: 'item'; item: ReportItem; art?: ItemArt }
   | { kind: 'identity'; identity: ReportIdentity; art: ItemArt }
   | { kind: 'trinket'; trinket: ReportItemRef; note: string }
 

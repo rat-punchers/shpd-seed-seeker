@@ -22,14 +22,14 @@ for (const viewport of VIEWPORTS) {
     const errors = collectBrowserErrors(page)
     await openApp(page)
 
-    await expect(page).toHaveTitle('Analyze a Seed · Seed Seeker')
+    await expect(page).toHaveTitle('Advanced Seed Search · Seed Seeker')
     const title = page.getByRole('heading', {
       level: 1,
       name: 'Seed Seeker',
       exact: true,
     })
     const subtitle = page
-      .getByRole('complementary')
+      .getByRole('banner')
       .getByText('Shattered Pixel Dungeon v4.0.4', { exact: true })
     const theme = page.getByRole('button', { name: /^Theme:/ })
     await expect(title).toBeVisible()

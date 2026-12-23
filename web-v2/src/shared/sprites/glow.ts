@@ -56,7 +56,7 @@ const ENCHANT_GLOW: Record<string, Glow> = {
   Thorns: glow('#660022'),
 }
 
-const CURSE_GLOW = glow('#000000')
+export const CURSE_GLOW = glow('#000000')
 
 /** The glow of an enchantment or glyph by wire name; undefined for a curse. */
 export const enchantGlow = (name: string): Glow | undefined =>
@@ -71,4 +71,25 @@ export function effectGlows(effect: EffectFilter | undefined): Glow[] {
   if (!effect || effect === ANY_ENCHANTMENT) return []
   const names = typeof effect === 'string' ? [effect] : effect
   return names.map((name) => enchantGlow(name) ?? CURSE_GLOW)
+}
+
+/** Only a single known choice has a definite tint in the editor. */
+export function singleEffectGlow(effect: EffectFilter | undefined) {
+  const glows = effectGlows(effect)
+  return glows.length === 1 ? glows[0] : undefined
+}
+
+function channel(hex: string, index: number): number {
+  return Number.parseInt(hex.slice(index, index + 2), 16)
+}
+
+/** Use the glow's hue at a readable lightness. Neutral glows have no hue. */
+export function glowTextColor(glow: Glow): string {
+  if (glow === CURSE_GLOW) return 'var(--color-destructive)'
+  const { color } = glow
+  const channels = [1, 3, 5].map((index) => channel(color, index))
+  if (Math.max(...channels) - Math.min(...channels) < 48) {
+    return 'var(--color-info)'
+  }
+  return `oklch(from ${color} var(--effect-text-l) clamp(0.1, c, 0.17) h)`
 }

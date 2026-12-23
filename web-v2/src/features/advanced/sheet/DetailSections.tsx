@@ -1,8 +1,10 @@
+import { AsteriskIcon, SkullIcon, SparkleIcon } from '@phosphor-icons/react'
 import type {
   EditorChange,
   EditorFloorToggle,
   EditorForm,
 } from '../../../engine/types'
+import { enchantGlow } from '../../../shared/sprites/glow'
 import {
   Caption,
   CheckBox,
@@ -99,12 +101,11 @@ export function StackSection({
           <SwitchRow
             label={levels.label}
             checked={levels.enabled}
+            description={
+              levels.caption_visible ? (levels.caption ?? undefined) : undefined
+            }
             onChange={(value) => onChange({ type: 'set_count_levels', value })}
           />
-          {/* This caption explains the switch, so it shows beside it. */}
-          {levels.caption_visible && levels.caption !== null ? (
-            <Caption>{levels.caption}</Caption>
-          ) : null}
           {levels.enabled ? (
             <SliderRow
               label="Levels reach"
@@ -121,11 +122,28 @@ export function StackSection({
   )
 }
 
-/**
- * The effect filter as one searchable list: Any, Any enchantment, or the
- * effects to tick, which stay open for more.
- */
-function EffectPicker({
+/** The game's glow, with a distinct mark for curses. */
+function EffectIcon({ entry }: { entry: EffectEntry }) {
+  if (entry.effect === null)
+    return entry.mode === 'any_enchantment' ? (
+      <SparkleIcon aria-hidden className="text-primary" />
+    ) : (
+      <AsteriskIcon aria-hidden className="text-muted-foreground" />
+    )
+  const glow = enchantGlow(entry.effect)
+  return glow ? (
+    <span
+      aria-hidden
+      className="mx-0.5 size-3 shrink-0 rounded-full border border-foreground/30"
+      style={{ backgroundColor: glow.color }}
+    />
+  ) : (
+    <SkullIcon aria-hidden className="text-degraded" />
+  )
+}
+
+/** Effects can be ticked in place, leaving the picker open for more. */
+export function EffectPicker({
   form,
   onChange,
 }: {
@@ -134,15 +152,19 @@ function EffectPicker({
 }) {
   const { effect } = form
   const noun = effect.label.toLowerCase()
+  const summary = effectSummary(form)
   return (
     <LabeledControl label={effect.label}>
       <GroupedPicker<EffectEntry>
         label={effect.label}
         face={
-          <span className="min-w-0 flex-1 truncate">{effectSummary(form)}</span>
+          <span className="min-w-0 flex-1 truncate" title={summary}>
+            {summary}
+          </span>
         }
         groups={() => effectGroups(form)}
         value={(groups) => checkedEffects(groups, form)}
+        icon={(entry) => <EffectIcon entry={entry} />}
         searchPlaceholder={`Search ${noun}s…`}
         emptyText={`No ${noun}s match.`}
         keepOpen={(entry) => entry.effect !== null}
@@ -190,7 +212,7 @@ function SourcePicker({
   )
 }
 
-/** Effects, uncursed, source and floor limit. */
+/** Uncursed, source and floor limit. */
 export function DetailsSection({
   form,
   onChange,
@@ -199,7 +221,6 @@ export function DetailsSection({
   onChange: Change
 }) {
   if (
-    !form.effect.visible &&
     !form.uncursed.visible &&
     !form.source.visible &&
     !form.floor_limit.visible
@@ -207,10 +228,6 @@ export function DetailsSection({
     return null
   return (
     <section className={SECTION}>
-      <h3 className={HEADING}>Details</h3>
-      {form.effect.visible ? (
-        <EffectPicker form={form} onChange={onChange} />
-      ) : null}
       {form.uncursed.visible ? (
         <CheckBox
           control={form.uncursed}

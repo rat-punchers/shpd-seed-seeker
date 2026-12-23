@@ -209,3 +209,69 @@ export function applyZoom(
     ),
   }
 }
+
+/** Reveal a selected map point at a legible scale, without zooming out. */
+export function revealPoint(
+  frame: MapFrame,
+  metrics: MapMetrics,
+  mapX: number,
+  mapY: number
+): MapFrame {
+  const zoom = Math.min(frame.maxZoom, Math.max(frame.view.zoom, 3))
+  const view = {
+    x: frame.width / 2 - mapX * zoom,
+    y: frame.height / 2 - mapY * zoom,
+    zoom,
+  }
+  return {
+    ...frame,
+    view: clampPan(
+      view,
+      frame.width,
+      frame.height,
+      metrics.contentWidth,
+      metrics.contentHeight
+    ),
+  }
+}
+
+interface DetailsPosition {
+  top?: number
+  bottom?: number
+  left?: number
+  right?: number
+  width: 'auto' | number
+  maxHeight: number
+}
+
+/** Keep details on the far side of the tile, including after a resize. */
+export function detailsPosition(
+  frame: MapFrame,
+  [left, top, w, h]: [number, number, number, number]
+): DetailsPosition {
+  const { view, width, height } = frame
+  const x = view.x + (left + w / 2) * view.zoom
+  const y = view.y + (top + h / 2) * view.zoom
+  const edge = 8
+  const gap = 14
+  if (width < 600 && (width < 480 || height >= 320)) {
+    return {
+      left: edge,
+      right: edge,
+      width: 'auto',
+      maxHeight: clamp(height / 2 - edge - gap - (h * view.zoom) / 2, 96, 320),
+      ...(y > height / 2 ? { top: edge } : { bottom: edge }),
+    }
+  }
+  const distance = (w * view.zoom) / 2 + gap
+  const panelWidth = clamp(width / 2 - distance - edge, 192, 320)
+  const panelHeight = Math.min(320, height - edge * 2)
+  return {
+    width: panelWidth,
+    maxHeight: panelHeight,
+    top: clamp(y - 32, edge, height - panelHeight - edge),
+    ...(x > width / 2
+      ? { right: Math.min(width - x + distance, width - panelWidth - edge) }
+      : { left: Math.min(x + distance, width - panelWidth - edge) }),
+  }
+}

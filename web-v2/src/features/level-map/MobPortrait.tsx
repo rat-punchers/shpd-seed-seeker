@@ -9,12 +9,17 @@ const PORTRAIT = 36
 export function MobPortrait({
   bundle,
   detail,
+  still = false,
 }: {
   bundle: MapBundle
   detail: MapMobDetail
+  still?: boolean
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const frame = useFilmFrame(detail.frames.length, detail.frameDurationMs)
+  const frame = useFilmFrame(
+    still ? 1 : detail.frames.length,
+    detail.frameDurationMs
+  )
   const [, , width, height] = detail.frames[0] ?? [0, 0, 16, 16]
   const scale = Math.max(1, Math.floor(PORTRAIT / Math.max(width, height)))
   const texture = bundle.textures.get(detail.asset)

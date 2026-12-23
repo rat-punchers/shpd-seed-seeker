@@ -45,6 +45,10 @@ for asset in \
 do
     cp "$runtime_source/$asset" "$runtime_destination/$asset"
 done
+if [[ -f "$app_dir/src/art/ATTRIBUTION.md" ]]; then
+    printf '\n' >> "$runtime_destination/ATTRIBUTION.md"
+    cat "$app_dir/src/art/ATTRIBUTION.md" >> "$runtime_destination/ATTRIBUTION.md"
+fi
 cp "$runtime_source/catalog-v4.0.4.json" "$app_dir/src/generated/catalog.json"
 cp "$runtime_source/item-mapping-art.json" "$app_dir/src/generated/item-mapping-art.json"
 cp "$repo_root/COPYING" "$app_dir/public/licenses/COPYING.txt"

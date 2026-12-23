@@ -1,0 +1,246 @@
+/* The workspace rests on a broad course of worn blocks. */
+:root {
+  --granite: url("./art/granite.png");
+  --wall: #626963;
+  --wall-shadow: #141b19a8;
+}
+
+.dark {
+  --wall: #353b38;
+  --wall-shadow: #080a0abe;
+}
+
+.dungeon {
+  background-color: var(--wall);
+  background-image:
+    radial-gradient(
+      ellipse at 50% 12rem,
+      transparent 25%,
+      var(--wall-shadow) 85%
+    ),
+    url("./art/ashlar.webp");
+  background-blend-mode: normal, overlay;
+  background-size:
+    100% max(100%, 100svh),
+    1024px 768px;
+  background-position: center top;
+}
+
+.masthead,
+.dungeon > footer,
+[data-slot="requirement-sheet"] > [data-slot="dialog-header"] {
+  --muted-foreground: #c0c9be;
+  --foreground: #f1f2df;
+  --primary: #a4ffab;
+  --ring: var(--primary);
+  color: var(--foreground);
+  background-color: #252b29;
+  background-image: var(--granite);
+  background-blend-mode: soft-light;
+}
+
+.masthead [role="tab"]:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -4px;
+}
+
+.masthead {
+  box-shadow:
+    inset 0 -1px #070c08,
+    inset 0 -3px #131917,
+    inset 0 -4px #758075,
+    0 2px 10px #060c0880;
+}
+
+.masthead img {
+  filter: hue-rotate(-86deg) saturate(0.76);
+}
+.masthead h1 {
+  color: #e2ead9;
+  text-shadow: 0 2px 0 #10130e;
+}
+
+.masthead [role="tab"][aria-selected="true"] {
+  color: var(--primary);
+  text-shadow: 0 0 13px #5bff7866;
+  background: linear-gradient(transparent, #57f5741f);
+}
+
+.masthead [role="tab"][aria-selected="true"]::after {
+  bottom: 1px;
+  box-shadow: 0 -2px 10px #50f97377;
+}
+
+.dungeon > footer {
+  color: var(--muted-foreground);
+  border-top: 1px solid #687167;
+  box-shadow: 0 -1px #141815;
+}
+
+/* Keep dense reports and their pinned navigation on the same opaque stone.
+   A thin wash over the grain preserves the contrast of small item labels. */
+#workspace:not(:has(.workbench)) {
+  background-color: var(--background);
+  box-shadow: 0 0 20px #0d100d70;
+}
+#workspace:not(:has(.workbench)),
+#workspace .sticky.bg-background,
+.stone,
+[data-slot="item-detail"] {
+  --wash: color-mix(in srgb, var(--background) 45%, transparent);
+  background-image: linear-gradient(var(--wash), var(--wash)), var(--granite);
+  background-size: 480px 288px;
+  background-blend-mode: normal, overlay;
+}
+.stone,
+[data-slot="item-detail"] {
+  --wash: color-mix(in srgb, var(--card) 65%, transparent);
+}
+
+.workbench {
+  position: relative;
+  width: 100%;
+  max-width: 48rem;
+  margin-inline: auto;
+  box-shadow:
+    0 6px #171e1a,
+    0 12px 16px #0007;
+}
+
+/* Nine-slice the chipped rim at 1× on phones and 2× on wider screens. */
+.workbench::after {
+  content: "";
+  position: absolute;
+  z-index: 11;
+  inset: 0;
+  border: 13px solid transparent;
+  border-image: url("./art/edge.png") 13 repeat;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.workbench,
+.find-actions,
+[data-slot="requirement-sheet"],
+[data-slot="dialog-content"] {
+  background-color: var(--background);
+  background-image: var(--granite);
+  background-blend-mode: overlay;
+  background-size: 480px 288px;
+}
+
+.find-actions {
+  background-color: color-mix(in srgb, var(--background) 60%, var(--muted));
+  box-shadow:
+    inset 0 1px var(--bevel-light),
+    inset 0 -6px 12px #0e18101a,
+    0 -2px 6px #0e18101a;
+}
+.groove {
+  position: relative;
+  box-shadow: inset 0 1px var(--bevel-light);
+}
+.groove::before,
+.find-actions::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  translate: -50%;
+  width: 7px;
+  height: 7px;
+  background: var(--muted);
+  border: 1px solid var(--input);
+  rotate: 45deg;
+  box-shadow: 1px 1px var(--bevel-light);
+}
+
+[data-slot="requirement-sheet"] > [data-slot="dialog-header"] {
+  border-color: #0f1411;
+  box-shadow: inset 0 -2px #71796e;
+}
+[data-slot="requirement-sheet"] > [data-slot="dialog-close"] {
+  color: #f1f2df;
+  --ring: #a4ffab;
+  &:hover {
+    background: #ffffff20;
+  }
+}
+[data-slot="requirement-sheet"] > [data-slot="dialog-footer"] {
+  background-color: var(--muted);
+  box-shadow: inset 0 1px var(--bevel-light);
+}
+
+.workbench-title {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 5rem;
+  padding: 0.5rem 17%;
+  overflow: hidden;
+  color: #d2ddd0;
+  text-align: center;
+  text-shadow: 0 1px 2px #060d09;
+  background:
+    linear-gradient(90deg, #010e0711, #141a188f 40% 60%, #010e0711),
+    url("./art/arches.png") center -4px / 648px 190px repeat-x,
+    #151b18;
+  box-shadow:
+    -32px 2px 100px -4px #6dff8026,
+    32px 2px 100px -4px #6dff8026,
+    inset 0 -2px #141713,
+    inset 0 -4px #757d6e,
+    inset 0 -7px #42493f,
+    inset 0 -8px #131b14,
+    0 1px var(--bevel-light);
+}
+
+.workbench-title h2 {
+  font-size: clamp(1.5rem, 8vw, 2rem);
+  line-height: 1.12;
+  color: #e4eed9;
+  text-shadow:
+    0 2px #69785f,
+    0 4px #080f09,
+    0 3px 10px #000;
+}
+
+@media (width >= 40rem) {
+  .workbench {
+    width: calc(100% - 3rem);
+    margin-block: clamp(1.5rem, 5vh, 4rem);
+    box-shadow:
+      0 0 0 6px #161b18,
+      0 12px 0 6px #1d211e,
+      0 18px 32px 12px #07090799,
+      inset 0 -8px 18px #0f191224,
+      inset 0 0 56px #131f1a24;
+  }
+  .workbench::after {
+    inset: -8px;
+    border-width: 26px;
+  }
+  .workbench-title {
+    min-height: 8.5rem;
+    padding-inline: 18%;
+    background-position:
+      center,
+      center -12px;
+  }
+  .workbench-title h2 {
+    font-size: var(--text-px-2);
+    line-height: var(--text-px-2--line-height);
+  }
+}
+
+@media (width >= 64rem) and (height <= 840px) {
+  .workbench {
+    margin-block: 1.125rem 2rem;
+  }
+}
+
+@media (width < 40rem) and (height < 44rem) {
+  #search-setup[data-configured] .brazier {
+    display: none;
+  }
+}

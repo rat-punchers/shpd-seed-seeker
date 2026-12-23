@@ -2,13 +2,14 @@ import { afterEach, beforeEach, expect, it } from 'bun:test'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { App } from '../../src/app/App'
-import { preloadFind } from '../../src/app/lazy-find'
 import { setMode } from '../../src/app/store/mode'
+import { preloadWorkspace } from '../../src/app/workspaces'
 
 let root: Root | undefined
 let container: HTMLDivElement
 
-beforeEach(() => {
+beforeEach(async () => {
+  await preloadWorkspace('analyze')
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   setMode('analyze')
   container = document.createElement('div')
@@ -26,7 +27,7 @@ afterEach(() => {
 
 function heading(level: number): string | undefined {
   return (
-    container.querySelector(`h${level}, [aria-level="${level}"]`)
+    container.querySelector(`main h${level}, main [aria-level="${level}"]`)
       ?.textContent ?? undefined
   )
 }
@@ -39,12 +40,12 @@ it('shows the app name and the supported game version', () => {
 })
 
 it('shows the workspace for the stored mode', async () => {
-  expect(heading(2)).toBe('No seeds analyzed yet')
+  expect(heading(2)).toBe('Explore a dungeon')
   await act(async () => {
     setMode('find')
-    await preloadFind()
+    await preloadWorkspace('find')
   })
-  expect(heading(2)).toBe('No search yet')
+  expect(heading(2)).toBe('Find a seed')
   const selected = container.querySelector('[role="tab"][aria-selected="true"]')
   expect(selected?.textContent).toBe('Find')
 })

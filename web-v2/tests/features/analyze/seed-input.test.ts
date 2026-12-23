@@ -3,11 +3,14 @@ import { formatSeedCode } from '../../../src/engine/wasm'
 import {
   $seedFormatterReady,
   caretAfterSignificant,
+  invalidDailyDate,
   isCompleteSeedInput,
   loadSeedFormatter,
   mayCompleteSeedInput,
+  seedInputHint,
   significantCountBefore,
 } from '../../../src/features/analyze/seed-input'
+import { pastedReplay } from '../../../src/features/analyze/seed-link'
 import { $seedInput } from '../../../src/features/analyze/sessions'
 import { loadEngine } from '../../engine/engine'
 
@@ -39,6 +42,47 @@ describe('the seed field', () => {
     expect(isCompleteSeedInput('ABC-DEF')).toBe(false)
     expect(isCompleteSeedInput('2026-01')).toBe(false)
     expect(isCompleteSeedInput('abc-def-ghi')).toBe(false)
+  })
+
+  it('validates complete daily dates with the engine as the user types', () => {
+    // The engine is loaded in beforeAll. Leave the one-time formatter load
+    // to the test that exercises the draft typed before it resolves.
+    const ready = $seedFormatterReady.get()
+    $seedFormatterReady.set(true)
+    try {
+      expect(invalidDailyDate('2026-02-2')).toBe(false)
+      expect(invalidDailyDate('2026-02-29')).toBe(true)
+      expect(invalidDailyDate('2028-02-29')).toBe(false)
+      expect(invalidDailyDate('1969-12-31')).toBe(true)
+      expect(invalidDailyDate('1970-01-01')).toBe(false)
+      expect(invalidDailyDate('AAA-AAA-AAA')).toBe(false)
+    } finally {
+      $seedFormatterReady.set(ready)
+    }
+  })
+
+  it('counts missing letters and digits without counting the dashes', () => {
+    expect(seedInputHint('abc-def')).toBe('3 more letters.')
+    expect(seedInputHint('ABC-DEF-GH')).toBe('1 more letter.')
+    expect(seedInputHint('2026-01-0')).toBe('1 more digit (YYYY-MM-DD).')
+    expect(seedInputHint('20260101')).toBe('Daily run in UTC.')
+  })
+
+  it('keeps shared replay settings out of the ordinary seed formatter', () => {
+    expect(pastedReplay('AAA-AAA-AAA')).toBeUndefined()
+    expect(pastedReplay('https://example.org/no-code')).toBeNull()
+    expect(pastedReplay('https://')).toBeNull()
+    expect(pastedReplay('/?scout=2026-09-25')).toEqual({ seed: '2026-09-25' })
+    expect(
+      pastedReplay(
+        '/analyze?seed=AAA-AAA-AAA&challenge=into_darkness&lore=1&trinket=mimic_tooth'
+      )
+    ).toEqual({
+      seed: 'AAA-AAA-AAA',
+      challenges: ['into_darkness'],
+      lorePages: true,
+      trinket: 'mimic_tooth',
+    })
   })
 
   it('keeps the caret after the same letter once the engine regroups the text', () => {

@@ -1,3 +1,4 @@
+import { Sprite } from '@seed-seeker/design/spd/sprite'
 import { Field, FieldLabel } from '@seed-seeker/design/ui/field'
 import {
   Select,
@@ -10,9 +11,10 @@ import { useStore } from '@tanstack/react-store'
 import { useId } from 'react'
 import { $query } from '../../../app/store/query'
 import { WANDMAKER_QUESTS, type WandmakerQuest } from '../../../engine/types'
+import { QUEST_NPCS } from '../../analyze/report/art'
 import { BLACKSMITH_LAST_FLOOR } from '../../query/query'
 import { patchQuery } from './edit'
-import { SettingCaption, SettingSwitch, SettingsDetails } from './parts'
+import { SettingSwitch, SettingsDetails } from './parts'
 
 const WANDMAKER_LABELS: Record<WandmakerQuest, string> = {
   corpse_dust: 'Corpse Dust',
@@ -31,8 +33,13 @@ export function WandmakerSettings() {
   const quest = useStore($query, (query) => query.wandmakerQuest)
   const id = useId()
   return (
-    <SettingsDetails title="Wandmaker" count={quest ? 1 : 0}>
-      <Field>
+    <SettingsDetails
+      title="Wandmaker"
+      icon={<Sprite sprite={QUEST_NPCS.wandmaker} scale={1} />}
+      count={quest ? 1 : 0}
+      summary={quest ? WANDMAKER_LABELS[quest] : 'Any quest'}
+    >
+      <Field orientation="horizontal">
         <FieldLabel htmlFor={id}>Quest</FieldLabel>
         <Select
           value={quest ?? ANY}
@@ -42,7 +49,7 @@ export function WandmakerSettings() {
             })
           }
         >
-          <SelectTrigger id={id} className="w-full">
+          <SelectTrigger id={id} className="w-3/4 pointer-coarse:min-h-11">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -66,28 +73,31 @@ export function BlacksmithSettings() {
   const exclude = useStore($query, (query) => query.excludeBlacksmithRewards)
   // A floor limit reaching his last floor always meets him.
   const alwaysMet = maxDepth >= BLACKSMITH_LAST_FLOOR
+  const access = alwaysMet ? 'Guaranteed' : require ? 'Required' : 'Optional'
   return (
     <SettingsDetails
       title="Blacksmith"
+      icon={<Sprite sprite={QUEST_NPCS.blacksmith} scale={1} />}
+      summary={exclude ? `${access} · Rewards excluded` : access}
       count={Number(require) + Number(exclude)}
     >
       <SettingSwitch
         label="Require accessible blacksmith"
-        checked={require}
+        checked={require || alwaysMet}
+        description={
+          alwaysMet
+            ? `You always meet him by floor ${BLACKSMITH_LAST_FLOOR}.`
+            : 'Only match seeds where you can reach him within the floor limit.'
+        }
         disabled={alwaysMet}
         onChange={(value) => patchQuery({ requireBlacksmith: value })}
       />
-      <div className="flex flex-col gap-1">
-        <SettingSwitch
-          label="Exclude Smith rewards"
-          checked={exclude}
-          onChange={(value) => patchQuery({ excludeBlacksmithRewards: value })}
-        />
-        <SettingCaption>
-          Required items cannot come from the 2,000-favor Smith choice, leaving
-          favor available for reforging.
-        </SettingCaption>
-      </div>
+      <SettingSwitch
+        label="Exclude Smith rewards"
+        checked={exclude}
+        description="Find the items elsewhere so you can save 2,000 favor for reforging."
+        onChange={(value) => patchQuery({ excludeBlacksmithRewards: value })}
+      />
     </SettingsDetails>
   )
 }

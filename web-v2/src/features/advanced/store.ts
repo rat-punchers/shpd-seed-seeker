@@ -45,9 +45,9 @@ export function applyBoardEdits(edits: BoardEdit[]): BoardEditReport {
   const state = $query.get()
   const answer = editBoard(state, edits)
   if (!answer.ok) return { notice: answer.error, rekeyed: [] }
-  const { changed, requirements, refused, rekeyed } = answer.value
+  const { changed, focus, requirements, refused, rekeyed } = answer.value
   if (changed) setQuery({ ...state, requirements })
-  return { notice: refused?.message ?? null, rekeyed }
+  return { notice: refused?.message ?? null, focus, rekeyed }
 }
 
 /** Opens the sheet, or answers why the core refuses to open it on a row it cannot read. */

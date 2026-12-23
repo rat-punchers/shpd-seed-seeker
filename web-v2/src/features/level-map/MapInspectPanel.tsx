@@ -1,10 +1,17 @@
+import { MapPinIcon, XIcon } from '@phosphor-icons/react'
 import { Badge } from '@seed-seeker/design/ui/badge'
+import { Button } from '@seed-seeker/design/ui/button'
 import { cn } from '@seed-seeker/design/utils'
-import { type CSSProperties, forwardRef, type ReactNode } from 'react'
-import { itemArt } from '../../shared/sprites/sprites'
-import { ItemSprite } from '../../shared/ui/ItemSprite'
-import { kindName, type MapInspection } from './item-inspection'
+import type { ReactNode } from 'react'
+import {
+  inspectionBounds,
+  kindName,
+  type MapInspection,
+} from './item-inspection'
+import { MapItemPicture } from './MapItemPicture'
 import { MobPortrait } from './MobPortrait'
+import { itemTitle, tileAddress } from './map-places'
+import { detailsPosition, type MapFrame } from './map-view'
 import type {
   MapBundle,
   MapMob,
@@ -56,27 +63,10 @@ function ObjectSection({
   )
 }
 
-function itemTitle(item: MapTooltipItem): string {
-  const upgrade = item.upgrade ? ` +${item.upgrade}` : ''
-  const quantity = item.quantity > 1 ? ` ×${item.quantity}` : ''
-  return `${item.name}${upgrade}${quantity}`
-}
-
 function ItemSection({ item }: { item: MapTooltipItem }) {
   const curse = item.curse ?? (item.cursed ? 'Cursed' : null)
   return (
-    <PictureRow
-      picture={
-        <ItemSprite
-          art={
-            item.icon
-              ? { cell: item.image, icon: item.icon }
-              : itemArt(item.image)
-          }
-          size={32}
-        />
-      }
-    >
+    <PictureRow picture={<MapItemPicture item={item} />}>
       <ObjectSection
         title={itemTitle(item)}
         note={item.enchantment ? `Enchanted with ${item.enchantment}.` : null}
@@ -143,15 +133,20 @@ function TrapSection({ trap }: { trap: MapTrap }) {
 }
 
 /** Description panel for one map tile: everything generated on it. */
-export const MapInspectPanel = forwardRef<
-  HTMLDivElement,
-  {
-    inspection: MapInspection
-    bundle: MapBundle
-    pinned: boolean
-    style?: CSSProperties
-  }
->(function MapInspectPanel({ inspection, bundle, pinned, style }, ref) {
+export function MapInspectPanel({
+  inspection,
+  bundle,
+  frame,
+  onUnpin,
+}: {
+  inspection: MapInspection
+  bundle: MapBundle
+  frame: MapFrame
+  onUnpin?: () => void
+}) {
+  const { map } = bundle
+  const bounds = inspectionBounds(inspection, map.width, map.scene.tileSize)
+  const address = tileAddress(inspection.cell, map.width)
   const { tip, carrier, mobs, traps, plants } = inspection
   const sections: ReactNode[] = [
     ...(carrier
@@ -172,32 +167,54 @@ export const MapInspectPanel = forwardRef<
   ]
   return (
     <div
-      ref={ref}
       data-slot="map-inspect"
-      data-pinned={pinned || undefined}
+      data-pinned={onUnpin ? true : undefined}
       role="dialog"
       aria-label="Tile details"
       className={cn(
-        'bg-popover text-popover-foreground shadow-window inset-shadow-raised absolute z-20 flex max-h-80 w-80 max-w-[calc(100%-1rem)] flex-col gap-2 overflow-y-auto rounded-lg border p-3.5 text-sm',
-        !pinned && 'pointer-events-none'
+        'bg-popover text-popover-foreground shadow-window absolute z-20 flex flex-col overflow-hidden rounded-lg border text-sm',
+        !onUnpin && 'pointer-events-none'
       )}
-      style={style}
+      style={detailsPosition(frame, bounds)}
     >
-      {tip?.hidden ? (
-        <div className="flex flex-wrap gap-1">
-          <Badge variant="secondary">Secret</Badge>
-        </div>
-      ) : null}
-      {tip?.label && !carrier ? (
-        <p className="text-muted-foreground text-xs font-semibold">
-          {tip.label}
-        </p>
-      ) : null}
-      {sections.map((section, index) => (
-        <div key={index} className={cn(index > 0 && 'border-t pt-2')}>
-          {section}
-        </div>
-      ))}
+      <div className="bg-card text-muted-foreground flex shrink-0 items-center gap-2 border-b py-1 pr-1 pl-3 text-xs font-medium tabular-nums">
+        <MapPinIcon
+          className="text-primary size-4"
+          weight={onUnpin ? 'fill' : 'regular'}
+        />
+        <span className="flex-1">{address.label}</span>
+        {onUnpin ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="max-sm:size-10"
+            aria-label="Unpin tile"
+            title="Unpin tile (Escape)"
+            onClick={onUnpin}
+          >
+            <XIcon />
+          </Button>
+        ) : (
+          <span className="p-1">Click to pin</span>
+        )}
+      </div>
+      <div className="flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain p-3 [overflow-wrap:anywhere]">
+        {tip?.hidden ? <Badge variant="secondary">Secret</Badge> : null}
+        {tip?.label && !carrier ? (
+          <p className="text-muted-foreground text-xs font-semibold">
+            {tip.label}
+          </p>
+        ) : null}
+        {sections.map((section, index) => (
+          <div
+            key={index}
+            className={cn('shrink-0', index > 0 && 'border-t pt-2')}
+          >
+            {section}
+          </div>
+        ))}
+      </div>
     </div>
   )
-})
+}

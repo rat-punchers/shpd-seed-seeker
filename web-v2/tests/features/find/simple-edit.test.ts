@@ -2,13 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { $query, setQuery } from '../../../src/app/store/query'
 import { toSimple } from '../../../src/features/find/simple'
 import {
-  addSimpleRow,
   clearQuery,
+  MAX_SIMPLE_ROWS,
+  newRowDepth,
   removeSimpleRow,
+  saveSimpleRow,
   setMatchMode,
-  setRowChoice,
-  setRowDepth,
-  setRowUpgrade,
 } from '../../../src/features/find/simple-edit'
 import {
   defaultQueryState,
@@ -24,6 +23,9 @@ const simple = () => {
 }
 const keys = () => simple().constraints.map((row) => row.key)
 
+const ring = { kind: 'ring', item: 'ring_wealth' } as const
+const addRing = () => saveSimpleRow(ring, newRowDepth(simple()))
+
 beforeEach(() => {
   searchStore.setState(() => initialCoordinatorState())
   setQuery(defaultQueryState())
@@ -36,7 +38,7 @@ afterEach(() => {
 
 describe('rows', () => {
   it('adds a Ring of Wealth row by floor 4 to an empty query', () => {
-    addSimpleRow()
+    addRing()
     expect(simple()).toMatchObject({
       matchMode: 'all',
       maxDepth: 4,
@@ -46,12 +48,12 @@ describe('rows', () => {
   })
 
   it('gives every new row a fresh key and the deepest row floor', () => {
-    addSimpleRow()
+    addRing()
     const [first = 0] = keys()
-    setRowDepth(first, 12)
-    addSimpleRow()
+    saveSimpleRow(ring, 12, undefined, first)
+    addRing()
     removeSimpleRow(first)
-    addSimpleRow()
+    addRing()
     const fresh = keys()
     expect(new Set(fresh).size).toBe(2)
     expect(fresh).not.toContain(first)
@@ -59,11 +61,11 @@ describe('rows', () => {
   })
 
   it('makes the deepest row the query floor limit', () => {
-    addSimpleRow()
-    addSimpleRow()
+    addRing()
+    addRing()
     const [first = 0, second = 0] = keys()
-    setRowDepth(first, 9)
-    setRowDepth(second, 2)
+    saveSimpleRow(ring, 9, undefined, first)
+    saveSimpleRow(ring, 2, undefined, second)
     expect(simple().maxDepth).toBe(9)
     expect(simple().constraints.map((row) => row.maxDepth)).toEqual([
       undefined,
@@ -85,9 +87,38 @@ describe('rows', () => {
     expect(simple().constraints[0]?.maxDepth).toBeUndefined()
   })
 
+  it('applies a complete row in one change, ignoring stale and unchanged edits', () => {
+    let changes = 0
+    const subscription = $query.subscribe(() => {
+      changes++
+    })
+    try {
+      saveSimpleRow({ kind: 'wand', item: 'wand_frost' }, 7, 2)
+      const row = simple().constraints[0]
+      if (!row) throw new Error('missing row')
+      expect(row).toMatchObject({ item: 'wand_frost', minUpgrade: 2 })
+      expect(simple().maxDepth).toBe(7)
+      saveSimpleRow(row, 7, 2, row.key)
+      saveSimpleRow(ring, 1, undefined, row.key + 1)
+      expect(changes).toBe(1)
+    } finally {
+      subscription.unsubscribe()
+    }
+  })
+
+  it('keeps existing items editable when the list is full', () => {
+    for (let i = 0; i <= MAX_SIMPLE_ROWS; i++) addRing()
+    expect(simple().constraints).toHaveLength(MAX_SIMPLE_ROWS)
+    saveSimpleRow({ kind: 'wand' }, 8, 1, keys()[0])
+    expect(simple().constraints[0]).toMatchObject({
+      kind: 'wand',
+      minUpgrade: 1,
+    })
+  })
+
   it('writes "Match any" as one group and back', () => {
-    addSimpleRow()
-    addSimpleRow()
+    addRing()
+    addRing()
     setMatchMode('any')
     expect(simple().matchMode).toBe('any')
     expect(toQueryDocument($query.get()).requirements).toHaveLength(1)
@@ -99,43 +130,39 @@ describe('rows', () => {
 describe('row fields', () => {
   let key = 0
   beforeEach(() => {
-    addSimpleRow()
+    addRing()
     key = keys()[0] ?? 0
   })
   const row = () => simple().constraints[0]
 
   it('switches to any item of another kind, keeping a still-valid upgrade', () => {
-    setRowUpgrade(key, 3)
-    setRowChoice(key, 'wand', undefined)
+    saveSimpleRow({ kind: 'wand' }, 4, 3, key)
     expect(row()).toEqual({ key, kind: 'wand', minUpgrade: 3 })
   })
 
   it('names an item of a kind the engine searches by name only', () => {
-    setRowUpgrade(key, 3)
-    setRowChoice(key, 'trinket', 'chaotic_censer')
+    saveSimpleRow({ kind: 'trinket', item: 'chaotic_censer' }, 4, 3, key)
     expect(row()).toEqual({ key, kind: 'trinket', item: 'chaotic_censer' })
   })
 
   it('drops an upgrade the new item cannot reach', () => {
-    setRowChoice(key, 'melee_weapon', undefined)
-    setRowUpgrade(key, 5)
-    setRowChoice(key, 'melee_weapon', 'longsword')
+    saveSimpleRow({ kind: 'melee_weapon', item: 'longsword' }, 4, 5, key)
     expect(row()?.minUpgrade).toBe(5)
-    setRowChoice(key, 'melee_weapon', 'sword')
+    saveSimpleRow({ kind: 'melee_weapon', item: 'sword' }, 4, 5, key)
     expect(row()?.minUpgrade).toBeUndefined()
   })
 
   it('clears the item back to any', () => {
-    setRowChoice(key, 'ring', undefined)
+    saveSimpleRow({ kind: 'ring' }, 4, undefined, key)
     expect(row()).toEqual({ key, kind: 'ring' })
   })
 })
 
 it('refuses edits while a search runs', () => {
-  addSimpleRow()
+  addRing()
   const before = $query.get()
   searchStore.setState((state) => ({ ...state, state: 'running' }))
-  addSimpleRow()
+  addRing()
   setMatchMode('any')
   clearQuery()
   expect($query.get()).toBe(before)

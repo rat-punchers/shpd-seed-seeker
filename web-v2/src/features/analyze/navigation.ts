@@ -5,7 +5,9 @@
  */
 import { $mode } from '../../app/store/mode'
 import type { ParsedSeed } from '../../engine/types'
+import { listedMatches } from '../search/coordinator-state'
 import { tabSearch } from '../search/tabs'
+import { getItemDetail } from './report/item-detail-store'
 import { $activeSeedId, findSession, replaceActiveSeed } from './sessions'
 
 export interface ResultPosition {
@@ -47,7 +49,9 @@ export function activeSeedCode(): string | undefined {
 
 /** The seeds of results tab `results`; none when the tab is gone. */
 export function resultMatches(results: number | undefined): ParsedSeed[] {
-  return results === undefined ? [] : (tabSearch(results)?.matches ?? [])
+  return results === undefined
+    ? []
+    : listedMatches(tabSearch(results)?.matches ?? [])
 }
 
 /** Opens the result `delta` steps away in the active tab; false when none. */
@@ -89,15 +93,26 @@ export function keyDelta(event: KeyboardEvent): number {
   return 0
 }
 
-export function typingOrModal(event: KeyboardEvent): boolean {
-  const target = event.target as HTMLElement | null
+/** Menus own letter navigation. A passive hover preview doesn't own the keys. */
+function editing(target: EventTarget | null): boolean {
+  if (target instanceof HTMLElement && target.isContentEditable) return true
   if (
-    target &&
-    (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
-      target.isContentEditable)
+    target instanceof Element &&
+    target.closest(
+      'input, textarea, select, [role="combobox"], [role="listbox"], [role="menu"]'
+    )
   )
     return true
-  return document.querySelector('dialog[open], [role="dialog"]') !== null
+  if (getItemDetail()?.pinned) return true
+  return Boolean(
+    document.querySelector(
+      'dialog[open], [role="dialog"]:not([data-slot="item-detail"])'
+    )
+  )
+}
+
+export function typingOrModal(event: KeyboardEvent): boolean {
+  return event.isComposing || event.defaultPrevented || editing(event.target)
 }
 
 /** The active tab is still loading, so a held key waits for it. */
@@ -126,6 +141,8 @@ export function initResultKeys(): () => void {
   const step = (now: number) => {
     frame = requestAnimationFrame(step)
     if (now < dueAt || busy()) return
+    if ($mode.get() !== 'analyze' || editing(document.activeElement))
+      return stopHold()
     if (!stepActiveResult(holdDelta)) return stopHold()
     dueAt = now + HOLD_INTERVAL_MS
   }

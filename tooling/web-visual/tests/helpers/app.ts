@@ -36,7 +36,7 @@ export async function settleSearchResults(
   await expect(page.getByTestId('result-row').nth(count - 1)).toBeVisible()
   // The search can hit its result limit between rendering a row and cancelling.
   await page
-    .getByRole('button', { name: 'Cancel', exact: true })
+    .getByRole('button', { name: 'Stop search', exact: true })
     .evaluateAll(([button]) => {
       if (button instanceof HTMLButtonElement) button.click()
     })

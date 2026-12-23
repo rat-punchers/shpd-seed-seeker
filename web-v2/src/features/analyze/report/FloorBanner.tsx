@@ -34,63 +34,42 @@ export function FloorBossSprite({ depth }: { depth: number }) {
  */
 export function FloorBanner({
   depth,
-  title,
-  headingLevel = 3,
-  showDepth = true,
-  leading,
   feeling,
-  meta,
   children,
   action,
 }: {
   depth: number
-  /** Defaults to `Floor {depth}`. */
-  title?: string
-  headingLevel?: 3 | 4
-  /**
-   * The depth block, which shows the boss's film on boss floors. Off for
-   * quest banners inside a floor.
-   */
-  showDepth?: boolean
-  /** Before the title, such as the quest giver. */
-  leading?: ReactNode
   /** The floor feeling shown in the staircase sprite. */
   feeling?: FloorFeeling
-  /** Short text after the title. Defaults to the region; `null` hides it. */
-  meta?: ReactNode
   /** Marks after the title, such as the feeling or alchemy pots. */
   children?: ReactNode
   /** Trailing control. */
   action?: ReactNode
 }) {
   const region = regionOf(depth)
-  const boss = showDepth ? bossOf(depth) : undefined
+  const boss = bossOf(depth)
   const bossFilm = boss ? BOSS_FILMS[depth] : undefined
-  const Heading = headingLevel === 4 ? 'h4' : 'h3'
-  const metaText = meta === undefined ? region.name : meta
   const bossLabel = boss ? `Boss: ${boss}` : undefined
 
   return (
-    <div className="border-border flex h-14 w-full items-stretch overflow-hidden border-y bg-black">
-      {showDepth ? (
-        <div
-          aria-hidden={bossFilm || feeling ? undefined : true}
-          title={bossLabel}
-          data-boss={boss}
-          className={cn(
-            'text-region-foreground inset-shadow-raised relative grid w-14 shrink-0 place-items-center',
-            region.fill
-          )}
-        >
-          {bossFilm ? (
-            <FloorBossSprite depth={depth} />
-          ) : (
-            <FloorStairs feeling={feeling} />
-          )}
-        </div>
-      ) : null}
+    <div className="border-border @container/banner flex h-14 w-full items-stretch overflow-hidden border-y bg-black">
       <div
-        className="pixelated relative flex min-w-0 flex-1 items-center gap-3 px-3"
+        aria-hidden={bossFilm || feeling ? undefined : true}
+        title={bossLabel}
+        data-boss={boss}
+        className={cn(
+          'text-region-foreground inset-shadow-raised relative grid w-14 shrink-0 place-items-center',
+          region.fill
+        )}
+      >
+        {bossFilm ? (
+          <FloorBossSprite depth={depth} />
+        ) : (
+          <FloorStairs feeling={feeling} />
+        )}
+      </div>
+      <div
+        className="pixelated relative flex min-w-0 flex-1 items-center gap-1.5 px-2 @min-[22rem]/banner:gap-3 @min-[22rem]/banner:px-3"
         style={{
           backgroundImage: `url(${REGION_STRIPS[region.id]})`,
           backgroundSize: '256px 64px',
@@ -100,21 +79,16 @@ export function FloorBanner({
           aria-hidden
           className="pointer-events-none absolute inset-0 bg-linear-to-r from-black/75 via-black/50 to-black/30"
         />
-        {leading ? (
-          <div className="relative flex shrink-0 items-center">{leading}</div>
-        ) : null}
-        <div className="relative flex min-w-0 items-baseline gap-2.5">
-          <Heading className="ink-outline font-pixel text-px-1 whitespace-nowrap text-white">
-            {title ?? `Floor ${depth}`}
-          </Heading>
-          {metaText != null && metaText !== false ? (
-            <span className="truncate text-sm font-semibold text-white/85">
-              {metaText}
-            </span>
-          ) : null}
+        <div className="relative flex min-w-0 items-baseline gap-1.5 @min-[22rem]/banner:gap-2.5">
+          <h3 className="ink-outline font-pixel text-px-1 whitespace-nowrap text-white">
+            Floor {depth}
+          </h3>
+          <span className="truncate text-sm font-semibold text-white/85">
+            {region.name}
+          </span>
         </div>
         {children ? (
-          <div className="relative flex min-w-0 items-center gap-2">
+          <div className="relative flex shrink-0 items-center gap-1 @min-[22rem]/banner:gap-2">
             {children}
           </div>
         ) : null}

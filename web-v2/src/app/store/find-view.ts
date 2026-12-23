@@ -8,8 +8,8 @@ export const FIND_VIEWS: readonly FindView[] = ['simple', 'advanced']
 
 export const $findView = persistentStore<FindView>(
   CONFIG.storageKeys.findView,
-  'simple',
-  enumCodec(FIND_VIEWS, 'simple')
+  'advanced',
+  enumCodec(FIND_VIEWS, 'advanced')
 )
 
 export function setFindView(view: FindView) {

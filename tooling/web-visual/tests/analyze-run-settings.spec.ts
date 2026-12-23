@@ -20,6 +20,7 @@ test('lore settings regenerate the report and an already cached floor map', asyn
   const errors = collectBrowserErrors(page)
   await openApp(page)
   await page.goto('/?scout=AAA-AAA-AAA')
+  await page.getByRole('button', { name: 'Run settings' }).click()
   const lore = page.getByRole('switch', { name: 'Use a fresh journal' })
   const loreHeader = page
     .getByRole('heading', { name: 'Lore pages' })
@@ -58,6 +59,7 @@ test('lore settings regenerate the report and an already cached floor map', asyn
   ).toContainText(ALCHEMY_PAGE)
 
   await page.goto('/')
+  await page.getByRole('button', { name: 'Run settings' }).click()
   await expect(lore).toBeChecked()
   await expect(pageItem).toBeVisible()
   await lore.press('Space')
@@ -76,6 +78,7 @@ test('a failed settings change leaves the active report usable', async ({
     'Replay unavailable'
   )
   await page.goto('/?scout=AAA-AAA-AAA')
+  await page.getByRole('button', { name: 'Run settings' }).click()
   const lore = page.getByRole('switch', { name: 'Use a fresh journal' })
   await lore.click()
   await expect(page.getByRole('alert')).toContainText('Replay unavailable')
@@ -94,6 +97,7 @@ test.describe('touch layout', () => {
     const errors = collectBrowserErrors(page)
     await openApp(page)
     await page.goto('/?scout=AAA-AAA-AAA')
+    await page.getByRole('button', { name: 'Run settings' }).click()
     const region = page.getByRole('region', { name: 'Challenges' })
     const darkness = region.getByRole('button', { name: 'Into Darkness' })
     const torch = page
@@ -115,6 +119,7 @@ test.describe('touch layout', () => {
     await expect(darkness).toHaveAttribute('aria-pressed', 'true')
     await expect(torch).toBeVisible()
     await page.goto('/')
+    await page.getByRole('button', { name: 'Run settings' }).click()
     await expect(darkness).toHaveAttribute('aria-pressed', 'true')
     await expect(torch).toBeVisible()
     expectNoBrowserErrors(errors)

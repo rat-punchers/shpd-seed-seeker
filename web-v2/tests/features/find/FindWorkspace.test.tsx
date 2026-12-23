@@ -64,9 +64,7 @@ const show = (state: Partial<CoordinatorState>) =>
 const query = { requirements: [{ kind: 'ring' as const }] }
 
 it('starts empty', () => {
-  expect(container.querySelector('[aria-level="2"]')?.textContent).toBe(
-    'No search yet'
-  )
+  expect(container.querySelector('h2')?.textContent).toBe('Find a seed')
 })
 
 it('lists the matches as rows that open in Analyze', () => {

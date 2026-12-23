@@ -2,14 +2,18 @@ import { $mode } from '../../app/store/mode'
 import { $query, $workerCount } from '../../app/store/query'
 import type { AnalysisResult, ParsedSeed } from '../../engine/types'
 import { analyzeQuery, getEngineInfo } from '../../engine/wasm'
+import { hasOpenOverlay } from '../../shared/keyboard'
 import { AppStore } from '../../shared/store/persistent'
-import { requestAnalyze } from '../analyze'
+import { requestAnalyze } from '../analyze/handoff'
+import { typingOrModal } from '../analyze/navigation'
 import { toQueryDocument, toQueryJson } from '../query/query'
 import { hasRequirements, validateQuery } from '../query/validation'
 import { SearchCoordinator } from '../search/coordinator'
 import { searchStore } from '../search/store'
 import { activeResultsTabId, anySearchActive } from '../search/tabs'
+import { showResults } from './navigation'
 import { initPreviewKeys } from './preview/selection'
+import { initQueryHistory } from './query-history'
 
 /** The engine's estimate for the saved query, or none for an empty query. */
 export const $analysis = new AppStore<AnalysisResult | undefined>(undefined)
@@ -18,27 +22,33 @@ export const $analysis = new AppStore<AnalysisResult | undefined>(undefined)
 const ANALYSIS_DEBOUNCE_MS = 250
 
 let coordinator: SearchCoordinator | undefined
-let coordinatorReady: Promise<SearchCoordinator> | undefined
-
-function getCoordinator(): Promise<SearchCoordinator> {
-  coordinatorReady ??= getEngineInfo().then((info) => {
-    coordinator = new SearchCoordinator(info.totalSeeds)
-    return coordinator
-  })
-  return coordinatorReady
-}
+export const $starting = new AppStore(false)
+export const $engineUnavailable = new AppStore(false)
 
 let analysisRequest = 0
+let timer: ReturnType<typeof setTimeout> | undefined
 
 /** Analyzes the saved query now; a later call wins over an earlier one. */
 export async function refreshAnalysis(): Promise<AnalysisResult | undefined> {
+  clearTimeout(timer)
   const request = ++analysisRequest
   const query = $query.get()
-  const result = hasRequirements(query)
-    ? await analyzeQuery(toQueryJson(query)).catch(() => undefined)
-    : undefined
-  if (request === analysisRequest) $analysis.set(result)
-  return result
+  try {
+    const result = hasRequirements(query)
+      ? await analyzeQuery(toQueryJson(query))
+      : undefined
+    if (request === analysisRequest) {
+      $analysis.set(result)
+      $engineUnavailable.set(false)
+    }
+    return result
+  } catch {
+    if (request === analysisRequest) {
+      $analysis.set(undefined)
+      $engineUnavailable.set(true)
+    }
+    return undefined
+  }
 }
 
 /**
@@ -47,17 +57,34 @@ export async function refreshAnalysis(): Promise<AnalysisResult | undefined> {
  * checks the current query, never the last displayed estimate.
  */
 export async function toggleSearch(): Promise<void> {
-  const controller = await getCoordinator()
   if (anySearchActive()) {
-    controller.cancel()
+    coordinator?.cancel()
     return
   }
   const query = $query.get()
-  if (!validateQuery(query).valid) return
-  const analysis = await refreshAnalysis()
-  if ($query.get() !== query) return
-  if (!analysis?.valid || analysis.impossible) return
-  controller.start(toQueryDocument(query), $workerCount.get())
+  if ($starting.get() || !validateQuery(query).valid) return
+  const tab = activeResultsTabId()
+  const mode = $mode.get()
+  $starting.set(true)
+  try {
+    const analysis = await refreshAnalysis()
+    if (!analysis?.valid || analysis.impossible) return
+    coordinator ??= new SearchCoordinator((await getEngineInfo()).totalSeeds)
+    // The first download can take a while. Never start a different tab or
+    // run an out-of-date query after the user has edited it.
+    if (
+      $query.get() !== query ||
+      tab !== activeResultsTabId() ||
+      $mode.get() !== mode
+    )
+      return
+    coordinator.start(toQueryDocument(query), $workerCount.get())
+    if (mode === 'find') showResults()
+  } catch {
+    $engineUnavailable.set(true)
+  } finally {
+    $starting.set(false)
+  }
 }
 
 /** Opens a search result in Analyze with the query and trinket that found it. */
@@ -75,8 +102,17 @@ export function analyzeMatch(match: ParsedSeed): void {
 
 /** Ctrl/Cmd+Enter starts or cancels the search while Find is open. */
 function onKeyDown(event: KeyboardEvent): void {
-  if (!(event.metaKey || event.ctrlKey) || event.key !== 'Enter') return
-  if ($mode.get() !== 'find') return
+  if (
+    event.key !== 'Enter' ||
+    event.defaultPrevented ||
+    event.repeat ||
+    event.isComposing ||
+    !(event.metaKey || event.ctrlKey) ||
+    $mode.get() !== 'find' ||
+    hasOpenOverlay()
+  )
+    return
+  if (event.altKey || event.shiftKey || typingOrModal(event)) return
   event.preventDefault()
   void toggleSearch()
 }
@@ -86,33 +122,31 @@ function onBeforeUnload(event: BeforeUnloadEvent): void {
   if (anySearchActive()) event.preventDefault()
 }
 
-/**
- * Starts Find's effects: the search coordinator, the debounced query
- * analysis, the keyboard shortcut and the leave-page warning. Returns the
- * cleanup.
- */
+/** Estimate a real query on demand. The scan pool starts with the first run. */
 export function initFind(): () => void {
-  // The engine (several MB) loads only once Find opens; Analyze's first
-  // screen does not need it. Workers load their engine on start; Find starts
-  // them before the first search.
   const open = () => {
-    if ($mode.get() !== 'find') return
-    void getCoordinator().then((ready) => ready.warm($workerCount.get()))
-    void refreshAnalysis()
+    clearTimeout(timer)
+    if ($mode.get() === 'find') void refreshAnalysis()
   }
   open()
   const modeSubscription = $mode.subscribe(open)
-  let timer: ReturnType<typeof setTimeout> | undefined
   const subscription = $query.subscribe(() => {
     clearTimeout(timer)
-    if ($mode.get() !== 'find') return
-    timer = setTimeout(() => void refreshAnalysis(), ANALYSIS_DEBOUNCE_MS)
+    analysisRequest++
+    $analysis.set(undefined)
+    $engineUnavailable.set(false)
+    if ($mode.get() !== 'find' || !hasRequirements($query.get())) return
+    timer = setTimeout(() => {
+      void refreshAnalysis()
+    }, ANALYSIS_DEBOUNCE_MS)
   })
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('beforeunload', onBeforeUnload)
   const stopPreviewKeys = initPreviewKeys()
+  const stopHistory = initQueryHistory()
   return () => {
     stopPreviewKeys()
+    stopHistory()
     clearTimeout(timer)
     subscription.unsubscribe()
     modeSubscription.unsubscribe()

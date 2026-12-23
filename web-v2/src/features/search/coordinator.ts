@@ -83,11 +83,6 @@ export class SearchCoordinator {
     updateTabSearch(this.runTab, change)
   }
 
-  /** Starts the workers and their engines before the first search needs them. */
-  warm(workerCount: number): void {
-    this.pool.ensure(workerCount)
-  }
-
   /** Every search rechecks the entire retained pool, then scans for more. */
   start(
     query: QueryDocument,

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test'
-import { loadPreset, selectOption } from './helpers/advanced'
+import { loadPreset, openPresets, selectOption } from './helpers/advanced'
 import { openApp } from './helpers/app'
 import {
   collectBrowserErrors,
@@ -22,7 +22,10 @@ const chip = (page: Page, description: RegExp) =>
 
 /** Adds an Any weapon with the Blazing enchantment through the sheet. */
 async function addBlazingWeapon(page: Page) {
-  await page.getByRole('button', { name: 'Add', exact: true }).first().click()
+  await page
+    .getByRole('button', { name: 'Custom item', exact: true })
+    .first()
+    .click()
   await expect(
     sheet(page).getByRole('heading', { name: 'New Requirement' })
   ).toBeVisible()
@@ -34,6 +37,9 @@ async function addBlazingWeapon(page: Page) {
   await expect(page.getByLabel('Search enchantment')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(enchantment).toHaveText('Blazing')
+  await expect(
+    sheet(page).getByRole('combobox', { name: 'Item' }).locator('.sprite-glow')
+  ).toHaveCSS('background-color', 'rgb(255, 68, 0)')
   await expect(sheet(page)).toContainText('Matches any one of 1 effect.')
   await sheet(page).getByRole('button', { name: 'Add Requirement' }).click()
   await expect(sheet(page)).toHaveCount(0)
@@ -48,7 +54,7 @@ for (const viewport of [
   }) => {
     await page.setViewportSize(viewport)
     const errors = collectBrowserErrors(page)
-    await openApp(page, { mode: 'find' })
+    await openApp(page, { mode: 'find', 'find-view': 'simple' })
     await expect(viewTab(page, 'Simple')).toHaveAttribute(
       'aria-selected',
       'true'
@@ -59,7 +65,14 @@ for (const viewport of [
     )
 
     await addBlazingWeapon(page)
-    await expect(chip(page, /^Any weapon.*Blazing/)).toBeVisible()
+    const weapon = chip(page, /^Any weapon.*Blazing/)
+    await expect(weapon).toBeFocused()
+    await expect(page.locator('[data-slot="chip-popover"]')).toHaveCount(0)
+    await expect(weapon.locator('.sprite-glow')).toHaveCSS(
+      'background-color',
+      'rgb(255, 68, 0)'
+    )
+    await expect(weapon.locator('[data-slot="chip-effect"]')).toHaveCount(0)
     await expect(page.getByTestId('requirement-count')).toHaveText(
       '1 requirement'
     )
@@ -86,9 +99,11 @@ for (const viewport of [
     await banner.getByRole('button', { name: 'Clear' }).click()
     await expect(banner).toHaveCount(0)
     await expect(
-      page.getByText('Add the items a seed must hold.')
+      page.getByRole('region', { name: 'Quick picks' })
     ).toBeVisible()
-    await page.getByRole('button', { name: 'Add item' }).click()
+    await page
+      .getByRole('button', { name: 'Add Ring of Wealth by floor 4' })
+      .click()
     await expect(itemPicker(page, 1)).toBeVisible()
     expectNoBrowserErrors(errors)
   })
@@ -99,7 +114,10 @@ test('the sheet picks its family from tabs, then its item and source from search
 }) => {
   const errors = collectBrowserErrors(page)
   await openApp(page, { mode: 'find', 'find-view': 'advanced' })
-  await page.getByRole('button', { name: 'Add', exact: true }).first().click()
+  await page
+    .getByRole('button', { name: 'Custom item', exact: true })
+    .first()
+    .click()
 
   const category = sheet(page).getByRole('radiogroup', { name: 'Category' })
   await expect(category.getByRole('radio', { name: 'Weapon' })).toBeChecked()
@@ -123,6 +141,7 @@ test('the sheet picks its family from tabs, then its item and source from search
     'Wand of Frost'
   )
 
+  await sheet(page).locator('summary').filter({ hasText: 'Details' }).click()
   await selectOption(
     page,
     sheet(page).getByRole('combobox', { name: 'Source' }),
@@ -150,10 +169,10 @@ test('a preset loads into the board, saves under a name, and Copy JSON copies it
     '3 requirements'
   )
 
-  await page.getByRole('button', { name: 'Copy this search as JSON' }).click()
-  await expect(
-    page.getByRole('button', { name: 'Copy this search as JSON' })
-  ).toContainText('Copied')
+  await page.getByRole('button', { name: 'Copy JSON' }).click()
+  await expect(page.getByRole('button', { name: 'Copy JSON' })).toContainText(
+    'Copied'
+  )
   const copied = JSON.parse(
     await page.evaluate(() => navigator.clipboard.readText())
   ) as { wandmaker_quest?: string; max_depth?: number }
@@ -170,6 +189,7 @@ test('a preset loads into the board, saves under a name, and Copy JSON copies it
     saved.getByRole('button', { name: 'My necro', exact: true })
   ).toBeVisible()
   await page.reload()
+  await openPresets(page)
   await expect(
     saved.getByRole('button', { name: 'My necro', exact: true })
   ).toBeVisible()
@@ -186,9 +206,9 @@ test('Share copies a link to this app that opens the same query in Advanced', as
   const errors = collectBrowserErrors(page)
   await openApp(page, { mode: 'find', 'find-view': 'advanced' })
   await addBlazingWeapon(page)
-  await page
-    .getByRole('button', { name: 'Copy a shareable link to this search' })
-    .click()
+  const share = page.getByRole('button', { name: 'Share this search' })
+  await share.click()
+  await expect(share).toContainText('Copied')
   const link = await page.evaluate(() => navigator.clipboard.readText())
   expect(new URL(link).origin).toBe(new URL(page.url()).origin)
   expect(link).toMatch(/\/find\/advanced\?share=1#q=/)

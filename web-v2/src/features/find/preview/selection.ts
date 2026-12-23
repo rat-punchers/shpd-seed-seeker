@@ -7,9 +7,10 @@ import { $mode } from '../../../app/store/mode'
 import type { ParsedSeed } from '../../../engine/types'
 import { AppStore } from '../../../shared/store/persistent'
 import { keyDelta, stepResult, typingOrModal } from '../../analyze/navigation'
-import { RESULT_CAP } from '../../search/coordinator-state'
+import { listedMatches } from '../../search/coordinator-state'
 import { searchStore } from '../../search/store'
 import { activeResultsTabId } from '../../search/tabs'
+import { $editingResults } from '../navigation'
 
 /** Wide enough for the result list and the preview side by side (`lg`). */
 export const PREVIEW_MEDIA = '(min-width: 64rem)'
@@ -18,8 +19,7 @@ export const PREVIEW_MEDIA = '(min-width: 64rem)'
 export const $previewPicks = new AppStore<Readonly<Record<number, string>>>({})
 
 /** The listed results: the store keeps more for refine, the list shows the cap. */
-export const listedMatches = (matches: readonly ParsedSeed[]) =>
-  matches.slice(0, RESULT_CAP)
+export { listedMatches }
 
 /** The tab's pick while it is still a result, else its first result. */
 export function previewedMatch(
@@ -68,7 +68,11 @@ export function initPreviewKeys(): () => void {
     if (event.metaKey || event.ctrlKey || event.altKey) return
     const delta = keyDelta(event)
     if (delta === 0 || $mode.get() !== 'find' || typingOrModal(event)) return
-    if (!window.matchMedia(PREVIEW_MEDIA).matches) return
+    if (
+      $editingResults.get() === activeResultsTabId() ||
+      !window.matchMedia(PREVIEW_MEDIA).matches
+    )
+      return
     if (stepPreview(delta)) event.preventDefault()
   }
   window.addEventListener('keydown', onKeyDown)

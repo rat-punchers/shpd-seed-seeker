@@ -41,11 +41,13 @@ describe('persistentStore', () => {
 })
 
 it('persists the mode under the prefixed key', () => {
+  // The store writes on changes only. Find can already be the active mode.
+  setMode('find')
+  setMode('analyze')
+  expect(localStorage.getItem('seed-seeker-v2-mode')).toBe('analyze')
   setMode('find')
   expect(localStorage.getItem('seed-seeker-v2-mode')).toBe('find')
   expect($mode.get()).toBe('find')
-  setMode('analyze')
-  expect(localStorage.getItem('seed-seeker-v2-mode')).toBe('analyze')
 })
 
 it('cycles the theme light → dark → system and persists it', () => {

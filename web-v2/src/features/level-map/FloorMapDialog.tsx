@@ -5,6 +5,7 @@ import {
   SpinnerGapIcon,
   XIcon,
 } from '@phosphor-icons/react'
+import { regionOf } from '@seed-seeker/design/lib/regions'
 import { Button } from '@seed-seeker/design/ui/button'
 import {
   Dialog,
@@ -17,9 +18,11 @@ import {
 import { type ReactNode, useRef, useState } from 'react'
 import type { FloorFeeling } from '../../engine/types'
 import { FloorStairs } from '../../shared/ui/FloorStairs'
-import { InteractiveFloorMap, type MapFocus } from './InteractiveFloorMap'
+import { InteractiveFloorMap } from './InteractiveFloorMap'
+import type { MapInspection } from './item-inspection'
 import type { LevelMapRequest } from './types'
 import { useLevelMap } from './use-level-map'
+import { mapShortcut } from './use-map-input'
 
 export interface FloorMapTarget {
   depth: number
@@ -46,7 +49,7 @@ export function FloorMapDialog({
   initial: number
 }) {
   const contentRef = useRef<HTMLDivElement>(null)
-  const [pinned, setPinned] = useState<MapFocus | null>(null)
+  const [pinned, setPinned] = useState<MapInspection | null>(null)
   const [selection, setSelection] = useState<FloorMapTarget | null>(null)
   const start = maps[initial]
   if (!start) return null
@@ -94,11 +97,15 @@ export function FloorMapDialog({
         ref={contentRef}
         showCloseButton={false}
         aria-describedby={undefined}
-        className="inset-0 flex h-dvh max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col gap-3 overflow-hidden rounded-none sm:top-1/2 sm:left-1/2 sm:h-[min(94vh,72rem)] sm:w-[min(96vw,80rem)] sm:max-w-[min(96vw,80rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-lg"
+        className="inset-0 flex h-dvh max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 sm:top-1/2 sm:left-1/2 sm:h-[min(94dvh,72rem)] sm:w-[min(96vw,80rem)] sm:max-w-[min(96vw,80rem)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-lg"
         onOpenAutoFocus={(event) => {
           event.preventDefault()
           contentRef.current?.focus()
         }}
+        // React portals still bubble swipes to the report behind the map.
+        onTouchStart={(event) => event.stopPropagation()}
+        onTouchEnd={(event) => event.stopPropagation()}
+        onKeyDown={mapShortcut}
         onEscapeKeyDown={(event) => {
           // The first Escape unpins the tile details; the next one closes.
           if (!pinned) return
@@ -114,6 +121,8 @@ export function FloorMapDialog({
           header={(feeling) => (
             <MapHeader
               title={dialogTitle}
+              depth={depth}
+              seed={run.seed}
               leading={leading}
               feeling={feeling}
               trinket={trinket}
@@ -133,6 +142,8 @@ export function FloorMapDialog({
 
 function MapHeader({
   title,
+  depth,
+  seed,
   leading,
   feeling,
   trinket,
@@ -140,14 +151,20 @@ function MapHeader({
   next,
 }: {
   title: string
+  depth: number
+  seed: string
   leading?: ReactNode
   feeling?: FloorFeeling
   trinket?: ReactNode
   previous?: () => void
   next?: () => void
 }) {
+  const region = regionOf(depth)
   return (
-    <DialogHeader className="shrink-0 flex-row items-center justify-between gap-2 pr-0">
+    <DialogHeader
+      className="shrink-0 flex-row items-center justify-between gap-2 border-b border-l-4 py-1.5 pr-1.5 pl-3 sm:px-4 sm:py-2.5"
+      style={{ borderLeftColor: `var(${region.token})` }}
+    >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <div className="flex min-w-0 items-center gap-2">
           {leading ?? <FloorStairs feeling={feeling} />}
@@ -155,16 +172,23 @@ function MapHeader({
             {title}
           </DialogTitle>
         </div>
+        <span className="text-muted-foreground hidden sm:inline">
+          {region.name}
+        </span>
         {trinket}
       </div>
-      <div className="flex shrink-0">
+      <div className="flex shrink-0 items-center gap-0.5">
+        <span className="text-muted-foreground mr-3 hidden font-mono md:inline">
+          {seed}
+        </span>
         <Button
           type="button"
           variant="ghost"
           size="icon-sm"
           className={headerButton}
           aria-label="Previous map"
-          title="Previous map"
+          title="Previous map · ["
+          aria-keyshortcuts="["
           aria-disabled={!previous}
           onClick={previous}
         >
@@ -176,12 +200,14 @@ function MapHeader({
           size="icon-sm"
           className={headerButton}
           aria-label="Next map"
-          title="Next map"
+          title="Next map · ]"
+          aria-keyshortcuts="]"
           aria-disabled={!next}
           onClick={next}
         >
           <CaretRightIcon />
         </Button>
+        <span aria-hidden className="mx-1 hidden h-5 border-l sm:inline" />
         <DialogClose asChild>
           <Button
             type="button"
@@ -208,8 +234,8 @@ function MapBody({
 }: {
   request: LevelMapRequest
   label: string
-  pinned: MapFocus | null
-  onPin: (focus: MapFocus | null) => void
+  pinned: MapInspection | null
+  onPin: (focus: MapInspection | null) => void
   header: (feeling: FloorFeeling | undefined) => ReactNode
 }) {
   const { state, retry } = useLevelMap(request)

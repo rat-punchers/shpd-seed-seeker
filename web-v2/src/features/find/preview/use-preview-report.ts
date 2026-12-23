@@ -3,14 +3,13 @@
  * reports are cached, so stepping back is instant; a quick run of steps
  * (a held J/K) asks only for the seed it stops on.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type {
   QueryDocument,
   SeedReport,
   SeedReportRequest,
 } from '../../../engine/types'
 import {
-  CANCELLED,
   type ReportClient,
   type ReportTask,
   requestReport,
@@ -52,68 +51,59 @@ export function previewRequest(
 }
 
 export interface PreviewReport {
-  /** The asked report, or the previous one while it loads. */
+  /** Only this request's report. Maps must never open on an earlier seed. */
   report: SeedReport | null
-  /** `report` belongs to an earlier request. */
-  stale: boolean
-  loading: boolean
   error: string | null
+  retry: () => void
 }
 
-interface Settled {
+interface Settled extends Omit<PreviewReport, 'retry'> {
   key: string
-  report: SeedReport | null
-  error: string | null
+  attempt: number
 }
 
 /** Asks for `request`'s report; undefined asks for nothing. */
 export function usePreviewReport(
   request: SeedReportRequest | undefined
 ): PreviewReport {
-  const key = request ? JSON.stringify(request) : ''
-  const [settled, setSettled] = useState<Settled>({
-    key: '',
-    report: null,
-    error: null,
-  })
+  const key = useMemo(() => (request ? JSON.stringify(request) : ''), [request])
+  const [attempt, setAttempt] = useState(0)
+  const [settled, setSettled] = useState<Settled>()
 
   useEffect(() => {
     if (!key) return
     const hit = cache.get(key)
     if (hit) {
-      setSettled({ key, report: hit, error: null })
+      setSettled({ key, attempt, report: hit, error: null })
       return
     }
+    let active = true
     let task: ReportTask | undefined
-    const timer = window.setTimeout(() => {
-      task = client(JSON.parse(key) as SeedReportRequest)
-      task.promise.then(
-        (report) => {
-          remember(key, report)
-          setSettled({ key, report, error: null })
-        },
-        (error: unknown) => {
-          const message = error instanceof Error ? error.message : String(error)
-          if (message === CANCELLED) return
-          setSettled({ key, report: null, error: message })
-        }
-      )
+    const timer = window.setTimeout(async () => {
+      try {
+        task = client(JSON.parse(key) as SeedReportRequest)
+        const report = await task.promise
+        if (!active) return
+        remember(key, report)
+        setSettled({ key, attempt, report, error: null })
+      } catch (error) {
+        if (!active) return
+        const message = error instanceof Error ? error.message : String(error)
+        setSettled({ key, attempt, report: null, error: message })
+      }
     }, DEBOUNCE_MS)
     return () => {
+      active = false
       window.clearTimeout(timer)
       task?.cancel()
     }
-  }, [key])
+  }, [key, attempt])
 
-  if (!key) return { report: null, stale: false, loading: false, error: null }
-  const hit = cache.get(key)
-  if (settled.key === key)
-    return {
-      report: settled.report,
-      stale: false,
-      loading: false,
-      error: settled.error,
-    }
-  if (hit) return { report: hit, stale: false, loading: false, error: null }
-  return { report: settled.report, stale: true, loading: true, error: null }
+  const current =
+    settled?.key === key && settled.attempt === attempt ? settled : undefined
+  return {
+    report: current?.report ?? cache.get(key) ?? null,
+    error: current?.error ?? null,
+    retry: () => setAttempt((value) => value + 1),
+  }
 }

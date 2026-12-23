@@ -21,6 +21,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   searchStore.setState(() => initialCoordinatorState())
   setQuery(defaultQueryState())
+  setFindView('simple')
   container = document.createElement('div')
   document.body.append(container)
   act(() => {
@@ -39,7 +40,7 @@ afterEach(() => {
   searchStore.setState(() => initialCoordinatorState())
   setQuery(defaultQueryState())
   $analysis.set(undefined)
-  setFindView('simple')
+  setFindView('advanced')
   localStorage.clear()
 })
 
@@ -47,9 +48,13 @@ const button = (name: string) =>
   [...container.querySelectorAll('button')].find(
     (element) => element.textContent?.trim() === name
   )
+const findSeeds = () =>
+  [
+    ...container.querySelectorAll<HTMLButtonElement>('button[type="submit"]'),
+  ].find((element) => element.textContent?.startsWith('Find seeds'))
 const picker = (number: number) =>
   container.querySelector<HTMLButtonElement>(
-    `button[aria-label="Item ${number}"]`
+    `button[data-item-index="${number - 1}"]`
   )
 /** Clicks the element in the page (the picker's menu is portaled). */
 function press(selector: string, text?: string) {
@@ -62,19 +67,20 @@ function press(selector: string, text?: string) {
 
 it('asks for a first item and keeps Find disabled until then', () => {
   expect(container.textContent).toContain('Add at least one requirement.')
-  expect(button('Find')?.disabled).toBe(true)
-  act(() => button('Add item')?.click())
+  expect(findSeeds()?.disabled).toBe(true)
+  act(() => button('Ring of Wealth')?.click())
   expect(picker(1)?.textContent).toContain('Ring of Wealth')
   expect(container.textContent).not.toContain('Add at least one requirement.')
 })
 
-it('writes row edits to the saved query', () => {
+it('stores the item and limits only on confirmation', () => {
   act(() => button('Add item')?.click())
-  press('button[aria-label="Item 1"]')
+  expect(picker(1)).toBeNull()
   press('[data-slot="combobox-item"]', 'Wand of Frost')
-  // The menu stays open for the upgrade and floor.
   press('[aria-label="At least +2"]')
   press('[aria-label="By floor 9"]')
+  expect($query.get().requirements).toHaveLength(0)
+  press('[role="dialog"] button', 'Add item')
   expect(toSimple($query.get())?.constraints).toEqual([
     expect.objectContaining({
       kind: 'wand',
@@ -83,11 +89,22 @@ it('writes row edits to the saved query', () => {
     }),
   ])
   expect($query.get().maxDepth).toBe(9)
-  expect(container.textContent).toContain('↑9')
+  expect(picker(1)?.textContent).toContain('By floor 9')
+  expect(picker(1)?.textContent).toContain('At least +2')
+})
+
+it('discards a changed floor on Cancel', () => {
+  act(() => button('Ring of Wealth')?.click())
+  const before = $query.get()
+  press('button[data-item-index="0"]')
+  press('[aria-label="By floor 9"]')
+  press('[role="dialog"] button', 'Cancel')
+  expect($query.get()).toBe(before)
+  expect(picker(1)?.textContent).toContain('By floor 4')
 })
 
 it('explains an impossible query and blocks Find', () => {
-  act(() => button('Add item')?.click())
+  act(() => button('Ring of Wealth')?.click())
   act(() =>
     $analysis.set({
       valid: true,
@@ -99,11 +116,11 @@ it('explains an impossible query and blocks Find', () => {
   const alert = container.querySelector('[role="alert"]')
   expect(alert?.textContent).toContain('Impossible query')
   expect(alert?.textContent).toContain('needs floor 17 or later')
-  expect(button('Find')?.disabled).toBe(true)
+  expect(findSeeds()?.disabled).toBe(true)
 })
 
 it('shows the match probability of a possible query', () => {
-  act(() => button('Add item')?.click())
+  act(() => button('Ring of Wealth')?.click())
   act(() =>
     $analysis.set({
       valid: true,
@@ -113,7 +130,7 @@ it('shows the match probability of a possible query', () => {
     })
   )
   expect(container.textContent).toContain('Match probability ≈ 1 in 1 K')
-  expect(button('Find')?.disabled).toBe(false)
+  expect(findSeeds()?.disabled).toBe(false)
 })
 
 it('shows an Advanced query as a notice that can clear it', () => {
@@ -141,15 +158,15 @@ it('opens an Advanced query in the Advanced view, which shows all of it', () => 
   )
   expect(container.textContent).toContain('1 requirement')
   // Find stays, and the match rule is Simple's alone.
-  expect(button('Find')).toBeDefined()
+  expect(findSeeds()).toBeDefined()
   expect(container.querySelector('#finder-match-rule')).toBeNull()
 })
 
 it('locks the rows and offers Cancel while a search runs', () => {
-  act(() => button('Add item')?.click())
+  act(() => button('Ring of Wealth')?.click())
   act(() => searchStore.setState((state) => ({ ...state, state: 'running' })))
   expect(button('Cancel')).toBeDefined()
-  expect(button('Find')).toBeUndefined()
+  expect(findSeeds()).toBeUndefined()
   expect(picker(1)?.disabled).toBe(true)
   expect(button('Add item')?.disabled).toBe(true)
   act(() => searchStore.setState((state) => ({ ...state, state: 'stopping' })))

@@ -70,7 +70,12 @@ function FloorDetail({
       : undefined
 
   return (
-    <section data-floor-depth={floor.depth} aria-label={`Floor ${floor.depth}`}>
+    <section
+      data-floor-depth={floor.depth}
+      aria-label={`Floor ${floor.depth}`}
+      tabIndex={-1}
+      className="focus-visible:outline-ring"
+    >
       {/* Sticky below the seed tabs and the floor strip; z-10 keeps it under both. */}
       <div
         className="sticky z-10"
@@ -92,7 +97,7 @@ function FloorDetail({
         </FloorBanner>
       </div>
 
-      <div className="flex flex-col gap-4 px-4 py-4">
+      <div className="flex flex-col gap-3 px-2 py-3 sm:px-5 sm:py-4">
         {timing &&
         floor.depth === timing.selectionDepth &&
         hasSection(report, 'trinketOffers') ? (
@@ -141,7 +146,7 @@ export function AutomaticOutcomes({
         // Ancestors must not set overflow:hidden, or the banners cannot stick.
         <section
           aria-labelledby="floors-title"
-          className="bg-card text-card-foreground rounded-lg border"
+          className="stone bg-card text-card-foreground rounded-lg"
         >
           {report.floors.map((floor) => (
             <FloorDetail

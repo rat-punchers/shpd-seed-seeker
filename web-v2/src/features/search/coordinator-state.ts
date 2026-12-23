@@ -283,3 +283,8 @@ export function markWorkerDone(
     elapsed: update.now - state.startedAt,
   })
 }
+
+/** Refine keeps the full pool, while Find and Analyze navigate the same list. */
+export function listedMatches(matches: readonly ParsedSeed[]) {
+  return matches.slice(0, RESULT_CAP)
+}

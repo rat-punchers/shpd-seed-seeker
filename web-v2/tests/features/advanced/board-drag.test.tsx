@@ -274,6 +274,6 @@ it('takes one item on the remove zone, and the whole stack from the menu', async
   ])
   // The menu's Remove takes the member with its copies.
   await openMenu('Wand of Disintegration')
-  await click('Remove')
+  await click('Remove all 2')
   expect(requirements()).toEqual([FROST, LIGHTNING])
 })

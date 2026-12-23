@@ -8,8 +8,10 @@ import { editItem, itemPicker } from './helpers/item-picker'
 
 /** Opens Find with an empty query and adds one item row. */
 async function openFindWithOneRow(page: Page) {
-  await openApp(page, { mode: 'find' })
-  await page.getByRole('button', { name: 'Add item' }).click()
+  await openApp(page, { mode: 'find', 'find-view': 'simple' })
+  await page
+    .getByRole('button', { name: 'Add Ring of Wealth by floor 4' })
+    .click()
   await expect(itemPicker(page, 1)).toBeVisible()
 }
 
@@ -20,7 +22,7 @@ test('the first match previews beside the list and a click previews another', as
   await openFindWithOneRow(page)
   // Any ring by floor 24: every seed holds one, so results come at once.
   await editItem(page, 1, { item: 'Any ring', floor: 24 })
-  await page.getByRole('button', { name: 'Find', exact: true }).click()
+  await page.getByRole('button', { name: 'Find seeds', exact: true }).click()
   const second = page.getByTestId('result-row').nth(1)
   await settleSearchResults(page)
 
@@ -52,6 +54,7 @@ test('Ctrl+Enter starts and cancels a search, and leaving asks first', async ({
   // Two rows that rarely meet, so the search is still scanning when cancelled.
   await openApp(page, {
     mode: 'find',
+    'find-view': 'simple',
     query: JSON.stringify({
       auto_apply_trinket: true,
       max_depth: 4,
@@ -65,10 +68,11 @@ test('Ctrl+Enter starts and cancels a search, and leaving asks first', async ({
   await expect(page.getByTestId('query-estimate')).toContainText('1 in')
 
   await page.keyboard.press('Control+Enter')
-  await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Stop search' })).toBeVisible()
   await expect(page.getByText('Searching', { exact: true })).toBeVisible()
-  // The item rows are locked while the search runs.
-  await expect(itemPicker(page, 1)).toBeDisabled()
+  // The editor is unavailable while the search runs.
+  await expect(itemPicker(page, 1)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Edit search' })).toHaveCount(0)
 
   const dialog = page.waitForEvent('dialog')
   void page.close({ runBeforeUnload: true }).catch(() => undefined)
@@ -79,6 +83,7 @@ test('Ctrl+Enter starts and cancels a search, and leaving asks first', async ({
 
   await page.keyboard.press('Control+Enter')
   await expect(page.getByText('Cancelled', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Edit search' }).click()
   await expect(itemPicker(page, 1)).toBeEnabled()
   expectNoBrowserErrors(errors)
 })
@@ -108,18 +113,18 @@ for (const viewport of [
       'Requirement 1 (Wand of lightning) needs floor 7 or later, beyond its floor limit.'
     )
     await expect(
-      page.getByRole('button', { name: 'Find', exact: true })
+      page.getByRole('button', { name: 'Find seeds', exact: true })
     ).toBeDisabled()
     await page.keyboard.press('Control+Enter')
     await expect(
-      page.getByRole('heading', { name: 'No search yet' })
+      page.getByRole('heading', { name: 'Find a seed' })
     ).toBeVisible()
 
     // One floor deeper the query is possible again.
     await editItem(page, 1, { floor: 7 })
     await expect(alert).toBeHidden()
     await expect(
-      page.getByRole('button', { name: 'Find', exact: true })
+      page.getByRole('button', { name: 'Find seeds', exact: true })
     ).toBeEnabled()
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth
@@ -128,3 +133,76 @@ for (const viewport of [
     expectNoBrowserErrors(errors)
   })
 }
+
+test('the item picker filters by category and discards a cancelled draft', async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page)
+  await page.setViewportSize({ width: 320, height: 568 })
+  await openApp(page, { mode: 'find', 'find-view': 'simple' })
+  const add = page.getByRole('button', { name: 'Add item', exact: true })
+  await add.click()
+  const dialog = page.getByRole('dialog')
+  const search = dialog.getByLabel('Search item 1')
+  await expect(search).toBeFocused()
+  await dialog.getByRole('radio', { name: 'Rings' }).click()
+  await search.fill('frost wand')
+  await expect(dialog.getByText(/No matching items/)).toBeVisible()
+  await dialog.getByRole('radio', { name: 'All' }).click()
+  await expect(dialog.getByRole('option')).toHaveText(['Wand of Frost'])
+  await search.fill('frost wa')
+  await search.press('Enter')
+  await expect(dialog.getByRole('button', { name: /Change$/ })).toBeFocused()
+  const fourth = dialog.getByRole('radio', { name: 'By floor 4' })
+  await expect(fourth).toBeChecked()
+  await fourth.press('ArrowDown')
+  const ninth = dialog.getByRole('radio', { name: 'By floor 9' })
+  await expect(ninth).toBeFocused()
+  await ninth.press('Space')
+  await expect(ninth).toBeChecked()
+  expect(
+    await dialog.evaluate((node) => node.scrollWidth - node.clientWidth)
+  ).toBeLessThanOrEqual(0)
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(itemPicker(page, 1)).toHaveCount(0)
+  await expect(add).toBeFocused()
+
+  await add.click()
+  await search.fill('wealth ring')
+  await dialog.getByRole('option', { name: 'Ring of Wealth' }).click()
+  await dialog.getByRole('button', { name: 'Add item' }).click()
+  await expect(itemPicker(page, 1)).toContainText('Ring of Wealth')
+  await page.getByRole('button', { name: 'Remove item 1' }).click()
+  await expect(add).toBeFocused()
+  expectNoBrowserErrors(errors)
+})
+
+test.describe('touch item picker', () => {
+  test.use({ hasTouch: true, viewport: { width: 360, height: 640 } })
+
+  test('browsing leaves the keyboard closed and changing families drops incompatible upgrades', async ({
+    page,
+  }) => {
+    const errors = collectBrowserErrors(page)
+    await openApp(page, { mode: 'find', 'find-view': 'simple' })
+    await page.getByRole('button', { name: 'Add item', exact: true }).tap()
+    const dialog = page.getByRole('dialog')
+    const search = dialog.getByLabel('Search item 1')
+    await expect(search).toBeVisible()
+    await expect(search).not.toBeFocused()
+    await dialog.getByRole('radio', { name: 'Wands' }).tap()
+    await dialog.getByRole('option', { name: 'Wand of Frost' }).tap()
+    await dialog.getByRole('radio', { name: 'At least +2' }).tap()
+    await dialog.getByRole('button', { name: /Change$/ }).tap()
+    await search.fill('no such item')
+    await dialog.getByRole('button', { name: 'Clear filter' }).tap()
+    await expect(search).toHaveValue('')
+    await dialog.getByRole('radio', { name: 'Trinkets' }).tap()
+    await dialog.getByRole('option').first().tap()
+    await expect(dialog.getByText('Minimum upgrade')).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Add item' }).tap()
+    await expect(itemPicker(page, 1)).toContainText('By floor 4')
+    await expect(itemPicker(page, 1)).not.toContainText('At least +2')
+    expectNoBrowserErrors(errors)
+  })
+})

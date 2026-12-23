@@ -1,16 +1,15 @@
 import { SkullIcon } from '@phosphor-icons/react'
-import { REGIONS, regionOf } from '@seed-seeker/design/lib/regions'
+import { regionOf } from '@seed-seeker/design/lib/regions'
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from '@seed-seeker/design/ui/tooltip'
 import { cn } from '@seed-seeker/design/utils'
-import { useEffect, useRef } from 'react'
+import { type KeyboardEvent, useEffect, useMemo, useRef } from 'react'
 import type { SeedReport } from '../../../engine/types/report'
 import { bossOf } from './FloorBanner'
 import { floorItemGroups } from './floor-items'
-import { usePublishedHeight } from './hooks'
 import { hasSection, questTitle } from './report-text'
 
 interface RailFloor {
@@ -46,109 +45,127 @@ function summary(floor: RailFloor): string {
 
 /**
  * Sticky strip of every floor, grouped by region. A skull marks a boss, a
- * square a quest, each pip a notable item. Clicking a floor scrolls to it;
- * the floor being read is outlined.
+ * dot a quest. Hover or focus for the number of notable items. The active
+ * floor takes the color of its region.
  */
 export function DescentRail({
   report,
   current,
   onSelect,
-  ref,
 }: {
   report: SeedReport
   current: number | null
   onSelect: (depth: number) => void
-  ref: { current: HTMLElement | null }
 }) {
   const scrollerRef = useRef<HTMLOListElement>(null)
-  usePublishedHeight(ref, '--descent-rail-height', true)
-  const rail = railFloors(report)
+  const rail = useMemo(() => railFloors(report), [report])
+
+  function moveFocus(event: KeyboardEvent<HTMLButtonElement>) {
+    const cells =
+      scrollerRef.current?.querySelectorAll<HTMLButtonElement>(
+        '[data-rail-depth]'
+      )
+    if (!cells || event.altKey || event.ctrlKey || event.metaKey) return
+    const index = [...cells].indexOf(event.currentTarget)
+    const directions: Record<string, number> = {
+      ArrowLeft: index - 1,
+      ArrowRight: index + 1,
+      Home: 0,
+      End: cells.length - 1,
+    }
+    const next = directions[event.key]
+    if (next === undefined) return
+    event.preventDefault()
+    cells[next]?.focus()
+  }
 
   // Keep the current floor in view when the strip scrolls sideways. Moves
   // the strip only: scrollIntoView would cancel a smooth page scroll.
   useEffect(() => {
     const scroller = scrollerRef.current
-    if (current == null || !scroller) return
+    if (!scroller) return
+    if (current == null) {
+      scroller.scrollLeft = 0
+      return
+    }
     const cell = scroller.querySelector<HTMLElement>(
       `[data-rail-depth="${current}"]`
     )
     if (!cell) return
-    const box = scroller.getBoundingClientRect()
-    const target = cell.getBoundingClientRect()
-    if (target.left < box.left) scroller.scrollLeft -= box.left - target.left
-    else if (target.right > box.right)
-      scroller.scrollLeft += target.right - box.right
+    const reveal = () => {
+      const box = scroller.getBoundingClientRect()
+      const target = cell.getBoundingClientRect()
+      if (target.left < box.left || target.right > box.right)
+        scroller.scrollLeft +=
+          target.left - box.left - (box.width - target.width) / 2
+    }
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(scroller)
+    return () => observer.disconnect()
   }, [current])
 
   return (
-    <nav
-      ref={ref}
-      aria-label="Floors"
-      className="bg-background/95 sticky z-15 -mx-4 border-b px-4 py-2 backdrop-blur-sm md:-mx-6 md:px-6"
-      style={{ top: 'var(--seed-tabs-height, 3rem)' }}
-    >
-      <ol ref={scrollerRef} className="flex gap-1.5 overflow-x-auto">
-        {REGIONS.map((region) => {
-          const band = rail.filter(
-            (floor) =>
-              floor.depth >= region.floors[0] && floor.depth <= region.floors[1]
-          )
-          if (band.length === 0) return null
+    <nav aria-label="Floors" className="min-w-0 flex-1">
+      <span className="sr-only">
+        Use left and right arrows to choose a floor, then Enter to jump to it.
+      </span>
+      <ol
+        ref={scrollerRef}
+        className="grid snap-x snap-mandatory grid-flow-col auto-cols-[20%] overflow-x-auto overscroll-x-contain min-[365px]:auto-cols-[calc(100%/6)] min-[430px]:auto-cols-[12.5%] min-[540px]:auto-cols-[10%] sm:auto-cols-[calc(100%/12)] md:auto-cols-fr"
+      >
+        {rail.map((floor) => {
+          const region = regionOf(floor.depth)
+          const label = summary(floor)
           return (
             <li
-              key={region.id}
-              className="flex basis-0"
-              style={{ flexGrow: band.length }}
+              key={floor.depth}
+              className={cn(
+                'min-w-0 snap-start px-px',
+                floor.depth === region.floors[0] && 'border-l first:border-0'
+              )}
             >
-              <ol className="flex flex-1 gap-0.5">
-                {band.map((floor) => {
-                  const label = summary(floor)
-                  return (
-                    <li key={floor.depth} className="flex min-w-6 flex-1">
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <button
-                            type="button"
-                            data-rail-depth={floor.depth}
-                            aria-current={
-                              floor.depth === current ? 'location' : undefined
-                            }
-                            aria-label={label}
-                            onClick={() => onSelect(floor.depth)}
-                            className={cn(
-                              'text-region-foreground inset-shadow-raised flex h-11 w-full flex-col items-center justify-center gap-0.5 outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-inset aria-[current=location]:ring-2 aria-[current=location]:ring-foreground aria-[current=location]:ring-inset',
-                              region.fill
-                            )}
-                          >
-                            <span className="flex h-2.5 items-center">
-                              {floor.boss ? (
-                                <SkullIcon weight="fill" className="size-2.5" />
-                              ) : floor.quests.length > 0 ? (
-                                <span className="bg-region-foreground size-1.5" />
-                              ) : null}
-                            </span>
-                            <span className="font-pixel text-px-1 leading-[20px]">
-                              {floor.depth}
-                            </span>
-                            <span className="flex h-1 gap-0.5">
-                              {Array.from(
-                                { length: Math.min(floor.notable, 3) },
-                                (_, pip) => (
-                                  <span
-                                    key={pip}
-                                    className="bg-region-foreground/80 h-1 w-1.5"
-                                  />
-                                )
-                              )}
-                            </span>
-                          </button>
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom">{label}</TooltipContent>
-                      </Tooltip>
-                    </li>
-                  )
-                })}
-              </ol>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    data-rail-depth={floor.depth}
+                    aria-current={
+                      floor.depth === current ? 'location' : undefined
+                    }
+                    aria-label={label}
+                    tabIndex={
+                      floor.depth === (current ?? rail[0]?.depth) ? 0 : -1
+                    }
+                    onKeyDown={moveFocus}
+                    onClick={() => onSelect(floor.depth)}
+                    className={cn(
+                      'relative flex h-11 w-full items-center justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                      floor.depth === current
+                        ? [
+                            region.fill,
+                            'text-region-foreground hover:brightness-110',
+                          ]
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                    )}
+                  >
+                    <span className="font-pixel text-px-1">{floor.depth}</span>
+                    {floor.boss ? (
+                      <SkullIcon
+                        aria-hidden
+                        weight="fill"
+                        className="absolute bottom-0.5 size-2.5"
+                      />
+                    ) : floor.quests.length > 0 ? (
+                      <span
+                        aria-hidden
+                        className="absolute bottom-1 size-1.5 rounded-full bg-current"
+                      />
+                    ) : null}
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">{label}</TooltipContent>
+              </Tooltip>
             </li>
           )
         })}

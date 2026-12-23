@@ -31,10 +31,12 @@ test('results tabs keep their searches, survive a reload and name the Analyze ta
       requirements: [{ kind: 'ring' }],
     }),
   })
+  await expect(page.getByLabel('Search all items')).toBeVisible()
+  await expect(resultsTabs(page)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Find seeds', exact: true }).click()
   await expect(
     resultsTabs(page).getByRole('tab', { name: 'Results #1' })
   ).toHaveAttribute('aria-selected', 'true')
-  await page.getByRole('button', { name: 'Find', exact: true }).click()
   await settleSearchResults(page, 3)
   const first = await cardCode(page, 0)
   const third = await cardCode(page, 2)
@@ -52,9 +54,7 @@ test('results tabs keep their searches, survive a reload and name the Analyze ta
   await expect(
     resultsTabs(page).getByRole('tab', { name: 'Results #2' })
   ).toHaveAttribute('aria-selected', 'true')
-  await expect(
-    page.getByRole('heading', { name: 'No search yet' })
-  ).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Find a seed' })).toBeVisible()
   await resultsTabs(page).getByRole('tab', { name: 'Results #1' }).click()
   await expect(page.getByTestId('result-row').first()).toHaveText(
     new RegExp(first)
@@ -96,7 +96,7 @@ test('a search shows on the Find tab from Analyze and resumes after a reload', a
     }),
   })
   await expect(page.getByTestId('query-estimate')).toContainText('1 in')
-  await page.getByRole('button', { name: 'Find', exact: true }).click()
+  await page.getByRole('button', { name: 'Find seeds', exact: true }).click()
   const status = page.getByRole('status').filter({ hasText: /^Searching$/ })
   await expect(status).toBeVisible()
 
@@ -114,11 +114,52 @@ test('a search shows on the Find tab from Analyze and resumes after a reload', a
     page.getByRole('status').filter({ hasText: /^Cancelled$/ })
   ).toBeVisible()
   await expect(page.getByText(/^Tested .+ in /)).not.toHaveText(/^Tested 0 in/)
-  await page.getByRole('button', { name: 'Find', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit search' }).click()
+  await page.getByRole('button', { name: 'Find seeds', exact: true }).click()
   await expect(status).toBeVisible()
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.getByRole('button', { name: 'Stop search', exact: true }).click()
   await expect(
     page.getByRole('status').filter({ hasText: /^Cancelled$/ })
   ).toBeVisible()
+  expectNoBrowserErrors(errors)
+})
+
+test('on a narrow screen deleting a results tab and undoing restores the search and focus', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const errors = collectBrowserErrors(page)
+  await openApp(page)
+  await page.getByLabel('Search all items').fill('any ring')
+  await page.getByRole('option', { name: 'Any ring', exact: true }).click()
+  await page.getByRole('button', { name: 'Find seeds', exact: true }).click()
+  await settleSearchResults(page)
+  const first = await cardCode(page, 0)
+  const add = page.getByRole('button', { name: 'New results tab' })
+  for (let i = 0; i < 4; i++) await add.click()
+  const tabs = resultsTabs(page)
+  const tab = (id: number) => tabs.getByRole('tab', { name: `Results #${id}` })
+  await expect(tab(5)).toBeFocused()
+  await expect(
+    page.getByRole('button', { name: 'Close Results #5' })
+  ).toBeInViewport()
+  await expect(tabs.getByRole('button')).toHaveCount(0)
+  await tab(5).press('ArrowLeft')
+  await expect(tab(4)).toBeFocused()
+  await tab(4).press('Home')
+  await expect(tab(1)).toBeFocused()
+  await tab(1).press('Delete')
+  await expect(tab(1)).toHaveCount(0)
+  await expect(tab(2)).toBeFocused()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(tab(1)).toBeFocused()
+  await expect(tab(1)).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByTestId('result-row').first()).toContainText(first)
+  await expect(
+    page.getByRole('button', { name: 'Close Results #1' })
+  ).toBeInViewport()
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+  ).toBe(0)
   expectNoBrowserErrors(errors)
 })

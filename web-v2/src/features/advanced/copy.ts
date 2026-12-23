@@ -30,23 +30,29 @@ export function linkHere(link: string, origin: string): string {
 /**
  * Copies the saved query. Share copies a link; Copy copies the query
  * document itself, which the CLI reads and every app's results import
- * accepts back.
+ * accepts back. Return the text for manual copy if clipboard access fails.
  */
-export async function copyQuery(kind: CopyKind): Promise<void> {
+export async function copyQuery(kind: CopyKind): Promise<string | undefined> {
   const json = toQueryJson($query.get())
+  $copyError.set(null)
+  $copied.set(null)
+  let text: string
   try {
-    const text =
+    text =
       kind === 'link'
         ? linkHere(await encodeShareLink(json), window.location.origin)
         : await encodeQueryDocument(json)
-    await navigator.clipboard.writeText(text)
   } catch (error) {
     $copyError.set(
       `Could not copy: ${error instanceof Error ? error.message : String(error)}`
     )
     return
   }
-  $copyError.set(null)
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch {
+    return text
+  }
   $copied.set(kind)
   clearTimeout(timer)
   timer = setTimeout(() => {

@@ -1,9 +1,11 @@
 import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
+  useEffect,
   useRef,
   useState,
 } from 'react'
+import { scrollDrag } from './drag-scroll'
 import { type DragSource, type DropTarget, targetAt } from './drop'
 
 const DRAG_THRESHOLD = 5
@@ -19,16 +21,16 @@ export interface DragState {
 
 interface Press {
   key: DragSource
+  id: number
   x: number
   y: number
   timer: number | undefined
+  canDrag: boolean
   dragging: boolean
 }
 
 /** What a press on a chip turns into. */
 export interface PointerActions {
-  /** A press released without moving: a tap. */
-  onTap: (key: DragSource) => void
   /** A touch held still: the chip's menu at the press. */
   onLongPress: (key: DragSource, x: number, y: number) => void
   /** A press that moved far enough to become a drag. */
@@ -38,9 +40,9 @@ export interface PointerActions {
 }
 
 /**
- * Pointer handling for the board's chips: a tap, a long press on touch, or a
- * drag with its target under the pointer. The resin chip is a button, so a
- * gesture that already acted suppresses its click.
+ * Taps and keyboard activation use the edit button's native click. Dragging
+ * works across its face with a mouse and from its grip on a touchscreen,
+ * leaving the rest of a long board available for scrolling.
  */
 export function usePointer(
   wrapRef: RefObject<HTMLDivElement | null>,
@@ -49,19 +51,40 @@ export function usePointer(
   const [drag, setDrag] = useState<DragState | null>(null)
   const pressRef = useRef<Press | null>(null)
   const dragRef = useRef<DragState | null>(null)
-  const suppressResinClick = useRef(false)
+  const suppressClick = useRef(false)
+
+  useEffect(() => () => window.clearTimeout(pressRef.current?.timer), [])
 
   const updateDrag = (next: DragState | null) => {
     dragRef.current = next
     setDrag(next)
   }
 
+  // Recheck the drop target as the rows move under a stationary pointer.
+  useEffect(() => {
+    const board = wrapRef.current
+    if (!drag || !board) return
+    const frame = requestAnimationFrame(() => {
+      if (dragRef.current !== drag || !scrollDrag(board, drag.x, drag.y)) return
+      const next = {
+        ...drag,
+        over: targetAt(board, drag.x, drag.y, drag.source),
+      }
+      dragRef.current = next
+      setDrag(next)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [drag, wrapRef])
+
   const onPointerDown =
     (key: DragSource) => (event: ReactPointerEvent<HTMLElement>) => {
-      if (event.button !== 0) return
-      if ((event.target as HTMLElement).closest('[data-no-drag]')) return
-      if (key === 'resin') suppressResinClick.current = false
-      event.currentTarget.setPointerCapture(event.pointerId)
+      if (event.button !== 0 || pressRef.current) return
+      const target = event.target as HTMLElement
+      if (target.closest('[data-no-drag]')) return
+      suppressClick.current = false
+      // Capture on the button itself so a short press still clicks it.
+      const button = target.closest('button') ?? event.currentTarget
+      button.setPointerCapture(event.pointerId)
       const timer =
         event.pointerType === 'mouse'
           ? undefined
@@ -69,28 +92,35 @@ export function usePointer(
               const press = pressRef.current
               if (!press || press.dragging) return
               pressRef.current = null
-              // The release must not also open the resin chip's sheet.
-              if (key === 'resin') suppressResinClick.current = true
+              suppressClick.current = true
               actions.onLongPress(key, press.x, press.y)
             }, LONG_PRESS_MS)
       pressRef.current = {
         key,
+        id: event.pointerId,
         x: event.clientX,
         y: event.clientY,
         timer,
+        canDrag:
+          event.pointerType !== 'touch' ||
+          Boolean(target.closest('[data-drag-handle]')),
         dragging: false,
       }
     }
 
   const onPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
     const press = pressRef.current
-    if (!press) return
+    if (!press || press.id !== event.pointerId) return
     if (!press.dragging) {
       const moved = Math.hypot(event.clientX - press.x, event.clientY - press.y)
-      if (moved < DRAG_THRESHOLD) return
+      if (moved < (event.pointerType === 'touch' ? 10 : DRAG_THRESHOLD)) return
       window.clearTimeout(press.timer)
+      suppressClick.current = true
+      if (!press.canDrag) {
+        pressRef.current = null
+        return
+      }
       press.dragging = true
-      if (press.key === 'resin') suppressResinClick.current = true
       actions.onDragStart()
     }
     updateDrag({
@@ -103,52 +133,46 @@ export function usePointer(
 
   const onPointerUp = (event: ReactPointerEvent<HTMLElement>) => {
     const press = pressRef.current
+    if (!press || press.id !== event.pointerId) return
     pressRef.current = null
-    if (!press) return
     window.clearTimeout(press.timer)
-    if (press.dragging) {
-      const state = dragRef.current
-      updateDrag(null)
-      if (state)
-        actions.onDrop({
-          ...state,
-          over: targetAt(
-            wrapRef.current,
-            event.clientX,
-            event.clientY,
-            state.source
-          ),
-        })
-      return
-    }
-    // The resin chip is a button and handles its native click, keyboard included.
-    if (press.key !== 'resin') actions.onTap(press.key)
+    if (!press.dragging) return
+    const state = dragRef.current
+    updateDrag(null)
+    if (state)
+      actions.onDrop({
+        ...state,
+        over: targetAt(
+          wrapRef.current,
+          event.clientX,
+          event.clientY,
+          state.source
+        ),
+      })
   }
 
   /** Drops the press or drag in progress without acting on it. */
   const cancel = () => {
     const press = pressRef.current
     pressRef.current = null
-    if (press) window.clearTimeout(press.timer)
+    if (press) {
+      window.clearTimeout(press.timer)
+      suppressClick.current = true
+    }
     updateDrag(null)
-  }
-
-  /** Whether a click on the resin chip comes from a gesture that already acted. */
-  const takeResinClickSuppression = (fromPointer: boolean): boolean => {
-    const suppressed = suppressResinClick.current && fromPointer
-    suppressResinClick.current = false
-    return suppressed
   }
 
   return {
     drag,
     cancel,
-    takeResinClickSuppression,
+    suppressClick: (fromPointer: boolean) =>
+      fromPointer && suppressClick.current,
     handlers: (key: DragSource) => ({
       onPointerDown: onPointerDown(key),
       onPointerMove,
       onPointerUp,
       onPointerCancel: cancel,
+      onLostPointerCapture: cancel,
     }),
   }
 }

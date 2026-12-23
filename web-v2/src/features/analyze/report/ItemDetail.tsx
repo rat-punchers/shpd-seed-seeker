@@ -1,4 +1,6 @@
+import { XIcon } from '@phosphor-icons/react'
 import { Badge } from '@seed-seeker/design/ui/badge'
+import { Button } from '@seed-seeker/design/ui/button'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReportIdentity, ReportItem } from '../../../engine/types/report'
@@ -14,11 +16,13 @@ import {
   scheduleHideItemDetail,
   subscribeItemDetail,
 } from './item-detail-store'
+import { itemGlow } from './item-glow'
 import { itemLocation, itemTitle } from './report-text'
 import { TrinketDetail } from './TrinketDetail'
 
 const PANEL_WIDTH = 320
 const PANEL_GAP = 6
+const PANEL_MAX_HEIGHT = 320
 
 function accessText(item: ReportItem): string | null {
   return item.accessibility.type === 'scenarios'
@@ -27,20 +31,21 @@ function accessText(item: ReportItem): string | null {
 }
 
 /** Everything the report says about one item, laid out like the map's tooltip. */
-export function ItemDetail({ item }: { item: ReportItem }) {
+export function ItemDetail({ item, art }: { item: ReportItem; art?: ItemArt }) {
   const access = accessText(item)
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-start gap-3">
         <div className="shrink-0">
           <ItemSprite
-            art={itemArt(item.spriteIndex, undefined, item.icon)}
+            art={art ?? itemArt(item.spriteIndex, undefined, item.icon)}
+            glow={itemGlow(item.effect)}
             size={32}
           />
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <p className="text-popover-foreground font-semibold">
+            <p className="text-popover-foreground font-pixel text-px-1">
               <ItemName item={item} />
             </p>
             {item.cursed ? <Badge variant="destructive">Cursed</Badge> : null}
@@ -53,18 +58,13 @@ export function ItemDetail({ item }: { item: ReportItem }) {
             ) : null}
             {item.excluded ? <Badge variant="outline">Excluded</Badge> : null}
           </div>
-          {item.description ? (
-            <p className="text-muted-foreground text-sm whitespace-pre-wrap">
-              {item.description}
-            </p>
-          ) : null}
         </div>
       </div>
-      <div className="flex flex-col gap-1 border-t pt-2">
-        <p className="text-popover-foreground text-sm font-semibold">
-          Where to find
-        </p>
+      <div className="flex flex-col gap-1">
         <p className="text-muted-foreground text-sm">
+          <span className="mr-2 text-popover-foreground font-medium">
+            Where to find
+          </span>
           Floor {item.depth}, {itemLocation(item)}
         </p>
         {access ? (
@@ -72,6 +72,11 @@ export function ItemDetail({ item }: { item: ReportItem }) {
         ) : null}
       </div>
       <ItemRangeDetails item={item} />
+      {item.description ? (
+        <p className="text-muted-foreground border-t pt-2 text-sm whitespace-pre-wrap">
+          {item.description}
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -89,7 +94,9 @@ function IdentityDetail({
         <ItemSprite art={art} size={32} />
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <p className="text-popover-foreground font-semibold">{identity.name}</p>
+        <p className="text-popover-foreground font-pixel text-px-1">
+          {identity.name}
+        </p>
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="font-medium">Unidentified appearance:</span>{' '}
           <Badge variant="secondary" className="font-mono text-sm">
@@ -111,7 +118,7 @@ function describe(subject: DetailSubject) {
     case 'item':
       return {
         title: itemTitle(subject.item),
-        content: <ItemDetail item={subject.item} />,
+        content: <ItemDetail item={subject.item} art={subject.art} />,
       }
     case 'identity':
       return {
@@ -137,9 +144,13 @@ function panelPosition(anchor: DOMRect) {
     Math.max(margin, window.innerWidth - PANEL_WIDTH - margin)
   )
   const below = anchor.bottom + PANEL_GAP
-  const above = below + 240 > window.innerHeight && anchor.top > 240
+  const roomBelow = window.innerHeight - margin - below
+  const roomAbove = anchor.top - PANEL_GAP - margin
+  const above = roomBelow < PANEL_MAX_HEIGHT && roomAbove > roomBelow
   return {
     left,
+    width: Math.min(PANEL_WIDTH, window.innerWidth - margin * 2),
+    maxHeight: Math.min(PANEL_MAX_HEIGHT, above ? roomAbove : roomBelow),
     top: above ? undefined : below,
     bottom: above ? window.innerHeight - anchor.top + PANEL_GAP : undefined,
   }
@@ -159,11 +170,20 @@ export function ItemDetailLayer() {
   useEffect(() => {
     if (!current) return
     const follow = () => {
-      if (!current.anchor.isConnected) hideItemDetail()
+      const bounds = current.anchor.getBoundingClientRect()
+      if (
+        !current.anchor.isConnected ||
+        bounds.top > window.innerHeight ||
+        bounds.bottom < 0
+      )
+        hideItemDetail()
       else setFrame((frame) => frame + 1)
     }
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') hideItemDetail()
+      if (event.key !== 'Escape') return
+      if (layerRef.current?.contains(document.activeElement))
+        current.anchor.focus({ preventScroll: true })
+      hideItemDetail()
     }
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target
@@ -201,12 +221,26 @@ export function ItemDetailLayer() {
       data-slot="item-detail"
       role="dialog"
       aria-label={title}
-      className="bg-popover text-popover-foreground shadow-window inset-shadow-raised fixed z-50 max-h-80 overflow-y-auto rounded-lg border p-3.5 text-sm"
-      style={{ width: PANEL_WIDTH, ...place }}
+      className="bg-popover text-popover-foreground shadow-window inset-shadow-raised fixed z-50 overflow-y-auto overscroll-contain rounded-lg border p-3.5 text-sm"
+      style={place}
       onPointerEnter={cancelHideItemDetail}
       onPointerLeave={() => scheduleHideItemDetail(current.anchor)}
     >
-      {content}
+      {current.pinned ? (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Close details"
+          className="absolute top-1 right-1"
+          onClick={() => {
+            current.anchor.focus({ preventScroll: true })
+            hideItemDetail()
+          }}
+        >
+          <XIcon />
+        </Button>
+      ) : null}
+      <div className={current.pinned ? 'pr-5' : undefined}>{content}</div>
     </div>,
     document.body
   )

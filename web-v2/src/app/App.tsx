@@ -1,26 +1,19 @@
 import { Tabs, TabsContent } from '@seed-seeker/design/ui/tabs'
 import { TooltipProvider } from '@seed-seeker/design/ui/tooltip'
 import { useStore } from '@tanstack/react-store'
-import type { SyntheticEvent } from 'react'
-import { AnalyzeWorkspace } from '../features/analyze'
-import { AppSidebar } from './AppSidebar'
-import { FindWorkspace, preloadFind } from './lazy-find'
+import { useEffect } from 'react'
+import { AppHeader } from './AppHeader'
 import { SiteFooter } from './SiteFooter'
 import { $mode, isAppMode, setMode } from './store/mode'
+import { preloadWorkspace, workspaces } from './workspaces'
 
-/** Pointing at or focusing the Find tab starts loading Find's chunk. */
-function preloadOnFindTab(event: SyntheticEvent) {
-  if (
-    event.target instanceof Element &&
-    event.target.closest('[role="tab"][id$="-trigger-find"]')
-  ) {
-    void preloadFind()
-  }
-}
-
-/** The app shell: sidebar with the mode tabs, the active workspace, footer. */
+/** Each workspace controls the transition between input and results. */
 export function App() {
   const mode = useStore($mode)
+  const { Content } = useStore(workspaces[mode])
+  useEffect(() => {
+    void preloadWorkspace(mode)
+  }, [mode])
 
   return (
     <TooltipProvider delayDuration={200}>
@@ -29,24 +22,30 @@ export function App() {
         onValueChange={(value) => {
           if (isAppMode(value)) setMode(value)
         }}
-        onPointerOver={preloadOnFindTab}
-        onFocus={preloadOnFindTab}
-        className="flex min-h-svh w-full justify-center gap-0 bg-background"
+        className="dungeon min-h-svh w-full gap-0"
       >
-        <div className="border-border mx-auto grid min-h-svh w-full max-w-6xl grid-cols-1 grid-rows-[1fr_max-content] bg-background lg:border-x">
-          <div className="grid grid-cols-1 lg:grid-cols-[max-content_1fr]">
-            <AppSidebar />
-            <main className="relative min-w-0 flex-1">
-              <TabsContent value="analyze" className="mt-0">
-                <AnalyzeWorkspace />
-              </TabsContent>
-              <TabsContent value="find" className="mt-0">
-                <FindWorkspace />
-              </TabsContent>
-            </main>
-          </div>
-          <SiteFooter />
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            const workspace = document.getElementById('workspace')
+            workspace?.focus({ preventScroll: true })
+            workspace?.scrollIntoView({ block: 'start' })
+          }}
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-popover focus:p-3"
+        >
+          Skip to {mode === 'find' ? 'search' : 'analysis'}
+        </button>
+        <AppHeader />
+        <main
+          id="workspace"
+          tabIndex={-1}
+          className="mx-auto w-full min-w-0 max-w-[76rem] flex-1 scroll-mt-(--app-bar) focus:outline-none"
+        >
+          <TabsContent value={mode} key={mode} className="min-h-full">
+            <Content />
+          </TabsContent>
+        </main>
+        <SiteFooter />
       </Tabs>
     </TooltipProvider>
   )

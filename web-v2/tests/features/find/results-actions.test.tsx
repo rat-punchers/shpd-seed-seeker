@@ -12,9 +12,11 @@ import { join } from 'node:path'
 import { TooltipProvider } from '@seed-seeker/design/ui/tooltip'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { setFindView } from '../../../src/app/store/find-view'
 import { $query, setQuery } from '../../../src/app/store/query'
 import { encode_query_document } from '../../../src/engine/pkg/seedfinder.js'
 import { FindWorkspace } from '../../../src/features/find'
+import { $editingResults } from '../../../src/features/find/navigation'
 import {
   decodeResultsFile,
   RESULTS_FILE_NAME,
@@ -54,6 +56,7 @@ beforeEach(async () => {
   })
   readText.mockReset()
   readText.mockResolvedValue(fixture)
+  setFindView('advanced')
   setQuery(defaultQueryState())
   searchStore.setState(() => initialCoordinatorState())
   host = document.createElement('div')
@@ -74,13 +77,14 @@ afterEach(async () => {
   Reflect.deleteProperty(navigator, 'clipboard')
   setQuery(defaultQueryState())
   searchStore.setState(() => initialCoordinatorState())
+  $editingResults.set(undefined)
   $resultsNotice.set(undefined)
   localStorage.clear()
 })
 
 const named = (label: string) =>
   host.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)
-const pasteButton = () => named('Import results or a search from the clipboard')
+const pasteButton = () => named('Paste results or a search from the clipboard')
 const fileButton = () => named('Import results or a search from a file')
 const paste = () => act(async () => pasteButton()?.click())
 const alertText = () => host.querySelector('[role="alert"]')?.textContent
@@ -103,7 +107,7 @@ it('reads only on demand and imports the query, seeds and trinkets', async () =>
   expect(
     host.querySelector('[data-testid="results-notice"]')?.textContent
   ).toContain('Shattered Pixel Dungeon v3.3.8; this app targets v4.0.4')
-  expect(host.querySelector('[role="alert"]')).toBeNull()
+  expect(alertText()).toBeUndefined()
   expect(host.textContent).toContain('2 seeds loaded from a file.')
 })
 
@@ -135,7 +139,7 @@ it('loads a copied search into the query and keeps the results list', async () =
   )
   readText.mockResolvedValueOnce(copied)
   await paste()
-  expect(host.querySelector('[role="alert"]')).toBeNull()
+  expect(alertText()).toBeUndefined()
   expect(toQueryDocument($query.get())).toEqual(
     decodeResultsFile(copied).queryDocument
   )
@@ -163,6 +167,40 @@ it('explains a denied clipboard read and keeps file import available', async () 
   await paste()
   expect(alertText()).toContain('Allow clipboard access')
   expect(fileButton()?.disabled).toBe(false)
+  expect(searchStore.state.state).toBe('idle')
+  const textarea = host.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="Search or results JSON"]'
+  )
+  if (!textarea) throw new Error('Missing manual paste fallback')
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype,
+    'value'
+  )?.set
+  act(() => {
+    setter?.call(textarea, fixture)
+    textarea.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const submit = [...host.querySelectorAll('button')].find(
+    (button) => button.textContent === 'Import JSON'
+  )
+  await act(async () => submit?.click())
+  expect(searchStore.state.state).toBe('imported')
+  expect(readText).toHaveBeenCalledTimes(1)
+})
+
+it('does not overwrite edits made while a clipboard read is pending', async () => {
+  let resolve: (text: string) => void = () => {}
+  readText.mockReturnValueOnce(
+    new Promise((done) => {
+      resolve = done
+    })
+  )
+  await paste()
+  const edited = { ...defaultQueryState(), maxDepth: 7 }
+  act(() => setQuery(edited))
+  await act(async () => resolve(fixture))
+  expect(alertText()).toContain('changed before the import finished')
+  expect($query.get()).toBe(edited)
   expect(searchStore.state.state).toBe('idle')
 })
 
@@ -219,7 +257,7 @@ it('exports the shown results with their search-time query, and Clear drops them
     }))
   )
   // The live query differs from the one that found the results.
-  setQuery(defaultQueryState())
+  act(() => setQuery(defaultQueryState()))
   const blobs: Blob[] = []
   const created = spyOn(URL, 'createObjectURL').mockImplementation(
     (blob: Blob | MediaSource) => {

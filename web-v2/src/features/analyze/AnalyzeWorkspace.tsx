@@ -1,21 +1,20 @@
 import {
-  MagnifyingGlassIcon,
+  PlusIcon,
   SpinnerGapIcon,
-  XIcon,
+  WarningCircleIcon,
 } from '@phosphor-icons/react'
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from '@seed-seeker/design/ui/tabs'
+import { Button } from '@seed-seeker/design/ui/button'
+import { Tabs, TabsContent } from '@seed-seeker/design/ui/tabs'
 import { useStore } from '@tanstack/react-store'
-import { type TouchEvent, useRef } from 'react'
-import { WorkspaceEmptyPlaceholder } from '../../shared/ui/WorkspaceEmptyPlaceholder'
+import { type TouchEvent, useLayoutEffect, useRef } from 'react'
+import { useActiveTabStrip } from '../../shared/ui/use-active-tab-strip'
+import { usePublishedHeight } from '../../shared/ui/use-published-height'
+import { type WorkspaceTab, WorkspaceTabs } from '../../shared/ui/WorkspaceTabs'
 import { resultsTabLabel } from '../search/tabs'
+import { AnalyzeWelcome, SeedEntry } from './AnalyzeWelcome'
 import { stepActiveResult, swipeDelta } from './navigation'
-import { usePublishedHeight } from './report/hooks'
 import { SessionPane } from './SessionPane'
+import { $enteringSeed, focusSeedField } from './seed-entry'
 import {
   $activeSeedId,
   $sessions,
@@ -24,16 +23,40 @@ import {
   setActiveSeed,
 } from './sessions'
 
+/** Leave controls, scrollable floor strips and portalled dialogs to their own gestures. */
+function canSwipe(event: TouchEvent<HTMLDivElement>) {
+  const target = event.target
+  if (!(target instanceof Element) || !event.currentTarget.contains(target))
+    return false
+  if (target.closest('button, input, select, textarea, a, [role="slider"]'))
+    return false
+  for (
+    let node: Element | null = target;
+    node && node !== event.currentTarget;
+    node = node.parentElement
+  ) {
+    if (
+      node.scrollWidth > node.clientWidth &&
+      ['auto', 'scroll'].includes(getComputedStyle(node).overflowX)
+    )
+      return false
+  }
+  return true
+}
+
 /** Horizontal swipes over a report step through Find's results on touch. */
 function useResultSwipe() {
   const start = useRef<{ x: number; y: number } | undefined>(undefined)
   return {
-    onTouchStart: (event: TouchEvent) => {
+    onTouchStart: (event: TouchEvent<HTMLDivElement>) => {
       const touch = event.touches[0]
       start.current =
-        touch && event.touches.length === 1
+        touch && event.touches.length === 1 && canSwipe(event)
           ? { x: touch.clientX, y: touch.clientY }
           : undefined
+    },
+    onTouchCancel: () => {
+      start.current = undefined
     },
     onTouchEnd: (event: TouchEvent) => {
       const from = start.current
@@ -46,74 +69,108 @@ function useResultSwipe() {
   }
 }
 
-/** A tab opened from Find is named after its results tab. */
-const tabLabel = (session: SeedSession) =>
-  session.results === undefined
-    ? session.seed
-    : resultsTabLabel(session.results)
+function seedTab(session: SeedSession, close: () => void): WorkspaceTab {
+  const id = session.results
+  const loading = session.status === 'loading' || session.status === 'pending'
+  return {
+    value: session.id,
+    label: id === undefined ? session.seed : resultsTabLabel(id),
+    title: session.seed,
+    mono: id === undefined,
+    icon: loading ? (
+      <SpinnerGapIcon aria-hidden className="animate-spin" />
+    ) : session.status === 'error' ? (
+      <WarningCircleIcon
+        className="text-destructive"
+        aria-label="Analysis failed"
+      />
+    ) : null,
+    close,
+  }
+}
 
 /** The Analyze workspace: one tab per open seed. */
 export function AnalyzeWorkspace() {
   const sessions = useStore($sessions)
+  const entering = useStore($enteringSeed)
   const activeId = useStore($activeSeedId)
   const tabsRef = useRef<HTMLDivElement>(null)
-  usePublishedHeight(tabsRef, '--seed-tabs-height', sessions.length > 0)
+  const workspaceRef = useRef<HTMLDivElement>(null)
+  usePublishedHeight(tabsRef, '--seed-tabs-size', sessions.length > 0)
   const swipe = useResultSwipe()
+  const active =
+    sessions.find((session) => session.id === activeId) ?? sessions[0]
+  const value = active?.id
+  const { list, focusNext } = useActiveTabStrip(value, sessions.length)
+  const waiting =
+    !active?.report &&
+    (active?.status === 'pending' || active?.status === 'loading')
 
-  if (sessions.length === 0) {
-    return (
-      <WorkspaceEmptyPlaceholder
-        icon={MagnifyingGlassIcon}
-        title="No seeds analyzed yet"
-        description="Enter a seed in the sidebar to start an analysis."
-      />
-    )
+  useLayoutEffect(() => {
+    if (!value || waiting) return
+    const workspace = workspaceRef.current
+    // Wait until the report can scroll. A replay that keeps its old report
+    // on screen never enters the waiting state and keeps the current floor.
+    if (!workspace) return
+    const top = workspace.getBoundingClientRect().top
+    const bar = Number.parseFloat(getComputedStyle(workspace).scrollMarginTop)
+    if (top < bar || top > window.innerHeight / 3)
+      workspace.scrollIntoView?.({ block: 'start' })
+  }, [value, waiting])
+
+  function close(id: string) {
+    focusNext.current = sessions.length > 1
+    closeSession(id)
+    if (sessions.length === 1) focusSeedField()
   }
 
-  const value = sessions.some((session) => session.id === activeId)
-    ? (activeId ?? '')
-    : (sessions[0]?.id ?? '')
+  if (!value) return <AnalyzeWelcome />
   return (
-    <Tabs value={value} onValueChange={setActiveSeed} className="gap-0">
+    <Tabs
+      ref={workspaceRef}
+      value={value}
+      onValueChange={setActiveSeed}
+      className="min-w-0 scroll-mt-(--app-bar) gap-0"
+    >
       <div
         ref={tabsRef}
-        className="border-border bg-background/95 supports-backdrop-filter:bg-background/80 sticky top-0 z-20 flex min-w-0 max-w-full items-start gap-2 border-b px-3 pt-3 pb-0 backdrop-blur"
+        className="bg-background sticky top-(--app-bar) z-20 flex min-w-0 items-center gap-1 border-b px-2 pt-1 md:px-4"
       >
-        <TabsList
-          variant="line"
-          aria-label="Open seeds"
-          className="h-auto w-0 min-w-0 flex-1 flex-nowrap border-b-0 justify-start gap-1 overflow-x-auto lg:h-auto! lg:flex-wrap lg:overflow-x-visible"
+        <WorkspaceTabs
+          list={list}
+          name="Open seeds"
+          tabs={sessions.map((session) =>
+            seedTab(session, () => close(session.id))
+          )}
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="text-muted-foreground h-9 px-2"
+          aria-controls="seed-entry"
+          aria-expanded={entering}
+          onClick={() => {
+            if (entering) $enteringSeed.set(false)
+            else focusSeedField()
+          }}
+          aria-label={entering ? 'Close input' : 'New seed'}
+          title={entering ? 'Close input' : 'Enter another seed'}
         >
-          {sessions.map((session) => (
-            <div
-              key={session.id}
-              className="group/seed-tab flex min-w-0 max-w-56 shrink-0 items-center"
-            >
-              <TabsTrigger value={session.id} className="min-w-0 gap-1 pr-1">
-                {session.status === 'loading' ||
-                session.status === 'pending' ? (
-                  <SpinnerGapIcon className="shrink-0 animate-spin" />
-                ) : null}
-                <span
-                  className={`truncate text-sm ${session.results === undefined ? 'font-mono' : ''}`}
-                >
-                  {tabLabel(session)}
-                </span>
-              </TabsTrigger>
-              <button
-                type="button"
-                className="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-5 shrink-0 items-center justify-center rounded-sm opacity-60 group-hover/seed-tab:opacity-100"
-                aria-label={`Close ${tabLabel(session)}`}
-                onClick={() => closeSession(session.id)}
-              >
-                <XIcon className="size-3" />
-              </button>
-            </div>
-          ))}
-        </TabsList>
+          <PlusIcon weight="bold" className={entering ? 'rotate-45' : ''} />
+          <span className="hidden sm:inline">
+            {entering ? 'Close input' : 'New seed'}
+          </span>
+        </Button>
       </div>
 
-      <div className="flex flex-col gap-4 p-4 md:p-6" {...swipe}>
+      <div hidden={!entering}>
+        <SeedEntry />
+      </div>
+      <div
+        className="flex min-w-0 flex-col gap-3 px-4 py-3 md:px-6 md:py-4"
+        {...(active?.results !== undefined ? swipe : {})}
+      >
         {sessions.map((session) => (
           <TabsContent key={session.id} value={session.id} className="mt-0">
             <SessionPane session={session} />

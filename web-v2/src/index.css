@@ -2,6 +2,72 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@seed-seeker/design/theme.css";
+@import "./controls.css";
+@import "./sliders.css";
+@import "./workbench.css";
+@import "./braziers.css";
+
+/* Keep short laptop windows usable without shrinking touch targets. */
+@custom-variant laptop (
+  @media (width >= 64rem) and (height <= 840px) and (pointer: fine)
+);
+
+@custom-variant short-phone (@media (width < 40rem) and (height < 44rem));
+
+@theme inline {
+  --shadow-window: var(--window-shadow);
+  /* Square joinery on the workbench. Region dots keep their circular shape. */
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+}
+
+/* Keep the game's quantity and level readable over any sprite or theme. */
+.item-amount {
+  -webkit-text-stroke: 4px #10110e;
+  paint-order: stroke fill;
+}
+
+/* Painting the fill last leaves a 1.25px outline outside each glyph. */
+.match-title,
+.chip-wildcard,
+.chip-enchantment,
+.chip-tier,
+[data-slot="chip-name"],
+[data-slot="chip-tag"][data-style="upgrade"] {
+  -webkit-text-stroke: 2.5px #000;
+  paint-order: stroke fill;
+}
+
+[data-slot="chip-name"],
+.match-title {
+  color: #f2f4e9;
+}
+
+.chip-tier {
+  color: #ffdc78;
+}
+
+.chip-enchantment {
+  color: var(--color-info);
+}
+
+.chip-enchantment,
+.match-title {
+  --effect-text-l: 0.78;
+  --color-info: #b6dcff;
+  --color-destructive: #ff9a90;
+}
+
+.match-title [data-item-upgrade],
+[data-slot="chip-tag"][data-style="upgrade"] {
+  color: #44ff44;
+}
+
+.match-title [data-item-upgrade].text-destructive {
+  color: #ff4444;
+}
 
 /* Lightness of enchantment names in item titles (`effectTextColor`). */
 :root {
@@ -55,4 +121,142 @@
     animation: none;
     opacity: 0.5;
   }
+}
+
+/* The header scrolls off phones. Sticky content below each tab strip measures
+   from the bottom of the navigation, including after a viewport resize. */
+:root {
+  --app-bar: 0px;
+  --results-tabs-height: calc(var(--app-bar) + var(--results-tabs-size, 3rem));
+  --seed-tabs-height: calc(var(--app-bar) + var(--seed-tabs-size, 3rem));
+}
+
+/* Light limestone, with dark green ink on the raised surfaces. */
+:root {
+  --background: #d5d7d1;
+  --foreground: #19221e;
+  --card: #ebede6;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --border: #999f98;
+  --input: #69766d;
+  --primary: #125331;
+  --primary-foreground: #f3ffed;
+  --ring: #16643b;
+  --accent: #b7dfb8;
+  --accent-foreground: #103f25;
+  --muted: #c4c9c1;
+  --muted-foreground: #3b453f;
+  --secondary: #c2c7bf;
+  --secondary-foreground: var(--foreground);
+  --destructive: #9a2228;
+  --warning: #783d13;
+  --info: #23526b;
+  --field: #eef0ea;
+  --track: #546158;
+  --bevel-dark: rgb(23 34 28 / 18%);
+  --bevel-light: rgb(255 255 239 / 70%);
+  --window-shadow: 0 12px 36px #0c181340, 0 2px 6px #0c181328;
+}
+
+/* Slate, with the same green light reflected in the controls. */
+.dark {
+  --background: #292e2d;
+  --foreground: #f2f4e9;
+  --card: #363c3a;
+  --popover: #373e3b;
+  --sidebar: #303634;
+  --border: #515c56;
+  --input: #828e85;
+  --primary: #98eda2;
+  --primary-foreground: #102918;
+  --ring: #94f6a8;
+  --accent: #304f3b;
+  --accent-foreground: #bcffc5;
+  --muted: #393f3d;
+  --muted-foreground: #bdc7be;
+  --secondary: #464e4a;
+  --destructive: #ff9a90;
+  --warning: #ffd080;
+  --field: #1b211f;
+  --track: #7e8a83;
+  --bevel-light: rgb(241 255 224 / 14%);
+  --bevel-dark: rgb(0 0 0 / 34%);
+  --window-shadow: 0 12px 40px #080a066b, 0 2px 6px #080a0650;
+}
+
+@media (width >= 64rem) {
+  :root {
+    --app-bar: 4rem;
+  }
+}
+
+@layer base {
+  button:enabled,
+  [role="button"]:not([aria-disabled="true"]),
+  summary {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+/* Keep selected states, button bevels and text-field focus intact. */
+:root[data-touch]
+  :is(
+    button,
+    a[href],
+    summary,
+    [role="button"],
+    [role="tab"],
+    [role="switch"],
+    [role="slider"]
+  ):focus-visible {
+  outline: none;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: max(1rem, 16px);
+  }
+}
+
+/* Short phones need the space for the current item, slider and action. */
+@media (width < 40rem) and (height < 44rem) {
+  #search-setup[data-configured] > header {
+    @apply sr-only;
+  }
+  #search-setup[data-configured] form {
+    padding-top: 0.25rem;
+  }
+}
+/* Keep keyboard focus and expanded settings between the tab strip and
+   the Find action, including while an error wraps or the keyboard opens. */
+#search-setup
+  form
+  :is(
+    button,
+    input,
+    select,
+    summary,
+    details,
+    section,
+    [role="slider"],
+    .floor-limit
+  ) {
+  scroll-margin-block: calc(
+      var(--app-bar) +
+      var(--results-tabs-size, 0px) +
+      0.75rem
+    )
+    calc(var(--find-actions-height, 0px) + 0.75rem);
 }

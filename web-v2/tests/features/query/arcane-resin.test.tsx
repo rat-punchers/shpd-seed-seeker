@@ -208,7 +208,7 @@ describe('Arcane Resin', () => {
     )
     expect(drawn.textContent).toContain('Arcane Resin')
     expect(
-      drawn.querySelector('[aria-label="Edit Arcane Resin"]')
+      drawn.querySelector('[aria-label="Edit Arcane Resin ≥6"]')
     ).not.toBeNull()
     expect(drawn.querySelector('[aria-label="Remove Arcane Resin"]')).toBeNull()
     expect(drawn.textContent).toContain('≥6')

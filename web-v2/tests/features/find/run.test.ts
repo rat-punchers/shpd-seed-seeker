@@ -109,6 +109,7 @@ describe('initFind', () => {
     )
 
   it('starts a search on Ctrl+Enter only while Find is open', async () => {
+    setMode('analyze')
     const stop = initFind()
     try {
       setQuery(possible)
