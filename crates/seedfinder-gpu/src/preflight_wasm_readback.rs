@@ -24,7 +24,9 @@ pub(super) fn map_gpu_error(health: &WebGpuHealth, err: &GpuError) -> WebGpuErro
         | GpuError::RequestDevice(m)
         | GpuError::InvalidBackend(m) => WebGpuError::InitFailed(m.clone()),
         GpuError::NoAdapter => WebGpuError::NoAdapter,
-        GpuError::BufferReadback(m) => WebGpuError::DeviceLost(m.clone()),
+        GpuError::SoftwareOnly => WebGpuError::SoftwareOnly,
+        GpuError::BufferReadback(m) | GpuError::DeviceLost(m) => WebGpuError::DeviceLost(m.clone()),
+        GpuError::Timeout(m) => WebGpuError::TimedOut(m.clone()),
     }
 }
 
