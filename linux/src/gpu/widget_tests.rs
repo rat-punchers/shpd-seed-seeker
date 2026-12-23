@@ -16,7 +16,7 @@ use crate::query_pane::QueryPane;
 use crate::results_pane::ResultsPane;
 
 /// Lets the main loop run for a moment, so layout and toasts catch up.
-pub fn settle(millis: u64) {
+fn settle(millis: u64) {
     let context = glib::MainContext::default();
     let until = Instant::now() + Duration::from_millis(millis);
     while Instant::now() < until {
@@ -96,7 +96,7 @@ fn the_row_and_tag_follow_the_gpu() {
     query.connect_gpu_retry(note("retry"));
     query.connect_changed(note("changed"));
     results.gpu.connect_intro(note("intro"));
-    results.connect_gpu_status({
+    results.gpu.connect_report({
         let query = Rc::clone(&query);
         move |search| query.set_gpu_status(search)
     });

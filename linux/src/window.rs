@@ -815,7 +815,7 @@ fn connect_gpu(
         }
     });
     results.gpu.connect_intro(persist::save_gpu_intro_seen);
-    results.connect_gpu_status({
+    results.gpu.connect_report({
         let query = Rc::clone(query);
         let link = Rc::clone(&link);
         move |search| {

@@ -21,7 +21,7 @@ use shpd_seedfinder_session::{
 };
 
 use crate::format::{duration, group_digits, search_statistics};
-use crate::gpu::{GpuIndicator, SearchReport};
+use crate::gpu::GpuIndicator;
 use crate::rate::RateMeter;
 use crate::result_navigation;
 
@@ -272,12 +272,6 @@ impl ResultsPane {
     /// by streamed matches), so dependent views can refresh positions.
     pub fn connect_results_changed(&self, handler: impl Fn() + 'static) {
         self.on_results_changed.replace(Some(Box::new(handler)));
-    }
-
-    /// Runs when the running or last search has something new to say about
-    /// the GPU, with `None` once a new search starts or the results go.
-    pub fn connect_gpu_status(&self, handler: impl Fn(Option<SearchReport>) + 'static) {
-        self.gpu.connect_report(handler);
     }
 
     fn notify_results_changed(&self) {
