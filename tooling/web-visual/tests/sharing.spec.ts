@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
-import { expect, test } from '@playwright/test'
 import { openApp, settleSearchResults } from './helpers/app'
 import {
   collectBrowserErrors,
   expectNoBrowserErrors,
 } from './helpers/browser-errors'
+import { stubGitHubStars } from './helpers/github-stars'
+import { expect, test } from './helpers/test'
 
 const replay =
   '/analyze?seed=AAA-AAA-AAA&challenge=into_darkness&lore=1&trinket=mimic_tooth'
@@ -19,6 +20,8 @@ test('every screen serves a static social card and a CSP-compatible boot shell',
     ['/find/advanced?share=1', 'Advanced Seed Search · Seed Seeker'],
   ] as const
   const headers = await (await request.get('/_headers')).text()
+  expect(headers).toContain('connect-src')
+  expect(headers).toContain('https://api.github.com')
   for (const [path, title] of paths) {
     const response = await request.get(path)
     expect(response.status()).toBe(200)
@@ -123,6 +126,7 @@ for (const { width, height } of [
 
     const visitor = await browser.newContext()
     try {
+      await stubGitHubStars(visitor)
       const recipient = await visitor.newPage()
       const recipientErrors = collectBrowserErrors(recipient)
       await recipient.goto(link)

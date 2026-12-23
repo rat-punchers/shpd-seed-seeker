@@ -1,8 +1,8 @@
-import { expect, test } from '@playwright/test'
 import {
   collectBrowserErrors,
   expectNoBrowserErrors,
 } from './helpers/browser-errors'
+import { expect, test } from './helpers/test'
 
 test('the Imp quest groups Vault prizes and shows the statuette examine text', async ({
   page,

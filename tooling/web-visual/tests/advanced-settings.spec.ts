@@ -1,10 +1,10 @@
-import { expect, type Page, test } from '@playwright/test'
 import { openOptions, sectionToggle, selectOption } from './helpers/advanced'
 import { openApp, STORAGE_PREFIX } from './helpers/app'
 import {
   collectBrowserErrors,
   expectNoBrowserErrors,
 } from './helpers/browser-errors'
+import { expect, type Page, test } from './helpers/test'
 
 const viewTab = (page: Page, name: 'Simple' | 'Advanced') =>
   page

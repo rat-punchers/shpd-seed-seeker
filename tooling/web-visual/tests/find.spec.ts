@@ -1,10 +1,10 @@
-import { expect, type Page, test } from '@playwright/test'
 import { openApp, settleSearchResults } from './helpers/app'
 import {
   collectBrowserErrors,
   expectNoBrowserErrors,
 } from './helpers/browser-errors'
 import { editItem, itemPicker } from './helpers/item-picker'
+import { expect, type Page, test } from './helpers/test'
 
 /** Opens Find with an empty query and adds one item row. */
 async function openFindWithOneRow(page: Page) {

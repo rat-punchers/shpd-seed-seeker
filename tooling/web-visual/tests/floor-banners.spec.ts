@@ -1,8 +1,8 @@
-import { expect, test } from '@playwright/test'
 import {
   collectBrowserErrors,
   expectNoBrowserErrors,
 } from './helpers/browser-errors'
+import { expect, test } from './helpers/test'
 
 test('ordinary and special floors show their staircase and the Crystal Mine shows its spire', async ({
   page,

@@ -1,4 +1,3 @@
-import { expect, test } from '@playwright/test'
 import { openApp } from './helpers/app'
 import {
   collectBrowserErrors,
@@ -8,6 +7,7 @@ import {
   installFakeReportWorker,
   loadReportFixtures,
 } from './helpers/fake-report-worker'
+import { expect, test } from './helpers/test'
 
 const VIEWPORTS = [
   { name: 'desktop', width: 1440, height: 1200 },

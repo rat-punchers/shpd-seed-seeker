@@ -1,5 +1,5 @@
-import { expect, type Page, test } from '@playwright/test'
 import { openApp } from './helpers/app'
+import { expect, type Page, test } from './helpers/test'
 
 /** Read the rendered frame of each strip, including the static fallback. */
 function frames(page: Page) {

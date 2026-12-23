@@ -1,9 +1,9 @@
-import { expect, type Page, test } from '@playwright/test'
 import { openApp, settleSearchResults } from './helpers/app'
 import {
   collectBrowserErrors,
   expectNoBrowserErrors,
 } from './helpers/browser-errors'
+import { expect, type Page, test } from './helpers/test'
 
 test.use({ hasTouch: true, isMobile: true })
 
@@ -173,11 +173,14 @@ test('slash reveals the item field below a long draft when the results tab is op
     'wand of fireblast',
     'chalice of blood',
   ]
-  for (const name of names) {
+  const chips = page.locator('[data-slot=chip]')
+  for (const [index, name] of names.entries()) {
     await field.fill(name)
     await field.press('Enter')
+    // Saving moves focus to the new chip on the next animation frame.
+    await expect(chips.nth(index + 1)).toBeFocused()
   }
-  await expect(page.locator('[data-slot=chip]')).toHaveCount(7)
+  await expect(chips).toHaveCount(7)
   await page.getByRole('button', { name: 'Results', exact: true }).click()
   await page.keyboard.press('/')
   await expect(field).toBeFocused()

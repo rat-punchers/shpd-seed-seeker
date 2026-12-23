@@ -1,4 +1,3 @@
-import { expect, test } from '@playwright/test'
 import { openApp } from './helpers/app'
 import {
   collectBrowserErrors,
@@ -10,6 +9,7 @@ import {
   loadReportFixtures,
 } from './helpers/fake-report-worker'
 import { hoverMapPoint, openMap } from './helpers/map-dialog'
+import { expect, test } from './helpers/test'
 
 const LAB = { kind: 'main', depth: 4 } as const
 const ALCHEMY_PAGE = 'Torn alchemy book page'
