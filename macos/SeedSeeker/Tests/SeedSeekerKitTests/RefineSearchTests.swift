@@ -24,6 +24,7 @@ private final class FakeSearchSession: SeedFinderSearchSession, @unchecked Senda
         }
     }
     func resumeHint() async throws -> ResumeHint { hint }
+    func gpuStatus() async -> GpuStatus { .off }
     func cancel() async {}
     func close() async { lock.withLock { closed = true } }
 }

@@ -3,7 +3,7 @@ import XCTest
 
 /// Every situation of the GPU row, with the exact words the user reads.
 final class GpuPresentationTests: XCTestCase {
-    private let ready = GpuInfo(state: .ready, deviceName: "Apple M4 Pro", backend: "metal")
+    private let ready = GpuInfo(state: .ready, deviceName: "Apple M4 Pro")
 
     private func setting(_ info: GpuInfo, _ state: GpuState = .off, _ reason: GpuReason = .none,
                          enabled: Bool = true, searching: Bool = true) -> GpuSetting {

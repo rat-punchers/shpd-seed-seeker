@@ -13,8 +13,7 @@ final class GpuStatusTests: XCTestCase {
         ]
         for (code, reason) in reasons { XCTAssertEqual(GpuStatus(values: [4, code, 0, 0]).reason, reason) }
         XCTAssertEqual(Set(reasons.map(\.1)).union([.unknown]), Set(GpuReason.allCases))
-        XCTAssertEqual(GpuStatus(values: [2, 0, 4_096, 12]),
-                       GpuStatus(state: .active, reason: .none, screened: 4_096, passed: 12))
+        XCTAssertEqual(GpuStatus(values: [2, 0, 4_096, 12]), GpuStatus(state: .active))
     }
 
     func testUnknownStatusCodesAreSafe() {
@@ -27,7 +26,7 @@ final class GpuStatusTests: XCTestCase {
     func testInfoReadsTheDocumentedJSON() throws {
         func decode(_ text: String) throws -> GpuInfo { try GpuInfo.decode(Data(text.utf8)) }
         XCTAssertEqual(try decode(#"{"state":"ready","reason":null,"deviceName":"Apple M4 Pro","backend":"metal"}"#),
-                       GpuInfo(state: .ready, deviceName: "Apple M4 Pro", backend: "metal"))
+                       GpuInfo(state: .ready, deviceName: "Apple M4 Pro"))
         XCTAssertEqual(try decode(#"{"state":"unknown","reason":null,"deviceName":null,"backend":null}"#), .unknown)
         XCTAssertEqual(try decode(#"{"state":"unavailable","reason":"noAdapter","deviceName":null,"backend":null}"#),
                        GpuInfo(state: .unavailable, reason: .noAdapter))
@@ -46,7 +45,7 @@ final class GpuStatusTests: XCTestCase {
     /// The linked engine, with the GPU never switched on in this process.
     func testLinkedEngineAnswersWithoutTouchingTheGpu() async throws {
         let engine = ProductionSeedFinderEngine()
-        XCTAssertTrue(engine.gpuSetMode(enabled: false))
+        engine.gpuSetMode(enabled: false)
         XCTAssertNoThrow(try engine.gpuInfo())
         let request = try SearchRequest(requirements: [ItemRequirement(key: 1, item: nil, upgrade: 0, kind: .ring, upgradeMatch: .any)],
                                         maximumDepth: 1)

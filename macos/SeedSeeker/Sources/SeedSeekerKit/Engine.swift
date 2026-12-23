@@ -24,10 +24,6 @@ public protocol SeedFinderSearchSession: Sendable {
     func close() async
 }
 
-extension SeedFinderSearchSession {
-    public func gpuStatus() async -> GpuStatus { .off }
-}
-
 public protocol SeedFinderEngine: Sendable {
     /// `workers` is how many search threads to spawn; the engine clamps it to
     /// the host's parallelism and takes 0 as "every available core". It is a
@@ -54,8 +50,8 @@ public protocol GpuEngine: Sendable {
     /// existing private directory for the crash marker; nil disables it.
     func gpuConfigure(stateDirectory: URL?, enabled: Bool)
     /// Applies at once, also to a running search. Turning the GPU off waits up
-    /// to 250 ms for submitted work; false means some is still running.
-    @discardableResult func gpuSetMode(enabled: Bool) -> Bool
+    /// to 250 ms for submitted work.
+    func gpuSetMode(enabled: Bool)
     /// Probes on the first call while enabled, which can take seconds: never
     /// call it on the main thread. While disabled it answers from cache.
     func gpuInfo() throws -> GpuInfo
@@ -298,8 +294,8 @@ extension ProductionSeedFinderEngine: GpuEngine {
         }
     }
 
-    @discardableResult public func gpuSetMode(enabled: Bool) -> Bool {
-        seedfinder_gpu_set_mode(enabled && Self.hasUsableMetal ? 1 : 0) == 0
+    public func gpuSetMode(enabled: Bool) {
+        _ = seedfinder_gpu_set_mode(enabled && Self.hasUsableMetal ? 1 : 0)
     }
 
     public func gpuInfo() throws -> GpuInfo {

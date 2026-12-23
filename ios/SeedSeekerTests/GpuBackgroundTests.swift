@@ -8,7 +8,7 @@ import XCTest
 /// iOS forbids GPU work in the background, so it has to stop on the way out,
 /// before anything else happens, and come back before the search does.
 @MainActor final class GpuBackgroundTests: XCTestCase {
-    private let ready = GpuInfo(state: .ready, deviceName: "Apple A20 GPU", backend: "metal")
+    private let ready = GpuInfo(state: .ready, deviceName: "Apple A20 GPU")
     private let notifications = NotificationCenter()
 
     private func request() throws -> SearchRequest {
@@ -127,9 +127,8 @@ import XCTest
 
     // MARK: Views
 
-    /// Draws a view in a phone-sized window of the test host. The runner's
-    /// `SEEDSEEKER_RENDER_DIR` keeps the picture, for looking at it.
-    private func show(_ view: some View, width: CGFloat, name: String, for time: Duration = .milliseconds(500),
+    /// Draws a view in a phone-sized window of the test host.
+    private func show(_ view: some View, width: CGFloat, for time: Duration = .milliseconds(500),
                       scenePhase: ScenePhase = .active) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -143,9 +142,6 @@ import XCTest
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         XCTAssertEqual(picture.size.width, width)
-        if let folder = ProcessInfo.processInfo.environment["SEEDSEEKER_RENDER_DIR"] {
-            try XCTUnwrap(picture.pngData()).write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
-        }
     }
 
     /// The real Finder page with the GPU on its search: the tag in the lens,
@@ -159,15 +155,14 @@ import XCTest
         model.search()
         XCTAssertTrue(model.showResults)
         try await waitUntil("the tag shows") { model.controller.showsGpuTag && gpu.info == self.ready }
-        try await show(NavigationStack { FinderHost(model: model) }, width: 375, name: "finder-tag")
+        try await show(NavigationStack { FinderHost(model: model) }, width: 375)
         XCTAssertFalse(model.controller.showsGpuIntro, "half a second in front is not enough")
-        try await show(NavigationStack { FinderHost(model: model) }.dynamicTypeSize(.accessibility2), width: 375,
-                       name: "finder-tag-accessibility")
-        try await show(NavigationStack { FinderHost(model: model) }, width: 375, name: "finder-inactive",
+        try await show(NavigationStack { FinderHost(model: model) }.dynamicTypeSize(.accessibility2), width: 375)
+        try await show(NavigationStack { FinderHost(model: model) }, width: 375,
                        for: .milliseconds(2_400), scenePhase: .inactive)
         XCTAssertFalse(model.controller.showsGpuIntro, "the app is not in front")
         XCTAssertFalse(GpuPersistence.isIntroSeen(defaults))
-        try await show(NavigationStack { FinderHost(model: model) }, width: 375, name: "finder-note",
+        try await show(NavigationStack { FinderHost(model: model) }, width: 375,
                        for: .milliseconds(3_000))
         XCTAssertTrue(model.controller.showsGpuIntro)
         XCTAssertTrue(GpuPersistence.isIntroSeen(defaults))
@@ -177,7 +172,7 @@ import XCTest
         model.tab = .finder
         XCTAssertTrue(model.controller.showsGpuIntro, "it survives leaving the results page")
         try await show(SearchSettingsView(query: .constant(model.query), controller: model.controller, gpu: gpu, enabled: false),
-                       width: 375, name: "settings")
+                       width: 375)
         model.controller.cancel()
         await model.controller.waitUntilSettled()
     }

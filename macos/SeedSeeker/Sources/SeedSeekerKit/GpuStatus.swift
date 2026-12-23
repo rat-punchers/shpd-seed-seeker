@@ -47,27 +47,20 @@ public enum GpuReason: String, CaseIterable, Sendable {
 public struct GpuStatus: Equatable, Sendable {
     public let state: GpuState
     public let reason: GpuReason
-    /// Seeds sent to and kept by the GPU in this session. For tests and
-    /// diagnostics; neither app displays them.
-    public let screened: Int64
-    public let passed: Int64
 
-    public init(state: GpuState, reason: GpuReason = .none, screened: Int64 = 0, passed: Int64 = 0) {
-        self.state = state; self.reason = reason; self.screened = screened; self.passed = passed
+    public init(state: GpuState, reason: GpuReason = .none) {
+        self.state = state; self.reason = reason
     }
 
     public static let off = GpuStatus(state: .off)
 
-    /// Reads `[state, reason, screened, passed]`. A state this build does not
-    /// know reads as off, so a newer engine never puts a wrong claim on screen.
+    /// Reads `[state, reason, screened, passed]`; the counters are not used. A
+    /// state this build does not know reads as off, so a newer engine never
+    /// puts a wrong claim on screen.
     init(values: [Int64]) {
         guard values.count >= 4, let state = GpuState(rawValue: values[0]) else { self = .off; return }
-        self.init(state: state, reason: GpuReason(code: values[1]),
-                  screened: max(0, values[2]), passed: max(0, values[3]))
+        self.init(state: state, reason: GpuReason(code: values[1]))
     }
-
-    /// The seed counts move with every poll; only these two change what is shown.
-    func showsSame(as other: GpuStatus) -> Bool { state == other.state && reason == other.reason }
 }
 
 /// What this machine's GPU is, from the `gpu_info` JSON.
@@ -81,11 +74,9 @@ public struct GpuInfo: Equatable, Sendable {
     public let reason: GpuReason
     /// Already cleaned for display by the engine; nil when it has no name.
     public let deviceName: String?
-    /// For bug reports; never shown.
-    public let backend: String?
 
-    public init(state: State, reason: GpuReason = .none, deviceName: String? = nil, backend: String? = nil) {
-        self.state = state; self.reason = reason; self.deviceName = deviceName; self.backend = backend
+    public init(state: State, reason: GpuReason = .none, deviceName: String? = nil) {
+        self.state = state; self.reason = reason; self.deviceName = deviceName
     }
 
     public static let unknown = GpuInfo(state: .unknown)
@@ -97,6 +88,6 @@ public struct GpuInfo: Equatable, Sendable {
         let reason = (document["reason"] as? String).map { GpuReason(rawValue: $0) ?? .unknown }
         let name = (document["deviceName"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         return GpuInfo(state: State(rawValue: state) ?? .unknown, reason: reason ?? .none,
-                       deviceName: name, backend: document["backend"] as? String)
+                       deviceName: name)
     }
 }

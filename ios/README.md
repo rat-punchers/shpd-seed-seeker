@@ -249,9 +249,6 @@ xcodebuild -project ios/SeedSeeker.xcodeproj -scheme SeedSeeker \
   -derivedDataPath target/ios/build CODE_SIGNING_ALLOWED=NO test
 ```
 
-Prefix the command with `TEST_RUNNER_SEEDSEEKER_RENDER_DIR=<existing folder>` to
-keep the pictures that `GpuBackgroundTests` draws of the Finder and settings.
-
 Rust is always built in release mode, including when the Swift configuration is
 Debug. Shared randomized test samples retain the repository's CI test budget.
 

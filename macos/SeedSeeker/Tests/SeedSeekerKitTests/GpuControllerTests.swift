@@ -5,7 +5,7 @@ import XCTest
 /// When each engine call happens, on which thread and in which order.
 @MainActor
 final class GpuControllerTests: XCTestCase {
-    private let ready = GpuInfo(state: .ready, deviceName: "Apple M4 Pro", backend: "metal")
+    private let ready = GpuInfo(state: .ready, deviceName: "Apple M4 Pro")
 
     func testLaunchConfiguresTheSavedModeInANewFolderWithoutProbing() async throws {
         let defaults = try scratchDefaults()

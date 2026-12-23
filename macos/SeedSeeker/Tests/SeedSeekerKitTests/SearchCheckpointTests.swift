@@ -27,6 +27,7 @@ private actor CheckpointSession: SeedFinderSearchSession {
         guard stopped, buffered.isEmpty else { throw SeedFinderEngineError.invalidResponse }
         return hint
     }
+    func gpuStatus() async -> GpuStatus { .off }
     func cancel() async { stopped = true }
     func close() async { stopped = true }
 }

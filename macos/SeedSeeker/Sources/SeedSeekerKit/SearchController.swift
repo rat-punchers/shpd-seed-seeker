@@ -71,7 +71,6 @@ public final class SearchController {
     public var selectedSeed: String?
     /// What the GPU does for the running search, or did for the last one until
     /// its results go. It never affects the search's own state or message.
-    /// Changes only with the state or reason, not with every poll.
     public private(set) var gpuStatus = GpuStatus.off
     /// Whether the "Sped up by your GPU" note is on screen. It is about one
     /// search, so another search or cleared results take it away; the end of
@@ -81,6 +80,13 @@ public final class SearchController {
     /// The live `GPU` tag. Preparing and re-checking saved seeds are CPU-only.
     public var showsGpuTag: Bool {
         isRunning && !isPreparing && refineProgress == nil && gpuStatus.state == .active
+    }
+
+    /// What this machine's GPU is, as far as anything has asked.
+    public var gpuInfo: GpuInfo { gpu?.info ?? .unknown }
+    /// The GPU row as it stands now; `enabled` is the saved switch.
+    public func gpuSetting(enabled: Bool) -> GpuSetting {
+        GpuSetting(info: gpuInfo, status: gpuStatus, enabled: enabled, isSearching: isRunning)
     }
 
     /// How many rows the displayed list holds at most.
@@ -360,9 +366,9 @@ public final class SearchController {
     private func observeGpu(_ status: GpuStatus) {
         if reopenedSession && status.state == .starting && gpuStatus.state != .off { return }
         reopenedSession = false
-        if let polledGpuStatus, status.showsSame(as: polledGpuStatus) { return }
+        if status == polledGpuStatus { return }
         polledGpuStatus = status
-        guard !status.showsSame(as: gpuStatus) else { return }
+        guard status != gpuStatus else { return }
         gpuStatus = status
         gpu?.loadInfo()
     }
