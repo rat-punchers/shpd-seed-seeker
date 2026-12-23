@@ -66,9 +66,7 @@ pub(crate) fn try_fill_f32_below_bits_x86<const COUNT: bool>(
     width: usize,
     threshold: u64,
 ) -> Option<i32> {
-    if cfg!(all(target_feature = "avx512f", target_feature = "avx512dq"))
-        || (is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512dq"))
-    {
+    if is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512dq") {
         // SAFETY: AVX-512F + AVX-512DQ verified above.
         return Some(unsafe { fill_f32_below_bits_avx512(state, rows, width, threshold) });
     }

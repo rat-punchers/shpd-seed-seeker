@@ -33,10 +33,6 @@ pub(crate) static INIT_A1: Align64<[u64; 8]> = Align64(J1.1);
 pub(crate) static PACK_EVEN_IDX: Align64<[i32; 16]> =
     Align64([0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30]);
 
-#[cfg(any(
-    test,
-    not(all(target_feature = "avx512f", target_feature = "avx512dq"))
-))]
 pub(crate) const JUMP_8: (u64, u64) = lcg_jump_params(8);
 pub(crate) const JUMP_16: (u64, u64) = lcg_jump_params(16);
 
@@ -76,7 +72,6 @@ impl MazeStepParams {
 pub(crate) enum X86StepResult {
     Found(i32, i32, i32),
     Exhausted,
-    #[allow(dead_code)] // Constructed only when AVX-512 is not statically enabled.
     Unsupported,
 }
 
@@ -89,45 +84,29 @@ pub(crate) fn try_step_x86(
     p: MazeStepParams,
     generator: &mut JavaRandom,
 ) -> X86StepResult {
-    #[cfg(all(target_feature = "avx512f", target_feature = "avx512dq"))]
-    {
-        // SAFETY: AVX-512F + AVX-512DQ enabled at compile time; caller guarantees w, h <= 32.
+    if is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512dq") {
         let res = unsafe {
             crate::maze_tail_avx512::step_avx512(
                 cols, valid_cols, x_bound, y_bound, remaining, p, generator,
             )
         };
-        match res {
+        return match res {
             Some((x, y, rem)) => X86StepResult::Found(x, y, rem),
             None => X86StepResult::Exhausted,
-        }
+        };
     }
-    #[cfg(not(all(target_feature = "avx512f", target_feature = "avx512dq")))]
-    {
-        if is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512dq") {
-            let res = unsafe {
-                crate::maze_tail_avx512::step_avx512(
-                    cols, valid_cols, x_bound, y_bound, remaining, p, generator,
-                )
-            };
-            return match res {
-                Some((x, y, rem)) => X86StepResult::Found(x, y, rem),
-                None => X86StepResult::Exhausted,
-            };
-        }
-        if cols.len() <= 16 && (cfg!(target_feature = "avx2") || is_x86_feature_detected!("avx2")) {
-            let res = unsafe {
-                crate::maze_tail_avx2::step_avx2(
-                    cols, valid_cols, x_bound, y_bound, remaining, p, generator,
-                )
-            };
-            return match res {
-                Some((x, y, rem)) => X86StepResult::Found(x, y, rem),
-                None => X86StepResult::Exhausted,
-            };
-        }
-        X86StepResult::Unsupported
+    if cols.len() <= 16 && is_x86_feature_detected!("avx2") {
+        let res = unsafe {
+            crate::maze_tail_avx2::step_avx2(
+                cols, valid_cols, x_bound, y_bound, remaining, p, generator,
+            )
+        };
+        return match res {
+            Some((x, y, rem)) => X86StepResult::Found(x, y, rem),
+            None => X86StepResult::Exhausted,
+        };
     }
+    X86StepResult::Unsupported
 }
 
 #[inline]

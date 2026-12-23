@@ -59,21 +59,14 @@ pub(crate) fn filter_and_distance_keys_x86(
     space: Rect,
     out: &mut [u64],
 ) -> Option<usize> {
-    #[cfg(target_feature = "avx512f")]
-    {
-        unsafe { filter_avx512(soa, start, space, 0, out) }.map(|(kept, _)| kept)
+    if std::is_x86_feature_detected!("avx512f") {
+        return unsafe { filter_avx512(soa, start, space, 0, out) }.map(|(kept, _)| kept);
     }
-    #[cfg(not(target_feature = "avx512f"))]
-    {
-        if std::is_x86_feature_detected!("avx512f") {
-            return unsafe { filter_avx512(soa, start, space, 0, out) }.map(|(kept, _)| kept);
-        }
-        if std::is_x86_feature_detected!("avx2") {
-            return unsafe { crate::builder_simd_avx2::filter_avx2(soa, start, space, 0, out) }
-                .map(|(kept, _)| kept);
-        }
-        crate::builder_simd::filter_and_distance_keys_scalar(soa, start, space, out)
+    if std::is_x86_feature_detected!("avx2") {
+        return unsafe { crate::builder_simd_avx2::filter_avx2(soa, start, space, 0, out) }
+            .map(|(kept, _)| kept);
     }
+    crate::builder_simd::filter_and_distance_keys_scalar(soa, start, space, out)
 }
 
 #[inline]
@@ -85,21 +78,14 @@ pub(crate) fn filter_and_distance_keys_half_space_x86(
     out: &mut [u64],
 ) -> Option<(usize, Rect)> {
     let code = dir_code(dir);
-    #[cfg(target_feature = "avx512f")]
-    {
-        unsafe { filter_avx512(soa, start, space, code, out) }
+    if std::is_x86_feature_detected!("avx512f") {
+        return unsafe { filter_avx512(soa, start, space, code, out) };
     }
-    #[cfg(not(target_feature = "avx512f"))]
-    {
-        if std::is_x86_feature_detected!("avx512f") {
-            return unsafe { filter_avx512(soa, start, space, code, out) };
-        }
-        if std::is_x86_feature_detected!("avx2") {
-            return unsafe { crate::builder_simd_avx2::filter_avx2(soa, start, space, code, out) };
-        }
-        crate::builder_simd::filter_and_distance_keys_scalar(soa, start, space, out)
-            .map(|kept| (kept, space))
+    if std::is_x86_feature_detected!("avx2") {
+        return unsafe { crate::builder_simd_avx2::filter_avx2(soa, start, space, code, out) };
     }
+    crate::builder_simd::filter_and_distance_keys_scalar(soa, start, space, out)
+        .map(|kept| (kept, space))
 }
 
 #[inline]

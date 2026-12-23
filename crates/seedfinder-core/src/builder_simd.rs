@@ -180,13 +180,7 @@ pub(crate) unsafe fn filter_and_distance_keys_neon(
     Some(kept)
 }
 
-#[cfg(any(
-    test,
-    not(any(
-        target_arch = "aarch64",
-        all(target_arch = "x86_64", target_feature = "avx512f")
-    ))
-))]
+#[cfg(any(test, not(target_arch = "aarch64")))]
 #[allow(clippy::cast_sign_loss, clippy::many_single_char_names)]
 pub(crate) fn filter_and_distance_keys_scalar(
     soa: &CollisionSoa,

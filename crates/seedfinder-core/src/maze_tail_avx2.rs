@@ -3,10 +3,6 @@
 #![allow(unsafe_code)]
 #![allow(clippy::similar_names)]
 
-#[cfg(any(
-    test,
-    not(all(target_feature = "avx512f", target_feature = "avx512dq"))
-))]
 use std::arch::x86_64::{
     __m128i, __m256i, _mm_cvtsi32_si128, _mm256_blend_epi32, _mm256_blendv_ps, _mm256_castps_si256,
     _mm256_castsi256_ps, _mm256_cmpgt_epi32, _mm256_loadu_si256, _mm256_max_epu32,
@@ -16,26 +12,10 @@ use std::arch::x86_64::{
     _mm256_srlv_epi32, _mm256_sub_epi32,
 };
 
-#[cfg(any(
-    test,
-    not(all(target_feature = "avx512f", target_feature = "avx512dq"))
-))]
 use crate::maze_tail::step_block_slow;
-#[cfg(any(
-    test,
-    not(all(target_feature = "avx512f", target_feature = "avx512dq"))
-))]
 use crate::maze_tail_x86::{JUMP_8, MazeStepParams, advance_block_lut, load_cols_u32_32};
-#[cfg(any(
-    test,
-    not(all(target_feature = "avx512f", target_feature = "avx512dq"))
-))]
 use crate::rng::{FastBound, JUMP_32, JavaRandom};
 
-#[cfg(any(
-    test,
-    not(all(target_feature = "avx512f", target_feature = "avx512dq"))
-))]
 #[inline]
 #[target_feature(enable = "avx2")]
 unsafe fn avx2_rem_4(
@@ -54,10 +34,6 @@ unsafe fn avx2_rem_4(
     }
 }
 
-#[cfg(any(
-    test,
-    not(all(target_feature = "avx512f", target_feature = "avx512dq"))
-))]
 #[inline]
 #[target_feature(enable = "avx2")]
 unsafe fn avx2_pack_8(r_lo: __m256i, r_hi: __m256i) -> __m256i {
@@ -69,10 +45,6 @@ unsafe fn avx2_pack_8(r_lo: __m256i, r_hi: __m256i) -> __m256i {
     _mm256_permute4x64_epi64::<0xD8>(shuf)
 }
 
-#[cfg(any(
-    test,
-    not(all(target_feature = "avx512f", target_feature = "avx512dq"))
-))]
 #[inline]
 #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
 #[target_feature(enable = "avx2")]
@@ -93,10 +65,6 @@ unsafe fn avx2_lookup_8(rx: __m256i, ry: __m256i, v_lo: __m256i, v_hi: __m256i, 
     _mm256_movemask_ps(_mm256_castsi256_ps(bit)) as u8
 }
 
-#[cfg(any(
-    test,
-    not(all(target_feature = "avx512f", target_feature = "avx512dq"))
-))]
 #[target_feature(enable = "avx2")]
 #[allow(
     clippy::cast_possible_truncation,

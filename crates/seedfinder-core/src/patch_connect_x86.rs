@@ -18,7 +18,7 @@ pub(crate) fn try_wavefront_16x16_x86(
     start_x: usize,
     start_y: usize,
 ) -> Option<bool> {
-    if cfg!(target_feature = "avx2") || is_x86_feature_detected!("avx2") {
+    if is_x86_feature_detected!("avx2") {
         // SAFETY: AVX2 verified above; `start_x < 16` and `start_y < 16`.
         return Some(unsafe { wavefront_16x16_avx2(open_buf, start_x, start_y) });
     }
