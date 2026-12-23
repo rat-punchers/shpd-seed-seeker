@@ -2,8 +2,6 @@
 
 use std::num::NonZeroUsize;
 use std::time::Duration;
-#[cfg(feature = "gpu")]
-use std::time::Instant;
 
 use shpd_seedfinder_core::challenges::Challenges;
 use shpd_seedfinder_core::feasibility::QueryPlan;
@@ -18,10 +16,15 @@ use crate::gpu_config::{GpuMode, GpuOptions};
 #[cfg(feature = "gpu")]
 use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader};
 #[cfg(feature = "gpu")]
-use shpd_seedfinder_gpu::{GpuBackendPreference, GpuContext, GpuError, GpuPreflightPipeline};
+use shpd_seedfinder_gpu::{
+    GpuBackendPreference, GpuContext, GpuError, GpuPreflightPipeline, GpuPreflightStream,
+    PendingPreflightBatch,
+};
 
 #[cfg(feature = "gpu")]
 use crate::gpu_eval::VerifyContext;
+#[cfg(feature = "gpu")]
+use crate::gpu_screen::{WindowScreener, screen_windows};
 
 /// Cumulative metrics returned by a GPU-screened search or benchmark run.
 #[derive(Clone, Copy, Debug)]
@@ -59,6 +62,9 @@ pub(crate) struct PreparedGpuPreflight {
     challenges: u32,
     #[cfg(feature = "gpu")]
     needs_vault: bool,
+    /// Whether a GPU error ends the search instead of moving it to the CPU.
+    #[cfg(feature = "gpu")]
+    strict: bool,
     #[cfg(not(feature = "gpu"))]
     never: std::convert::Infallible,
 }
@@ -108,17 +114,23 @@ impl PreparedGpuPreflight {
                 match GpuContext::try_new_with_backend(pref) {
                     Ok(Some(ctx)) => ctx,
                     Ok(None) => return Ok(None),
-                    Err(err) => return Err(format_gpu_init_error(&err, pref)),
+                    Err(err) => {
+                        let message = format_gpu_init_error(&err, pref);
+                        return cpu_after_setup_error(&err, false, message).map(|()| None);
+                    }
                 }
             };
             let batch_size = resolved
                 .batch_size
                 .unwrap_or_else(|| ctx.info.recommended_stage_a_batch());
-            let pipeline = GpuPreflightPipeline::new(&ctx, &ctx.luts)
-                .map_err(|err| format!("GPU preflight pipeline init failed: {err}"))?;
-            pipeline
-                .warmup_for_query(&ctx, &compiled)
-                .map_err(|err| format!("GPU preflight pipeline init failed: {err}"))?;
+            let strict = resolved.mode.is_explicit_on();
+            let pipeline = match compile_pipeline(&ctx, &compiled) {
+                Ok(pipeline) => pipeline,
+                Err(err) => {
+                    let message = format!("GPU preflight pipeline init failed: {err}");
+                    return cpu_after_setup_error(&err, strict, message).map(|()| None);
+                }
+            };
             Ok(Some(Self {
                 pipeline,
                 filter_summary: compiled.active_filter_labels().join(", "),
@@ -127,6 +139,7 @@ impl PreparedGpuPreflight {
                 batch_size,
                 challenges: u32::from(challenges.bits()),
                 needs_vault: plan.wants_vault_treasure(),
+                strict,
             }))
         }
     }
@@ -147,7 +160,8 @@ impl PreparedGpuPreflight {
 
     /// Screens `total_seeds` starting from `start_seed` on the GPU and verifies
     /// every surviving seed with the exact CPU engine across `workers` threads.
-    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    /// In auto mode a GPU failure moves the rest of the search to the CPU.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn run_search<G, F>(
         &self,
         generator: &G,
@@ -158,7 +172,7 @@ impl PreparedGpuPreflight {
         total_seeds: u64,
         max_results: usize,
         progress: &SearchProgress,
-        mut on_match_batch: F,
+        on_match_batch: F,
     ) -> Result<GpuRunStats, String>
     where
         G: WorldGenerator,
@@ -175,14 +189,13 @@ impl PreparedGpuPreflight {
                 total_seeds,
                 max_results,
                 progress,
-                &mut on_match_batch,
+                on_match_batch,
             );
             match self.never {}
         }
         #[cfg(feature = "gpu")]
         {
             query.validate().map_err(|err| format!("{err:?}"))?;
-            let started = Instant::now();
             let gen_depth = plan.generation_depth();
             let verify = VerifyContext {
                 generator,
@@ -192,68 +205,19 @@ impl PreparedGpuPreflight {
                 workers,
                 progress,
             };
-            let wave_size = workers.get().saturating_mul(16).clamp(16, 512);
-            let (mut tested, mut pruned, mut matches) = (0_u64, 0_u64, 0_usize);
-            let mut ranges =
-                super::search_ranges(start_seed, total_seeds, u64::from(self.batch_size));
-            let mut stream = self.pipeline.stream(&self.ctx);
-            let mut current = match ranges.next() {
-                Some(first) if !progress.is_cancelled() && matches < max_results => {
-                    let header = self.batch_header(&first, gen_depth);
-                    let pending = stream
-                        .submit(&header, &self.compiled)
-                        .map_err(|err| format!("GPU preflight dispatch failed: {err}"))?;
-                    Some((first, pending))
-                }
-                _ => None,
-            };
-            while let Some((range, pending)) = current.take() {
-                if progress.is_cancelled() || matches >= max_results {
-                    break;
-                }
-                // Prefetch the next batch into the alternate GPU slot before
-                // waiting on or CPU-verifying the current batch.
-                if let Some(next_range) = ranges.next() {
-                    let next_header = self.batch_header(&next_range, gen_depth);
-                    let next_pending = stream
-                        .submit(&next_header, &self.compiled)
-                        .map_err(|err| format!("GPU preflight dispatch failed: {err}"))?;
-                    current = Some((next_range, next_pending));
-                }
-                let batch_len = range.end - range.start;
-                let survivors = stream
-                    .finish(pending)
-                    .map_err(|err| format!("GPU preflight readback failed: {err}"))?;
-                if survivors.is_empty() {
-                    tested += batch_len;
-                    pruned += batch_len;
-                    progress.record_tested(batch_len);
-                    continue;
-                }
-                let out = verify.verify_batch(
-                    range.start,
-                    batch_len,
-                    &survivors,
-                    wave_size,
-                    max_results,
-                    &mut matches,
-                    &mut on_match_batch,
-                )?;
-                tested += out.tested;
-                pruned += out.pruned;
-                if out.tested > 0 {
-                    progress.record_tested(out.tested);
-                }
-                if out.stopped {
-                    break;
-                }
-            }
-            Ok(GpuRunStats {
-                tested,
-                pruned,
-                matches,
-                elapsed: started.elapsed(),
-            })
+            screen_windows(
+                StreamScreener {
+                    prepared: self,
+                    stream: self.pipeline.stream(&self.ctx),
+                    gen_depth,
+                },
+                self.strict,
+                &verify,
+                super::search_ranges(start_seed, total_seeds, u64::from(self.batch_size)),
+                max_results,
+                |message| eprintln!("seed-seeker: {message}"),
+                on_match_batch,
+            )
         }
     }
 
@@ -270,10 +234,81 @@ impl PreparedGpuPreflight {
     }
 }
 
+/// The pipelined GPU stream of one search.
+#[cfg(feature = "gpu")]
+struct StreamScreener<'a> {
+    prepared: &'a PreparedGpuPreflight,
+    stream: GpuPreflightStream<'a>,
+    gen_depth: u8,
+}
+
+#[cfg(feature = "gpu")]
+impl WindowScreener for StreamScreener<'_> {
+    type Pending = PendingPreflightBatch;
+
+    fn submit(&mut self, range: &std::ops::Range<u64>) -> Result<Self::Pending, GpuError> {
+        let header = self.prepared.batch_header(range, self.gen_depth);
+        self.stream.submit(&header, &self.prepared.compiled)
+    }
+
+    fn finish(&mut self, pending: Self::Pending) -> Result<Vec<u32>, GpuError> {
+        self.stream.finish(pending)
+    }
+}
+
+#[cfg(feature = "gpu")]
+fn compile_pipeline(
+    ctx: &GpuContext,
+    compiled: &FlatPreflightQuery,
+) -> Result<GpuPreflightPipeline, GpuError> {
+    let pipeline = GpuPreflightPipeline::new(ctx, &ctx.luts)?;
+    pipeline.warmup_for_query(ctx, compiled)?;
+    Ok(pipeline)
+}
+
+/// Warns and lets the search run on the CPU, or returns `message` as the error
+/// when the GPU was asked for by name or the backend setting itself is invalid.
+#[cfg(feature = "gpu")]
+fn cpu_after_setup_error(err: &GpuError, strict: bool, message: String) -> Result<(), String> {
+    if strict || matches!(err, GpuError::InvalidBackend(_)) {
+        return Err(message);
+    }
+    eprintln!("seed-seeker: GPU preflight unavailable ({err}); running on the CPU");
+    Ok(())
+}
+
 #[cfg(feature = "gpu")]
 fn format_gpu_init_error(err: &GpuError, pref: GpuBackendPreference) -> String {
     format!(
         "GPU backend '{}' unavailable: {err} (run `seed-seeker --gpu-info` to inspect adapters, or pass `--no-gpu`)",
         pref.as_str()
     )
+}
+
+#[cfg(all(test, feature = "gpu"))]
+mod tests {
+    use shpd_seedfinder_gpu::GpuError;
+
+    use super::cpu_after_setup_error;
+
+    #[test]
+    fn setup_errors_fall_back_only_in_auto_mode() {
+        for err in [
+            GpuError::RequestDevice("driver".into()),
+            GpuError::ShaderValidation("shader".into()),
+            GpuError::DeviceLost("reset".into()),
+            GpuError::Timeout("slow".into()),
+        ] {
+            assert_eq!(cpu_after_setup_error(&err, false, "m".into()), Ok(()));
+            assert_eq!(
+                cpu_after_setup_error(&err, true, "m".into()),
+                Err("m".into())
+            );
+        }
+        let invalid = GpuError::InvalidBackend("cuda".into());
+        assert_eq!(
+            cpu_after_setup_error(&invalid, false, "m".into()),
+            Err("m".into())
+        );
+    }
 }

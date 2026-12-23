@@ -10,7 +10,8 @@ pub(crate) const MAX_GPU_BATCH: u32 = 16_777_216;
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum GpuMode {
     /// Use GPU Stage-A preflight automatically when the query benefits and a
-    /// hardware GPU is available; otherwise fall back silently to CPU.
+    /// hardware GPU is available; otherwise run on the CPU. A GPU that is
+    /// present but fails is reported once and the CPU takes over.
     #[default]
     Auto,
     /// Require any compatible hardware GPU (Metal, Vulkan, or DX12).

@@ -4,6 +4,8 @@ static GLOBAL_ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 mod gpu_config;
 #[cfg(feature = "gpu")]
 mod gpu_eval;
+#[cfg(feature = "gpu")]
+mod gpu_screen;
 mod gpu_search;
 mod json_output;
 mod scout;
