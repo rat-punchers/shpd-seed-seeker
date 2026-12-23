@@ -36,6 +36,10 @@ swift test
 
 See [`SeedSeeker/LINKING.md`](SeedSeeker/LINKING.md) for SwiftPM linking details.
 
+`SEEDSEEKER_GPU_TESTS=1 swift test --filter GpuLiveTests` also runs a search on
+this Mac's real GPU. `SEEDSEEKER_RENDER_DIR=<existing folder>` keeps the pictures
+that `GpuViewTests` draws.
+
 The Trinket category selects one named trinket and supports the board's existing
 Either/or grouping. Scout shows the Magical Catalyst on its generated floor,
 with four square choices and the remaining deck in order below them. Matched
@@ -64,6 +68,17 @@ away from the UI; maps and PNGs are cached, and offscreen maps pause. Reduce Mot
 uses the static time-zero scene. Choice-group letter chips explain mutually
 exclusive rewards; when a requirement matches, conflicting options are dimmed.
 The contract is documented in [`level-map-format.md`](../docs/level-map-format.md).
+
+## GPU acceleration
+
+**GPU acceleration**, under Performance, is on by default and can be changed
+during a search. The engine decides per query whether the GPU helps, and results
+are the same either way. A **GPU** tag beside the search rate shows when it is
+in use; the line under the switch says what it is doing, or why it is not used.
+The setting stays on this Mac: queries, presets, share links and results files
+never carry it. Nothing touches the GPU before the first search, or before the
+switch is used. The engine keeps its crash marker in
+`~/Library/Application Support/SeedSeeker`.
 
 ## Seed information
 

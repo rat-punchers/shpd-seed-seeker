@@ -5,14 +5,22 @@ import SwiftUI
 struct SearchSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var query: SavedQuery
+    let controller: SearchController
+    let gpu: GpuController
     var enabled = true
     var challengesEnabled = true
     @AppStorage(WorkerPersistence.defaultsKey) private var savedWorkers = WorkerPersistence.unset
+    /// Changed through the controller, which also applies it to the engine.
+    @AppStorage(GpuPersistence.defaultsKey) private var gpuEnabled = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let workerCeiling = EngineInfo.availableWorkers
     private var workerCount: Int {
         WorkerPersistence.resolve(saved: savedWorkers, ceiling: workerCeiling)
+    }
+    private var gpuSetting: GpuSetting {
+        GpuSetting(info: gpu.info, status: controller.gpuStatus, enabled: gpuEnabled,
+                   isSearching: controller.isRunning)
     }
     private var blacksmithGuaranteed: Bool {
         query.maximumDepth >= ScoutQuestKind.blacksmith.depthRange.upperBound
@@ -22,7 +30,7 @@ struct SearchSettingsView: View {
         NavigationStack {
             Form {
                 if !enabled {
-                    Section { settingsNotice("Stop the search to change its settings.") }
+                    Section { settingsNotice("Stop the search to change its other settings.") }
                 }
                 Section("Dungeon") {
                     VStack(spacing: 12) {
@@ -107,22 +115,27 @@ struct SearchSettingsView: View {
                     .disabled(!enabled)
                 }
 
-                if workerCeiling > 1 {
+                if workerCeiling > 1 || gpuSetting.isVisible {
                     Section("Performance") {
-                        VStack(alignment: .leading, spacing: 12) {
-                            settingsValue("Workers", value: "\(workerCount) / \(workerCeiling)")
-                            Slider(value: Binding(
-                                get: { Double(workerCount) },
-                                set: { savedWorkers = WorkerPersistence.clamp(Int($0.rounded()), ceiling: workerCeiling) }
-                            ), in: 1...Double(workerCeiling), step: 1,
-                                   label: { Text("Workers") }, tick: { SliderTick($0) })
-                                .accessibilityLabel("Workers")
-                                .accessibilityValue("\(workerCount) of \(workerCeiling) cores")
-                            Text("More workers search faster and use more battery.")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                        if workerCeiling > 1 {
+                            VStack(alignment: .leading, spacing: 12) {
+                                settingsValue("Workers", value: "\(workerCount) / \(workerCeiling)")
+                                Slider(value: Binding(
+                                    get: { Double(workerCount) },
+                                    set: { savedWorkers = WorkerPersistence.clamp(Int($0.rounded()), ceiling: workerCeiling) }
+                                ), in: 1...Double(workerCeiling), step: 1,
+                                       label: { Text("Workers") }, tick: { SliderTick($0) })
+                                    .accessibilityLabel("Workers")
+                                    .accessibilityValue("\(workerCount) of \(workerCeiling) cores")
+                                Text("More workers search faster and use more battery.")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            .padding(.vertical, 6)
+                            .disabled(!enabled)
                         }
-                        .padding(.vertical, 6)
-                        .disabled(!enabled)
+                        if gpuSetting.isVisible {
+                            GpuSettingRows(setting: gpuSetting, controller: controller)
+                        }
                     }
                 }
 
@@ -158,6 +171,7 @@ struct SearchSettingsView: View {
                 }
             }
         }
+        .onAppear { gpu.loadInfo() }
     }
 
     /// Several floors can be chosen, so each lights its own glass; the
@@ -277,7 +291,7 @@ struct AppSettingsView: View {
     }
 }
 
-private struct SettingsToggle: View {
+struct SettingsToggle: View {
     let title: String
     let supporting: String
     @Binding var isOn: Bool

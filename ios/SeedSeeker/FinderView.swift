@@ -9,6 +9,7 @@ struct FinderView: View {
     @State private var boardInteraction = RequirementBoardInteraction()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
     @Namespace private var searchGlass
 
     private var controller: SearchController { model.controller }
@@ -75,6 +76,9 @@ struct FinderView: View {
             pageHeader(resultTitle, open: model.showResults,
                        actionLabel: "Show results") { showResults(true) }
             if model.showResults { resultsPage.transition(.opacity) }
+        }
+        .task(id: canIntroduceGpu) {
+            if canIntroduceGpu { await controller.introduceGpu() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppTheme.background)
@@ -210,6 +214,9 @@ struct FinderView: View {
     private var resultsPage: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 8) {
+                if controller.showsGpuIntro {
+                    GpuIntroNote(controller: controller).transition(.opacity)
+                }
                 if let notice = model.importNotice {
                     Text(notice).font(.footnote).foregroundStyle(.secondary).padding(.vertical, 4)
                 }
@@ -224,7 +231,14 @@ struct FinderView: View {
                 }
             }.frame(maxWidth: 680, alignment: .leading)
                 .padding(.horizontal, 16).padding(.bottom, 12).frame(maxWidth: .infinity, alignment: .center)
+                .animation(reduceMotion ? nil : .snappy, value: controller.showsGpuIntro)
         }
+    }
+
+    /// The GPU is on this search and nothing hides the results the note joins.
+    private var canIntroduceGpu: Bool {
+        controller.gpuStatus.state == .active && scenePhase == .active
+            && model.showResults && model.tab == .finder && model.sheet == nil
     }
 
     private var emptyResults: some View {
@@ -349,7 +363,8 @@ struct FinderView: View {
             .accessibilityLabel("\(controller.foundCount) found")
             VStack(alignment: .leading, spacing: 3) {
                 Text(progressText).font(.caption.weight(.semibold))
-                Text(estimateText).font(.caption2).foregroundStyle(.secondary)
+                EstimateLine(text: estimateText, shortText: shortEstimateText,
+                             gpu: controller.showsGpuTag ? model.gpu.info : nil)
             }
             .monospacedDigit()
             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.8)
@@ -361,13 +376,19 @@ struct FinderView: View {
         .background { GlassSheen(shape: Capsule()) }
         .glassEffect(.regular.tint(AppTheme.accent.opacity(0.1)), in: .capsule)
         .animation(reduceMotion ? nil : .snappy, value: controller.foundCount)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: controller.showsGpuTag)
         .accessibilityElement(children: .combine)
     }
 
     private var estimateText: String {
         if let progress = controller.refineProgress { return "\(progress.checked) of \(progress.total) checked" }
         guard controller.matchProbability != nil, controller.seedsPerSecond > 0 else { return "p estimating… · est —" }
-        return "p \(controller.probabilityLabel) · est \(NumberFormat.estimateDuration(controller.timeToSeed))"
+        return "p \(controller.probabilityLabel) · \(shortEstimateText)"
+    }
+
+    private var shortEstimateText: String {
+        guard controller.matchProbability != nil, controller.seedsPerSecond > 0 else { return "est —" }
+        return "est \(NumberFormat.estimateDuration(controller.timeToSeed))"
     }
 
     private var progressText: String {

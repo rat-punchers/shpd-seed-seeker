@@ -249,6 +249,26 @@ public enum WorkerPersistence {
     }
 }
 
+/// GPU acceleration as device-local preferences, stored beside the worker
+/// count and kept out of the same places: it describes this machine's graphics
+/// chip, not the seeds a query matches, so it never enters query documents,
+/// presets, results exports, share links or search checkpoints.
+public enum GpuPersistence {
+    public static let defaultsKey = "gpuAcceleration"
+    /// Whether the one-time "Sped up by your GPU" note has been shown.
+    public static let introSeenKey = "gpuIntroSeen"
+
+    /// On unless the user turned it off. `bool(forKey:)` would read an absent
+    /// key as off, for everyone who never touched the switch.
+    public static func isEnabled(_ defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: defaultsKey) as? Bool ?? true
+    }
+
+    public static func isIntroSeen(_ defaults: UserDefaults) -> Bool {
+        defaults.bool(forKey: introSeenKey)
+    }
+}
+
 public enum PresetPersistence {
     public static func encode(_ presets: [QueryPreset]) -> String? {
         guard let data = try? JSONEncoder().encode(presets) else { return nil }

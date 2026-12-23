@@ -17,8 +17,15 @@ public protocol SeedFinderSearchSession: Sendable {
     func poll(_ maximum: Int) async throws -> [SeedResult]
     func status() async throws -> SearchStatus
     func resumeHint() async throws -> ResumeHint
+    /// What the GPU is doing for this search. Never an error: a GPU problem
+    /// must not fail a search, so a failed read repeats the last answer.
+    func gpuStatus() async -> GpuStatus
     func cancel() async
     func close() async
+}
+
+extension SeedFinderSearchSession {
+    public func gpuStatus() async -> GpuStatus { .off }
 }
 
 public protocol SeedFinderEngine: Sendable {
@@ -37,6 +44,24 @@ extension SeedFinderEngine {
     public func filterRecipes(_ request: SearchRequest, base: SearchRequest, recipes: [SeedResult]) async throws -> [SeedResult] {
         try await filterSeeds(request, seeds: recipes.map(\.seed)).map { SeedResult(seed: $0, matchedRequirements: request.slotCount) }
     }
+}
+
+/// The process-wide GPU setting. One GPU serves every search, so these calls
+/// belong to no session. All of them are synchronous; `GpuController` decides
+/// which thread each one runs on.
+public protocol GpuEngine: Sendable {
+    /// Call once at launch. Does not touch the GPU. `stateDirectory` is an
+    /// existing private directory for the crash marker; nil disables it.
+    func gpuConfigure(stateDirectory: URL?, enabled: Bool)
+    /// Applies at once, also to a running search. Turning the GPU off waits up
+    /// to 250 ms for submitted work; false means some is still running.
+    @discardableResult func gpuSetMode(enabled: Bool) -> Bool
+    /// Probes on the first call while enabled, which can take seconds: never
+    /// call it on the main thread. While disabled it answers from cache.
+    func gpuInfo() throws -> GpuInfo
+    /// Forgets every failure except a failed result check, so the next use
+    /// probes again.
+    func gpuRetry()
 }
 
 private func ffiError(_ code: Int32) -> SeedFinderEngineError {
@@ -255,11 +280,42 @@ public struct ProductionSeedFinderEngine: SeedFinderEngine {
     }
 }
 
+extension ProductionSeedFinderEngine: GpuEngine {
+    /// The iOS Simulator has no GPU the engine can use, and must never try: its
+    /// Metal aborts the whole process ("not supported in the simulator") when
+    /// wgpu opens a device, instead of returning an error the engine could
+    /// handle. So the mode never leaves off there.
+    #if targetEnvironment(simulator)
+    private static let hasUsableMetal = false
+    #else
+    private static let hasUsableMetal = true
+    #endif
+
+    public func gpuConfigure(stateDirectory: URL?, enabled: Bool) {
+        let path = Array((stateDirectory?.path ?? "").utf8)
+        _ = path.withUnsafeBufferPointer { bytes in
+            seedfinder_gpu_configure(bytes.baseAddress, bytes.count, enabled && Self.hasUsableMetal ? 1 : 0)
+        }
+    }
+
+    @discardableResult public func gpuSetMode(enabled: Bool) -> Bool {
+        seedfinder_gpu_set_mode(enabled && Self.hasUsableMetal ? 1 : 0) == 0
+    }
+
+    public func gpuInfo() throws -> GpuInfo {
+        guard Self.hasUsableMetal else { return GpuInfo(state: .unavailable, reason: .noAdapter) }
+        return try GpuInfo.decode(enginePacket { out, length in seedfinder_gpu_info(out, length) })
+    }
+
+    public func gpuRetry() { _ = seedfinder_gpu_retry() }
+}
+
 private final class NativeSearchSession: SeedFinderSearchSession, @unchecked Sendable {
     private let handle: Int64
     private let requirementCount: Int
     private let lock = NSLock()
     private var closed = false
+    private var lastGpuStatus = GpuStatus.off
     init(handle: Int64, requirementCount: Int) { self.handle = handle; self.requirementCount = requirementCount }
 
     private func activeHandle() throws -> Int64 {
@@ -293,6 +349,16 @@ private final class NativeSearchSession: SeedFinderSearchSession, @unchecked Sen
             let probability = Double(bitPattern: UInt64(bitPattern: values[4]))
             guard probability.isNaN || (probability.isFinite && (0...1).contains(probability)) else { throw SeedFinderEngineError.invalidResponse }
             return SearchStatus(state: state, scannedSeeds: max(0, values[1]), totalSeeds: max(0, values[2]), errorCode: values[3], matchProbability: probability)
+        }.value
+    }
+    func gpuStatus() async -> GpuStatus {
+        await Task.detached {
+            var values = [Int64](repeating: 0, count: 4)
+            let read = (try? self.activeHandle()).map { seedfinder_gpu_status($0, &values) == 0 } ?? false
+            return self.lock.withLock {
+                if read { self.lastGpuStatus = GpuStatus(values: values) }
+                return self.lastGpuStatus
+            }
         }.value
     }
     func resumeHint() async throws -> ResumeHint {
