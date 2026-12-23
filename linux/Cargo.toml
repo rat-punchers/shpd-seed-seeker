@@ -12,6 +12,10 @@ publish = false
 name = "seed-seeker-gtk"
 path = "src/main.rs"
 
+[features]
+default = ["gpu"]
+gpu = ["shpd-seedfinder-session/gpu"]
+
 [dependencies]
 adw = { package = "libadwaita", version = "0.9.2", features = ["gtk_v4_22", "v1_9"] }
 gtk = { package = "gtk4", version = "0.11.4", features = ["v4_22"] }
@@ -22,7 +26,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = "2.12"
 shpd-seedfinder-core = { path = "../crates/seedfinder-core", features = ["json-query"] }
-shpd-seedfinder-session = { path = "../crates/seedfinder-session" }
+shpd-seedfinder-session = { path = "../crates/seedfinder-session", default-features = false }
 
 [build-dependencies]
 glib-build-tools = "0.22.8"

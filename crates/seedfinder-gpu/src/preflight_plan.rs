@@ -39,6 +39,32 @@ pub(crate) enum Pass1Mode {
     FastThenQuests,
 }
 
+/// Stage-A pipeline bitmask flags identifying which shader pipelines a query
+/// executes (used for per-pipeline warmup, crash markers, and self-checks).
+pub const PIPE_FAST: u8 = 1 << 0;
+pub const PIPE_QUESTS_DIRECT: u8 = 1 << 1;
+pub const PIPE_QUESTS_COMPACT: u8 = 1 << 2;
+pub const PIPE_VAULT: u8 = 1 << 3;
+
+/// Returns the bitmask of Stage-A pipelines (`PIPE_*`) required to screen
+/// `query`, or `0` if `query` is unsatisfiable or has no Stage-A filters.
+#[must_use]
+pub const fn required_pipeline_mask(query: &FlatPreflightQuery) -> u8 {
+    if (query.flags & FlatPreflightQuery::FLAG_UNSATISFIABLE) != 0 || !query.has_active_filters() {
+        return 0;
+    }
+    let plan = DispatchPlan::for_query(query);
+    let mut mask = match plan.pass1 {
+        Pass1Mode::FastOnly => PIPE_FAST,
+        Pass1Mode::QuestsDirect => PIPE_QUESTS_DIRECT,
+        Pass1Mode::FastThenQuests => PIPE_FAST | PIPE_QUESTS_COMPACT,
+    };
+    if plan.run_vault {
+        mask |= PIPE_VAULT;
+    }
+    mask
+}
+
 /// Complete Stage-A dispatch plan derived from a [`FlatPreflightQuery`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct DispatchPlan {

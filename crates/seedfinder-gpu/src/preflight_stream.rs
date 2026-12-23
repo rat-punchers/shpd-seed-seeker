@@ -2,9 +2,11 @@
 //! scratch slots) enabling GPU batch `N+1` to run in parallel with CPU
 //! verification of batch `N` and eliminating inter-batch queue drain bubbles.
 
+use std::time::Duration;
+
 use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader};
 
-use crate::device::{GpuContext, GpuError};
+use crate::device::{GPU_BATCH_TIMEOUT, GpuContext, GpuError};
 
 use super::GpuPreflightPipeline;
 use super::buffers::PreflightScratch;
@@ -61,6 +63,7 @@ impl<'a> GpuPreflightStream<'a> {
         header: &FlatSeedBatchHeader,
         query: &FlatPreflightQuery,
     ) -> Result<PendingPreflightBatch, GpuError> {
+        self.ctx.check_device_fault()?;
         if header.count == 0 || (query.flags & FlatPreflightQuery::FLAG_UNSATISFIABLE) != 0 {
             return Ok(PendingPreflightBatch {
                 slot: None,
@@ -147,26 +150,50 @@ impl<'a> GpuPreflightStream<'a> {
         Ok(survivors)
     }
 
-    /// Releases `pending`'s slot after its GPU submission drains, allowing the
-    /// stream to be reused cleanly after an abandoned prefetch.
+    /// Releases `pending`'s slot after its GPU submission drains within
+    /// [`GPU_BATCH_TIMEOUT`], allowing the stream to be reused cleanly.
     ///
     /// # Errors
-    /// Returns [`GpuError::BufferReadback`] if polling fails.
+    /// Returns [`GpuError::Timeout`], [`GpuError::DeviceLost`], or
+    /// [`GpuError::BufferReadback`] if polling fails.
     pub fn discard(&mut self, pending: PendingPreflightBatch) -> Result<(), GpuError> {
+        self.discard_with_timeout(pending, GPU_BATCH_TIMEOUT)
+    }
+
+    /// Releases `pending`'s slot after waiting up to `timeout` for its GPU
+    /// submission to drain.
+    ///
+    /// # Errors
+    /// Returns [`GpuError::Timeout`], [`GpuError::DeviceLost`], or
+    /// [`GpuError::BufferReadback`] if polling fails.
+    pub fn discard_with_timeout(
+        &mut self,
+        pending: PendingPreflightBatch,
+        timeout: Duration,
+    ) -> Result<(), GpuError> {
         if let Some(slot) = pending.slot {
             if let Some(sub_idx) = pending.sub_idx {
-                self.ctx
-                    .device
-                    .poll(wgpu::PollType::Wait {
-                        submission_index: Some(sub_idx),
-                        timeout: None,
-                    })
-                    .map_err(|err| {
-                        GpuError::BufferReadback(format!("device poll failed: {err}"))
-                    })?;
+                match self.ctx.device.poll(wgpu::PollType::Wait {
+                    submission_index: Some(sub_idx),
+                    timeout: Some(timeout),
+                }) {
+                    Ok(_) => {}
+                    Err(wgpu::PollError::Timeout) => {
+                        return Err(GpuError::Timeout(format!(
+                            "GPU discard poll exceeded {}ms timeout",
+                            timeout.as_millis()
+                        )));
+                    }
+                    Err(err) => {
+                        self.ctx.check_device_fault()?;
+                        return Err(GpuError::BufferReadback(format!(
+                            "device poll failed: {err}"
+                        )));
+                    }
+                }
             }
             self.in_flight[slot] = false;
         }
-        Ok(())
+        self.ctx.check_device_fault()
     }
 }

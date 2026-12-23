@@ -20,10 +20,16 @@ use shpd_seedfinder_session::{
     production_filter_packet, production_scout_packet, registry,
 };
 
-const OK: i32 = 0;
-const INVALID: i32 = -1;
-const INTERNAL: i32 = -2;
-const UNKNOWN_HANDLE: i32 = -3;
+mod gpu_ffi;
+pub use gpu_ffi::{
+    seedfinder_gpu_configure, seedfinder_gpu_info, seedfinder_gpu_retry, seedfinder_gpu_set_mode,
+    seedfinder_gpu_status,
+};
+
+pub(crate) const OK: i32 = 0;
+pub(crate) const INVALID: i32 = -1;
+pub(crate) const INTERNAL: i32 = -2;
+pub(crate) const UNKNOWN_HANDLE: i32 = -3;
 
 /// Estimates the query before a search, without creating a search session.
 #[allow(clippy::not_unsafe_ptr_arg_deref)] // The C caller supplies the writable output slot.
@@ -97,7 +103,7 @@ fn request_slice<'a>(request: *const u8, len: usize) -> Option<&'a [u8]> {
     Some(unsafe { std::slice::from_raw_parts(request, len) })
 }
 
-fn return_packet(packet: Vec<u8>, out_packet: *mut *mut u8, out_len: *mut usize) -> i32 {
+pub(crate) fn return_packet(packet: Vec<u8>, out_packet: *mut *mut u8, out_len: *mut usize) -> i32 {
     if out_packet.is_null() || out_len.is_null() {
         return INVALID;
     }
@@ -112,7 +118,7 @@ fn return_packet(packet: Vec<u8>, out_packet: *mut *mut u8, out_len: *mut usize)
     OK
 }
 
-fn clear_outputs(out_packet: *mut *mut u8, out_len: *mut usize) {
+pub(crate) fn clear_outputs(out_packet: *mut *mut u8, out_len: *mut usize) {
     // SAFETY: each non-null pointer is assumed writable by the ABI contract.
     unsafe {
         if !out_packet.is_null() {

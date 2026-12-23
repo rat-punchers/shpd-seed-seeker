@@ -155,6 +155,24 @@ int32_t seedfinder_results_encode(const uint8_t *request, size_t request_len, ui
 int32_t seedfinder_results_decode(const uint8_t *contents, size_t contents_len, uint8_t **out_packet, size_t *out_len);
 void    seedfinder_buffer_free(uint8_t *ptr, size_t len);
 
+// Mode: 0 = off, 1 = auto. Any other value returns -1.
+// Call once at launch. Does not touch the GPU. state_dir: UTF-8 path of an
+// existing, writable, private directory for the crash marker; NULL disables it.
+int32_t seedfinder_gpu_configure(const uint8_t *state_dir, size_t state_dir_len, int32_t mode);
+// Applies at once, also to a running search. With 0, stops new GPU work, then
+// waits up to 250 ms for submitted work. Returns 0 when the GPU is quiet, 1 if
+// work is still running after that, -1 for an invalid mode.
+int32_t seedfinder_gpu_set_mode(int32_t mode);
+// Mode 1: probes on first call, then answers from cache. May take seconds:
+// never call on the main thread. Mode 0: never probes; cached answer or
+// "unknown". Free with seedfinder_buffer_free.
+int32_t seedfinder_gpu_info(uint8_t **out_packet, size_t *out_len);
+// Forgets every failure except checkFailed, and the crash marker, so the next
+// use probes again.
+int32_t seedfinder_gpu_retry(void);
+// [state, reason, screened, passed]. Same return codes as seedfinder_status.
+int32_t seedfinder_gpu_status(int64_t handle, int64_t out_status[4]);
+
 #ifdef __cplusplus
 }
 #endif

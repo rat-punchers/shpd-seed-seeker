@@ -6,7 +6,8 @@ use std::sync::mpsc;
 use bytemuck::Pod;
 use shpd_seedfinder_core::{flat_gpu_luts as gpu_luts, flat_tables as tables};
 
-use crate::device::GpuError;
+use crate::device::{GPU_BATCH_TIMEOUT, GpuError};
+use crate::device_fault::poll_and_recv_map;
 
 /// Exact packed byte length of the `LutTables` std430 struct in `abi_types.wgsl`.
 pub const LUT_TABLES_BYTE_LEN: usize = 11_056;
@@ -244,19 +245,13 @@ pub fn read_back_with_staging<T: Pod>(
         label: Some("shpd-readback-copy"),
     });
     encoder.copy_buffer_to_buffer(src, 0, staging, 0, copy_len);
-    queue.submit(Some(encoder.finish()));
-
+    let sub_idx = queue.submit(Some(encoder.finish()));
     let slice = staging.slice(0..copy_len);
     let (tx, rx) = mpsc::channel();
     slice.map_async(wgpu::MapMode::Read, move |res| {
         let _ = tx.send(res);
     });
-    device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|err| GpuError::BufferReadback(format!("device poll failed: {err}")))?;
-    rx.recv()
-        .map_err(|err| GpuError::BufferReadback(format!("map callback closed: {err}")))?
-        .map_err(|err| GpuError::BufferReadback(format!("buffer map failed: {err}")))?;
+    poll_and_recv_map(device, None, sub_idx, &rx, GPU_BATCH_TIMEOUT)?;
 
     let view = slice
         .get_mapped_range()

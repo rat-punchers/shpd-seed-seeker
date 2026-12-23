@@ -60,16 +60,20 @@ impl GpuBackendPreference {
 #[derive(Debug)]
 pub enum GpuError {
     NoAdapter,
+    SoftwareOnly,
     InvalidBackend(String),
     RequestDevice(String),
     BufferReadback(String),
     ShaderValidation(String),
+    DeviceLost(String),
+    Timeout(String),
 }
 
 impl fmt::Display for GpuError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoAdapter => write!(f, "no compatible Metal/Vulkan/DX12 hardware GPU found"),
+            Self::SoftwareOnly => write!(f, "only a software/CPU GPU adapter is available"),
             Self::InvalidBackend(v) => {
                 write!(
                     f,
@@ -79,8 +83,32 @@ impl fmt::Display for GpuError {
             Self::RequestDevice(m) => write!(f, "wgpu request_device failed: {m}"),
             Self::BufferReadback(m) => write!(f, "GPU buffer readback failed: {m}"),
             Self::ShaderValidation(m) => write!(f, "WGSL validation failed: {m}"),
+            Self::DeviceLost(m) => write!(f, "GPU device lost or faulted: {m}"),
+            Self::Timeout(m) => write!(f, "GPU operation timed out: {m}"),
         }
     }
 }
 
 impl std::error::Error for GpuError {}
+
+const MOBILE_TILE_TOKENS: &[&[u8]] = &[
+    b"adreno",
+    b"mali",
+    b"powervr",
+    b"immortalis",
+    b"xclipse",
+    b"maleoon",
+];
+
+fn contains_ascii_ignore_case(haystack: &str, needle: &[u8]) -> bool {
+    haystack
+        .as_bytes()
+        .windows(needle.len())
+        .any(|window| window.eq_ignore_ascii_case(needle))
+}
+
+pub(crate) fn matches_mobile_tile_token(text: &str) -> bool {
+    MOBILE_TILE_TOKENS
+        .iter()
+        .any(|token| contains_ascii_ignore_case(text, token))
+}

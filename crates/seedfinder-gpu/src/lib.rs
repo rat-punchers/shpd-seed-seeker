@@ -6,6 +6,7 @@
 
 pub mod buffers;
 pub mod device;
+pub(crate) mod device_fault;
 pub mod preflight;
 pub mod shader;
 pub mod stage_b_grid_maze;
@@ -18,10 +19,12 @@ pub use buffers::{
 };
 pub use device::{
     DEFAULT_DISCRETE_STAGE_A_BATCH, DEFAULT_INTEGRATED_STAGE_A_BATCH, DEFAULT_MOBILE_STAGE_A_BATCH,
-    GpuBackendPreference, GpuContext, GpuDeviceInfo, GpuError, require_gpu_env,
+    GPU_BATCH_TIMEOUT, GPU_SETUP_TIMEOUT, GpuBackendPreference, GpuContext, GpuDeviceInfo,
+    GpuError, require_gpu_env,
 };
 pub use preflight::{
-    GpuPreflightPipeline, GpuPreflightResult, GpuPreflightStream, PendingPreflightBatch,
+    GpuPreflightPipeline, GpuPreflightResult, GpuPreflightStream, PIPE_FAST, PIPE_QUESTS_COMPACT,
+    PIPE_QUESTS_DIRECT, PIPE_VAULT, PendingPreflightBatch,
 };
 pub use shader::{
     ABI_TYPES_WGSL, DF64_WGSL, LCG48_WGSL, WgslBundle, validate_wgsl_module, validate_wgsl_source,

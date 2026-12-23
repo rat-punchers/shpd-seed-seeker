@@ -6,9 +6,16 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["gpu"]
+gpu = ["dep:shpd-seedfinder-gpu", "dep:bytemuck"]
+
 [dependencies]
+bytemuck = { version = "1", optional = true }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 shpd-seedfinder-core = { path = "../seedfinder-core", features = ["json-query"] }
+shpd-seedfinder-gpu = { path = "../seedfinder-gpu", optional = true }
 
 [lints]
 workspace = true

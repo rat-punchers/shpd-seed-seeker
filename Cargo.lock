@@ -1629,8 +1629,11 @@ dependencies = [
 name = "shpd-seedfinder-session"
 version = "0.24.0"
 dependencies = [
+ "bytemuck",
+ "serde",
  "serde_json",
  "shpd-seedfinder-core",
+ "shpd-seedfinder-gpu",
 ]
 
 [[package]]

@@ -14,7 +14,16 @@ use shpd_seedfinder_session::{
     production_filter_packet, production_scout_packet, registry,
 };
 
-fn throw_illegal_argument(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
+mod gpu_jni;
+pub use gpu_jni::{
+    Java_dev_seedseeker_app_engine_JniBindings_gpuConfigure,
+    Java_dev_seedseeker_app_engine_JniBindings_gpuInfo,
+    Java_dev_seedseeker_app_engine_JniBindings_gpuRetry,
+    Java_dev_seedseeker_app_engine_JniBindings_gpuSetMode,
+    Java_dev_seedseeker_app_engine_JniBindings_gpuStatus,
+};
+
+pub(crate) fn throw_illegal_argument(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
     let _ = env.throw_new("java/lang/IllegalArgumentException", message.as_ref());
 }
 
@@ -24,7 +33,7 @@ fn requested_workers(workers: jint) -> Option<NonZeroUsize> {
     usize::try_from(workers).ok().and_then(NonZeroUsize::new)
 }
 
-fn throw_illegal_state(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
+pub(crate) fn throw_illegal_state(env: &mut JNIEnv<'_>, message: impl AsRef<str>) {
     let _ = env.throw_new("java/lang/IllegalStateException", message.as_ref());
 }
 
@@ -448,7 +457,11 @@ pub extern "system" fn Java_dev_seedseeker_app_engine_JniBindings_prepareRefinem
     }
 }
 
-fn utf8_response<'local>(env: &mut JNIEnv<'local>, text: &str, what: &str) -> JByteArray<'local> {
+pub(crate) fn utf8_response<'local>(
+    env: &mut JNIEnv<'local>,
+    text: &str,
+    what: &str,
+) -> JByteArray<'local> {
     match env.byte_array_from_slice(text.as_bytes()) {
         Ok(array) => array,
         Err(error) => {
