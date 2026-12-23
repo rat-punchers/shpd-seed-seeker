@@ -192,7 +192,9 @@ publishes `seed-seeker-<tag>-ios-arm64.ipa` on GitHub Releases, and generates
 `altstore.json` from `ios/altstore/source-template.json` and the packaged IPA's
 `Info.plist`. `altstore.json` is published to both
 `https://seedseeker.nerdcoder.xyz/altstore.json` (primary) and the GitHub
-Release (`releases/latest/download/altstore.json`, fallback). Before tagging
+Release (`releases/latest/download/altstore.json`, fallback). The website
+deploys before the native builds finish and keeps the previous `altstore.json`
+until the release is published. Before tagging
 `vX.Y.Z`, bump both `MARKETING_VERSION` (to `X.Y.Z`) and
 `CURRENT_PROJECT_VERSION` in `ios/SeedSeeker.xcodeproj/project.pbxproj` so
 AltStore Classic and SideStore detect the update. A manual workflow run builds

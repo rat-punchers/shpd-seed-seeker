@@ -35,8 +35,10 @@ lints only those workspaces and the root config files.
   `bun run test:visual:update` rewrites snapshots on purpose only.
 - Deploy: the `Release` workflow (`.github/workflows/release.yml`) deploys
   the Worker `shpd-seed-seeker-v2` (`web-v2/wrangler.toml`) to
-  `seedseeker.nerdcoder.xyz` when a `v*` tag is pushed, alongside the native
-  release assets. Pushes to `main` only run the `CI` checks.
+  `seedseeker.nerdcoder.xyz` when a `v*` tag is pushed, as soon as the web
+  build passes. It does not wait for the native builds; once they are
+  published, `altstore-deploy` deploys again with the new `altstore.json`,
+  unless a newer tag exists. Pushes to `main` only run the `CI` checks.
   `bun run deploy:setup` stores the Cloudflare credentials as GitHub
   repository Actions secrets and in the gitignored
   `web-v2/.env` for a manual `bun run deploy`. Do not run it, or deploy,

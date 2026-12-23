@@ -62,9 +62,12 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
+  # Deploys as soon as the web build passes, without waiting for the native
+  # builds. It keeps the AltStore source already online; altstore-deploy
+  # updates that once the release is published.
   web-deploy:
     name: Deploy web
-    needs: [web, release]
+    needs: web
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -88,13 +91,82 @@ jobs:
           name: seed-seeker-web-dist
           path: web-v2/dist
 
+      # Before the first release with an AltStore source there is nothing to
+      # keep. If the latest release has one, failing to fetch it is an error:
+      # deploying without it would take the source offline.
+      - name: Keep the published AltStore source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/stage-altstore-source.sh --allow-missing
+          if [ ! -f web-v2/dist/altstore.json ]; then
+            assets="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.assets[].name')"
+            if grep -qx 'altstore.json' <<< "$assets"; then
+              echo "::error::The latest release has an altstore.json, but it could not be fetched."
+              exit 1
+            fi
+            echo "SKIP_ALTSTORE_FETCH=1" >> "$GITHUB_ENV"
+          fi
+
+      - name: Deploy to Cloudflare Workers
+        working-directory: web-v2
+        run: bun run deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  # Static assets deploy as a whole, so this repeats the web deploy with the
+  # AltStore source of the release that was just published.
+  altstore-deploy:
+    name: Deploy AltStore source
+    needs: [web, web-deploy, release]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: web-v2-deploy
+      cancel-in-progress: false
+
+    steps:
+      - uses: actions/checkout@v6
+
+      # Native builds can finish after a newer tag has deployed its site.
+      # Never put this tag's older site back over it.
+      - name: Check for a newer tag
+        id: newest
+        run: |
+          tags="$(git ls-remote --refs --tags origin 'v*')"
+          newest="$(printf '%s\n' "$tags" | sed 's|.*refs/tags/||' | sort -V | tail -n 1)"
+          if [ "$newest" = "$GITHUB_REF_NAME" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Skipped: $newest is newer than $GITHUB_REF_NAME."
+          fi
+
+      - name: Install Bun
+        if: steps.newest.outputs.deploy == 'true'
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        if: steps.newest.outputs.deploy == 'true'
+        run: bun install --frozen-lockfile
+
+      - name: Download web artifact
+        if: steps.newest.outputs.deploy == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: seed-seeker-web-dist
+          path: web-v2/dist
+
       - name: Download AltStore source
+        if: steps.newest.outputs.deploy == 'true'
         uses: actions/download-artifact@v4
         with:
           name: altstore-source
           path: web-v2/dist
 
       - name: Deploy to Cloudflare Workers
+        if: steps.newest.outputs.deploy == 'true'
         working-directory: web-v2
         run: bun run deploy
         env:
