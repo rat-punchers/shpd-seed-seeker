@@ -7,7 +7,8 @@ use shpd_seedfinder_core::json_query;
 use shpd_seedfinder_core::search::FloorGate as _;
 use shpd_seedfinder_gpu::{PIPE_FAST, PIPE_QUESTS_COMPACT, PIPE_QUESTS_DIRECT, PIPE_VAULT};
 
-use super::driver::{DriverError, LiveGpuHandle};
+use super::driver::LiveGpuHandle;
+use super::worker::WorkerErr;
 
 pub(super) const SELF_CHECK_BASE_SEED: u64 = 1_000_000;
 pub(super) const SELF_CHECK_SEEDS: u32 = 4_096;
@@ -36,13 +37,6 @@ impl SelfCheckCase {
             ..FlatSeedBatchHeader::default()
         }
     }
-}
-
-#[derive(Debug)]
-pub(super) enum SelfCheckError {
-    Interrupted,
-    Mismatch,
-    Driver(DriverError),
 }
 
 fn compile_json_case(name: &'static str, count: u32, json: &str) -> SelfCheckCase {
@@ -266,7 +260,7 @@ pub(super) fn run_pipeline_self_check(
     live: &mut dyn LiveGpuHandle,
     mask: u8,
     should_abort: &dyn Fn() -> bool,
-) -> Result<(), SelfCheckError> {
+) -> Result<(), WorkerErr> {
     for bit in [
         PIPE_FAST,
         PIPE_QUESTS_DIRECT,
@@ -278,21 +272,21 @@ pub(super) fn run_pipeline_self_check(
         }
         for case in cases_for_pipeline(bit) {
             if should_abort() {
-                return Err(SelfCheckError::Interrupted);
+                return Err(WorkerErr::Interrupted);
             }
-            live.warmup(&case.query).map_err(SelfCheckError::Driver)?;
+            live.warmup(&case.query)?;
             let header = case.header();
-            let mut gpu = live
-                .screen_batch(&header, &case.query)
-                .map_err(SelfCheckError::Driver)?;
+            let mut gpu = live.screen_batch(&header, &case.query)?;
             if should_abort() {
-                return Err(SelfCheckError::Interrupted);
+                return Err(WorkerErr::Interrupted);
             }
             gpu.sort_unstable();
             let mut cpu = Vec::new();
             let _ = header.eval_preflight_cpu(&case.query, &mut cpu);
             if gpu != cpu {
-                return Err(SelfCheckError::Mismatch);
+                return Err(WorkerErr::CheckFailed {
+                    device_name: live.identity().device_name,
+                });
             }
         }
     }

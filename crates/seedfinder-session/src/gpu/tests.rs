@@ -2,11 +2,11 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use super::driver::DriverError;
 use super::markers::{CRASH_MARKER_FILE, engine_version_key};
 use super::tests_mock::{
     GpuTestGuard, MockDriver, MockFault, run_session, run_session_workers, temp_state_dir,
 };
+use super::worker::WorkerErr;
 use super::*;
 use crate::{ERROR_NONE, STATE_COMPLETED};
 
@@ -111,8 +111,7 @@ fn injected_init_and_check_failures_persist_and_fallback() {
     let (expected, _, _) = run_session_workers(BROAD_FAST_QUERY, 500, 1_024, 2);
     drop(base);
 
-    let (_, f_init) =
-        MockDriver::factory(MockFault::InitError(DriverError::InitFailed("x".into())));
+    let (_, f_init) = MockDriver::factory(MockFault::InitError(WorkerErr::InitFailed));
     let g = GpuTestGuard::acquire(
         Some(f_init),
         Duration::from_secs(5),
@@ -170,6 +169,31 @@ fn injected_init_and_check_failures_persist_and_fallback() {
     assert_eq!(info().state, GpuState::Idle);
     drop(g);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn panic_during_setup_fails_once_without_probing_again() {
+    let (stats, factory) = MockDriver::factory(MockFault::PanicOnWarmup);
+    let _g = GpuTestGuard::acquire(
+        Some(factory),
+        Duration::from_secs(5),
+        Duration::from_secs(5),
+        None,
+    );
+    let (expected, _, _) = run_session_workers(BROAD_FAST_QUERY, 500, 1_024, 2);
+    configure(None, GpuMode::Auto);
+    let (got, st, gs) = run_session_workers(BROAD_FAST_QUERY, 500, 1_024, 1);
+    assert_eq!(
+        (got, st[0], st[3], gs.state, gs.reason),
+        (
+            expected,
+            STATE_COMPLETED,
+            ERROR_NONE,
+            GpuState::Failed,
+            GpuReason::InitFailed
+        )
+    );
+    assert_eq!(stats.init_calls.load(Ordering::Acquire), 1);
 }
 
 #[test]

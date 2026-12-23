@@ -5,6 +5,7 @@ use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader};
 use shpd_seedfinder_gpu::{GpuBackendPreference, GpuContext, GpuError, GpuPreflightPipeline};
 
 use super::clean_device_name;
+use super::worker::WorkerErr;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct DeviceIdentity {
@@ -13,27 +14,18 @@ pub(super) struct DeviceIdentity {
     pub(super) max_chunk_seeds: u32,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) enum DriverError {
-    NoAdapter,
-    SoftwareOnly,
-    InitFailed(String),
-    DeviceLost(String),
-    Timeout(String),
-}
-
 pub(super) trait LiveGpuHandle: Send + 'static {
     fn identity(&self) -> DeviceIdentity;
-    fn warmup(&mut self, query: &FlatPreflightQuery) -> Result<(), DriverError>;
+    fn warmup(&mut self, query: &FlatPreflightQuery) -> Result<(), WorkerErr>;
     fn screen_batch(
         &mut self,
         header: &FlatSeedBatchHeader,
         query: &FlatPreflightQuery,
-    ) -> Result<Vec<u32>, DriverError>;
+    ) -> Result<Vec<u32>, WorkerErr>;
 }
 
 pub(super) trait GpuBackendDriver: Send + 'static {
-    fn init(&self) -> Result<Box<dyn LiveGpuHandle>, DriverError>;
+    fn init(&self) -> Result<Box<dyn LiveGpuHandle>, WorkerErr>;
 }
 
 pub(super) struct WgpuDriver;
@@ -54,36 +46,24 @@ fn canonical_backend_name(raw: &str) -> Option<&'static str> {
     }
 }
 
-fn map_init_error(err: GpuError) -> DriverError {
-    match err {
-        GpuError::NoAdapter => DriverError::NoAdapter,
-        GpuError::SoftwareOnly => DriverError::SoftwareOnly,
-        GpuError::Timeout(m) => DriverError::Timeout(m),
-        GpuError::DeviceLost(m) => DriverError::DeviceLost(m),
-        GpuError::InvalidBackend(m)
-        | GpuError::RequestDevice(m)
-        | GpuError::ShaderValidation(m)
-        | GpuError::BufferReadback(m) => DriverError::InitFailed(m),
-    }
-}
-
-fn map_runtime_error(err: GpuError) -> DriverError {
-    match err {
-        GpuError::Timeout(m) => DriverError::Timeout(m),
-        GpuError::DeviceLost(m) | GpuError::BufferReadback(m) => DriverError::DeviceLost(m),
-        GpuError::ShaderValidation(m)
-        | GpuError::RequestDevice(m)
-        | GpuError::InvalidBackend(m) => DriverError::InitFailed(m),
-        GpuError::NoAdapter => DriverError::NoAdapter,
-        GpuError::SoftwareOnly => DriverError::SoftwareOnly,
+impl From<GpuError> for WorkerErr {
+    fn from(err: GpuError) -> Self {
+        match err {
+            GpuError::NoAdapter => Self::NoAdapter,
+            GpuError::SoftwareOnly => Self::SoftwareOnly,
+            GpuError::Timeout(_) => Self::TimedOut,
+            GpuError::DeviceLost(_) | GpuError::BufferReadback(_) => Self::DeviceLost,
+            GpuError::InvalidBackend(_)
+            | GpuError::RequestDevice(_)
+            | GpuError::ShaderValidation(_) => Self::InitFailed,
+        }
     }
 }
 
 impl GpuBackendDriver for WgpuDriver {
-    fn init(&self) -> Result<Box<dyn LiveGpuHandle>, DriverError> {
-        let ctx =
-            GpuContext::probe_with_backend(GpuBackendPreference::Auto).map_err(map_init_error)?;
-        let pipeline = GpuPreflightPipeline::new(&ctx, &ctx.luts).map_err(map_init_error)?;
+    fn init(&self) -> Result<Box<dyn LiveGpuHandle>, WorkerErr> {
+        let ctx = GpuContext::probe_with_backend(GpuBackendPreference::Auto)?;
+        let pipeline = GpuPreflightPipeline::new(&ctx, &ctx.luts)?;
         let identity = DeviceIdentity {
             device_name: clean_device_name(&ctx.info.adapter_name),
             backend: canonical_backend_name(&ctx.info.backend),
@@ -102,21 +82,18 @@ impl LiveGpuHandle for LiveWgpuHandle {
         self.identity.clone()
     }
 
-    fn warmup(&mut self, query: &FlatPreflightQuery) -> Result<(), DriverError> {
-        self.pipeline
-            .warmup_for_query(&self.ctx, query)
-            .map_err(map_runtime_error)
+    fn warmup(&mut self, query: &FlatPreflightQuery) -> Result<(), WorkerErr> {
+        Ok(self.pipeline.warmup_for_query(&self.ctx, query)?)
     }
 
     fn screen_batch(
         &mut self,
         header: &FlatSeedBatchHeader,
         query: &FlatPreflightQuery,
-    ) -> Result<Vec<u32>, DriverError> {
+    ) -> Result<Vec<u32>, WorkerErr> {
         let res = self
             .pipeline
-            .run_preflight_batch_with_options(&self.ctx, header, query, false)
-            .map_err(map_runtime_error)?;
+            .run_preflight_batch_with_options(&self.ctx, header, query, false)?;
         Ok(res.survivors)
     }
 }
