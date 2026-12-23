@@ -17,8 +17,7 @@ pub(crate) mod wasm_async;
 
 pub use buffers::{
     GpuLutBuffers, LUT_TABLES_BYTE_LEN, LUT_TABLES_FIELD_OFFSETS, create_staging_readback,
-    create_storage_init, create_storage_init_bytes, create_storage_rw, pack_lut_tables_bytes,
-    read_back_slice, read_back_with_staging,
+    create_storage_init_bytes, create_storage_rw, pack_lut_tables_bytes,
 };
 pub use device::{
     DEFAULT_DISCRETE_STAGE_A_BATCH, DEFAULT_INTEGRATED_STAGE_A_BATCH, DEFAULT_MOBILE_STAGE_A_BATCH,

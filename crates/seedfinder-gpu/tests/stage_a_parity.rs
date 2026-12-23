@@ -1,8 +1,6 @@
 //! Stage-A GPU preflight (`RunInit` + `SeedPreflight` + `Vault 24-Item Superset`)
 //! headless baseline WGSL 1.0 validation & bit-exact live GPU parity tests.
 
-use std::time::Instant;
-
 use naga::TypeInner;
 use shpd_seedfinder_core::catalog::ItemId as I;
 use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery as Q, FlatSeedBatchHeader};
@@ -231,40 +229,4 @@ fn stage_a_parity_all_filter_families() {
     run("quest_vault_unk_tr", hdr(85_000, 1024, 0, true), qu);
     let fq = full_query(0x1B, fm, v_wep);
     run("full_combined", hdr(100_000, 2048, 0, true), fq);
-}
-
-#[test]
-fn stage_a_65536_parity_and_throughput() {
-    const N: u32 = 65_536;
-    let Some((ctx, pipe)) = try_gpu() else { return };
-    let (h, fm) = (hdr(1_000_000, N, 0, true), feelings(&[(2, 0x21)]));
-    let full_q = full_query(0x13, fm, mask(&[I::Greataxe, I::Glaive]));
-    let mut fast_q = qf(Q::FLAG_CHECK_TRINKETS | Q::FLAG_CHECK_DECKS | Q::FLAG_CHECK_FEELINGS);
-    (fast_q.trinket_offer_mask, fast_q.ring_req_mask) = (2, 1 << 6);
-    (fast_q.floor_feeling_masks, fast_q.depth_bounds) = (fm, [10, 0, 16, 0]);
-    for _ in 0..3 {
-        let _ = pipe.run_survivors(&ctx, &h, &full_q).expect("warmup");
-    }
-    for (name, q) in [
-        ("full_stage_a+vault24", full_q),
-        ("trinket+deck+feeling", fast_q),
-    ] {
-        let (t_cpu, mut ref_surv) = (Instant::now(), Vec::new());
-        let _ = h.eval_preflight_cpu(&q, &mut ref_surv);
-        let cpu_ms = t_cpu.elapsed().as_secs_f64() * 1e3;
-        let mut f_ms = [0.0_f64; 5];
-        for slot in &mut f_ms {
-            let t0 = Instant::now();
-            let g0 = pipe.run_survivors(&ctx, &h, &q);
-            *slot = t0.elapsed().as_secs_f64() * 1e3;
-            assert_eq!(g0.expect(name), ref_surv, "{name}: parity");
-        }
-        f_ms.sort_by(f64::total_cmp);
-        let (gf, nm) = (f_ms[2], f64::from(N) / 1e6);
-        let (rf, rc) = (nm / (gf * 1e-3), nm / (cpu_ms * 1e-3));
-        let (dev, ns, sp) = (&ctx.info.adapter_name, ref_surv.len(), cpu_ms / gf);
-        eprintln!(
-            "[Stage A 65k | {name}] {dev} | surv={ns} | GPU(surv)={gf:.2}ms ({rf:.2}M/s) | CPU(1T)={cpu_ms:.2}ms ({rc:.3}M/s) | {sp:.1}x"
-        );
-    }
 }

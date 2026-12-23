@@ -1,6 +1,9 @@
 //! Shared compute-dispatch helpers for live GPU integration tests.
 
-use shpd_seedfinder_gpu::{GpuContext, require_gpu_env};
+use bytemuck::Pod;
+use shpd_seedfinder_gpu::{
+    GpuContext, create_staging_readback, create_storage_init_bytes, require_gpu_env,
+};
 
 pub fn acquire_gpu_or_skip() -> Option<GpuContext> {
     if let Some(ctx) = GpuContext::try_new().expect("GpuContext::try_new failed") {
@@ -75,4 +78,29 @@ pub fn dispatch(
         pass.dispatch_workgroups(wg_x, 1, 1);
     }
     ctx.queue.submit(Some(enc.finish()));
+}
+
+/// Creates a read-only storage buffer holding `data`.
+pub fn create_storage_init<T: Pod>(dev: &wgpu::Device, label: &str, data: &[T]) -> wgpu::Buffer {
+    create_storage_init_bytes(dev, label, bytemuck::cast_slice(data))
+}
+
+/// Copies `count` elements out of `src`, waiting for all submitted work.
+pub fn read_back_slice<T: Pod>(
+    dev: &wgpu::Device,
+    queue: &wgpu::Queue,
+    src: &wgpu::Buffer,
+    count: usize,
+) -> Vec<T> {
+    let bytes = (count * size_of::<T>()) as u64;
+    let staging = create_staging_readback(dev, "test-readback", bytes);
+    let mut enc = dev.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    enc.copy_buffer_to_buffer(src, 0, &staging, 0, bytes);
+    queue.submit(Some(enc.finish()));
+    let slice = staging.slice(0..bytes);
+    slice.map_async(wgpu::MapMode::Read, |res| res.expect("map readback buffer"));
+    dev.poll(wgpu::PollType::wait_indefinitely())
+        .expect("wait for readback");
+    let view = slice.get_mapped_range().expect("mapped readback range");
+    bytemuck::cast_slice::<u8, T>(&view).to_vec()
 }

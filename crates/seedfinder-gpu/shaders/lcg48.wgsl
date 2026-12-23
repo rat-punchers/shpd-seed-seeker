@@ -1,5 +1,5 @@
 // Pure baseline WGSL 1.0 bit-exact 48-bit JavaRandom LCG, 64-bit MX3 scrambler,
-// DepthSeedStream, FastRem31, and 24-bit LUT chances helpers (zero u64 extension).
+// DepthSeedStream and bounded draws (zero u64 extension).
 // Requires `abi_types.wgsl` (`U64LoHi`, `luts`) to be prepended.
 
 alias Lcg48 = vec3<u32>;
@@ -13,10 +13,6 @@ fn u64_add_u32(v: U64LoHi, delta: u32) -> U64LoHi {
 
 fn lcg_from_u64(v: U64LoHi) -> Lcg48 {
     return vec3<u32>(v.x & 0xFFFFu, v.x >> 16u, v.y & 0xFFFFu);
-}
-
-fn lcg_to_u64(r: Lcg48) -> U64LoHi {
-    return vec2<u32>(r.x | (r.y << 16u), r.z & 0xFFFFu);
 }
 
 fn lcg_new(seed: U64LoHi) -> Lcg48 {
@@ -53,10 +49,6 @@ fn lcg_apply_jump(r: Lcg48, j: array<u32, 4>) -> Lcg48 {
     );
 }
 
-fn lcg_advance_pow2(r: Lcg48, exp: u32) -> Lcg48 {
-    return lcg_apply_jump(r, luts.jump_pow2[exp]);
-}
-
 fn lcg_advance_n(r: Lcg48, steps: u32) -> Lcg48 {
     if (steps == 0u) { return r; }
     if (steps <= 32u) { return lcg_apply_jump(r, luts.jump_32[steps - 1u]); }
@@ -76,11 +68,6 @@ fn lcg_advance_n(r: Lcg48, steps: u32) -> Lcg48 {
 fn lcg_peek_bits24(r: Lcg48) -> u32 { return (r.z << 8u) | (r.y >> 8u); }
 fn lcg_peek_bits31(r: Lcg48) -> u32 { return (r.z << 15u) | (r.y >> 1u); }
 fn lcg_peek_bits32(r: Lcg48) -> u32 { return (r.z << 16u) | r.y; }
-
-fn lcg_next_bits(rng: ptr<function, Lcg48>, bits: u32) -> u32 {
-    *rng = lcg_step(*rng);
-    return lcg_peek_bits32(*rng) >> (32u - bits);
-}
 
 fn lcg_next_bits24(rng: ptr<function, Lcg48>) -> u32 {
     *rng = lcg_step(*rng);
@@ -102,14 +89,6 @@ fn lcg_next_i64(rng: ptr<function, Lcg48>) -> U64LoHi {
     let hi = lcg_next_bits32(rng);
     let lo = lcg_next_bits32(rng);
     return vec2<u32>(lo, hi - select(0u, 1u, (lo & 0x80000000u) != 0u));
-}
-
-fn lcg_next_float(rng: ptr<function, Lcg48>) -> f32 {
-    return f32(lcg_next_bits24(rng)) * (1.0 / 16777216.0);
-}
-
-fn lcg_next_bool(rng: ptr<function, Lcg48>) -> bool {
-    return lcg_next_bits(rng, 1u) != 0u;
 }
 
 // Exact 64-bit multiply by MX3_MULTIPLIER = 0xBEA2_25F9_EB34_556D in 4x16-bit limbs.
@@ -205,13 +184,6 @@ fn umulhi_u32(a: u32, b: u32) -> u32 {
     return p11 + (p01 >> 16u) + (p10 >> 16u) + (mid >> 16u);
 }
 
-// Division-free 31-bit remainder for `0 <= x < 2^31` and non-pow2 `3 <= d <= 64`.
-fn fast_rem31(x: u32, d: u32) -> u32 {
-    let e = luts.fast_rem31[d];
-    let q = umulhi_u32(x, e[1]) >> (e[2] - 32u);
-    return x - q * d;
-}
-
 fn lcg_next_int_bound(rng: ptr<function, Lcg48>, bound: u32) -> u32 {
     if (bound <= 1u) {
         if (bound == 1u) { let _u = lcg_next_bits31(rng); }
@@ -245,34 +217,4 @@ fn lcg_next_int_bound(rng: ptr<function, Lcg48>, bound: u32) -> u32 {
         }
     }
     return out;
-}
-
-fn lcg_next_int_range(rng: ptr<function, Lcg48>, min_v: i32, max_v: i32) -> i32 {
-    let span = max_v - min_v + 1;
-    if (span <= 0) { return min_v; }
-    return min_v + i32(lcg_next_int_bound(rng, u32(span)));
-}
-
-fn lcg_normal_int_range(rng: ptr<function, Lcg48>, min_v: i32, max_v: i32) -> i32 {
-    let f0 = lcg_next_float(rng);
-    let f1 = lcg_next_float(rng);
-    return min_v + i32((f0 + f1) * f32(max_v - min_v + 1) * 0.5);
-}
-
-fn chances_24bit_4(u: u32, t: array<u32, 4>) -> u32 {
-    var idx = 0u;
-    for (var i = 0u; i < 4u; i = i + 1u) { idx = idx + select(0u, 1u, u >= t[i]); }
-    return idx;
-}
-
-fn chances_24bit_8(u: u32, t: array<u32, 8>) -> u32 {
-    var idx = 0u;
-    for (var i = 0u; i < 8u; i = i + 1u) { idx = idx + select(0u, 1u, u >= t[i]); }
-    return idx;
-}
-
-fn chances_24bit_16(u: u32, t: array<u32, 16>) -> u32 {
-    var idx = 0u;
-    for (var i = 0u; i < 16u; i = i + 1u) { idx = idx + select(0u, 1u, u >= t[i]); }
-    return idx;
 }

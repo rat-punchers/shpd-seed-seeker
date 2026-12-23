@@ -26,8 +26,7 @@ layer (`shpd-seedfinder-session`), and the browser package
   `wgpu` adapter probing to one backend. When unset or empty, probes Metal,
   Vulkan, and DX12.
 - `SEEDFINDER_REQUIRE_GPU=1` (or `true`): causes live hardware integration tests
-  and `gpu_bench` to fail instead of skipping cleanly when no GPU adapter is
-  available.
+  to fail instead of skipping cleanly when no GPU adapter is available.
 
 ## Testing (Headless CI & Live Hardware)
 
@@ -38,19 +37,4 @@ cargo test --locked -p shpd-seedfinder-gpu
 
 # Live hardware parity suite (fails if no GPU adapter is present):
 SEEDFINDER_REQUIRE_GPU=1 cargo test --locked -p shpd-seedfinder-gpu --release
-```
-
-## Benchmark CLI (`gpu_bench`)
-
-Prints adapter metadata (`GpuDeviceInfo`) and benchmarks Stage A on
-GPU against 1-thread and all-core CPU baselines (warmup + median of 5 runs) with
-live byte-for-byte parity verification:
-
-```sh
-# Default: 65,536 seeds
-cargo run --locked -p shpd-seedfinder-gpu --release --example gpu_bench
-
-# Custom batch size
-cargo run --locked -p shpd-seedfinder-gpu --release --example gpu_bench -- \
-  --seeds 262144
 ```

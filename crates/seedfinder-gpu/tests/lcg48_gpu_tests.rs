@@ -6,19 +6,18 @@
 
 mod gpu_test_util;
 
-use gpu_test_util::{acquire_gpu_or_skip, dispatch, storage_bg, storage_bgl};
+use gpu_test_util::{
+    acquire_gpu_or_skip, create_storage_init, dispatch, read_back_slice, storage_bg, storage_bgl,
+};
 use shpd_seedfinder_core::flat_abi::U64LoHi;
 use shpd_seedfinder_core::rng::{JavaRandom, RandomStack, scramble_seed, seed_for_depth};
-use shpd_seedfinder_gpu::{WgslBundle, create_storage_init, create_storage_rw, read_back_slice};
+use shpd_seedfinder_gpu::{WgslBundle, create_storage_rw};
 
 const LCG_STEPS: usize = 10_000;
+const WORDS_PER_SEED: usize = 8;
 const TEST_KERNELS_WGSL: &str = include_str!("lcg48_test_kernels.wgsl");
 
 fn verify_lcg_primitives(idx: usize, seed: i64, g: &[u32]) {
-    let std_w = [
-        16.0_f32, 8.0, 8.0, 4.0, 4.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
-    ];
-    let conn_w = [0.0_f32, 0.0, 22.0, 3.0, 0.0, 0.0];
     let sc = U64LoHi::from_i64(scramble_seed(seed));
     assert_eq!((g[0], g[1]), (sc.lo, sc.hi), "mx3 idx={idx}");
     let (d1, d9, d19, v19) = (
@@ -41,12 +40,6 @@ fn verify_lcg_primitives(idx: usize, seed: i64, g: &[u32]) {
     assert_eq!(g[6], b_acc, "int_bound 1..=64 idx={idx}");
     let mix = (st.int_bound(100) as u32) ^ ((st.int_bound(1_073_741_825) as u32) << 1);
     assert_eq!(g[7], mix, "int_bound large idx={idx}");
-    assert_eq!(g[8], st.int_range(-7, 13) as u32);
-    assert_eq!(g[9], st.float().to_bits());
-    let ch = ((st.chances(&std_w).unwrap() as u32) << 16) | (st.chances(&conn_w).unwrap() as u32);
-    assert_eq!(g[10], ch, "chances_24bit idx={idx}");
-    let x31 = (st.int() as u32) >> 1;
-    assert_eq!(g[11], x31 % (3 + (idx as u32 % 61)), "fast_rem31 idx={idx}");
 }
 
 #[test]
@@ -76,9 +69,13 @@ fn gpu_lcg48_matches_cpu_bit_for_bit() {
     ];
     seeds.extend((seeds.len()..1024).map(|_| host_rng.next_i64()));
     let seeds_pod: Vec<_> = seeds.iter().map(|&s| U64LoHi::from_i64(s)).collect();
-    let seeds_buf = create_storage_init(&ctx.device, "seeds", &seeds_pod, true);
+    let seeds_buf = create_storage_init(&ctx.device, "seeds", &seeds_pod);
     let step_buf = create_storage_rw(&ctx.device, "steps", (LCG_STEPS * 4) as u64);
-    let misc_buf = create_storage_rw(&ctx.device, "misc", (seeds.len() * 12 * 4) as u64);
+    let misc_buf = create_storage_rw(
+        &ctx.device,
+        "misc",
+        (seeds.len() * WORDS_PER_SEED * 4) as u64,
+    );
     let io_group = storage_bg(
         &ctx.device,
         "lcg-bg1",
@@ -92,10 +89,9 @@ fn gpu_lcg48_matches_cpu_bit_for_bit() {
         &[(0, &ctx.luts.bind_group), (1, &io_group)],
         1,
     );
-    let gpu_steps: Vec<u32> =
-        read_back_slice(&ctx.device, &ctx.queue, &step_buf, LCG_STEPS).unwrap();
-    let jump_errs: Vec<u32> = read_back_slice(&ctx.device, &ctx.queue, &misc_buf, 10).unwrap();
-    assert_eq!(jump_errs, vec![0_u32; 10], "lcg_advance_n/pow2 mismatch");
+    let gpu_steps: Vec<u32> = read_back_slice(&ctx.device, &ctx.queue, &step_buf, LCG_STEPS);
+    let jump_errs: Vec<u32> = read_back_slice(&ctx.device, &ctx.queue, &misc_buf, 5);
+    assert_eq!(jump_errs, vec![0_u32; 5], "lcg_advance_n mismatch");
     for (s_idx, &seed) in seeds[..5].iter().enumerate() {
         let mut cpu = JavaRandom::new(seed);
         for i in 0..2000 {
@@ -113,10 +109,18 @@ fn gpu_lcg48_matches_cpu_bit_for_bit() {
         &[(0, &ctx.luts.bind_group), (1, &io_group)],
         (seeds.len() as u32).div_ceil(64),
     );
-    let gpu_misc: Vec<u32> =
-        read_back_slice(&ctx.device, &ctx.queue, &misc_buf, seeds.len() * 12).unwrap();
+    let gpu_misc: Vec<u32> = read_back_slice(
+        &ctx.device,
+        &ctx.queue,
+        &misc_buf,
+        seeds.len() * WORDS_PER_SEED,
+    );
     for (idx, &seed) in seeds.iter().enumerate() {
-        verify_lcg_primitives(idx, seed, &gpu_misc[idx * 12..(idx + 1) * 12]);
+        verify_lcg_primitives(
+            idx,
+            seed,
+            &gpu_misc[idx * WORDS_PER_SEED..(idx + 1) * WORDS_PER_SEED],
+        );
     }
     eprintln!(
         "lcg48 parity ({LCG_STEPS} steps + {} seeds on {}): 0 diffs (100% bit-exact)",

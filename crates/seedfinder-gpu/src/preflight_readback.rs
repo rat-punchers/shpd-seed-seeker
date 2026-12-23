@@ -48,7 +48,7 @@ where
     slice.map_async(wgpu::MapMode::Read, move |res| {
         let _ = tx.send(res);
     });
-    poll_and_recv_map(device, Some(fault), sub_idx, &rx, timeout)?;
+    poll_and_recv_map(device, fault, sub_idx, &rx, timeout)?;
     let out = match slice.get_mapped_range() {
         Ok(view) => Ok(f(bytemuck::cast_slice::<u8, T>(&view))),
         Err(err) => {

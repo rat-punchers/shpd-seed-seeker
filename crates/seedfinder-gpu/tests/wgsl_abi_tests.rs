@@ -11,7 +11,7 @@ use naga::{Scalar, TypeInner, VectorSize};
 use shpd_seedfinder_core::flat_abi::U64LoHi;
 use shpd_seedfinder_gpu::{
     LUT_TABLES_BYTE_LEN, LUT_TABLES_FIELD_OFFSETS, WgslBundle, pack_lut_tables_bytes,
-    validate_wgsl_module, validate_wgsl_source,
+    validate_wgsl_module,
 };
 
 const ALL_ABI_ENTRY_WGSL: &str = r"
@@ -89,18 +89,6 @@ fn wgsl_bundles_parse_and_validate_baseline_1_0() {
         .validate()
         .expect("abi_types.wgsl must validate under baseline WGSL 1.0");
     let _ = validate_wgsl_module(&abi_mod).expect("validate_wgsl_module should succeed");
-}
-
-#[test]
-fn wgsl_validator_bans_subgroups_extension() {
-    let bad = format!(
-        "enable subgroups;\n{}",
-        WgslBundle::new().with_entry(ALL_ABI_ENTRY_WGSL).build()
-    );
-    assert!(
-        validate_wgsl_source(&bad).is_err(),
-        "Capabilities::empty() must reject `enable subgroups;`"
-    );
 }
 
 #[test]

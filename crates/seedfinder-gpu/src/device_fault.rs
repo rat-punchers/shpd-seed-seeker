@@ -81,14 +81,12 @@ impl DeviceFaultState {
 /// device faults to [`GpuError::DeviceLost`].
 pub(crate) fn poll_and_recv_map(
     device: &wgpu::Device,
-    fault: Option<&DeviceFaultState>,
+    fault: &DeviceFaultState,
     sub_idx: Option<wgpu::SubmissionIndex>,
     rx: &std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
     timeout: Duration,
 ) -> Result<(), GpuError> {
-    if let Some(f) = fault {
-        f.check()?;
-    }
+    fault.check()?;
     match device.poll(wgpu::PollType::Wait {
         submission_index: sub_idx,
         timeout: Some(timeout),
@@ -101,23 +99,17 @@ pub(crate) fn poll_and_recv_map(
             )));
         }
         Err(err) => {
-            if let Some(f) = fault {
-                f.check()?;
-            }
+            fault.check()?;
             return Err(GpuError::BufferReadback(format!(
                 "device poll failed: {err}"
             )));
         }
     }
-    if let Some(f) = fault {
-        f.check()?;
-    }
+    fault.check()?;
     match rx.recv_timeout(timeout) {
         Ok(Ok(())) => Ok(()),
         Ok(Err(err)) => {
-            if let Some(f) = fault {
-                f.check()?;
-            }
+            fault.check()?;
             Err(GpuError::BufferReadback(format!(
                 "buffer map failed: {err}"
             )))
@@ -127,9 +119,7 @@ pub(crate) fn poll_and_recv_map(
             timeout.as_millis()
         ))),
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-            if let Some(f) = fault {
-                f.check()?;
-            }
+            fault.check()?;
             Err(GpuError::DeviceLost("GPU map callback disconnected".into()))
         }
     }

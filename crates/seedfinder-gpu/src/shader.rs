@@ -5,7 +5,7 @@ use naga::valid::{Capabilities, ModuleInfo, ValidationFlags, Validator};
 
 /// Shared std430 ABI struct definitions, status/flag constants, and `luts` binding.
 pub const ABI_TYPES_WGSL: &str = include_str!("../shaders/abi_types.wgsl");
-/// Pure baseline WGSL 1.0 3x16-bit `Lcg48`, 4x16-bit `MX3`, `DepthSeedStream`, and `FastRem31`.
+/// Pure baseline WGSL 1.0 3x16-bit `Lcg48`, 4x16-bit `MX3`, `DepthSeedStream`, and bounded draws.
 pub const LCG48_WGSL: &str = include_str!("../shaders/lcg48.wgsl");
 
 /// Composable WGSL source linker concatenating `abi_types.wgsl`, optional
