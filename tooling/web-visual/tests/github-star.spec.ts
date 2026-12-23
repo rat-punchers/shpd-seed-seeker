@@ -12,14 +12,17 @@ test('the header invites users to star the project and shows the star count on d
   const errors = collectBrowserErrors(page)
   await openApp(page)
   const link = page.getByRole('link', { name: 'Star Seed Seeker on GitHub' })
+  const label = link.getByText('Star on GitHub')
   const count = link.locator('[data-slot="github-star-count"]')
   await expect(link).toHaveAttribute(
     'href',
     'https://github.com/rat-punchers/shpd-seed-seeker'
   )
   await expect(link).toHaveAttribute('target', '_blank')
-  await expect(link.getByText('Star on GitHub')).toBeVisible()
+  await expect(label).toBeVisible()
   await expect(count).toHaveText('20')
+  await expect(count.locator('picture')).toBeVisible()
+  await expect(count).toHaveCSS('font-family', /SPD Pixel/)
   await expect(link).toHaveAccessibleName(
     'Star Seed Seeker on GitHub (20 stars)'
   )
@@ -36,7 +39,10 @@ test('the header invites users to star the project and shows the star count on d
 
   for (const width of [1440, 1024]) {
     await page.setViewportSize({ width, height: 844 })
-    await expect(count).toBeVisible()
+    const text = await label.boundingBox()
+    const badge = await count.boundingBox()
+    if (!text || !badge) throw new Error('Missing GitHub label or star count')
+    expect(badge.x).toBeGreaterThan(text.x + text.width)
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth
     )
@@ -47,7 +53,7 @@ test('the header invites users to star the project and shows the star count on d
   await expect(link).toBeInViewport()
   await expect(star).toHaveCSS('width', '12px')
   await expect(star).toBeInViewport()
-  await expect(link.getByText('Star on GitHub')).toBeHidden()
+  await expect(label).toBeHidden()
   await expect(count).toHaveCount(0)
   await expect(link).toHaveAccessibleName('Star Seed Seeker on GitHub')
   expectNoBrowserErrors(errors)

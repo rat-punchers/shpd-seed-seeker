@@ -79,7 +79,7 @@ export function AppHeader() {
             Analyze
           </TabsTrigger>
         </TabsList>
-        <div className="flex items-center justify-end gap-1 sm:gap-3">
+        <div className="flex items-center justify-end gap-1 sm:max-lg:gap-3 xl:gap-3">
           <Guide />
           <Button
             asChild
@@ -94,34 +94,30 @@ export function AppHeader() {
               title={starLabel}
             >
               <GithubLogoIcon aria-hidden className="size-5 lg:hidden" />
-              <picture
-                aria-hidden
-                className="pointer-events-none relative size-3 shrink-0 max-lg:absolute max-lg:right-0.5 max-lg:top-1 max-lg:drop-shadow-[0_1px_1px_#070c08] lg:size-5"
-              >
-                <source
-                  media="(prefers-reduced-motion: no-preference)"
-                  type="image/webp"
-                  srcSet={`${CONFIG.base}github-star.webp 1x, ${CONFIG.base}github-star@2x.webp 2x`}
-                />
-                {/* The transparent margin leaves room for the rendered light. */}
-                <img
-                  src={`${CONFIG.base}github-star.png`}
-                  srcSet={`${CONFIG.base}github-star@2x.png 2x`}
-                  alt=""
-                  width={30}
-                  height={30}
-                  className="absolute -inset-1/4 size-[150%] max-w-none"
-                />
-              </picture>
               <span className="hidden lg:inline">Star on GitHub</span>
-              {stars !== null ? (
-                <span
-                  data-slot="github-star-count"
-                  className="hidden h-5.5 min-w-6 items-center justify-center rounded-sm border border-white/15 bg-black/35 px-1.5 font-mono text-xs font-semibold tabular-nums text-[#f3da8e] shadow-[inset_0_1px_0_#070c08] lg:inline-flex"
-                >
-                  {formatStarCount(stars)}
-                </span>
-              ) : null}
+              <span
+                aria-hidden
+                data-slot={stars === null ? undefined : 'github-star-count'}
+                className="contents items-center gap-1 font-pixel text-px-1 font-normal tabular-nums lg:inline-flex"
+              >
+                <picture className="pointer-events-none relative size-3 shrink-0 max-lg:absolute max-lg:right-0.5 max-lg:top-1 max-lg:drop-shadow-[0_1px_1px_#070c08] lg:size-5">
+                  <source
+                    media="(prefers-reduced-motion: no-preference)"
+                    type="image/webp"
+                    srcSet={`${CONFIG.base}github-star.webp 1x, ${CONFIG.base}github-star@2x.webp 2x`}
+                  />
+                  {/* The transparent margin leaves room for the rendered light. */}
+                  <img
+                    src={`${CONFIG.base}github-star.png`}
+                    srcSet={`${CONFIG.base}github-star@2x.png 2x`}
+                    alt=""
+                    width={30}
+                    height={30}
+                    className="absolute -inset-1/4 size-[150%] max-w-none"
+                  />
+                </picture>
+                {stars !== null && formatStarCount(stars)}
+              </span>
             </a>
           </Button>
           <ThemeToggle className="size-10 border-transparent bg-transparent hover:bg-white/10" />
