@@ -1,4 +1,4 @@
-//! Phase 4C Tier-1 bitboard trap painter using `TRAP_TABLES_PACKED`,
+//! Tier-1 bitboard trap painter using `TRAP_TABLES_PACKED`,
 //! `TRAP_THRESH_24BIT`, and lazy `valid_open_space` construction.
 
 use crate::flat_engine::dispatch::FlatPaintDispatch;

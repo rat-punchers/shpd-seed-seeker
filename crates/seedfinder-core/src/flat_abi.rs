@@ -1,7 +1,8 @@
-//! Shared WGSL-ready (`std430`) Pod ABI structs for CPU Tier-1 and PR 3 GPU kernels.
+//! `Pod` structs shared with the WGSL kernels (`std430` layout), plus the room
+//! and door records of the flat builder.
 //!
-//! This is the ONLY file in `shpd-seedfinder-core` with `#[allow(unsafe_code)]`,
-//! scoped strictly to `bytemuck`'s `Pod`/`Zeroable` derive macros (zero manual `unsafe`).
+//! `unsafe_code` is allowed only for `bytemuck`'s `Pod`/`Zeroable` derives;
+//! there is no manual `unsafe` here.
 #![allow(unsafe_code, clippy::pub_underscore_fields)]
 
 #[path = "flat_jobs_preflight.rs"]

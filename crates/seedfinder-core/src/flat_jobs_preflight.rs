@@ -1,4 +1,5 @@
-//! CPU reference runner for PR 3 Stage-A `RunInit` + `SeedPreflight` + Vault-24 Superset.
+//! CPU reference for the Stage-A GPU screener: run init, seed preflight and the
+//! vault-24 superset. The GPU self-checks compare against it.
 
 #![forbid(unsafe_code)]
 #![allow(

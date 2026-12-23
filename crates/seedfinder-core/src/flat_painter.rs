@@ -1,4 +1,4 @@
-//! Phase 4C fused Tier-1 `RegularPainter` operating directly on `GridMap<u8>` +
+//! Fused Tier-1 `RegularPainter` operating directly on `GridMap<u8>` +
 //! `FloorBitboards` with zero `dyn` dispatch and zero `LevelFlags` allocation.
 
 use crate::flat_engine::deco::decorate_region_flat;

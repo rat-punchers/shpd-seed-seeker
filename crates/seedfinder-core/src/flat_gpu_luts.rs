@@ -1,4 +1,4 @@
-//! 16-byte-padded WGSL-ready (`std430`) lookup tables for PR 2 & PR 3 (#44 lock #4).
+//! 16-byte-padded WGSL-ready (`std430`) lookup tables shared by the CPU engine and the GPU kernels.
 //!
 //! All tables are computed at compile time and uploaded once as GPU read-only
 //! storage / uniform buffers.
@@ -191,7 +191,7 @@ const fn const_atan_f64(x: f64) -> f64 {
 }
 
 /// Double-float `tan(i * pi / 256)` table for `i in 0..=64` (covering `[0, pi/4]`),
-/// padded from 65 to 66 × 8 B = 528 B (16B-aligned; #44 lock #4).
+/// padded from 65 to 66 × 8 B = 528 B (16B-aligned).
 pub const DF64_TAN_LUT: [[f32; 2]; 66] = {
     let mut out = [[0.0_f32; 2]; 66];
     let step = PI / 256.0_f64;
@@ -209,7 +209,7 @@ pub const DF64_TAN_LUT: [[f32; 2]; 66] = {
 };
 
 /// Double-float `atan(i / 64)` table for `i in 0..=64` (covering `[0, 1]`),
-/// padded from 65 to 66 × 8 B = 528 B (16B-aligned; #44 lock #4).
+/// padded from 65 to 66 × 8 B = 528 B (16B-aligned).
 pub const DF64_ATAN_LUT: [[f32; 2]; 66] = {
     let mut out = [[0.0_f32; 2]; 66];
     let mut i = 0_u32;
