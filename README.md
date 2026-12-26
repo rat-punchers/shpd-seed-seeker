@@ -15,14 +15,15 @@ written in Rust — with native apps for Android, iOS, Linux, macOS, and Windows
 **[Try it in your browser →](https://seedseeker.nerdcoder.xyz/)**
 
 <p align="center">
-  <img alt="Matching seeds per minute on an Apple M4 Pro, 12 workers. +2 Runic Blade (Grim, Corrupting, Vampiric or Crystal) and +2 Ring of Might: Seed Seeker (AutoTrinket on) 94.4, Java 4.5. +5 Crossbow: Seed Seeker (AutoTrinket on) 33,641.8, Java 1,170.5. Both queries through floor 19; separate bar scales. Four trinkets with grass on floor 4 and a dark garden on floor 7: seeds per second on Apple M4 Pro, Seed Seeker 9,747,782, Java 215,455." src="assets/benchmark.svg">
+  <img alt="Matching seeds per minute on an Apple M4 Pro, 12 workers. +2 Runic Blade (Grim, Corrupting, Vampiric or Crystal) and +2 Ring of Might: Seed Seeker (AutoTrinket on) 94.4, Java 4.5. +5 Crossbow: Seed Seeker (AutoTrinket on) 33,641.8, Java 1,170.5. Both queries through floor 19; separate bar scales. Four trinkets with grass on floor 4 and a dark garden on floor 7: seeds per second on Apple M4 Pro, Seed Seeker 9,747,782, Java 215,455. GPU acceleration, best case on Apple M4 Pro: 364 million seeds per second." src="assets/benchmark.svg">
 </p>
 
 <p align="center">
-  <i>Matches/minute on an Apple M4 Pro (12 cores). The four-trinket row uses seeds/second.</i>
+  <i>Matches/minute on an Apple M4 Pro (12 cores). The four-trinket and GPU rows use seeds/second.</i>
 </p>
 
 - ⚡️ **21.2–45.2× faster** than Java seed finders on the benchmark queries
+- 🚀 **Up to 364 million seeds/second** with [GPU acceleration](docs/gpu-benchmark.md) on an Apple M4 Pro
 - 🔍 **Rich queries**: multiple requirements across melee and thrown weapons, armor, wands, and rings
 - 🔗 **Share links**: short links to share your search
 - 📅 **Daily scouting**: scout today’s UTC daily run, or choose a past or future date
@@ -126,11 +127,21 @@ First two rows: **matching seeds per minute**, through floor 19. +2 Grim/Vampiri
 | +5 Crossbow | 1,170.5 | 33,756.2 | 33,641.8 | 28.7× |
 | [Four trinkets; grass floor 4; dark garden floor 7 (seeds/s)](docs/four-trinket-java-benchmark.md) | 215,454.9 | — | **9,747,781.6** | 45.2× |
 
-AutoTrinket improved match throughput by **43.2%**.
+AutoTrinket improved match throughput by **43.2%**. These three rows ran on the CPU only.
 
-- **Machine:** Apple M4 Pro (12 cores), macOS arm64, Shattered Pixel Dungeon v4.0.4.
+With GPU acceleration, best case per device:
 
-Reproduce:
+| Device | Seeds/second |
+| --- | ---: |
+| Apple M4 Pro | **364 million** |
+| GeForce GTX 1660 SUPER | 90.1 million |
+| Galaxy S10 | 2.6 million |
+
+The best case is a query the GPU can almost fully screen, such as trinkets, early items and floor feelings. See [GPU benchmark](docs/gpu-benchmark.md) for the queries and the speedup over each device's CPU.
+
+- **Machine for the Java comparison:** Apple M4 Pro (12 cores), macOS arm64, Shattered Pixel Dungeon v4.0.4.
+
+Reproduce the Java comparison:
 
 ```sh
 tooling/benchmarks/run.sh --minutes 2 --workers 12 --output /tmp/seed-seeker-benchmark

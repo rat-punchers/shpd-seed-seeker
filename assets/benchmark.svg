@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 300" width="780" height="300" role="img">
-  <title>Matching seeds per minute on an Apple M4 Pro (12 cores), 12 workers. +2 Runic Blade (Grim, Corrupting, Vampiric or Crystal) and +2 Ring of Might: Seed Seeker (AutoTrinket on) 94.4, Java 4.5. +5 Crossbow: Seed Seeker (AutoTrinket on) 33,641.8, Java 1,170.5. Both queries through floor 19; separate bar scales. Four trinkets with grass on floor 4 and a dark garden on floor 7: seeds per second, Seed Seeker 9,747,782, Java 215,455.</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 360" width="780" height="360" role="img">
+  <title>Matching seeds per minute on an Apple M4 Pro (12 cores), 12 workers. +2 Runic Blade (Grim, Corrupting, Vampiric or Crystal) and +2 Ring of Might: Seed Seeker (AutoTrinket on) 94.4, Java 4.5. +5 Crossbow: Seed Seeker (AutoTrinket on) 33,641.8, Java 1,170.5. Both queries through floor 19; separate bar scales. Four trinkets with grass on floor 4 and a dark garden on floor 7: seeds per second, Seed Seeker 9,747,782, Java 215,455. GPU acceleration, best case: 364 million seeds per second.</title>
 
   <style>
     @font-face {
@@ -27,7 +27,7 @@
   </style>
 
   <!-- Each query uses its own scale; the first two Seed Seeker runs have AutoTrinket on. -->
-  <line class="baseline" x1="221.5" y1="14" x2="221.5" y2="286"/>
+  <line class="baseline" x1="221.5" y1="14" x2="221.5" y2="346"/>
   <text class="label" x="228" y="12" style="font-size:11px">+2 Runic Blade (Grim, Corrupting, Vampiric or Crystal) + +2 Ring of Might · floor 19 · matches/min</text>
   <text class="label ours" x="210" y="34" text-anchor="end">Seed Seeker (12 threads)</text>
   <path class="bar-ours" d="M222 20 h438.0 q2 0 2 2 v16 q0 2 -2 2 h-438.0 z"/>
@@ -52,5 +52,11 @@
     <text class="label" x="210" y="142" text-anchor="end">Java baseline (12 processes)</text>
     <path class="bar-theirs" d="M222 128 h7.7 q2 0 2 2 v16 q0 2 -2 2 h-7.7 z"/>
     <text class="value" x="239.7" y="142">215,455</text>
+  </g>
+  <g transform="translate(0 216)">
+    <text class="label" x="228" y="86" style="font-size:11px">GPU acceleration, best case · rare early items + floor feelings · seeds/s</text>
+    <text class="label ours" x="210" y="106" text-anchor="end">Seed Seeker (GPU)</text>
+    <path class="bar-ours" d="M222 92 h438.0 q2 0 2 2 v16 q0 2 -2 2 h-438.0 z"/>
+    <text class="value ours" x="670.0" y="106">364 million</text>
   </g>
 </svg>
