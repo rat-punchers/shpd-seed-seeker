@@ -8,7 +8,7 @@
  * +N, teal for enchantments and a soft red for curses. Like the web and
  * Android apps, Seed Seeker prefers the dark style; a system that asks for
  * light gets the same hues, darkened to read on Adwaita's light surfaces.
- * These are those light counterparts; style-dark.css holds the web's own
+ * These are those light counterparts; style-dark.css holds that app's own
  * values and is loaded on top while the style is dark.
  */
 :root {

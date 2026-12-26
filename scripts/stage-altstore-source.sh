@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Preserve the live AltStore Classic source JSON in web-v2/dist before deploy,
+# Preserve the live AltStore Classic source JSON in web/dist before deploy,
 # or fetch the previously published source for release history merging.
 # Usage: stage-altstore-source.sh [--allow-missing] [output-path]
 set -euo pipefail
@@ -11,7 +11,7 @@ if [ "${1:-}" = "--allow-missing" ]; then
 fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TARGET="${1:-$ROOT/web-v2/dist/altstore.json}"
+TARGET="${1:-$ROOT/web/dist/altstore.json}"
 PRIMARY_URL="${ALTSTORE_PRIMARY_URL:-https://seedseeker.nerdcoder.xyz/altstore.json}"
 FALLBACK_URL="${ALTSTORE_FALLBACK_URL:-https://github.com/rat-punchers/shpd-seed-seeker/releases/latest/download/altstore.json}"
 

@@ -1,11 +1,11 @@
-// The local `web-v2/.env`, which `bun run deploy` and wrangler both load, so
+// The local `web/.env`, which `bun run deploy` and wrangler both load, so
 // a manual deploy uses the same credentials as CI.
 import { chmod, readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
-export const LOCAL_ENV_NAME = 'web-v2/.env'
+export const LOCAL_ENV_NAME = 'web/.env'
 export const LOCAL_ENV = fileURLToPath(
-  new URL('../../../web-v2/.env', import.meta.url)
+  new URL('../../../web/.env', import.meta.url)
 )
 
 /** The `KEY=value` assignments in a dotenv text. */

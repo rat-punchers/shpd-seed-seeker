@@ -407,7 +407,7 @@ fun floorRegion(depth: Int): String = when {
     else -> "Demon Halls"
 }
 
-/** Region accent for a floor, mirrored from the web's `regionForDepth`. */
+/** Region accent for a floor, mirrored from the web's `regionOf`. */
 fun floorRegionColor(depth: Int): Color = when {
     depth < 6 -> RegionSewers
     depth < 11 -> RegionPrison

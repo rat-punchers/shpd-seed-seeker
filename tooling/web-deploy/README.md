@@ -1,4 +1,4 @@
-# web-v2 deploy credentials
+# Web app deploy credentials
 
 `setup-credentials.ts` sets up the two secrets the `web-deploy` and
 `altstore-deploy` jobs of `.github/workflows/release.yml` read from the repository Actions secrets of
@@ -30,16 +30,16 @@ The script:
    and verifies it. A value that fails verification can still be stored; the
    summary marks it unverified.
 5. Stores each value with `gh secret set --app actions`, the value on stdin.
-6. Writes the account id and the token into `web-v2/.env` (gitignored, mode
+6. Writes the account id and the token into `web/.env` (gitignored, mode
    600), replacing those keys and keeping any other lines. `bun run deploy`
-   in `web-v2/` and wrangler both load it, so a manual deploy works:
+   in `web/` and wrangler both load it, so a manual deploy works:
 
    ```bash
    bun run build:wasm && bun run build
-   cd web-v2 && bun run deploy
+   cd web && bun run deploy
    ```
 
-   A token already in `web-v2/.env` is offered for reuse. When the token is
+   A token already in `web/.env` is offered for reuse. When the token is
    kept on GitHub but missing locally, the script suggests re-entering it,
    since GitHub cannot hand it back.
 

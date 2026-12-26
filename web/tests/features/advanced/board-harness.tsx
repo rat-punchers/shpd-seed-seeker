@@ -11,8 +11,8 @@ import {
   toQueryDocument,
 } from '../../../src/features/query/query'
 
-// Drives the Advanced view as the requirement board tests of the old web did:
-// chips found by name, gestures sent as DOM events, the saved query read back.
+// Drives the Advanced view through the page: chips found by name, gestures
+// sent as DOM events, the saved query read back.
 
 export let host: HTMLDivElement
 let root: Root

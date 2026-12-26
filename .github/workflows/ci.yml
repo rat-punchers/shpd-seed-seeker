@@ -46,7 +46,7 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Build browser engine for web-v2
+      - name: Build browser engine
         run: bun run build:wasm
 
       - name: Lint and format
@@ -71,7 +71,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: web-v2-visual-results
+          name: web-visual-results
           path: tooling/web-visual/test-results
           if-no-files-found: ignore
 

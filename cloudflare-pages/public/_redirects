@@ -1,0 +1,3 @@
+# Android does not follow redirects when it verifies App Links, so this file stays here.
+/.well-known/assetlinks.json /.well-known/assetlinks.json 200
+/* https://seedseeker.nerdcoder.xyz/:splat 301

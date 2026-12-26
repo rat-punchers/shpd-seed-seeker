@@ -24,11 +24,11 @@ The switch belongs to this PC: it is saved in `%LocalAppData%\Seed Seeker\gpu.js
 
 ## Item artwork
 
-Scouted items and requirements render the real Shattered Pixel Dungeon sprites, pulsing with the game's enchantment and curse glow colours. The atlas geometry and the glow table mirror `web-v2/src/shared/sprites/sprites.ts` and `web-v2/src/shared/sprites/glow.ts`.
+Scouted items and requirements render the real Shattered Pixel Dungeon sprites, pulsing with the game's enchantment and curse glow colours. The atlas geometry and the glow table mirror `web/src/shared/sprites/sprites.ts` and `web/src/shared/sprites/glow.ts`.
 
 ## Colours
 
-The app keeps Fluent's controls and materials but takes its colours from the web app. `App.xaml` sets the accent to the web's green and defines the Shattered palette the web uses for tags and highlights: the game's yellow for qualifiers, counts and either/or capsules, its upgrade green for every "+N", a softer green for matches and applied trinkets, red for curses and Cancel Search, and violet for secrets and Arcane Resin. The dark theme uses the web's values; the light theme darkens each ink so it reads on a light background. Chip qualifiers, stack badges, Scout badges and the map's item card all draw the same monospace tag (`Palette.Tag`).
+The app keeps Fluent's controls and materials but takes its colours from the original web app. `App.xaml` sets the accent to its green and defines the Shattered palette it used for tags and highlights: the game's yellow for qualifiers, counts and either/or capsules, its upgrade green for every "+N", a softer green for matches and applied trinkets, red for curses and Cancel Search, and violet for secrets and Arcane Resin. The dark theme uses its values; the light theme darkens each ink so it reads on a light background. Chip qualifiers, stack badges, Scout badges and the map's item card all draw the same monospace tag (`Palette.Tag`).
 
 Requirements with several selected effects show their count inside a stationary ring, with the effect colours evenly spaced and smoothly blended around its circumference.
 

@@ -42,7 +42,7 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Build browser engine for web-v2
+      - name: Build browser engine
         run: bun run build:wasm
 
       # Browser tests run in the CI workflow on every pull request and
@@ -58,7 +58,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: seed-seeker-web-dist
-          path: web-v2/dist
+          path: web/dist
           include-hidden-files: true
           if-no-files-found: error
 
@@ -73,7 +73,7 @@ jobs:
     timeout-minutes: 10
     # One deploy at a time, in tag order; never cancel one midway.
     concurrency:
-      group: web-v2-deploy
+      group: web-deploy
       cancel-in-progress: false
 
     steps:
@@ -89,7 +89,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: seed-seeker-web-dist
-          path: web-v2/dist
+          path: web/dist
 
       # Before the first release with an AltStore source there is nothing to
       # keep. If the latest release has one, failing to fetch it is an error:
@@ -99,7 +99,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash scripts/stage-altstore-source.sh --allow-missing
-          if [ ! -f web-v2/dist/altstore.json ]; then
+          if [ ! -f web/dist/altstore.json ]; then
             assets="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.assets[].name')"
             if grep -qx 'altstore.json' <<< "$assets"; then
               echo "::error::The latest release has an altstore.json, but it could not be fetched."
@@ -109,7 +109,7 @@ jobs:
           fi
 
       - name: Deploy to Cloudflare Workers
-        working-directory: web-v2
+        working-directory: web
         run: bun run deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -124,7 +124,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
-      group: web-v2-deploy
+      group: web-deploy
       cancel-in-progress: false
 
     steps:
@@ -156,18 +156,18 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: seed-seeker-web-dist
-          path: web-v2/dist
+          path: web/dist
 
       - name: Download AltStore source
         if: steps.newest.outputs.deploy == 'true'
         uses: actions/download-artifact@v4
         with:
           name: altstore-source
-          path: web-v2/dist
+          path: web/dist
 
       - name: Deploy to Cloudflare Workers
         if: steps.newest.outputs.deploy == 'true'
-        working-directory: web-v2
+        working-directory: web
         run: bun run deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

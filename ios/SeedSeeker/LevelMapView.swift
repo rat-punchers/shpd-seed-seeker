@@ -991,7 +991,7 @@ private struct NativeLevelMap: UIViewRepresentable {
                 builtConcealedOverlay = true
             }
             if let overlay = concealedOverlay {
-                // Match web-v2's `secret-fade-pulse`: 2.4s ease-in-out 0 -> 1 -> 0
+                // Match the web app's `secret-fade-pulse`: 2.4s ease-in-out 0 -> 1 -> 0
                 // (or static 0.5 under Reduce Motion).
                 let alpha = reduceMotion ? 0.5 : 0.5 * (1 - cos(2 * .pi * elapsed / 2400.0))
                 if alpha > 0.001 {

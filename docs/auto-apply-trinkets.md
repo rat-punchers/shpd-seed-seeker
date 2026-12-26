@@ -40,8 +40,7 @@ knowledge of a seed's contents. Some baseline matches are lost; the purpose
 is to improve the expected rate of finding a match across seeds. The
 [prototype study](single-trinket-study.md) and the
 [production benchmark](auto-trinket-production-benchmark.md) quantify that
-tradeoff. Common queries may gain matches per second without showing the
-first result earlier because the web delivers batches of 256 seeds.
+tradeoff.
 
 ## Engine and frontend responsibilities
 
@@ -65,7 +64,8 @@ The name is available on hover and to screen readers. Results export the
 exact choice, and scout using that choice and the saved query rather than
 the current editor. See [results export](results-export-format.md).
 
-Scout keeps the four initial offers available while browsing later floors.
+In the native apps, Scout keeps the four initial offers available while
+browsing later floors.
 As the large offer cards scroll behind the top edge or sticky floor header, small sprite
 buttons slide into the navigation bar while its keyboard/swipe hint fades.
 They retain the offer order and highlight the selected trinket without a text
@@ -94,15 +94,7 @@ through a complete floor-24 scout. The early floors remain unchanged.
 
 Web tests exercise the real WASM session, filter and seed-report paths, query/share
 serialization, exported choices, duplicate import handling, single-core
-settings, and explicit-selection disabling. Browser checks against the
-hosted production build additionally covered toggle persistence, a live
-single-worker search, cancellation, matching result scouting, and export.
-An imported Parchment result still scouted and exported its original recipe
-after auto-apply was switched off in the editor. Desktop and 390-pixel mobile
-layouts were checked with no page errors or horizontal overflow.
-Browser checks also covered the compact trinket controls' reveal and reverse
-animation, reduced motion, offer order after changing seeds, and switching or
-clearing a trinket on floor 14 while retaining the same scroll offset.
+settings, and explicit-selection disabling.
 
 Native regression tests cover the setting in presets, saved queries and shared
 links, recipe packets, explicit no-trinket exports, and the same necessary/stripped

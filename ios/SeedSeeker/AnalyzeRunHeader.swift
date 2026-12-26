@@ -86,7 +86,7 @@ struct AnalyzeRunSettings: View {
         "badder_bosses": "Adds more exposed wires on floor 15.",
     ]
 
-    /// Only the 4 challenges that affect level generation, matching web-v2.
+    /// Only the 4 challenges that affect level generation, matching the web app.
     private var levelGenChallenges: [(challenge: Challenge, wireName: String)] {
         Challenge.allCases
             .filter(\.changesLevelGeneration)

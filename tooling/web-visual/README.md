@@ -1,6 +1,6 @@
-# web-v2 browser tests
+# Web app browser tests
 
-Playwright tests for `web-v2`, run in Chromium against the production build
+Playwright tests for the web app, run in Chromium against the production build
 served by a fresh `vite preview` process. It starts at `127.0.0.1:46001` and
 uses the next available port if another checkout occupies it. The run is pinned for
 reproducible pixels: UTC, `en-US`, light color scheme, reduced motion, a
@@ -59,14 +59,14 @@ Use `settleSearchResults(page, count)` before asserting result order.
   `snapshotCanvas(canvas, name)`.
 - `fake-report-worker.ts`: `installFakeReportWorker(page, reports)` replaces
   the seed-report worker with one that answers from fixtures, using the
-  protocol in `web-v2/src/engine/report-protocol.ts`. `loadReportFixtures()`
+  protocol in `web/src/engine/report-protocol.ts`. `loadReportFixtures()`
   reads the engine's real reports from
   `crates/seedfinder-wasm/tests/fixtures/seed-report/`. Other workers stay
   real.
 - `fake-gpu.ts`: `stubWebGpu(page, present)` gives the page WebGPU or takes it
   away, and `installFakeGpuWorker(page, outcomes)` replaces the GPU worker with
   one that answers the real scan workers on their ports, using the protocol in
-  `web-v2/src/engine/gpu-protocol.ts`.
+  `web/src/engine/gpu-protocol.ts`.
 - `map-fixtures.ts`: `MAP_FIXTURES`, the floor maps with committed canvas
   snapshots (main floors, the Crystal and Gnoll mines, the Imp Vault), and
   the names the app gives their map buttons and dialogs.
@@ -90,7 +90,7 @@ bun run install:visual-browser
 
 ```bash
 bun run test:visual        # build every workspace, then run the tests
-bun run test:visual:only   # run against the current web-v2/dist
+bun run test:visual:only   # run against the current web/dist
 ```
 
 Playwright starts and stops the preview server itself. Failures write the

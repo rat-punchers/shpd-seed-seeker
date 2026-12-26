@@ -1,4 +1,4 @@
-// Auto-generated from web-v2 seed-ocr glyphs. Do not edit by hand.
+// Auto-generated from the web app's seed-ocr glyphs. Do not edit by hand.
 pub static GLYPHS: &[(&str, &[&str])] = &[
     (
         "A",

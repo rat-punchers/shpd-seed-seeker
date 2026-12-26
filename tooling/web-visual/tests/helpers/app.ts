@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 
-/** web-v2's localStorage prefix (web-v2/src/config.ts). */
+/** The web app's localStorage prefix (web/src/config.ts). */
 export const STORAGE_PREFIX = 'seed-seeker-v2-'
 
 /**

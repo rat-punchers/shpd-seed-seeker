@@ -63,5 +63,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: web-preview-${{ env.PR }}
-          path: web-v2/dist-preview
+          path: web/dist-preview
           if-no-files-found: error

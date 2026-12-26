@@ -2,7 +2,7 @@
 
 `@seed-seeker/design`: Seed Seeker's shadcn/ui components and Tailwind CSS v4
 tokens, with a React + Vite preview app that shows every rule in use. The
-package exports raw TypeScript; `web-v2` imports it by name.
+package exports raw TypeScript; the web app imports it by name.
 
 - [`DESIGN.md`](DESIGN.md): the spec (principles, color, type, shape, motion,
   components, voice, use in the app).

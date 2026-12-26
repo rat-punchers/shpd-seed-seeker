@@ -28,7 +28,7 @@ absent, rather than displaying an unshuffled or guessed mapping.
 
 ## Journal grid artwork
 
-Web, Android, Linux, Windows, and macOS share `item-mapping-art.json` in the
+Android, iOS, Linux, Windows, and macOS share `item-mapping-art.json` in the
 Android artwork directory.
 This is display metadata from the pinned v4.0.4 game's
 [`ItemSpriteSheet`](https://github.com/00-Evan/shattered-pixel-dungeon/blob/v4.0.4/core/src/main/java/com/shatteredpixel/shatteredpixeldungeon/sprites/ItemSpriteSheet.java) and

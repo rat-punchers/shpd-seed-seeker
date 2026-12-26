@@ -575,17 +575,16 @@ private struct ChallengesSettingsView: View {
 
 // MARK: - Palette
 
-/// The three colours the chip board is built from, taken from the web app's
-/// palette so both front ends read as the same product. System `.green`/`.orange`
+/// The three colours the chip board is built from, taken from the original web
+/// app's palette, which is the game's own. System `.green`/`.orange`
 /// are close enough to look deliberate and far enough to look wrong beside the
 /// game's own art, which is why none of them are used on the board.
 extension Color {
-    /// Shattered Pixel Dungeon's upgrade green, the web app's `--d1-upgrade`.
+    /// Shattered Pixel Dungeon's upgrade green.
     static let shatteredGreen = Color(.sRGB, red: 131 / 255, green: 252 / 255, blue: 100 / 255)
-    /// The softer green the web app spends on its soft tags and match badges,
-    /// `--d1-green`.
+    /// The softer green for soft tags and match badges.
     static let shatteredMint = Color(.sRGB, red: 110 / 255, green: 201 / 255, blue: 143 / 255)
-    /// The game's highlight yellow, the web app's `--d1-amber`.
+    /// The game's highlight yellow.
     static let shatteredYellow = Color(.sRGB, red: 1, green: 1, blue: 85 / 255)
     /// The purple that marks wands an Arcane Resin requirement consumes as
     /// donors, and the tint its chip's fill and border are drawn from.

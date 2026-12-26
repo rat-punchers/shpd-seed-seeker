@@ -14,8 +14,9 @@ App Links; the desktop apps register the `seedseeker://` URI scheme
 (`seedseeker://q/CODE`) and also accept pasted web links. Decoders take the
 code from a `q=` parameter introduced by `#`, `?`, or `&` (ending at the next
 `&` or `#`), from the last path segment of a `seedseeker://` URI, or from bare
-code text. Links on the original `https://shpd-seed-seeker.web.app/` host stay
-valid: that site redirects to the canonical host, and decoders ignore the host.
+code text. Decoders ignore the host. `shpd-seed-seeker.pages.dev` and
+the older `shpd-seed-seeker.web.app` both redirect to the web app at
+`seedseeker.nerdcoder.xyz` (see `cloudflare-pages/README.md`).
 
 The canonical implementation and its compatibility tests live in
 `crates/seedfinder-core/src/deep_link.rs` — it is the only implementation.

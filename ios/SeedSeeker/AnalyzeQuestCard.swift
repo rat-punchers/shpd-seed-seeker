@@ -2,7 +2,7 @@
 import SeedSeekerKit
 import SwiftUI
 
-/// Inline per-floor quest card matching `web-v2`'s `QuestCard`:
+/// Inline per-floor quest card matching the web app's `QuestCard`:
 /// animated quest giver & target sprites from `LevelMapAssetStore`, reward
 /// summary, rewards grid, Imp vault
 /// treasure, and quest branch map launcher.

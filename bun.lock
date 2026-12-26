@@ -53,13 +53,13 @@
       "name": "@seed-seeker/web-visual",
       "devDependencies": {
         "@playwright/test": "1.65.0",
-        "@seed-seeker/web-v2": "workspace:*",
+        "@seed-seeker/web": "workspace:*",
         "@types/bun": "1.4.4",
         "typescript": "7.0.2",
       },
     },
-    "web-v2": {
-      "name": "@seed-seeker/web-v2",
+    "web": {
+      "name": "@seed-seeker/web",
       "version": "0.1.0",
       "dependencies": {
         "@phosphor-icons/react": "2.1.10",
@@ -503,7 +503,7 @@
 
     "@seed-seeker/web-deploy": ["@seed-seeker/web-deploy@workspace:tooling/web-deploy"],
 
-    "@seed-seeker/web-v2": ["@seed-seeker/web-v2@workspace:web-v2"],
+    "@seed-seeker/web": ["@seed-seeker/web@workspace:web"],
 
     "@seed-seeker/web-visual": ["@seed-seeker/web-visual@workspace:tooling/web-visual"],
 

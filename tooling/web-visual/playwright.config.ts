@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test'
 
-// web-v2's preview port, from the repository's block (see AGENTS.md).
+// The web app's preview port, from the repository's block (see AGENTS.md).
 const PORT = 46001
 
 export default defineConfig({
@@ -39,11 +39,11 @@ export default defineConfig({
     timezoneId: 'UTC',
     viewport: { width: 1440, height: 1200 },
   },
-  // Serves the production build in web-v2/dist; build it first
+  // Serves the production build in web/dist; build it first
   // (`bun run test:visual` does).
   webServer: {
     command: `bun run preview --host 127.0.0.1 --port ${PORT} --no-strictPort`,
-    cwd: '../../web-v2',
+    cwd: '../../web',
     // Each worker uses the URL printed by this checkout's Vite process.
     wait: { stdout: /(?<seed_preview_url>http:\/\/127\.0\.0\.1:\d+)/ },
     timeout: 30_000,

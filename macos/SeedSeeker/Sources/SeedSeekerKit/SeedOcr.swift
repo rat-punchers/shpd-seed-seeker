@@ -146,7 +146,7 @@ public enum SeedOcrClient {
     }
 
     /// Normalizes EXIF orientation to `.up` and clamps huge screenshots to
-    /// `maxImageSide` (matching `web-v2/src/features/analyze/screenshot/seed-ocr/read-image.ts`).
+    /// `maxImageSide` (matching `web/src/features/analyze/screenshot/seed-ocr/read-image.ts`).
     public static func normalizedCGImage(from image: UIImage) -> CGImage? {
         let size = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
         guard size.width > 0, size.height > 0 else { return image.cgImage }

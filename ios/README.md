@@ -2,7 +2,7 @@
 
 Native SwiftUI app targeting iOS 26 on iPhone and iPad. The app uses the same
 Rust search, scout, Analyze (`seed_report`), share-link, result-file, seed OCR,
-and level-map engine as Android and web-v2. The Xcode project compiles the
+and level-map engine as Android and the web app. The Xcode project compiles the
 existing Apple `SeedSeekerKit` sources directly; there is no second
 implementation of the wire formats or query models.
 

@@ -36,9 +36,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <!-- Shared-search App Links; the matching assetlinks.json is
-                 served by both hosts. web.app now only redirects to
-                 pages.dev but keeps serving assetlinks.json, because links
-                 shared before the move still point at it. -->
+                 served by both hosts. Both now only redirect to
+                 the current web app but keep serving assetlinks.json,
+                 because shared links still point at them. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

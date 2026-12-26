@@ -2,7 +2,7 @@
 import SeedSeekerKit
 import SwiftUI
 
-/// Horizontal region-colored floor jump strip matching `web-v2`'s `DescentRail`:
+/// Horizontal region-colored floor jump strip matching the web app's `DescentRail`:
 /// boss skull on 5/10/15/20/25, quest square marker, depth number, and 0–3 notable pips.
 struct AnalyzeDescentRail: View {
     let report: SeedReportDocument

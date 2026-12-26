@@ -666,7 +666,7 @@ public sealed partial class MainWindow : Window
         var art = new Grid { Width = 18, Height = 18, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, -2, 0) };
         if (chip.Item is string id && ItemCatalog.Find(id) is { } item)
         {
-            // An unknown effect name is a curse and glows black, as the web's effectGlow has it.
+            // An unknown effect name is a curse and glows black, as the web's enchantGlow has it.
             var glow = chip.Effect is { AnyEnchantment: false, Effects: [var effect] } ? ItemGlow.ForEffect(effect) : null;
             art.Children.Add(new SpriteView { SpriteIndex = item.SpriteIndex, TypeIconIndex = item.TypeIconIndex ?? -1, SpriteSize = 18, GlowColor = glow?.Color ?? default, GlowPeriod = glow?.Period ?? 0 });
         }

@@ -12,7 +12,7 @@
       "biome.json",
       "tsconfig.json",
       "tsconfig.base.json",
-      "web-v2/**",
+      "web/**",
       "packages/**",
       "tooling/web-visual/**",
       "tooling/web-deploy/**",

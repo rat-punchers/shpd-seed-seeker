@@ -14,8 +14,8 @@ export async function stubWebGpu(page: Page, present: boolean): Promise<void> {
 }
 
 /**
- * Replaces the app's GPU worker with one that needs no GPU. It speaks web-v2's
- * protocol (`web-v2/src/engine/gpu-protocol.ts`) and answers the real scan
+ * Replaces the app's GPU worker with one that needs no GPU. It speaks the web app's
+ * protocol (`web/src/engine/gpu-protocol.ts`) and answers the real scan
  * workers on the ports it is sent. It rules no seed out, so a search finds
  * what it finds without a GPU. The first GPU worker of the page gets the first
  * outcome, the next one (after Try Again) the second, and the last outcome
