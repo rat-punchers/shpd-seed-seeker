@@ -15,14 +15,14 @@ written in Rust — with native apps for Android, iOS, Linux, macOS, and Windows
 **[Try it in your browser →](https://seedseeker.nerdcoder.xyz/)**
 
 <p align="center">
-  <img alt="Seeds searched per second. Four trinkets with grass on floor 4 and a dark garden on floor 7: Seed Seeker on an RTX 5090 9.4 billion, Java 508,339. +5 Crossbow through floor 19: Seed Seeker on the CPU 53,737, Java 1,499. Separate bar scales." src="assets/benchmark.svg">
+  <img alt="Seeds searched per second. Four trinkets with grass on floor 4 and a dark garden on floor 7: Seed Seeker on an RTX 5090 9.4 billion, Java on a 16 vCPU EPYC 508,339, about 18,600 times faster. +5 Crossbow through floor 19, both on the 16 vCPU EPYC: Seed Seeker 53,737, Java 1,499, 35.8 times faster. Separate bar scales." src="assets/benchmark.svg">
 </p>
 
 <p align="center">
-  <i>Seeds searched per second. GPU: RTX 5090. CPU and Java: the same 16 vCPU AMD EPYC machine.</i>
+  <i>Seeds searched per second. Java cannot use a GPU.</i>
 </p>
 
-- ⚡️ **36× faster** than a Java seed finder on the same CPU
+- ⚡️ **35.8–18,600× faster** than Java seed finders on the benchmark queries
 - 🚀 **Up to 9.4 billion seeds/second** with [GPU acceleration](docs/gpu-benchmark.md) on an RTX 5090
 - 🔍 **Rich queries**: multiple requirements across melee and thrown weapons, armor, wands, and rings
 - 🔗 **Share links**: short links to share your search
