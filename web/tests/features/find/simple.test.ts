@@ -120,6 +120,7 @@ describe('isSimpleRepresentable', () => {
     ['a source', withRow({ source: 'shop' })],
     ['an identity group', withRow({ identityGroup: 1 })],
     ['a resin exclusion', withRow({ excludeResin: true })],
+    ['allowing extra copies', withRow({ allowExtraCopies: true })],
     ['selectTrinket', withRow({ kind: 'trinket', selectTrinket: true })],
     [
       'trinket transmutations',

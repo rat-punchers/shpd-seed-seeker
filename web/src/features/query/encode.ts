@@ -75,6 +75,7 @@ export function requirementToDocument(
   if (requirement.uncursed) output.uncursed = true
   if (requirement.blanket) output.blanket = true
   if (requirement.excludeResin) output.exclude_resin = true
+  if (requirement.allowExtraCopies) output.allow_extra_copies = true
   if (requirement.selectTrinket) output.select_trinket = true
   if (requirement.trinketTransmutations)
     output.trinket_transmutations = requirement.trinketTransmutations

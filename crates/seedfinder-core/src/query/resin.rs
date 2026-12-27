@@ -50,6 +50,7 @@ pub(crate) fn reforge_copies(query: &SearchQuery) -> Vec<bool> {
         if copies[index]
             || r.kind != ItemKind::Wand
             || r.blanket
+            || r.allow_extra_copies
             || r.alternative_group.is_some()
             || r.level_sum.is_some()
         {
@@ -83,6 +84,7 @@ pub(crate) fn donor_requirement(query: &SearchQuery) -> Requirement {
         trinket_transmutations: 0,
         artifact_transmutations: 0,
         blanket: false,
+        allow_extra_copies: false,
         exclude_resin: false,
         source: query.arcane_resin_filter.source,
         identity_group: None,

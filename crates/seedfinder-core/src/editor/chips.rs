@@ -385,14 +385,17 @@ pub fn chip_tags(requirement: &Requirement) -> Vec<Tag> {
     tags
 }
 
-/// The chip tags after the effect cue: `No resin`.
+/// The chip tags after the effect cue.
 #[must_use]
 pub fn chip_trailing_tags(requirement: &Requirement) -> Vec<Tag> {
-    if requirement.exclude_resin {
-        vec![Tag::plain(NO_RESIN)]
-    } else {
-        Vec::new()
+    let mut tags = Vec::new();
+    if requirement.allow_extra_copies {
+        tags.push(Tag::plain("Copies OK"));
     }
+    if requirement.exclude_resin {
+        tags.push(Tag::plain(NO_RESIN));
+    }
+    tags
 }
 
 /// The transmutation limit a trinket or artifact carries, whichever field
@@ -446,6 +449,9 @@ pub fn chip_details(requirement: &Requirement, counting_levels: bool) -> Vec<Str
     }
     if requirement.require_uncursed {
         details.push(UNCURSED.to_owned());
+    }
+    if requirement.allow_extra_copies {
+        details.push("can match an extra copy".to_owned());
     }
     if requirement.exclude_resin {
         details.push(EXCLUDED_FROM_RESIN.to_owned());

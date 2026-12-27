@@ -55,6 +55,9 @@ The reference below uses `?` for optional fields, `|` for alternatives,
       // Ordinary wand only: reserve it, but omit its Auto upgrade cost.
       // Useful for imbuing; resin upgrades never transfer to the staff.
       "exclude_resin"?: true | false = false,
+      // A standalone wand may use a matching extra copy from another stack.
+      // The primary wand is ineligible. A separate qualifying wand also works.
+      "allow_extra_copies"?: true | false = false,
       "kind"?: "weapon" | "melee_weapon" | "thrown_weapon" | "armor" | "wand" | "ring" | "trinket" | "artifact",
       "item"?:
         // Weapons
@@ -235,6 +238,29 @@ The CLI accepts the same query document, for example:
   ]
 }
 ```
+
+## Allow matching extra copies
+
+Enable this on a single ordinary wand outside stacks, alternatives and combined
+levels. Here either spare Disintegration wand can satisfy the +1 minimum. If both
+are +0, a fourth wand of any kind must be +1 or higher. The +4 primary never counts.
+
+```json
+{"requirements":[
+  {"item":"wand_disintegration","upgrade":4,"identity_group":1},
+  {"kind":"wand","identity_group":1},
+  {"kind":"wand","identity_group":1},
+  {"kind":"wand","upgrade":{"at_least":1},"allow_extra_copies":true}
+]}
+```
+
+[See the Android and web walkthrough and import the example query](screenshots/extra-copies/README.md).
+
+Each copy may serve one enabled requirement. A shared copy keeps its reforge
+reservation and costs no Auto resin. A separate wand follows its own Auto
+resin setting. Blanket behavior is unchanged. The probability estimate uses
+the most likely of up to 64 assignments. This estimate can understate the
+chance of a match. The matcher has no such limit.
 
 ## Blanket requirements
 

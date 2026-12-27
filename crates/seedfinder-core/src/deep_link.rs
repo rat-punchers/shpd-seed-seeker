@@ -4,7 +4,7 @@
 //! `https://shpd-seed-seeker.pages.dev/#q=QAMtCYAA`. The payload is a versioned
 //! bit stream, so codes shared today must keep decoding in every future
 //! release: the numeric code tables below are frozen by tests and may only
-//! ever grow at the end. Versions 4 through 14 are supported; versions 1
+//! ever grow at the end. Versions 4 through 15 are supported; versions 1
 //! and 2 were retired while the feature had next to no users (the effect
 //! table was also re-frozen in journal order at the same time), and version
 //! 3 — the same layout plus the retired fast-mode bit — went with the flag,
@@ -42,8 +42,9 @@ pub const URI_SCHEME: &str = "seedseeker";
 /// Version 11 appends explicit Auto mode and exact-floor requirements after
 /// the item records. Version 12 adds a starting-wand bit after the resin
 /// filters, plus an exclude-resin bit after each blanket bit.
-/// Version 14 adds a four-bit artifact transmutation count after the trinket count.
 /// Version 13 adds a four-bit trinket transmutation count after exclude-resin.
+/// Version 14 adds a four-bit artifact transmutation count after the trinket count.
+/// Version 15 adds a bit after the artifact count for matching extra copies.
 /// All carry effect sets as a 32-bit mask,
 /// alternative groups and combined-level groups per requirement. Versions 1
 /// through 3 are rejected as unsupported (3 differed only in carrying the
@@ -153,27 +154,34 @@ pub fn encode(query: &SearchQuery) -> Result<String, String> {
     bits.push(query.requirements.len() as u32, 6);
     for requirement in &query.requirements {
         encode_requirement(&mut bits, requirement, &mut alternative_labels);
-        if version >= 5 {
-            bits.push(requirement.select_trinket.into(), 1);
-        }
-        if version >= 9 {
-            bits.push(requirement.blanket.into(), 1);
-        }
-        if version >= 12 {
-            bits.push(requirement.exclude_resin.into(), 1);
-        }
-        if version >= 13 {
-            bits.push(requirement.trinket_transmutations.into(), 4);
-        }
-        if version >= 14 {
-            bits.push(requirement.artifact_transmutations.into(), 4);
-        }
+        encode_requirement_flags(&mut bits, requirement, version);
     }
     if version >= 11 {
         bits.push(query.arcane_resin_auto.into(), 1);
         encode_floors(&mut bits, &query.floor_requirements);
     }
     Ok(base64url_encode(&bits.finish()))
+}
+
+fn encode_requirement_flags(bits: &mut BitWriter, requirement: &Requirement, version: u32) {
+    if version >= 5 {
+        bits.push(requirement.select_trinket.into(), 1);
+    }
+    if version >= 9 {
+        bits.push(requirement.blanket.into(), 1);
+    }
+    if version >= 12 {
+        bits.push(requirement.exclude_resin.into(), 1);
+    }
+    if version >= 13 {
+        bits.push(requirement.trinket_transmutations.into(), 4);
+    }
+    if version >= 14 {
+        bits.push(requirement.artifact_transmutations.into(), 4);
+    }
+    if version >= 15 {
+        bits.push(requirement.allow_extra_copies.into(), 1);
+    }
 }
 
 fn encode_floors(bits: &mut BitWriter, floors: &[crate::floor_filters::FloorRequirement]) {
@@ -195,7 +203,9 @@ fn encode_floors(bits: &mut BitWriter, floors: &[crate::floor_filters::FloorRequ
 
 /// Select the oldest compatible format so existing links retain their bytes.
 fn encoding_version(query: &SearchQuery) -> u32 {
-    if query
+    if query.requirements.iter().any(|r| r.allow_extra_copies) {
+        15
+    } else if query
         .requirements
         .iter()
         .any(|r| r.artifact_transmutations > 0)
@@ -262,10 +272,10 @@ pub fn decode(code: &str) -> Result<SearchQuery, String> {
     let bytes = base64url_decode(code.trim())?;
     let mut bits = BitReader::new(&bytes);
     let version = bits.pull(4)?;
-    if !(u32::from(VERSION)..=14).contains(&version) {
+    if !(u32::from(VERSION)..=15).contains(&version) {
         return Err(format!(
             "this link uses format version {version}; this app only understands \
-             versions {VERSION} through 14 — it may have been created by a different release"
+             versions {VERSION} through 15 — it may have been created by a different release"
         ));
     }
     let auto_apply_trinket = version >= 6 && bits.pull(1)? == 1;
@@ -331,6 +341,9 @@ pub fn decode(code: &str) -> Result<SearchQuery, String> {
                     }
                     if version >= 14 {
                         requirement.artifact_transmutations = bits.pull(4)? as u8;
+                    }
+                    if version >= 15 {
+                        requirement.allow_extra_copies = bits.pull(1)? == 1;
                     }
                     Ok(requirement)
                 })
@@ -601,6 +614,7 @@ fn decode_requirement(bits: &mut BitReader<'_>) -> Result<Requirement, String> {
         trinket_transmutations: 0,
         artifact_transmutations: 0,
         blanket: false,
+        allow_extra_copies: false,
         exclude_resin: false,
         source,
         identity_group,
@@ -974,6 +988,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             source: None,
             identity_group: None,
@@ -1028,6 +1043,7 @@ mod tests {
                     trinket_transmutations: 0,
                     artifact_transmutations: 0,
                     blanket: false,
+                    allow_extra_copies: false,
                     exclude_resin: false,
                     source: Some(ItemSource::SacrificialFire),
                     identity_group: Some(4),
@@ -1047,6 +1063,7 @@ mod tests {
                     trinket_transmutations: 0,
                     artifact_transmutations: 0,
                     blanket: false,
+                    allow_extra_copies: false,
                     exclude_resin: false,
                     source: None,
                     identity_group: None,
@@ -1195,8 +1212,8 @@ mod tests {
         assert!(decode("").is_err());
         assert!(decode("!!!").is_err());
         assert!(decode("A").is_err());
-        // Unsupported future version (bits 1111 in the top nibble).
-        assert!(decode("8AAA").unwrap_err().contains("version 15"));
+        // A truncated version 15 header.
+        assert!(decode("8AAA").is_err());
         let code = encode(&minimal(vec![wildcard(ItemKind::Wand)])).unwrap();
         assert!(decode(&code[..code.len() - 1]).is_err());
         assert!(decode(&format!("{code}AAAA")).is_err());
@@ -1754,7 +1771,7 @@ mod tests {
             let error = decode(code).unwrap_err();
             assert!(error.contains("format version"), "{error}");
             assert!(
-                error.contains("only understands versions 4 through 14"),
+                error.contains("only understands versions 4 through 15"),
                 "{error}"
             );
         }

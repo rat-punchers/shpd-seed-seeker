@@ -1671,7 +1671,7 @@ private struct RequirementEditor: View {
                 if form.upgrade.visible { upgradeSection }
                 if form.stack.visible { stackSection }
                 if form.effect.visible { effectSection }
-                if form.excludeResin.visible || form.uncursed.visible || form.source.visible
+                if form.allowExtraCopies.visible || form.excludeResin.visible || form.uncursed.visible || form.source.visible
                     || form.floorLimit.visible {
                     placementSection
                 }
@@ -1920,6 +1920,11 @@ private struct RequirementEditor: View {
     /// Where the item lies — or, while the resin is picked, the donor wands.
     private var placementSection: some View {
         Section {
+            if form.allowExtraCopies.visible {
+                Toggle(form.allowExtraCopies.label, isOn: flag(form.allowExtraCopies.value) { .allowExtraCopies($0) })
+                    .toggleStyle(.checkbox)
+                caption(form.allowExtraCopies.caption)
+            }
             if form.excludeResin.visible {
                 Toggle(form.excludeResin.label, isOn: flag(form.excludeResin.value) { .excludeResin($0) })
                     .toggleStyle(.checkbox)

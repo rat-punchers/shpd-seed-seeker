@@ -59,6 +59,7 @@ data class SheetForm(
     /** Null is any source. */
     val source: SheetPicker<String?>,
     val floorLimit: SheetFloors,
+    val allowExtraCopies: SheetToggle,
     val excludeResin: SheetToggle,
     val transmutations: SheetStepper,
     val selectTrinket: SheetToggle,
@@ -103,6 +104,7 @@ data class SheetForm(
                 uncursed = form.getJSONObject("uncursed").toggle(),
                 source = form.getJSONObject("source").picker(JSONObject::stringOrNull),
                 floorLimit = form.getJSONObject("floor_limit").floors(),
+                allowExtraCopies = form.getJSONObject("allow_extra_copies").toggle(),
                 excludeResin = form.getJSONObject("exclude_resin").toggle(),
                 transmutations = form.getJSONObject("transmutations").stepper(),
                 selectTrinket = form.getJSONObject("select_trinket").toggle(),
@@ -269,6 +271,7 @@ class SheetChange private constructor(private val type: String, private val valu
         fun source(source: String?) = SheetChange("set_source", source)
         fun floorLimitEnabled(on: Boolean) = SheetChange("set_floor_limit_enabled", on)
         fun floorLimit(floor: Int) = SheetChange("set_floor_limit", floor)
+        fun allowExtraCopies(on: Boolean) = SheetChange("set_allow_extra_copies", on)
         fun excludeResin(on: Boolean) = SheetChange("set_exclude_resin", on)
         fun transmutationsEnabled(on: Boolean) = SheetChange("set_transmutations_enabled", on)
         fun transmutations(count: Int) = SheetChange("set_transmutations", count)

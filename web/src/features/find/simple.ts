@@ -52,6 +52,7 @@ function isSimpleRequirement(requirement: RequirementState): boolean {
     !requirement.identityGroup &&
     !requirement.blanket &&
     !requirement.excludeResin &&
+    !requirement.allowExtraCopies &&
     !requirement.selectTrinket &&
     !requirement.trinketTransmutations &&
     !requirement.artifactTransmutations &&

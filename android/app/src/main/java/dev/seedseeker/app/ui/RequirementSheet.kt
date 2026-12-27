@@ -538,6 +538,11 @@ private fun DetailControls(form: SheetForm, onChange: (SheetChange) -> Unit) {
         }
     }
 
+    if (form.allowExtraCopies.visible) {
+        Spacer(Modifier.height(10.dp))
+        CheckRow(form.allowExtraCopies.label, form.allowExtraCopies.value) { onChange(SheetChange.allowExtraCopies(it)) }
+        HelpText(form.allowExtraCopies.caption)
+    }
     if (form.uncursed.visible) {
         Spacer(Modifier.height(10.dp))
         CheckRow(form.uncursed.label, form.uncursed.value) { onChange(SheetChange.uncursed(it)) }

@@ -249,6 +249,18 @@ stationary ring with evenly spaced, smoothly blended effect colors.
 stacks, additive blending and occlusion. `ScoutChoicesTest` covers choice conflicts
 and supported empty/boss-floor navigation.
 
+## Matching extra wand copies
+
+Add **Wand of Disintegration** at +4 with a count of 3. Add **Any wand**
+as a separate ordinary requirement. Choose **At least** and set the
+upgrade to +1. Check **Allow matching extra copies** and save. The chip
+shows **Copies OK**.
+
+Either extra Disintegration wand can satisfy the +1 requirement. If both
+are +0, the search requires another qualifying wand. The main +4 wand
+cannot fill that slot. The checkbox is off by default and appears on
+single wand requirements outside stacks, either/or groups and blankets.
+
 ## Blanket requirements
 
 The collapsed **Blanket Requirements** section adds conditions on items already

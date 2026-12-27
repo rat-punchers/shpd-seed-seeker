@@ -7,6 +7,7 @@ import type { QueryState } from '../../../src/engine/types'
 import { linkHere } from '../../../src/features/advanced/copy'
 import {
   defaultQueryState,
+  fromQueryJson,
   toQueryJson,
 } from '../../../src/features/query/query'
 import { hasShareCode } from '../../../src/features/query/share-link'
@@ -70,6 +71,27 @@ describe('share link codes', () => {
     expect(JSON.parse(decode_share_text(here))).toEqual(
       JSON.parse(toQueryJson(state))
     )
+  })
+
+  it('keeps extra-copy matching on the additional wand when sharing a stack', () => {
+    const state = fromQueryJson(
+      JSON.stringify({
+        requirements: [
+          { item: 'wand_disintegration', upgrade: 4 },
+          { item: 'wand_disintegration' },
+          { item: 'wand_disintegration' },
+          { kind: 'wand', upgrade: { at_least: 1 }, allow_extra_copies: true },
+        ],
+      })
+    )
+    expect(state.requirements[3]?.allowExtraCopies).toBe(true)
+    expect(fromQueryJson(JSON.stringify(roundTrip(state)))).toEqual(state)
+    for (const invalid of [null, 1, 'true']) {
+      const json = JSON.stringify({
+        requirements: [{ kind: 'wand', allow_extra_copies: invalid }],
+      })
+      expect(() => fromQueryJson(json)).toThrow('allow_extra_copies')
+    }
   })
 
   it('carries the effects v4.0.0 added', () => {

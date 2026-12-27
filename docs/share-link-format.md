@@ -42,18 +42,18 @@ bits are written.
 
 | Field | Bits | Meaning |
 | --- | --- | --- |
-| `version` | 4 | `4` for ordinary queries, `5` when a requirement selects a trinket, `6` when auto-apply is enabled, `7` for an Arcane Resin minimum, `8` for resin donor filters, `9` when a requirement is a blanket, `10` for Auto resin (including blanket bits). `11` for exact-floor requirements, `12` for a starting Mage wand credit or per-wand Auto exclusion. `13` for trinket transmutation limits, `14` for artifact transmutation limits. Decoders accept 4–14; retired versions 1–3 and future versions are rejected. Existing tables and layouts are frozen. |
-| `auto_apply_trinket` | 1, versions 6–14 only | Immediately follows the version nibble. Boolean query flag; absent in versions 4–5, which default to false. |
+| `version` | 4 | `4` for ordinary queries, `5` when a requirement selects a trinket, `6` when auto-apply is enabled, `7` for an Arcane Resin minimum, `8` for resin donor filters, `9` when a requirement is a blanket, `10` for Auto resin (including blanket bits). `11` for exact-floor requirements, `12` for a starting Mage wand credit or per-wand Auto exclusion. `13` for trinket transmutation limits, `14` for artifact transmutation limits, `15` for matching extra copies. Decoders accept 4–15 and reject 0–3. Existing tables and layouts are frozen. |
+| `auto_apply_trinket` | 1, versions 6–15 only | Immediately follows the version nibble. Boolean query flag; absent in versions 4–5, which default to false. |
 | `require_blacksmith` | 1 | Query flag. |
 | `exclude_blacksmith_rewards` | 1 | Query flag. |
 | `max_depth` | 1 (+5) | Present only when not the default 24. Value is `max_depth − 1` (floors 1–24). |
 | `challenges` | 1 (+9) | Present only when nonzero. The upstream challenge bitmask: bit 0 `on_diet` … bit 8 `badder_bosses`, in the order of `CHALLENGE_NAMES` in `json_query.rs`. |
 | `wandmaker_quest` | 1 (+2) | Present only when the search filters on a Wandmaker variant. Value is the variant's one-based game value (`WandmakerQuestType` in `quests.rs`) minus one: `0` corpse dust · `1` elemental embers · `2` rotberry. `3` is invalid. |
-| `arcane_resin` | 16, versions 7–14 only | Minimum resin from surplus donor wands; zero disables resin in versions 7–9. Version 10 implies Auto and writes this numeric field as zero. Absent in versions 4–6. |
-| resin `uncursed` | 1, versions 8–14 only | Whether donors must be uncursed; defaults to true in earlier formats. |
-| resin `source` | 1 (+5), versions 8–14 only | Optional donor source using the same frozen source table. |
-| resin `max_depth` | 1 (+5), versions 8–14 only | Optional donor floor limit, stored as `depth − 1`. |
-| resin `include_mage_wand` | 1, versions 12–14 | Credit 2 resin from the preserved starting Magic Missile wand; independent of donor filters. |
+| `arcane_resin` | 16, versions 7–15 only | Minimum resin from surplus donor wands; zero disables resin in versions 7–9. Version 10 implies Auto and writes this numeric field as zero. Absent in versions 4–6. |
+| resin `uncursed` | 1, versions 8–15 only | Whether donors must be uncursed; defaults to true in earlier formats. |
+| resin `source` | 1 (+5), versions 8–15 only | Optional donor source using the same frozen source table. |
+| resin `max_depth` | 1 (+5), versions 8–15 only | Optional donor floor limit, stored as `depth − 1`. |
+| resin `include_mage_wand` | 1, versions 12–15 | Credit 2 resin from the preserved starting Magic Missile wand; independent of donor filters. |
 | requirement count | 6 | Number of requirement records that follow (at most 63). |
 
 ### Requirement record
@@ -71,11 +71,12 @@ bits are written.
 | `max_depth` | 1 (+5) | Value is `depth − 1` (floors 1–24). |
 | `alternative_group` | 1 (+6) | Alternative-group label minus one. Records sharing a label form one "any of" slot; labels are renumbered in first-appearance order when encoding. |
 | `level_sum` | 1 (+10) | Combined-level group: two bits of group label minus one (groups 1–4, the editors' A–D), then the eight-bit minimum total in levels (1–255), where a matched item counts its upgrade plus one. |
-| `select_trinket` | 1, versions 5–14 only | Whether this requirement selects its offered trinket. Version 6 includes this bit even when auto-apply is disabled by explicit trinket requirements. |
-| `blanket` | 1, versions 9–14 only | Follows `select_trinket`; requires an item assigned to an ordinary slot or selected as an Arcane Resin donor to also satisfy this predicate. Absent in versions 4–8, which default to false. |
-| `exclude_resin` | 1, versions 12–14 | Follows `blanket`; omit this ordinary wand’s Auto upgrade cost while keeping it reserved. Invalid on blankets and other item kinds. |
-| `trinket_transmutations` | 4, versions 13–14 | Follows `exclude_resin`; maximum 0–13, default 0 in older links. |
-| `artifact_transmutations` | 4, version 14 | Follows the trinket limit; maximum 0–10, default 0 in older links. |
+| `select_trinket` | 1, versions 5–15 only | Whether this requirement selects its offered trinket. Version 6 includes this bit even when auto-apply is disabled by explicit trinket requirements. |
+| `blanket` | 1, versions 9–15 only | Follows `select_trinket`; requires an item assigned to an ordinary slot or selected as an Arcane Resin donor to also satisfy this predicate. Absent in versions 4–8, which default to false. |
+| `exclude_resin` | 1, versions 12–15 | Follows `blanket`; omit this ordinary wand’s Auto upgrade cost while keeping it reserved. Invalid on blankets and other item kinds. |
+| `trinket_transmutations` | 4, versions 13–15 | Follows `exclude_resin`; maximum 0–13, default 0 in older links. |
+| `artifact_transmutations` | 4, versions 14–15 | Follows the trinket limit; maximum 0–10, default 0 in older links. |
+| `allow_extra_copies` | 1, version 15 | Follows the artifact limit. Allows a standalone wand to match an extra stack copy. Defaults to false in older links. |
 
 Extra copies represented by existing stack relationships are automatically excluded
 from Auto upgrade costs. They remain reserved for reforging; no additional bits
@@ -95,9 +96,9 @@ members also sits on another alternative group, on a lone requirement naming
 qualities, or on a copy with a combined level has two anchors: it used to
 decode and is now rejected. See [stacks](search-query-format.md#stacks).
 
-### Floor extension (versions 11–14)
+### Floor extension (versions 11–15)
 
-This follows all requirement records. Versions 12–14 retain version 11’s layout.
+This follows all requirement records. Versions 12–15 retain version 11’s layout.
 
 | Field | Bits | Meaning |
 | --- | --- | --- |

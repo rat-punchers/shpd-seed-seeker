@@ -199,6 +199,7 @@ public enum ResultsExport {
         if requirement.trinketTransmutations > 0 { output["trinket_transmutations"] = requirement.trinketTransmutations }
         if requirement.artifactTransmutations > 0 { output["artifact_transmutations"] = requirement.artifactTransmutations }
         if requirement.blanket { output["blanket"] = true }
+        if requirement.allowExtraCopies { output["allow_extra_copies"] = true }
         if requirement.excludeResin { output["exclude_resin"] = true }
         if let source = requirement.source { output["source"] = sourceNames[source.rawValue] }
         if let group = requirement.identityGroup { output["identity_group"] = group }
@@ -364,7 +365,8 @@ public enum ResultsExport {
             levelSum: levelSum, selectTrinket: boolField(entry, "select_trinket"),
             trinketTransmutations: entry["trinket_transmutations"] == nil ? 0 : (intField(entry, "trinket_transmutations") ?? -1),
             artifactTransmutations: entry["artifact_transmutations"] == nil ? 0 : (intField(entry, "artifact_transmutations") ?? -1),
-            blanket: boolField(entry, "blanket"), excludeResin: boolField(entry, "exclude_resin"))
+            blanket: boolField(entry, "blanket"), excludeResin: boolField(entry, "exclude_resin"),
+            allowExtraCopies: boolField(entry, "allow_extra_copies"))
     }
 }
 

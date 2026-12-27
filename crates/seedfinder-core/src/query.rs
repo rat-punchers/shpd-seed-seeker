@@ -314,6 +314,8 @@ pub struct Requirement {
     /// Extra predicate on an ordinary assigned item or a selected resin donor.
     /// Blanket slots may reuse that item and never consume another occurrence.
     pub blanket: bool,
+    /// A standalone wand may also claim one assigned reforge copy.
+    pub allow_extra_copies: bool,
     /// Reserve this wand without budgeting Auto resin upgrades for it.
     pub exclude_resin: bool,
     pub source: Option<ItemSource>,
@@ -355,6 +357,7 @@ impl Requirement {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             source: None,
             identity_group: None,
@@ -453,6 +456,7 @@ impl Requirement {
             && matches!(self.upgrade, UpgradeRequirement::Any)
             && matches!(self.effect, EffectRequirement::Any)
             && !self.require_uncursed
+            && !self.allow_extra_copies
             && !self.exclude_resin
             && self.source.is_none()
     }
@@ -466,6 +470,15 @@ impl Requirement {
     /// an inconsistent group label.
     #[allow(clippy::too_many_lines)] // Validate each independent requirement predicate.
     pub fn validate(self) -> Result<(), QueryError> {
+        if self.allow_extra_copies
+            && (self.kind != ItemKind::Wand
+                || self.blanket
+                || self.identity_group.is_some()
+                || self.alternative_group.is_some()
+                || self.level_sum.is_some())
+        {
+            return Err(QueryError::ExtraCopiesRequireStandaloneWand);
+        }
         if self.exclude_resin && (self.kind != ItemKind::Wand || self.blanket) {
             return Err(QueryError::ResinExclusionRequiresWand);
         }
@@ -798,13 +811,12 @@ impl SearchQuery {
 
         let mut assignment = Assignment::prepare(self, world);
         // A member stack's copies may be waived; only the rest must be filled.
-        let mandatory = |slot: &&Slot| !slot.optional && slot.gated.is_none();
         if assignment.blankets.iter().any(Vec::is_empty)
-            || assignment.slots.iter().filter(mandatory).count() > assignment.items.len()
+            || assignment.minimum_items > assignment.items.len()
             || assignment
                 .slots
                 .iter()
-                .filter(mandatory)
+                .filter(|slot| !slot.optional && slot.gated.is_none())
                 .any(|slot| slot.candidates.is_empty())
         {
             return false;
@@ -1033,6 +1045,7 @@ struct SumProgress {
 /// (a combined-level member is optional — the rest of its group can carry
 /// the total).
 struct Slot<'query> {
+    allow_extra_copies: bool,
     candidates: Vec<SlotCandidate<'query>>,
     optional: bool,
     /// The alternative group this slot is, when that group gates the copies
@@ -1046,7 +1059,7 @@ struct Slot<'query> {
 }
 
 /// Query slots resolved against one world's items: alternatives collapse to
-/// one slot, and every mandatory slot must be served by a distinct item.
+/// one slot. Only opted-in wands may reuse assigned reforge copies.
 struct Assignment<'query> {
     resin: resin::ResinSupply,
     items: std::borrow::Cow<'query, [WorldItem]>,
@@ -1058,6 +1071,10 @@ struct Assignment<'query> {
     sum_groups: BTreeMap<u8, SumGroup>,
     /// Eligible item indices for each blanket condition.
     blankets: Vec<Vec<usize>>,
+    /// Lower bound after pairing flexible slots with mandatory copies.
+    minimum_items: usize,
+    /// Assigned copies still available for one standalone wand.
+    available_copies: Vec<bool>,
     used: Vec<bool>,
     resin_cost: u32,
     scenarios: BTreeMap<u16, u64>,
@@ -1071,6 +1088,7 @@ struct Assignment<'query> {
 /// What one placement changed, so it can be undone exactly.
 #[derive(Clone, Copy)]
 struct Undo {
+    shared: bool,
     item_index: usize,
     resin_cost: u32,
     identity: Option<(u8, Option<ItemId>)>,
@@ -1127,11 +1145,15 @@ impl<'query> Assignment<'query> {
         }
         let mut slots: Vec<Slot<'query>> = Vec::new();
         let mut blankets = Vec::new();
-        let reforge_copies = if query.arcane_resin_auto {
+        let sharing = query.requirements.iter().any(|r| r.allow_extra_copies);
+        let reforge_copies = if query.arcane_resin_auto || sharing {
             resin::reforge_copies(query)
         } else {
             Vec::new()
         };
+        let mut mandatory = 0;
+        let mut copies = 0;
+        let mut flexible = 0;
         let stack_gates = stacks::stack_gates(&query.requirements);
         for slot in query.slots() {
             let slot_first = slot[0];
@@ -1180,7 +1202,7 @@ impl<'query> Assignment<'query> {
                             index,
                             identity,
                             requirement,
-                            !query.arcane_resin_auto || !reforge_copies[member],
+                            !reforge_copies.get(member).copied().unwrap_or(false),
                         ));
                     }
                 }
@@ -1193,7 +1215,13 @@ impl<'query> Assignment<'query> {
                 blankets.push(indices);
                 continue;
             }
+            if !optional && gated.is_none() {
+                mandatory += 1;
+                copies += usize::from(reforge_copies.get(slot_first) == Some(&true));
+                flexible += usize::from(first.allow_extra_copies);
+            }
             slots.push(Slot {
+                allow_extra_copies: first.allow_extra_copies,
                 candidates,
                 optional,
                 gate,
@@ -1204,12 +1232,24 @@ impl<'query> Assignment<'query> {
         // Fail early by assigning the most constrained slot first — but a
         // member stack's copies only once their gate is filled, which decides
         // whether they are needed.
-        slots.sort_by_key(|slot| (slot.gated.is_some(), slot.candidates.len()));
+        slots.sort_by_key(|slot| {
+            (
+                slot.allow_extra_copies,
+                slot.gated.is_some(),
+                slot.candidates.len(),
+            )
+        });
         Self {
             artifact_outcomes,
             artifact_start,
             conflicts,
             resin: resin::ResinSupply::prepare(query, &world.items),
+            minimum_items: mandatory - copies.min(flexible),
+            available_copies: if sharing {
+                vec![false; items.len()]
+            } else {
+                Vec::new()
+            },
             used: vec![false; items.len()],
             items,
             slots,
@@ -1269,10 +1309,9 @@ impl<'query> Assignment<'query> {
             return self.fills_every_slot(slot + 1);
         }
         for candidate in 0..self.slots[slot].candidates.len() {
-            let (item_index, identity, requirement, upgrade_with_resin) =
+            let (item_index, identity, requirement, kept_wand) =
                 self.slots[slot].candidates[candidate];
-            let Some(undo) = self.assign(item_index, identity, requirement, upgrade_with_resin)
-            else {
+            let Some(undo) = self.assign(item_index, identity, requirement, kept_wand) else {
                 continue;
             };
             let gate = self.fill_gate(slot, requirement);
@@ -1308,22 +1347,31 @@ impl<'query> Assignment<'query> {
         item_index: usize,
         identity: ItemId,
         requirement: &Requirement,
-        upgrade_with_resin: bool,
+        kept_wand: bool,
     ) -> Option<Undo> {
-        if self.used[item_index]
-            || self.conflicts[item_index]
-                .iter()
-                .any(|&other| self.used[other])
+        // Flexible slots run last. The original placement owns acquisition
+        // constraints and resin reservation. Sharing uses only its permission.
+        let shared = requirement.allow_extra_copies && self.available_copies[item_index];
+        if !shared
+            && (self.used[item_index]
+                || self.conflicts[item_index]
+                    .iter()
+                    .any(|&other| self.used[other]))
         {
             return None;
         }
         let mut undo = Undo {
+            shared,
             item_index,
             resin_cost: 0,
             identity: None,
             scenario: None,
             sum: None,
         };
+        if shared {
+            self.available_copies[item_index] = false;
+            return Some(undo);
+        }
         if let Some(group) = requirement.identity_group {
             if self
                 .identities
@@ -1361,15 +1409,24 @@ impl<'query> Assignment<'query> {
             }
             undo.sum = Some((sum.group, self.sums.insert(sum.group, progress)));
         }
-        if upgrade_with_resin && requirement.kind == ItemKind::Wand && !requirement.exclude_resin {
+        if kept_wand && requirement.kind == ItemKind::Wand && !requirement.exclude_resin {
             undo.resin_cost = resin::upgrade_cost(self.items[item_index].upgrade);
             self.resin_cost += undo.resin_cost;
+        }
+        if !kept_wand && !self.available_copies.is_empty() {
+            self.available_copies[item_index] = true;
         }
         self.used[item_index] = true;
         Some(undo)
     }
 
     fn unassign(&mut self, undo: Undo) {
+        if !self.available_copies.is_empty() {
+            self.available_copies[undo.item_index] = undo.shared;
+        }
+        if undo.shared {
+            return;
+        }
         self.used[undo.item_index] = false;
         self.resin_cost -= undo.resin_cost;
         rewind(&mut self.sums, undo.sum);
@@ -1452,7 +1509,7 @@ impl ScoutMatches {
 /// same question but only all-or-nothing.
 ///
 /// The rules are the matcher's: the query's floor limit and each
-/// requirement's own, the blacksmith-reward exclusion, one item per slot,
+/// requirement's own, the blacksmith-reward exclusion, one item per slot with opt-in reforge copy sharing,
 /// any member of an alternative group filling its slot, identity groups
 /// bound to a single item ID, a member stack's copies waived when another
 /// member fills its group, accessibility scenarios intersected per group,
@@ -1622,11 +1679,11 @@ impl BestSubset<'_> {
             return;
         }
         for candidate in 0..self.assignment.slots[slot].candidates.len() {
-            let (item_index, identity, requirement, upgrade_with_resin) =
+            let (item_index, identity, requirement, kept_wand) =
                 self.assignment.slots[slot].candidates[candidate];
-            let Some(undo) =
-                self.assignment
-                    .assign(item_index, identity, requirement, upgrade_with_resin)
+            let Some(undo) = self
+                .assignment
+                .assign(item_index, identity, requirement, kept_wand)
             else {
                 continue;
             };
@@ -1657,6 +1714,7 @@ pub enum QueryError {
     SelectionRequiresTrinket,
     InvalidTrinketTransmutations,
     InvalidArtifactTransmutations,
+    ExtraCopiesRequireStandaloneWand,
     ResinExclusionRequiresWand,
     ArtifactRequiresIdentity,
     InvalidWeaponCategory,
@@ -1731,6 +1789,9 @@ impl fmt::Display for QueryError {
             }
             Self::InvalidTier => {
                 "tier filters require a wildcard weapon or armor and a non-redundant tier"
+            }
+            Self::ExtraCopiesRequireStandaloneWand => {
+                "only a standalone ordinary wand can match extra copies"
             }
             Self::ResinExclusionRequiresWand => {
                 "only an ordinary wand requirement can exclude Auto resin"
@@ -1812,6 +1873,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             source: None,
             identity_group: None,
@@ -2121,6 +2183,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             source: None,
             identity_group: None,
@@ -2147,6 +2210,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             source: None,
             identity_group: None,
@@ -2229,6 +2293,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             ..requirement(ItemId::Sword)
         };
@@ -2249,6 +2314,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             source: None,
             identity_group: None,
@@ -2270,6 +2336,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             source: None,
             identity_group: None,
@@ -2309,6 +2376,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             source: None,
             identity_group: None,
@@ -2401,6 +2469,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             source: None,
             identity_group: None,
@@ -2482,6 +2551,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             source,
             identity_group: Some(1),
@@ -2514,6 +2584,7 @@ mod tests {
                     trinket_transmutations: 0,
                     artifact_transmutations: 0,
                     blanket: false,
+                    allow_extra_copies: false,
                     exclude_resin: false,
                     source: None,
                     identity_group: None,
@@ -2633,6 +2704,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             source: None,
             identity_group: Some(1),
@@ -3074,6 +3146,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             source: None,
             identity_group: None,
@@ -3161,6 +3234,7 @@ mod tests {
                 trinket_transmutations: 0,
                 artifact_transmutations: 0,
                 blanket: false,
+                allow_extra_copies: false,
                 exclude_resin: false,
                 ..plain(ItemKind::Weapon)
             }
@@ -3178,6 +3252,7 @@ mod tests {
                 trinket_transmutations: 0,
                 artifact_transmutations: 0,
                 blanket: false,
+                allow_extra_copies: false,
                 exclude_resin: false,
                 ..plain(ItemKind::Weapon)
             }
@@ -3479,6 +3554,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             source: None,
             identity_group: None,

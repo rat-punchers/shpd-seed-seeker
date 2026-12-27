@@ -75,6 +75,7 @@ class PresetStorage(private val preferences: SharedPreferences) {
                     put("artifactTransmutations", requirement.artifactTransmutations)
                     put("blanket", requirement.blanket)
                     put("excludeResin", requirement.excludeResin)
+                    put("allowExtraCopies", requirement.allowExtraCopies)
                     put("alternativeGroup", requirement.alternativeGroup ?: JSONObject.NULL)
                     requirement.levelSum?.let {
                         put("levelSumGroup", it.group)
@@ -130,6 +131,7 @@ class PresetStorage(private val preferences: SharedPreferences) {
                         artifactTransmutations = encoded.optInt("artifactTransmutations", 0),
                         blanket = encoded.optBoolean("blanket", false),
                         excludeResin = encoded.optBoolean("excludeResin", false),
+                        allowExtraCopies = encoded.optBoolean("allowExtraCopies", false),
                         alternativeGroup = encoded.optInt("alternativeGroup")
                             .takeIf { !encoded.isNull("alternativeGroup") },
                         levelSum = encoded.optInt("levelSumGroup").takeIf { !encoded.isNull("levelSumGroup") }

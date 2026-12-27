@@ -16,10 +16,13 @@ use super::{ChipStack, STACK_MAX};
 /// own kind. Trinkets and artifacts are unique finds and never stack, and a
 /// blanket requirement constrains items the ordinary ones reserve rather
 /// than reserving more (the engine rejects a stack label on one).
+/// A wand that can match another stack’s copy stays a standalone chip.
 #[must_use]
 pub fn can_grow<R: AsRef<Requirement>>(rows: &[R], stack: &ChipStack) -> bool {
     let chip = rows[stack.index].as_ref();
-    !chip.blanket && !matches!(chip.kind, ItemKind::Trinket | ItemKind::Artifact)
+    !chip.blanket
+        && !chip.allow_extra_copies
+        && !matches!(chip.kind, ItemKind::Trinket | ItemKind::Artifact)
 }
 
 /// Whether the count stepper is live: the chip can grow, or it holds

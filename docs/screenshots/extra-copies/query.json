@@ -1,0 +1,13 @@
+{
+  "max_depth": 19,
+  "auto_apply_trinket": true,
+  "requirements": [
+    { "item": "wand_disintegration", "upgrade": 4 },
+    { "item": "wand_disintegration" },
+    { "item": "wand_disintegration" },
+    { "item": "ring_energy", "upgrade": 2 },
+    { "item": "eye_of_newt" },
+    { "item": "mail_armor", "upgrade": 3, "max_depth": 4 },
+    { "kind": "wand", "upgrade": { "at_least": 1 }, "allow_extra_copies": true }
+  ]
+}

@@ -211,7 +211,7 @@ impl QueryPlan {
                 .enumerate()
                 .filter(|&(index, slot)| {
                     !self.waivable(index)
-                        && !slot[0].requirement.blanket
+                        && slot[0].distinct_reward
                         && slot.iter().all(|p| p.open_deadline.is_none())
                         && slot.iter().fold(0, |mask, p| mask | p.quests) & !subset == 0
                 })

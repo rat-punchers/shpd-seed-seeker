@@ -195,6 +195,7 @@ public sealed partial class ItemRequirement
     public int TrinketTransmutations { get; set; }
     public int ArtifactTransmutations { get; set; }
     public bool Blanket { get; set; }
+    public bool AllowExtraCopies { get; set; }
     public bool ExcludeResin { get; set; }
     /// <summary>
     /// Requirements sharing a number form one "any of these" slot, satisfied

@@ -75,6 +75,7 @@ mod artifacts;
 mod blankets;
 mod cache;
 mod coverage;
+mod extra_copies;
 mod floors;
 mod resin;
 pub(crate) mod trinket_deck;
@@ -118,6 +119,8 @@ use crate::quests::WandmakerQuestType;
 /// the stack's label fills its alternative group — is estimated as the
 /// likeliest way of filling the group, with the copies that way needs:
 /// pessimistic too, since the ways together are likelier than any one.
+/// Wands that can share extra copies use the best of up to 64 assignments,
+/// including the route that reserves a separate wand for each request.
 #[must_use]
 pub fn estimate_match_probability(query: &SearchQuery) -> f64 {
     cache::query(query, None, || estimate_uncached(query))
@@ -165,6 +168,9 @@ pub(crate) fn equipment_probability(query: &SearchQuery, profile: Profile) -> f6
 }
 
 fn equipment_probability_without_floors(query: &SearchQuery, profile: Profile) -> f64 {
+    if query.requirements.iter().any(|r| r.allow_extra_copies) {
+        return extra_copies::probability(query, profile);
+    }
     if query.requirements.iter().any(|r| r.blanket) {
         return blankets::probability(query, profile);
     }
@@ -2427,6 +2433,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             source: None,
             identity_group: None,

@@ -208,6 +208,21 @@ four is free, the edit is refused with `no_free_group` and the rows stay as
 they were. A combined level stays on lone ring stacks: it cannot sit on a
 cluster member.
 
+### Allow matching extra copies
+
+Add a standalone ordinary wand, set its filters and turn on **Allow matching
+extra copies**. For example, put **Wand of Disintegration +4 ×3** on the
+board, then enable the option on **Any wand +1 or higher**. Either extra
+Disintegration wand can satisfy the second requirement. If neither does,
+the search needs a separate qualifying wand. The +4 main wand cannot satisfy
+the second requirement.
+
+The sheet sends `set_allow_extra_copies` and saves `allow_extra_copies: true`
+on the wand. The chip displays **Copies OK**. While the option is on, the
+chip stays separate from stacks, cannot grow its own stack and cannot join
+an either/or group. Turn the option off to restore these controls. The
+toggle is hidden for stacked wands, cluster members and blankets.
+
 ### Joins
 
 A join — a drag, pick mode, a menu's "Either/or with…", an accessibility
@@ -398,7 +413,7 @@ normalized as any edit's rows are, which may merge alike stacks.
 | `item` | The item's stable id, or `null` for a wildcard. |
 | `kind`, `family` | The kind (`melee_weapon`) and family (`weapon`) for the sprite. |
 | `tags` | Qualifiers after the name, in order: `Transmute ≤3` or `choose at +3`, the tier (wildcards only: `T3`, `T3+`, `T≤3`), the upgrade (`+3`, `+3↑`, style `upgrade`), `F≤9`. Each TAG is `{"text", "style": "plain" \| "upgrade" \| "credit", "tooltip"}`, `tooltip` the tag's own hover text or `null` (a chip's tags have none; see RESIN_CHIP). |
-| `trailing_tags` | Qualifiers after the effect cue: `No resin`. |
+| `trailing_tags` | Qualifiers after the effect cue include `Copies OK` and `No resin`. |
 | `effect` | `{"label", "effects", "any_enchantment", "curses_only"}` — `any enchantment` (`any glyph` on armor), one effect's name, or `effect: A/B/C`; `effects` in catalog order, the full set for any enchantment. `null` for any effect. |
 | `uncursed` | Cursed items are ruled out (drawn as a check mark). |
 | `details` | The popover's detail line as parts: `within 3 transmutations`, `choose at +3`, the upgrade (`exactly +3`, `+3 or higher`, `any upgrade` — left out while counting levels and on trinkets and artifacts), the effect, `uncursed`, `excluded from Auto resin`, the source (`Locked chest`), `floors 1–9`. |
@@ -546,7 +561,7 @@ resin chip saved untouched.
 | `toggle_effect` | an effect name (`Blazing`) |
 | `set_source` | a source name, or `null` |
 | `set_tier`, `set_upgrade`, `set_floor_limit`, `set_transmutations`, `set_count`, `set_copy_depth`, `set_total` | an integer 0–255 |
-| `set_uncursed`, `set_floor_limit_enabled`, `set_exclude_resin`, `set_transmutations_enabled`, `set_select_trinket`, `set_copy_depth_enabled`, `set_count_levels`, `set_resin_auto`, `set_include_mage_wand` | `true` or `false` |
+| `set_uncursed`, `set_floor_limit_enabled`, `set_allow_extra_copies`, `set_exclude_resin`, `set_transmutations_enabled`, `set_select_trinket`, `set_copy_depth_enabled`, `set_count_levels`, `set_resin_auto`, `set_include_mage_wand` | `true` or `false` |
 | `set_resin_amount` | the typed number, or `null` for an empty field |
 
 A change to a control the form hides — a tier on a named item, a blanket's
@@ -599,7 +614,7 @@ explains.
 | `category`, `kind`, `weapon_type`, `item`, `source` | Pickers: `{"visible", "value", "options"}`. `item` lists the wildcard (`Any melee weapon`) unless the family always names one, `Arcane Resin` when offered, then the items — weapons grouped `Tier 2`…`Tier 5`. |
 | `tier`, `upgrade` | `{"visible", "mode", "modes", "value_visible", "value", "min", "max", "value_label"}` (`Tier 3 or higher`, `+2 or higher`); `value_visible` says the value slider shows: the control does, in a mode other than `any`. |
 | `effect` | `{"visible", "label", "mode", "modes", "choices_visible", "choices", "groups", "caption"}`; `label` is the section's (`Enchantment`, `Glyph` on armor), `choices_visible` says the "Specific…" grid shows (the control does, in mode `specific`), each choice `{"value", "label", "group": "enchantment" \| "curse", "selected"}`, curses listed only while the item may be cursed. |
-| `uncursed`, `exclude_resin`, `select_trinket` | Check boxes: `{"visible", "value", "label", "caption"}`, `caption` the help text under the box or `null`. `exclude_resin` and `select_trinket` have one (`Keep this wand without budgeting resin to upgrade it. …`, `Applies after the first brewing opportunity. …`). |
+| `uncursed`, `allow_extra_copies`, `exclude_resin`, `select_trinket` | Check boxes: `{"visible", "value", "label", "caption"}`, `caption` the help text under the box or `null`. Only `uncursed` has no caption. |
 | `floor_limit` | `{"visible", "enabled", "value", "options", "label", "value_label"}`; options skip the empty boss floors. |
 | `transmutations` | A range toggle: `{"visible", "enabled", "value", "min", "max", "label", "caption", "caption_visible", "value_label"}`; the stepper shows while `enabled`, the caption while `caption_visible`. |
 | `stack` | `{"visible", "label", "count", "min", "max", "value_label", "copy_depth", "count_levels"}`: `label` `Total item count`, `copy_depth` a floor toggle, `count_levels` a range toggle (`≥ 5 across up to 2`, caption `Each item counts its upgrade plus one, and spare items may go unused.`, shown whenever the toggle is; never on a cluster member). It shows for a cluster member as for a lone chip: the member's own stack. The section has no caption: only Linux ever gave it one. |
@@ -706,7 +721,7 @@ decided once.
 | Titles | `Any Tier 3 weapon`, `Any Tier 3+ weapon`, `Any Tier 3 or lower weapon`. |
 | Item names | Title case, as in the catalog asset. |
 | Source labels | Sentence case (`Locked chest`). |
-| Tag order | Transmutations or `choose at +3`, tier, upgrade, floor, then the effect cue, then `No resin`. |
+| Tag order | Transmutations or `choose at +3`, tier, upgrade, floor, then the effect cue, then `Copies OK` and `No resin`. |
 | Combined-level badge | `Σ ≥ T`, compact `Σ≥T`. |
 | Resin chip tags | The amount and `Mage +2` styled `credit`, apart from `F≤N`; `Auto` and `Mage +2` carry their own tooltips. |
 | Entry names in menus | A chip's name; a cluster's member names joined with ` or ` (Linux and macOS). |

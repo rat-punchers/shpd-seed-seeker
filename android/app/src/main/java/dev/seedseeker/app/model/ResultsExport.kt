@@ -172,6 +172,7 @@ object ResultsExport {
         if (requirement.trinketTransmutations > 0) put("trinket_transmutations", requirement.trinketTransmutations)
         if (requirement.artifactTransmutations > 0) put("artifact_transmutations", requirement.artifactTransmutations)
         if (requirement.blanket) put("blanket", true)
+        if (requirement.allowExtraCopies) put("allow_extra_copies", true)
         if (requirement.excludeResin) put("exclude_resin", true)
         requirement.source?.let { put("source", it.name.lowercase()) }
         requirement.identityGroup?.let { put("identity_group", it) }
@@ -343,6 +344,11 @@ object ResultsExport {
                 count.toInt()
             } else 0,
             blanket = entry.optBoolean("blanket"),
+            allowExtraCopies = if (entry.has("allow_extra_copies")) {
+                val allowed = entry.get("allow_extra_copies")
+                require(allowed is Boolean) { "Invalid extra copy option." }
+                allowed
+            } else false,
             excludeResin = if (entry.has("exclude_resin")) {
                 val excluded = entry.get("exclude_resin")
                 require(excluded is Boolean) { "Invalid Auto resin exclusion." }

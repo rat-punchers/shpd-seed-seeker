@@ -243,11 +243,11 @@ class DeepLinkTest {
         assertDecodeFails("truncated", "A")
         assertDecodeFails("truncated", "QAMtCY")
         assertDecodeFails("trailing data", "QAMtCYAAAAAA")
-        // Unsupported future version (bits 1111 in the top nibble).
+        // Unsupported legacy version (bits 0011 in the top nibble).
         val versioned = assertThrows(IllegalArgumentException::class.java) {
-            DeepLink.decode("8AAA")
+            DeepLink.decode("MAGWhMAA")
         }
-        assertTrue(versioned.message!!.contains("version 15"))
+        assertTrue(versioned.message!!.contains("version 3"))
         assertTrue(versioned.message!!.contains("different"))
     }
 

@@ -35,6 +35,15 @@ Undo keeps up to 40 query edits in memory. A slider drag counts as one
 edit. Reloading restores the saved query, presets and tabs and starts a
 new undo history.
 
+## Matching an extra wand
+
+In **Advanced**, set the Wand of Disintegration to **Exactly +4** and the
+count to **3**. Choose **Custom item** → **Wand**, leave **Any wand** selected,
+set **At least +1**, and turn on **Allow matching extra copies**. Choose
+**Add Requirement**. The new chip shows **Copies OK**. Either extra copy
+can satisfy the +1 requirement. If neither qualifies, the search needs a
+separate upgraded wand. The main +4 wand cannot fill both roles.
+
 ## Routes and share links
 
 The build serves static shells at `/`, `/analyze`, `/find`, and

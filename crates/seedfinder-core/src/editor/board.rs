@@ -124,6 +124,7 @@ pub(crate) fn is_plain_item_copy(copy: &Requirement, item: ItemId) -> bool {
         && copy.upgrade == UpgradeRequirement::Any
         && copy.effect == EffectRequirement::Any
         && !copy.require_uncursed
+        && !copy.allow_extra_copies
         && !copy.exclude_resin
         && copy.source.is_none()
         && copy.identity_group.is_none()
@@ -320,6 +321,7 @@ pub fn board_items<R: AsRef<Requirement>>(rows: &[R]) -> Vec<BoardItem> {
         }
         if let Some(item_id) = row.item
             && !row.blanket
+            && !row.allow_extra_copies
             && row.level_sum.is_none()
         {
             chip_by_item.insert(item_id, items.len());
@@ -1850,7 +1852,11 @@ impl JoinRules {
     /// cluster's stack had to name one kind for all its members).
     fn check(&self, rows: &[Row], source: usize, target: usize) -> JoinCheck {
         let (from, onto) = (&rows[source].requirement, &rows[target].requirement);
-        if source == target || from.blanket != onto.blanket {
+        if source == target
+            || from.blanket != onto.blanket
+            || from.allow_extra_copies
+            || onto.allow_extra_copies
+        {
             return JoinCheck::Nothing;
         }
         let Some(group) = onto.alternative_group.or(self.next_group) else {
