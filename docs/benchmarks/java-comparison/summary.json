@@ -1,0 +1,40 @@
+{
+  "measured": "2026-12-27",
+  "unit": "seeds per second",
+  "game": "Shattered Pixel Dungeon v4.0.4",
+  "gpu_machine": {
+    "cpu": "AMD Ryzen 9 9950X, 28 vCPUs",
+    "gpu": "NVIDIA GeForce RTX 5090, driver 620.70.06, Vulkan",
+    "seed_seeker": {
+      "four_trinkets_gpu": { "median": 9443685751, "lowest": 9302383719, "highest": 9515958855 },
+      "four_trinkets_cpu": { "median": 47393364, "lowest": 47393364, "highest": 47631521 },
+      "crossbow_cpu": { "median": 104065, "lowest": 103935, "highest": 105382 }
+    }
+  },
+  "cpu_machine": {
+    "cpu": "AMD EPYC, 16 vCPUs, 32 GB",
+    "seed_seeker": {
+      "four_trinkets_cpu": { "median": 20315293, "lowest": 19785329, "highest": 21002888 },
+      "crossbow_cpu": { "median": 53737, "lowest": 52985, "highest": 54368 }
+    },
+    "java": {
+      "runtime": "Temurin 25.0.5.1+2",
+      "crossbow": {
+        "small": { "best": 1499, "seeds": 195280, "matches": 4684, "per_10_seconds": [413, 600, 785, 1199, 1326, 1293, 1414, 1455, 1499, 1463, 1479, 1442, 1465, 1307, 1042, 1340] },
+        "large": { "best": 1468, "seeds": 167160, "matches": 4063, "per_10_seconds": [129, 303, 603, 865, 919, 958, 1087, 1109, 1203, 1263, 1304, 1338, 1411, 1417, 1468, 1332] }
+      },
+      "four_trinkets": {
+        "small": { "best": 441510, "seeds": 37668000, "matches": 7, "per_10_seconds": [129148, 333651, 360864, 358497, 400323, 427896, 438716, 441510, 440921, 431279] },
+        "large": { "best": 508339, "seeds": 42080000, "matches": 9, "per_10_seconds": [162742, 389010, 404637, 488218, 501849, 508339, 495847, 495097, 298415, 460566] }
+      }
+    }
+  },
+  "mac": {
+    "cpu": "Apple M4 Pro, 12 workers",
+    "seed_seeker": {
+      "four_trinkets_gpu": { "median": 488684506, "lowest": 483262209, "highest": 502787955 },
+      "four_trinkets_cpu": { "median": 34387155, "lowest": 32566659, "highest": 34907516 },
+      "crossbow_cpu": { "median": 37962, "lowest": 34826, "highest": 39582 }
+    }
+  }
+}
