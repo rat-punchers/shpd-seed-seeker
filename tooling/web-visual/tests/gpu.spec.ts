@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page, test } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { openOptions, sectionToggle } from './helpers/advanced'
 import { openApp, STORAGE_PREFIX } from './helpers/app'
 import {
@@ -6,6 +6,7 @@ import {
   expectNoBrowserErrors,
 } from './helpers/browser-errors'
 import { installFakeGpuWorker, stubWebGpu } from './helpers/fake-gpu'
+import { expect, test } from './helpers/test'
 
 // Two rows that rarely meet, so the search is still scanning when asserted.
 const QUERY = JSON.stringify({

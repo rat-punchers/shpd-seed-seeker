@@ -1,5 +1,5 @@
 //! Recognize `ABC-DEF-GHI` seed codes drawn in Shattered Pixel Dungeon's
-//! pixel font inside RGBA screenshots. Port of web-v2 `seed-ocr`.
+//! pixel font inside RGBA screenshots. Port of the web app's `seed-ocr`.
 
 #![allow(
     clippy::cast_possible_truncation,

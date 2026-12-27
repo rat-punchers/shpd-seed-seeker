@@ -19,4 +19,4 @@ existing PR, run **Build web preview → Run workflow** on main with its number.
 
 To build locally after `bun run build:wasm`, run
 `bash scripts/build-web-preview.sh shpd-seed-seeker 229`. The result in
-`web-v2/dist-preview/` includes directory indexes for direct navigation.
+`web/dist-preview/` includes directory indexes for direct navigation.

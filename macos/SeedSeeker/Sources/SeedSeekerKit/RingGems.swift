@@ -11,7 +11,7 @@ import Foundation
 ///
 /// The engine publishes the table inside the scout packet, beside the run's
 /// manifest; this is the Swift twin of its `RingGems`, and the Android client's
-/// `ringGems` and the web scout document's `ringGems` are the same twelve
+/// `ringGems` and the web seed report's `ringGems` are the same twelve
 /// numbers.
 public struct RingGems: Equatable, Hashable, Sendable {
     /// Ring classes, and gems, are twelve.

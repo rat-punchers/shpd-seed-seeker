@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
-// Guided setup of the web-v2 deploy credentials: finds what the local `gh`
+// Guided setup of the web deploy credentials: finds what the local `gh`
 // and `wrangler` logins know, verifies each value against the API that will
 // consume it, and stores it as a GitHub repository Actions secret and in
-// `web-v2/.env` for a manual `bun run deploy`.
+// `web/.env` for a manual `bun run deploy`.
 //
 // Run from the repository root: `bun run deploy:setup`.
 import { existsSync } from 'node:fs'
@@ -22,7 +22,7 @@ import { withSpinner } from './lib/spinner'
 import { bold, dim, heading, red, yellow } from './lib/style'
 
 const WRANGLER = fileURLToPath(
-  new URL('../../web-v2/node_modules/.bin/wrangler', import.meta.url)
+  new URL('../../web/node_modules/.bin/wrangler', import.meta.url)
 )
 
 async function preflight(): Promise<{ wrangler?: string[] }> {
@@ -60,7 +60,7 @@ async function store(
   return { name, outcome: verified ? 'stored' : 'unverified' }
 }
 
-/** Writes the known values to `web-v2/.env` for a manual `bun run deploy`. */
+/** Writes the known values to `web/.env` for a manual `bun run deploy`. */
 async function storeLocal(
   accountId: string,
   token: TokenChoice
@@ -86,7 +86,7 @@ async function storeLocal(
 
 async function main(): Promise<void> {
   console.log(
-    bold(`🔐 web-v2 deploy credentials → ${OWNER}/${REPO} repository secrets`)
+    bold(`🔐 Web deploy credentials → ${OWNER}/${REPO} repository secrets`)
   )
   console.log(
     dim('   Values are verified before they are stored. Press Ctrl-C to stop.')

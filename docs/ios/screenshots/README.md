@@ -22,10 +22,3 @@ uses the real Rust engine; the status bar is normalized for these screenshots.
 | Item selection | Scout during a search |
 | --- | --- |
 | <img src="09-item-picker.png" alt="Item selection with a sliding category lens and the chosen item lifted into tinted glass" width="300"> | <img src="11-scout-live-search.png" alt="Collapsed Scout header while a search runs: the tab bar minimizes and the search status folds in beside it" width="300"> |
-
-## Web downloads
-
-The web top bar places iOS beside Android. Its iOS panel provides the IPA download
-and links to the sideloading instructions.
-
-![Web top bar with iOS beside Android](10-web-downloads.png)

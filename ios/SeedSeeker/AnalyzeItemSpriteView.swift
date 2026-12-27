@@ -93,7 +93,7 @@ struct ReportSpriteView: View {
 }
 
 /// Crops SHPD interface icons from bundled `dungeon-icons.png`, matching
-/// `web-v2/src/shared/ui/game-icons.ts`.
+/// `web/src/shared/ui/game-icons.ts`.
 struct AnalyzeDungeonIcon: View {
     enum Kind {
         case catalog
@@ -134,7 +134,7 @@ struct AnalyzeDungeonIcon: View {
 }
 
 /// Idle sprite film sourced from `LevelMapAssetStore` (Rust-embedded PNGs) or
-/// `AnalyzeBundleAssets` (bundled PNGs), matching `web-v2/src/features/analyze/report/art.ts`.
+/// `AnalyzeBundleAssets` (bundled PNGs), matching `web/src/features/analyze/report/art.ts`.
 struct SpriteFilmSpec {
     let assetID: String
     let sheetWidth: Int
@@ -197,7 +197,7 @@ enum AnalyzeArt {
     static let impStatueSpriteIndex = 474
 
     /// Full 16×20 raised region alchemy pot from bundled `alchemy_pots.png`
-    /// (`packages/design/public/textures/alchemy_pots.png`), matching web-v2.
+    /// (`packages/design/public/textures/alchemy_pots.png`), matching the web app.
     @MainActor
     static func alchemyPotImage(depth: Int) -> CGImage? {
         let region = regionIndex(for: depth)

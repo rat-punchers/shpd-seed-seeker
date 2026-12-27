@@ -60,7 +60,7 @@ export function branchQuest(objective: BranchObjective): 'blacksmith' | 'imp' {
   return objective === 'Vault' ? 'imp' : 'blacksmith'
 }
 
-/** The branch name the report uses (`branchTitle` in web-v2). */
+/** The branch name the report uses (`branchTitle` in the web app). */
 export function branchTitle(objective: BranchObjective): string {
   switch (objective) {
     case 'Crystal':

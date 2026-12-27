@@ -777,7 +777,7 @@ internal fun ScoutItemCard(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Bare sprite on the row background, like the web's scout rows: the
+                // Bare sprite on the row background, like the original web app's scout rows: the
                 // pulsing masked tint is the only modifier cue, no tile, no halo.
                 ItemSprite(
                     item = scoutItem.item,

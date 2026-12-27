@@ -33,8 +33,8 @@ export async function loadReportFixtures(): Promise<
 
 /**
  * Replaces the app's seed-report worker with one that answers from
- * `reports` instead of running the engine. It speaks web-v2's protocol
- * (`web-v2/src/engine/report-protocol.ts`): a request
+ * `reports` instead of running the engine. It speaks the web app's protocol
+ * (`web/src/engine/report-protocol.ts`): a request
  * `{type: 'seed-report', id, request: {seed, ...}}` gets
  * `{type: 'seed-report', id, ok: true, report}`, or `ok: false` with an
  * error for a seed that has no fixture. Other workers stay real.

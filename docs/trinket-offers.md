@@ -148,8 +148,8 @@ challenge-effects limitation. Calibration averages brewing timing across
 catalyst placements rather than conditioning equipment supply on an explicit
 catalyst floor filter.
 
-Click any of the four initial-choice cards in the scout to apply it, or
-click the applied card again to clear the selection. An override
+Click any of the four initial-choice cards in Scout, or in the web app's
+seed report, to apply it, or click the applied card again to clear the selection. An override
 regenerates that seed with the same brewing timing and can be changed back to
 the original match. A new scout request starts from the query's selection.
 WASM `seed_report` requests accept `trinket: "none"` or an initial offer's
@@ -158,10 +158,10 @@ stable ID; omitting it resolves the query automatically. Reports include
 
 Queries without selection keep their version-4 share codes. Selected queries
 use version 5; both versions decode in this release. The selection controls
-and scout overrides are integrated in web, Windows, macOS, Linux, and Android.
+and trinket overrides are integrated in web, Windows, macOS, Linux, and Android.
 
 Web, Windows, macOS, Linux, and Android share named trinket search and OR
-semantics. Each scout uses four square initial-choice cards, a flat green
+semantics. Each native Scout uses four square initial-choice cards, a flat green
 matched border/fill, single-line names that shrink to fit, and one row of 13
 smaller nearest-neighbor icons below "Transmutation order · 1–13". All scouts
 identify each position in its tooltip and accessible name, and highlight

@@ -1,4 +1,4 @@
-# web-v2
+# Seed Seeker web app
 
 Seed Seeker runs the repository's WebAssembly engine in the browser using
 React 19, Vite, Tailwind CSS v4 and `@seed-seeker/design` components.
@@ -57,11 +57,11 @@ From the repository root:
 
 ```bash
 bun install
-bun run build:wasm      # engine, editor and GPU wasm and game assets into web-v2/
-bun run dev:web-v2      # dev server on http://localhost:46000
+bun run build:wasm      # engine, editor and GPU wasm and game assets into web/
+bun run dev:web         # dev server on http://localhost:46000
 bun run check           # Biome
 bun run check:types     # tsc -b
-bun run build           # every workspace; web-v2 builds to web-v2/dist
+bun run build           # every workspace; the web app builds to web/dist
 bun run test            # bun test + happy-dom
 bun run test:visual     # build, then Playwright in tooling/web-visual
 ```
@@ -173,6 +173,6 @@ blender -b assets/emerald-controls.blend -S '01  •  Emerald switch' -o "$out/s
 blender -b assets/emerald-controls.blend -S '02  •  Slider handle' -o "$out/cap-##" -a
 magick "$out"/switch-??.png -filter Lanczos -resize 192x96 +append -strip "$out/switch.png"
 magick "$out"/cap-??.png -filter Lanczos -resize 96x96 +append -strip "$out/cap.png"
-cwebp -m 6 -q 83 -alpha_q 100 -sharp_yuv "$out/switch.png" -o web-v2/src/art/stone-switch.webp
-cwebp -m 6 -q 83 -alpha_q 100 -sharp_yuv "$out/cap.png" -o web-v2/src/art/stone-handle.webp
+cwebp -m 6 -q 83 -alpha_q 100 -sharp_yuv "$out/switch.png" -o web/src/art/stone-switch.webp
+cwebp -m 6 -q 83 -alpha_q 100 -sharp_yuv "$out/cap.png" -o web/src/art/stone-handle.webp
 ```

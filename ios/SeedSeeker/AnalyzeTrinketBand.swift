@@ -3,7 +3,7 @@ import SeedSeekerKit
 import SwiftUI
 
 /// Catalyst trinket offers (with optional `trinketTiming` effect labels) plus
-/// the 13-slot transmutation order, matching web-v2's `TrinketChoiceBand`.
+/// the 13-slot transmutation order, matching the web app's `TrinketChoiceBand`.
 struct AnalyzeTrinketBand: View {
     let trinkets: SeedReportDocument.Trinkets
     let hasTiming: Bool

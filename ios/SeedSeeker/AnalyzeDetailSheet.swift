@@ -19,7 +19,7 @@ enum AnalyzeDetailTarget: Identifiable {
 }
 
 /// Native iOS inspection sheet for floor items, identities, trinkets, and the
-/// Imp's obsidian statuette, paralleling `web-v2`'s `ItemDetail` / `TrinketDetail`.
+/// Imp's obsidian statuette, paralleling the web app's `ItemDetail` / `TrinketDetail`.
 struct AnalyzeDetailSheet: View {
     let target: AnalyzeDetailTarget
     @Environment(\.dismiss) private var dismiss

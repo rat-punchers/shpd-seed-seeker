@@ -146,10 +146,10 @@ Requires [Bun](https://bun.sh), Rust (`wasm32-unknown-unknown`), and `wasm-pack`
 ```sh
 bun install
 bun run build:wasm
-bun run dev:web-v2
+bun run dev:web
 ```
 
-See [web-v2/README.md](web-v2/README.md), [tooling/web-visual/README.md](tooling/web-visual/README.md), and [tooling/web-deploy/README.md](tooling/web-deploy/README.md) for checks, browser tests, and deployment.
+See [web/README.md](web/README.md), [tooling/web-visual/README.md](tooling/web-visual/README.md), and [tooling/web-deploy/README.md](tooling/web-deploy/README.md) for checks, browser tests, and deployment.
 
 ### Android
 

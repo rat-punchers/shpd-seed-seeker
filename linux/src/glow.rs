@@ -3,7 +3,7 @@
 //! Enchantment, glyph, and curse glow colours.
 //!
 //! Mirrored 1:1 from Shattered Pixel Dungeon's `ItemSprite.Glowing`
-//! definitions, and kept identical to the web frontend's `web-v2/src/shared/sprites/glow.ts`
+//! definitions, and kept identical to the web frontend's `web/src/shared/sprites/glow.ts`
 //! so every frontend pulses items exactly as the game renders them. `period` is
 //! the seconds the glow takes to fade fully in; it fades back out over the same
 //! span, so one complete pulse cycle lasts `2 × period`.
@@ -135,7 +135,7 @@ pub fn effect(effect: Option<Effect>) -> Option<Glow> {
 
 /// The glow strength at `frame_time` microseconds, ramping linearly
 /// `0 → PEAK → 0` over `2 × period` seconds. Reproduces the web frontend's
-/// `d1-ench-pulse` keyframes; using the frame clock's shared monotonic time
+/// `sprite-glow-pulse` keyframes; using the frame clock's shared monotonic time
 /// keeps every visible sprite in phase.
 #[must_use]
 pub fn value_at(frame_time_micros: i64, period: f64) -> f64 {

@@ -16,7 +16,7 @@
     </Grid>
 
     <Grid Grid.Row="1">
-      <!-- The web design's pane tracks: query 1fr, results 0.8fr, scout 0.8fr,
+      <!-- The original web app's pane tracks: query 1fr, results 0.8fr, scout 0.8fr,
            so the sidebar shares in the window's width instead of staying at a
            fixed size while the other panes soak up all the slack. The island's
            MinWidth is the two inner minimums plus their divider. -->

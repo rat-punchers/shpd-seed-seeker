@@ -1,5 +1,6 @@
 // Vite runs the document plugin in Node and bundles the same config for the browser.
 export function appConfig(base = '/') {
+  // Users' saved data lives under this prefix; renaming it would lose that data.
   const STORAGE_PREFIX =
     base === '/' ? 'seed-seeker-v2-' : `seed-seeker-v2-${base}-`
   const APP_NAME = 'Seed Seeker'

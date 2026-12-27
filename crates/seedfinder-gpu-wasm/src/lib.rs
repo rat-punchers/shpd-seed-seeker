@@ -1,6 +1,6 @@
 //! Browser WebGPU Stage-A preflight screener (`GpuScreen`).
 //!
-//! Loaded lazily by `web-v2` only when `navigator.gpu` is present and the user
+//! Loaded lazily by the web app only when `navigator.gpu` is present and the user
 //! has GPU acceleration enabled.
 
 pub mod protocol;

@@ -9,7 +9,7 @@
       // Apply the stored theme before paint so the preview does not flash.
       ;(() => {
         try {
-          const t = localStorage.getItem('seed-seeker-v2-design-theme') || 'dark'
+          const t = localStorage.getItem('seed-seeker-design-theme') || 'dark'
           const dark = t === 'dark'
           if (dark) document.documentElement.classList.add('dark')
           document.documentElement.style.colorScheme = dark ? 'dark' : 'light'

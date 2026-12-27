@@ -8,10 +8,10 @@
         <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
       </ResourceDictionary.MergedDictionaries>
 
-      <!-- The Shattered Pixel Dungeon palette the web app uses for its tags,
+      <!-- The Shattered Pixel Dungeon palette the original web app used for its tags,
            badges and highlights: the game's yellow for qualifiers, its upgrade
            green for "+N", a softer green for matches, red for curses and
-           violet for secrets and Arcane Resin. The dark theme takes the web's
+           violet for secrets and Arcane Resin. The dark theme takes its
            values; the light theme darkens each ink to read on a light ground. -->
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Default">
@@ -88,7 +88,7 @@
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
 
-      <!-- The web app's green accent, rgb(86, 189, 82), in the shades Fluent
+      <!-- The original web app's green accent, rgb(86, 189, 82), in the shades Fluent
            derives its accent fills and text from: the dark theme fills with
            Light2 and writes with Light3, the light theme fills with Dark1 and
            writes with Dark2. -->
@@ -111,7 +111,7 @@
       </Style>
 
       <!-- A tag: the monospace pill every qualifier, count and badge shares,
-           on the board and in Scout alike (the web's .d1-chip-tag). Its
+           on the board and in Scout alike. Its
            colours come from the palette above. -->
       <Style x:Key="Tag" TargetType="Border">
         <Setter Property="Height" Value="16"/>
@@ -129,7 +129,7 @@
         <Setter Property="TextLineBounds" Value="Tight"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
       </Style>
-      <!-- A match chip: a capsule outlined in its own colour (the web's .d1-badge-match). -->
+      <!-- A match chip: a capsule outlined in its own colour. -->
       <Style x:Key="MatchChip" TargetType="Border">
         <Setter Property="Height" Value="22"/>
         <Setter Property="Padding" Value="7,0,8,0"/>

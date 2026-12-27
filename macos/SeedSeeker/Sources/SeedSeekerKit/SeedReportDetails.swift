@@ -181,7 +181,7 @@ extension SeedReportDocument.Item {
 }
 
 /// Shareable Analyze seed link (`/analyze?seed=...&challenge=...&lore=1&trinket=...`
-/// and legacy `/?scout=...`), matching `web-v2/src/features/analyze/seed-link.ts`.
+/// and legacy `/?scout=...`), matching `web/src/features/analyze/seed-link.ts`.
 public struct AnalyzeSeedLink: Hashable, Sendable {
     public static let webOrigin = "https://seedseeker.nerdcoder.xyz"
 

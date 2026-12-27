@@ -49,19 +49,19 @@ pgo/*.profraw
 /tooling/java-finder/.work/
 /.work-uv/
 
-# Bun workspaces (web-v2, packages/*, tooling/web-*).
+# Bun workspaces (web, packages/*, tooling/web-*).
 node_modules/
 *.tsbuildinfo
-/web-v2/dist/
-/web-v2/dist-preview/
-/web-v2/.wrangler/
-/web-v2/.env
-/web-v2/src/engine/pkg/
-/web-v2/src/engine/editor-pkg/
-/web-v2/src/engine/gpu-pkg/
-/web-v2/src/generated/
-/web-v2/public/third_party/
-/web-v2/public/licenses/
+/web/dist/
+/web/dist-preview/
+/web/.wrangler/
+/web/.env
+/web/src/engine/pkg/
+/web/src/engine/editor-pkg/
+/web/src/engine/gpu-pkg/
+/web/src/generated/
+/web/public/third_party/
+/web/public/licenses/
 /packages/design/dist/
 /tooling/web-visual/test-results/
 /tooling/web-visual/playwright-report/

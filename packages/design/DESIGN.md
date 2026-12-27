@@ -222,11 +222,11 @@ details or the finder. The report itself uses bands and rules, not cards.
 
 ## In the web app
 
-- `web-v2/src/index.css` imports `@seed-seeker/design/theme.css` after
+- `web/src/index.css` imports `@seed-seeker/design/theme.css` after
   Tailwind, `tw-animate-css` and `shadcn/tailwind.css`; the import brings the
   fonts, `@custom-variant dark`, tokens, base layer and utilities, and an
   `@source` for this package's components. Tokens are single-sourced here.
-- The components exist once, in this package. `web-v2` imports them as
+- The components exist once, in this package. The web app imports them as
   `@seed-seeker/design/ui/<name>` and `@seed-seeker/design/spd/<name>`, and
   uses `cn()` from `@seed-seeker/design/utils`. `item` and `combobox` are
   app-facing components the preview does not show.

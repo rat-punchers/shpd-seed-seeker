@@ -2,7 +2,7 @@
 import SeedSeekerKit
 import SwiftUI
 
-/// Compact clickable item tile matching web-v2's `ItemSlot` semantics:
+/// Compact clickable item tile matching the web app's `ItemSlot` semantics:
 /// seeded sprite + glow, enchantment/curse border, the game's pixel-font
 /// `+N` level and stack quantity, dashed variable border, and matched highlight ring.
 struct AnalyzeItemSlot: View {

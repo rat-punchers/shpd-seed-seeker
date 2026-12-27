@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 
-/// Persisted Analyze tab context (without cached reports), matching web-v2's
+/// Persisted Analyze tab context (without cached reports), matching the web app's
 /// `SessionContext` storage capped at `AnalyzeModel.maxSessions`.
 struct PersistedAnalyzeSession: Codable, Equatable {
     let seed: String

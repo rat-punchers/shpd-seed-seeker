@@ -1,5 +1,5 @@
 import { deflateSync } from 'node:zlib'
-import { syntheticScreenshot } from '@seed-seeker/web-v2/testing/synthetic-screenshot'
+import { syntheticScreenshot } from '@seed-seeker/web/testing/synthetic-screenshot'
 
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
   let c = n
@@ -49,7 +49,7 @@ export function encodePng(
 }
 
 /**
- * A PNG of game-font text on a dark panel, drawn by web-v2's synthetic
+ * A PNG of game-font text on a dark panel, drawn by the web app's synthetic
  * screenshot helper; `lines` hold A-Z, `-` and spaces.
  */
 export function screenshotPng(lines: string[], scale = 3): Buffer {

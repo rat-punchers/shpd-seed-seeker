@@ -9,8 +9,7 @@ There is no observer, callback, extra generation pass, or independent RNG roll.
 All scout panes display the game sprite immediately after the floor label.
 Normal floors and old packets without feeling metadata display no extra icon.
 Feeling names are available to accessibility APIs without visible text.
-The web UI reads the same world data through the WASM `feelings` array:
-`[{ "depth": 2, "feeling": "chasm" }]`.
+The web app has no scout pane; its seed report carries each floor's `feeling`.
 
 ## Native wire format
 

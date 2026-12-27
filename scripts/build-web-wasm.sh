@@ -1,17 +1,11 @@
 #!/usr/bin/env bash
-# Builds the browser engine and copies its runtime assets into a web app.
-# Usage: scripts/build-web-wasm.sh [app-dir]   (default: web-v2)
+# Builds the browser engine and copies its runtime assets into web/.
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo_root"
 
-app_name="${1:-web-v2}"
-app_dir="$repo_root/$app_name"
-if [[ ! -d "$app_dir/src" ]]; then
-    echo "No web app at $app_dir" >&2
-    exit 1
-fi
+app_dir="$repo_root/web"
 
 wasm_package="$app_dir/src/engine/pkg"
 editor_package="$app_dir/src/engine/editor-pkg"
@@ -59,15 +53,14 @@ if [[ -f "$app_dir/src/art/ATTRIBUTION.md" ]]; then
     cat "$app_dir/src/art/ATTRIBUTION.md" >> "$runtime_destination/ATTRIBUTION.md"
 fi
 cp "$runtime_source/catalog-v4.0.4.json" "$app_dir/src/generated/catalog.json"
-cp "$runtime_source/item-mapping-art.json" "$app_dir/src/generated/item-mapping-art.json"
 cp "$repo_root/COPYING" "$app_dir/public/licenses/COPYING.txt"
 cp "$repo_root/NOTICE" "$app_dir/public/licenses/NOTICE.txt"
 
-python3 "$repo_root/scripts/generate-sprite-bounds.py" "$app_name"
+python3 "$repo_root/scripts/generate-sprite-bounds.py"
 
 echo "Built browser WASM package in $wasm_package"
 echo "Built browser requirement-editor WASM package in $editor_package"
 echo "Built browser WebGPU WASM package in $gpu_package"
 echo "Copied Shattered Pixel Dungeon runtime assets to $runtime_destination"
-echo "Copied generated catalog and license texts into $app_name/"
-echo "Generated sprite bounds into $app_name/src/generated/sprite-bounds.json"
+echo "Copied generated catalog and license texts into web/"
+echo "Generated sprite bounds into web/src/generated/sprite-bounds.json"

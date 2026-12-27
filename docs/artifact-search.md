@@ -42,8 +42,8 @@ category code 7 and artifact item codes, preserving previous codes. The WASM see
 report's items carry `category: "artifact"` and the normal `matched` flag.
 
 Web, Android, Windows, macOS, and Linux use the shared item catalog for artifact
-pickers and scout results. Native scout packets and match indices include the
-same full artifact stream as the core generator and WASM.
+pickers; the native apps also use it for scout results. Native scout packets
+and match indices include the same full artifact stream as the core generator and WASM.
 
 Artifact probability estimates use deterministic supply measured over 200,000
 BETA-4 worlds, including floor, source, curse, and upgrade distributions.
@@ -96,8 +96,8 @@ rounding through intermediate identities is not calibrated. The normal artifact
 editors use any upgrade. Extremely complex joint filters also have a bounded work
 budget and report unavailable instead of blocking the editor.
 
-Scout shows one compact, always-visible artifact icon row on web, Android,
-macOS, Windows, and Linux. It has no title, numbers, expand/collapse control,
+Scout shows one compact, always-visible artifact icon row on Android, macOS,
+Windows, and Linux. It has no title, numbers, expand/collapse control,
 deck floor picker, or hint paragraph. Vertical padding is minimal and icons
 shrink to fit one line. It always shows all 11 artifacts in the full starting
 deck, captured before any floors are generated. Transmutation targets are

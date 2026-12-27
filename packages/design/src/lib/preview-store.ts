@@ -3,7 +3,7 @@ import { Store } from '@tanstack/store'
 
 export type ThemeMode = 'light' | 'dark'
 
-const THEME_KEY = 'seed-seeker-v2-design-theme'
+const THEME_KEY = 'seed-seeker-design-theme'
 
 function readTheme(): ThemeMode {
   try {
