@@ -28,6 +28,7 @@ fn requirement(category: Option<WeaponCategory>, upgrade: UpgradeRequirement) ->
         trinket_transmutations: 0,
         artifact_transmutations: 0,
         blanket: false,
+        allow_extra_copies: false,
         exclude_resin: false,
         source: None,
         identity_group: None,

@@ -199,6 +199,24 @@ public sealed class RequirementSheetTests
     }
 
     [Fact]
+    public void MatchingExtraCopiesSurvivesSaveAndReopen()
+    {
+        var query = Loaded(Named("wand_disintegration"), Named("wand_disintegration"), Named("wand_disintegration"));
+        var sheet = RequirementSheet.Open(query, null);
+        sheet.Change(SheetChange.SetKind("wand"));
+        sheet.Change(SheetChange.SetUpgradeMode("at_least"));
+        sheet.Change(SheetChange.SetUpgrade(1));
+        Assert.True(sheet.Form.AllowExtraCopies.Visible);
+        Assert.False(sheet.Form.AllowExtraCopies.Value);
+        sheet.Change(SheetChange.SetAllowExtraCopies(true));
+        Assert.True(sheet.Save(query)!.ApplyTo(query));
+        var loaded = ResultsExport.DecodeQueryDocument(ResultsExport.EncodeQueryDocument(query));
+        Assert.Equal(new[] { false, false, false, true }, loaded.Requirements.Select(r => r.AllowExtraCopies));
+        new BoardEditor().Load(loaded);
+        Assert.True(RequirementSheet.Open(loaded, loaded.Requirements.Last().Key).Form.AllowExtraCopies.Value);
+    }
+
+    [Fact]
     public void CheckBoxesCarryTheirHelpAndSwitchesSayWhenTheirsShows()
     {
         var sheet = RequirementSheet.Open(Loaded(), null);

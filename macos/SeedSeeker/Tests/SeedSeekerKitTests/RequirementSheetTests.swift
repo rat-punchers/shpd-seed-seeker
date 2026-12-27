@@ -61,6 +61,24 @@ final class RequirementSheetTests: XCTestCase {
         return try XCTUnwrap(result, "the save was not refused")
     }
 
+    func testMatchingExtraCopiesSurvivesSaveAndReopen() throws {
+        let rows = try (1...3).map { try requirement(Int64($0), item: "wand_disintegration") }
+        let opened = try XCTUnwrap(RequirementSheet.open(rows: rows))
+        let wand = try moved(opened, [.category("wand"), .upgradeMode("at_least"), .upgrade(1)])
+        XCTAssertTrue(wand.form.allowExtraCopies.visible)
+        XCTAssertFalse(wand.form.allowExtraCopies.value)
+        let enabled = try moved(wand, [.allowExtraCopies(true)])
+        let saved = try landed(enabled.save(onto: rows))
+        XCTAssertEqual(saved.rows.map(\.allowExtraCopies), [false, false, false, true])
+        let query = SavedQuery(requirements: saved.rows)
+        XCTAssertEqual(try JSONDecoder().decode(SavedQuery.self, from: JSONEncoder().encode(query)), query)
+        let decoded = try ResultsExport.decodeQuery(ResultsExport.encodeQuery(query))
+        let reopened = try XCTUnwrap(RequirementSheet.open(rows: decoded.requirements, key: decoded.requirements.last?.key))
+        XCTAssertTrue(reopened.form.allowExtraCopies.value)
+        XCTAssertThrowsError(try ItemRequirement(key: 1, item: nil, upgrade: 0, kind: .wand,
+                                                upgradeMatch: .any, blanket: true, allowExtraCopies: true))
+    }
+
     // MARK: - The golden sheets
 
     /// A chip's sheet: its stack from the board, the controls the core

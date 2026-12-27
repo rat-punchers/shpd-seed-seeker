@@ -652,6 +652,7 @@ public sealed record SheetForm
     /// <summary>Any source (null), then every source.</summary>
     public required SheetChoice<string?> Source { get; init; }
     public required SheetFloor FloorLimit { get; init; }
+    public required SheetToggle AllowExtraCopies { get; init; }
     public required SheetToggle ExcludeResin { get; init; }
     public required SheetStepper Transmutations { get; init; }
     public required SheetToggle SelectTrinket { get; init; }
@@ -703,6 +704,7 @@ public sealed class SheetChange
     public static SheetChange SetSource(string? source) => new("set_source", source);
     public static SheetChange SetFloorLimitEnabled(bool enabled) => new("set_floor_limit_enabled", enabled);
     public static SheetChange SetFloorLimit(int floor) => new("set_floor_limit", Byte(floor));
+    public static SheetChange SetAllowExtraCopies(bool allow) => new("set_allow_extra_copies", allow);
     public static SheetChange SetExcludeResin(bool exclude) => new("set_exclude_resin", exclude);
     public static SheetChange SetTransmutationsEnabled(bool enabled) => new("set_transmutations_enabled", enabled);
     public static SheetChange SetTransmutations(int count) => new("set_transmutations", Byte(count));
@@ -856,6 +858,7 @@ public sealed class RequirementSheet
             Uncursed = Toggle(form["uncursed"]!),
             Source = Choice(form["source"]!, value => (string?)value),
             FloorLimit = Floor(form["floor_limit"]!),
+            AllowExtraCopies = Toggle(form["allow_extra_copies"]!),
             ExcludeResin = Toggle(form["exclude_resin"]!),
             Transmutations = Stepper(form["transmutations"]!),
             SelectTrinket = Toggle(form["select_trinket"]!),

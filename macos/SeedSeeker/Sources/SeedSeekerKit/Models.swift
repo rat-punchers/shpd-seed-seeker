@@ -236,7 +236,7 @@ public enum ModelValidationError: Error, Equatable, LocalizedError {
     case levelSum, levelSumOutsideRings, levelSumInAlternative
     case levelSumMismatch(group: Int)
     case levelSumUnattainable(group: Int, needed: Int, maximum: Int)
-    case arcaneResin, resinExclusion
+    case arcaneResin, resinExclusion, extraCopies
     case floorRequirements
     case emptyRequirements, maximumDepth, challenges, blanketStack, mixedBlanketAlternatives
     public var errorDescription: String? {
@@ -261,6 +261,7 @@ public enum ModelValidationError: Error, Equatable, LocalizedError {
         case .levelSumUnattainable(let group, let needed, let maximum):
             "Combined level group \(groupLetter(group)) needs \(needed) levels but its items can reach at most \(maximum)"
         case .floorRequirements: "Choose distinct regular floors within the floor limit, with a feeling or room requirement"
+        case .extraCopies: "Only a standalone wand requirement can match extra copies"
         case .resinExclusion: "Only an ordinary wand can exclude Auto resin"
         case .arcaneResin: "Arcane Resin must be 0..65535, with a wand floor from 1 through 24"
         case .emptyRequirements: "Blanket requirements need at least one ordinary item; otherwise add an item, Arcane Resin, or a farming floor"
@@ -345,6 +346,7 @@ public struct ItemRequirement: Codable, Hashable, Identifiable, Sendable {
     public var artifactTransmutations: Int
     public var blanket: Bool
     public var excludeResin: Bool
+    public var allowExtraCopies: Bool
     /// Requirements sharing a group are alternatives for one slot: any member
     /// satisfies it. The number is session-local; documents renumber.
     public var alternativeGroup: Int?
@@ -362,7 +364,8 @@ public struct ItemRequirement: Codable, Hashable, Identifiable, Sendable {
                 source: ScoutItemSource? = nil, identityGroup: Int? = nil,
                 maximumDepth: Int? = nil, requireUncursed: Bool = false,
                 alternativeGroup: Int? = nil, levelSum: LevelSum? = nil,
-                selectTrinket: Bool = false, trinketTransmutations: Int = 0, artifactTransmutations: Int = 0, blanket: Bool = false, excludeResin: Bool = false) throws {
+                selectTrinket: Bool = false, trinketTransmutations: Int = 0, artifactTransmutations: Int = 0, blanket: Bool = false, excludeResin: Bool = false,
+                allowExtraCopies: Bool = false) throws {
         guard !excludeResin || (kind == .wand && !blanket) else { throw ModelValidationError.resinExclusion }
         guard !blanket || (identityGroup == nil && levelSum == nil && !selectTrinket) else {
             throw ModelValidationError.blanketStack
@@ -416,8 +419,17 @@ public struct ItemRequirement: Codable, Hashable, Identifiable, Sendable {
         self.artifactTransmutations = artifactTransmutations
         self.blanket = blanket
         self.excludeResin = excludeResin
+        self.allowExtraCopies = allowExtraCopies
         self.alternativeGroup = alternativeGroup
         self.levelSum = levelSum
+        try validateExtraCopies()
+    }
+
+    fileprivate func validateExtraCopies() throws {
+        guard !allowExtraCopies || (kind == .wand && !blanket && identityGroup == nil
+            && alternativeGroup == nil && levelSum == nil) else {
+            throw ModelValidationError.extraCopies
+        }
     }
 
     /// The most upgrade levels an item matching this requirement can contribute
@@ -444,12 +456,12 @@ public struct ItemRequirement: Codable, Hashable, Identifiable, Sendable {
     /// property, and does not count.
     public var isBare: Bool {
         item == nil && kind == kind.family && tierMatch == .any && upgradeMatch == .any
-            && effect == .any && !requireUncursed && !excludeResin && source == nil
+            && effect == .any && !requireUncursed && !excludeResin && !allowExtraCopies && source == nil
     }
 
     private enum CodingKeys: String, CodingKey {
         case key, item, upgrade, modifier, effect, kind, tier, tierMatch, upgradeMatch, source
-        case identityGroup, maximumDepth, requireUncursed, alternativeGroup, levelSum, selectTrinket, trinketTransmutations, artifactTransmutations, blanket, excludeResin
+        case identityGroup, maximumDepth, requireUncursed, alternativeGroup, levelSum, selectTrinket, trinketTransmutations, artifactTransmutations, blanket, excludeResin, allowExtraCopies
     }
 
     /// How the saved-query JSON spells the effect filter, beside the classic
@@ -490,7 +502,8 @@ public struct ItemRequirement: Codable, Hashable, Identifiable, Sendable {
             trinketTransmutations: values.decodeIfPresent(Int.self, forKey: .trinketTransmutations) ?? 0,
             artifactTransmutations: values.decodeIfPresent(Int.self, forKey: .artifactTransmutations) ?? 0,
             blanket: values.decodeIfPresent(Bool.self, forKey: .blanket) ?? false,
-            excludeResin: values.decodeIfPresent(Bool.self, forKey: .excludeResin) ?? false
+            excludeResin: values.decodeIfPresent(Bool.self, forKey: .excludeResin) ?? false,
+            allowExtraCopies: values.decodeIfPresent(Bool.self, forKey: .allowExtraCopies) ?? false
         )
     }
 
@@ -517,6 +530,7 @@ public struct ItemRequirement: Codable, Hashable, Identifiable, Sendable {
         try values.encode(artifactTransmutations, forKey: .artifactTransmutations)
         try values.encode(blanket, forKey: .blanket)
         try values.encode(excludeResin, forKey: .excludeResin)
+        if allowExtraCopies { try values.encode(true, forKey: .allowExtraCopies) }
         try values.encodeIfPresent(alternativeGroup, forKey: .alternativeGroup)
         try values.encodeIfPresent(levelSum, forKey: .levelSum)
     }
@@ -553,6 +567,7 @@ extension Array where Element == ItemRequirement {
     /// copies of its category — and every combined-level group agrees on one
     /// total that its members can reach together, counted in levels.
     public func validateGroups() throws {
+        for requirement in self { try requirement.validateExtraCopies() }
         guard allSatisfy({ !$0.excludeResin || ($0.kind == .wand && !$0.blanket) }) else {
             throw ModelValidationError.resinExclusion
         }

@@ -175,6 +175,12 @@ struct RequirementsEditor: View {
                 if form.upgrade.visible { upgradeControls }
                 if form.effect.visible { effectControls }
                 if form.uncursed.visible || form.source.visible || form.floorLimit.visible { placementControls }
+                if form.allowExtraCopies.visible {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle(form.allowExtraCopies.label, isOn: flag(form.allowExtraCopies.value) { .allowExtraCopies($0) })
+                        explanation(form.allowExtraCopies.caption)
+                    }
+                }
                 if form.excludeResin.visible {
                     VStack(alignment: .leading, spacing: 8) {
                         Toggle(form.excludeResin.label, isOn: flag(form.excludeResin.value) { .excludeResin($0) })

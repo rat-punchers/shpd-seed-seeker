@@ -212,6 +212,7 @@ data class ItemRequirement(
     val alternativeGroup: Int? = null,
     /** Membership in a combined-level group; never together with [alternativeGroup]. */
     val levelSum: LevelSum? = null,
+    val allowExtraCopies: Boolean = false,
 ) {
     init {
         require(item == null || kind.accepts(item)) { "Selected item must belong to its category" }
@@ -221,6 +222,10 @@ data class ItemRequirement(
         }
         require(!blanket || (identityGroup == null && levelSum == null && !selectTrinket)) {
             "A blanket cannot request extra copies, combined levels, or trinket selection"
+        }
+        require(!allowExtraCopies || (kind == ItemKind.WAND && !blanket &&
+            identityGroup == null && alternativeGroup == null && levelSum == null)) {
+            "Only a standalone wand requirement can match extra copies"
         }
         require(!excludeResin || (kind == ItemKind.WAND && !blanket)) { "Only an ordinary wand can exclude Auto resin" }
         require(!selectTrinket || kind == ItemKind.TRINKET) { "Only a named trinket can be selected" }

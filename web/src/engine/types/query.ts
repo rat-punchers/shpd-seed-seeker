@@ -91,6 +91,8 @@ export interface RequirementState {
   key: number
   /** Reserve this wand without budgeting Auto resin upgrades. */
   excludeResin?: boolean
+  /** An extra copy from a stack may also satisfy this requirement. */
+  allowExtraCopies?: boolean
   /** Extra filter on an item assigned to an ordinary requirement. */
   blanket?: boolean
   selectTrinket?: boolean
@@ -155,6 +157,7 @@ export type UpgradeDocument =
 
 export interface RequirementDocument {
   exclude_resin?: boolean
+  allow_extra_copies?: boolean
   blanket?: boolean
   select_trinket?: boolean
   trinket_transmutations?: number

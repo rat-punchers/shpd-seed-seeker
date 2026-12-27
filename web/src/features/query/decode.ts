@@ -153,6 +153,8 @@ function requirementFromDocument(
   if (value.blanket) requirement.blanket = true
   requireBoolean(raw, 'exclude_resin')
   if (value.exclude_resin) requirement.excludeResin = true
+  requireBoolean(raw, 'allow_extra_copies')
+  if (value.allow_extra_copies) requirement.allowExtraCopies = true
   if (value.select_trinket) requirement.selectTrinket = true
   if (raw.trinket_transmutations !== undefined) {
     const count = transmutations(

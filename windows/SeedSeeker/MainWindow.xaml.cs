@@ -1220,6 +1220,7 @@ public sealed partial class MainWindow : Window
         var transmutations = ValueSlider();
         var transmutationCaption = Help();
         var selectTrinket = new CheckBox(); var selectHelp = Help();
+        var allowExtraCopies = new CheckBox(); var copiesHelp = Help();
         var excludeResin = new CheckBox(); var resinHelp = Help();
         var uncursed = new CheckBox(); var uncursedHelp = Help();
         var source = Picker();
@@ -1271,7 +1272,7 @@ public sealed partial class MainWindow : Window
             Section(null, FormRow(resinLabel, resinMode), FormRow(resinAmountLabel, resinAmount), resinExplanation, mageWand, mageHelp),
             Section(SectionTitle("Upgrade level"), Row("Predicate", upgradeMode), upgrade),
             Section(effectTitle, Row("Effect", effectMode), effectGrid),
-            Section(null, allowTransmutations, transmutations, transmutationCaption, selectTrinket, selectHelp, excludeResin, resinHelp, uncursed, uncursedHelp, Row("Source", source), floorRow, floor),
+            Section(null, allowTransmutations, transmutations, transmutationCaption, selectTrinket, selectHelp, allowExtraCopies, copiesHelp, excludeResin, resinHelp, uncursed, uncursedHelp, Row("Source", source), floorRow, floor),
             Section(SectionTitle("Stack"), FormRow(countLabel, count), copyDepthToggle, copyDepth, totalToggle, totalCaption, total), errors }) content.Children.Add(section);
         var dialog = new ContentDialog { XamlRoot = Content.XamlRoot, CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, Content = VerticalScrollView(content, 510, 460) };
 
@@ -1361,6 +1362,7 @@ public sealed partial class MainWindow : Window
                 SetRange(transmutations, transmuting.Min, transmuting.Max, transmuting.Value, transmuting.ValueLabel); transmutations.Visibility = Shown(transmuting.ShowsValue);
                 transmutationCaption.Text = transmuting.Caption ?? ""; transmutationCaption.Visibility = Shown(transmuting.CaptionVisible && transmuting.Caption is not null);
                 Tick(selectTrinket, selectHelp, form.SelectTrinket);
+                Tick(allowExtraCopies, copiesHelp, form.AllowExtraCopies);
                 Tick(excludeResin, resinHelp, form.ExcludeResin);
                 Tick(uncursed, uncursedHelp, form.Uncursed);
                 Fill(source, form.Source, drawn?.Source);
@@ -1411,6 +1413,7 @@ public sealed partial class MainWindow : Window
         Check(allowTransmutations, SheetChange.SetTransmutationsEnabled);
         Step(transmutations, value => SheetChange.SetTransmutations((int)Math.Round(value)));
         Check(selectTrinket, SheetChange.SetSelectTrinket);
+        Check(allowExtraCopies, SheetChange.SetAllowExtraCopies);
         Check(excludeResin, SheetChange.SetExcludeResin);
         Check(uncursed, SheetChange.SetUncursed);
         Pick(source, form => form.Source, SheetChange.SetSource);

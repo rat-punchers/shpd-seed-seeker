@@ -428,6 +428,7 @@ pub enum Change {
     /// Moves the floor limit; see [`skip_boss_floor`].
     SetFloorLimit(u8),
     SetExcludeResin(bool),
+    SetAllowExtraCopies(bool),
     SetTransmutationsEnabled(bool),
     SetTransmutations(u8),
     SetSelectTrinket(bool),
@@ -641,6 +642,7 @@ pub struct Form {
     pub source: Choice<Option<ItemSource>>,
     pub floor_limit: FloorToggle,
     pub exclude_resin: Toggle,
+    pub allow_extra_copies: Toggle,
     pub transmutations: RangeToggle,
     pub select_trinket: Toggle,
     pub stack: StackControl,
@@ -802,6 +804,14 @@ fn clamp_upgrade(requirement: &mut Requirement) {
 /// narrowing. The sheet hides those controls, so it could neither show such
 /// a field nor clear it, and every save would be refused for it.
 fn editable(mut requirement: Requirement) -> Requirement {
+    // A malformed imported row may carry both the option and a relationship.
+    // Keep the relationship editable instead of hiding both controls.
+    if requirement.identity_group.is_some()
+        || requirement.level_sum.is_some()
+        || requirement.alternative_group.is_some()
+    {
+        requirement.allow_extra_copies = false;
+    }
     requirement.identity_group = None;
     requirement.level_sum = None;
     requirement.max_depth = requirement.max_depth.map(floor_value);
@@ -822,6 +832,7 @@ fn editable(mut requirement: Requirement) -> Requirement {
     }
     if family != ItemKind::Wand || requirement.blanket {
         requirement.exclude_resin = false;
+        requirement.allow_extra_copies = false;
     }
     if family != ItemKind::Trinket || requirement.blanket {
         requirement.select_trinket = false;
@@ -1070,6 +1081,7 @@ struct Shown {
     /// Uncursed, source and floor limit: everything but trinkets.
     details: bool,
     exclude_resin: bool,
+    allow_extra_copies: bool,
     transmutations: bool,
     select_trinket: bool,
     stack: bool,
@@ -1084,7 +1096,8 @@ impl Shown {
         let requirement = &draft.requirement;
         let family = requirement.kind;
         let resin = picks_resin(draft);
-        let stack = !resin && !draft.blanket && !names_one(family);
+        let stack =
+            !resin && !draft.blanket && !names_one(family) && !requirement.allow_extra_copies;
         let count = draft.count.clamp(1, STACK_MAX);
         // A combined level is a property of a concrete lone stack of two or
         // more — of rings only, whose effects scale with their level, and
@@ -1106,6 +1119,11 @@ impl Shown {
             effect: !resin && matches!(family, ItemKind::Weapon | ItemKind::Armor),
             details: family != ItemKind::Trinket,
             exclude_resin: !resin && !draft.blanket && family == ItemKind::Wand,
+            allow_extra_copies: !resin
+                && !draft.blanket
+                && family == ItemKind::Wand
+                && !draft.in_cluster
+                && count == 1,
             transmutations: names_one(family),
             select_trinket: family == ItemKind::Trinket
                 && !draft.blanket
@@ -1184,6 +1202,9 @@ pub fn change(draft: &Draft, change: &Change) -> Draft {
                 &mut next.requirement.max_depth
             };
             move_floor(slot, &mut next.floor_limit_memory, depth);
+        }
+        Change::SetAllowExtraCopies(allow) if shown.allow_extra_copies => {
+            next.requirement.allow_extra_copies = allow;
         }
         Change::SetExcludeResin(exclude) if shown.exclude_resin => {
             next.requirement.exclude_resin = exclude;
@@ -1289,6 +1310,7 @@ fn set_category(draft: &mut Draft, kind: ItemKind) {
     }
     if kind != ItemKind::Wand {
         requirement.exclude_resin = false;
+        requirement.allow_extra_copies = false;
     }
     if names_one(kind) {
         draft.count = 1;
@@ -1864,6 +1886,15 @@ fn form_of(draft: &Draft, attempt: &Attempt) -> Form {
             },
             "Within first",
         ),
+        allow_extra_copies: Toggle {
+            visible: shown.allow_extra_copies,
+            value: requirement.allow_extra_copies,
+            label: "Allow matching extra copies".to_owned(),
+            caption: Some(
+                "An extra wand from a stack can fill this requirement. Otherwise, find a separate wand. The main wand never counts."
+                    .to_owned(),
+            ),
+        },
         exclude_resin: Toggle {
             visible: shown.exclude_resin,
             value: requirement.exclude_resin,

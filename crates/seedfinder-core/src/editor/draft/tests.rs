@@ -151,6 +151,7 @@ fn shown(form: &Form) -> Vec<&'static str> {
         ("uncursed", form.uncursed.visible),
         ("source", form.source.visible),
         ("floor_limit", form.floor_limit.visible),
+        ("allow_extra_copies", form.allow_extra_copies.visible),
         ("exclude_resin", form.exclude_resin.visible),
         ("transmutations", form.transmutations.visible),
         ("select_trinket", form.select_trinket.visible),
@@ -1653,6 +1654,7 @@ fn each_family_shows_its_own_controls() {
                 "uncursed",
                 "source",
                 "floor_limit",
+                "allow_extra_copies",
                 "exclude_resin",
                 "stack",
             ],
@@ -3064,6 +3066,7 @@ fn assert_in_range(form: &Form, sheet: bool, context: &str) {
 fn assert_filled(form: &Form, context: &str) {
     for toggle in [
         &form.uncursed,
+        &form.allow_extra_copies,
         &form.exclude_resin,
         &form.select_trinket,
         &form.resin.include_mage_wand,
@@ -3083,6 +3086,7 @@ fn assert_filled(form: &Form, context: &str) {
         );
     }
     for (caption, name) in [
+        (&form.allow_extra_copies.caption, "allow_extra_copies"),
         (&form.exclude_resin.caption, "exclude_resin"),
         (&form.select_trinket.caption, "select_trinket"),
         (&form.resin.include_mage_wand.caption, "include_mage_wand"),
@@ -3454,4 +3458,68 @@ fn arbitrary_drafts_never_panic_and_keep_the_form_in_range() {
             assert!(result.rows.iter().all(|row| is_valid_key(row.key)));
         }
     }
+}
+
+#[test]
+fn allow_extra_copies_stays_on_a_single_ordinary_wand() {
+    let main = named(1, ItemId::WandDisintegration);
+    let copy = named(2, ItemId::WandDisintegration);
+    let rows = [main, copy];
+    assert!(!form(&sheet(&rows, 1)).allow_extra_copies.visible);
+    let blanket = open(&rows, None, true, None, false, false);
+    assert!(!form(&blanket).allow_extra_copies.visible);
+    let draft = after(
+        &new_sheet(&rows),
+        &[
+            Change::SetCategory(ItemKind::Wand),
+            Change::SetUpgradeMode(UpgradeMode::AtLeast),
+            Change::SetUpgrade(1),
+            Change::SetAllowExtraCopies(true),
+        ],
+    );
+    assert!(!form(&draft).stack.visible);
+    assert_eq!(change(&draft, &Change::SetCount(2)), draft);
+    let saved_rows = saved(&draft).0.rows;
+    assert_eq!(counts(&saved_rows), [2, 1]);
+    let key = saved_rows[2].key;
+    let reopened = sheet(&saved_rows, key);
+    assert!(form(&reopened).allow_extra_copies.value);
+    assert!(
+        form(&change(&reopened, &Change::SetAllowExtraCopies(false)))
+            .stack
+            .visible
+    );
+    assert!(
+        !change(&reopened, &Change::SetCategory(ItemKind::Ring))
+            .requirement
+            .allow_extra_copies
+    );
+    for edit in [
+        Edit::SetCount { key, count: 2 },
+        Edit::Join {
+            source: 1,
+            target: key,
+        },
+        Edit::Join {
+            source: key,
+            target: 1,
+        },
+    ] {
+        assert!(!apply(&saved_rows, None, &[edit]).changed);
+    }
+}
+
+#[test]
+fn wand_allowing_copies_never_folds_into_a_stack_or_anchors_one() {
+    let plain = named(1, ItemId::WandFrost);
+    let shared = with(named(2, ItemId::WandFrost), |r| r.allow_extra_copies = true);
+    assert_eq!(counts(&[plain, shared]), [1, 1]);
+    assert_eq!(counts(&[shared, plain]), [1, 1]);
+    let cluster = [
+        with(plain, |r| r.alternative_group = Some(1)),
+        with(row(3, ItemKind::Wand), |r| r.alternative_group = Some(1)),
+    ];
+    let member = sheet(&cluster, 1);
+    assert!(!form(&member).allow_extra_copies.visible);
+    assert_eq!(change(&member, &Change::SetAllowExtraCopies(true)), member);
 }

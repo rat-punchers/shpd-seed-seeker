@@ -462,6 +462,9 @@ const SHOP_DEPTHS: [u8; 5] = [6, 11, 16, 20, 21];
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct RequirementPlan {
     pub(crate) requirement: Requirement,
+    /// Count this slot toward quest capacity. A shareable copy still needs
+    /// a source, but its reward may already be counted by another slot.
+    distinct_reward: bool,
     pub(crate) max_depth: u8,
     /// Bit set of quests (see [`Quest::bit`]) whose reward could satisfy the
     /// requirement inside the query's depth limit.
@@ -898,7 +901,14 @@ impl QueryPlan {
         let mut slots: Vec<Vec<RequirementPlan>> = Vec::new();
         let gates = crate::query::stack_gates(&query.requirements);
         let mut waivable = Vec::new();
+        let shareable = query
+            .requirements
+            .iter()
+            .any(|r| r.allow_extra_copies)
+            .then(|| crate::query::reforge_copies(query));
         for slot in query.slots() {
+            let distinct_reward = !query.requirements[slot[0]].blanket
+                && !shareable.as_ref().is_some_and(|copies| copies[slot[0]]);
             if !gates.is_empty() {
                 waivable.push(crate::query::gate_of(&gates, slot[0]).is_some());
             }
@@ -968,6 +978,7 @@ impl QueryPlan {
                 }
                 members.push(RequirementPlan {
                     requirement,
+                    distinct_reward,
                     max_depth: requirement_max_depth,
                     quests,
                     imp_reward,
@@ -1335,9 +1346,9 @@ impl QueryPlan {
             if live == 0 {
                 return false;
             }
-            // Blankets still need a feasible source, but may reuse an ordinary
-            // prize or a resin donor and do not consume another quest reward.
-            if !slot[0].requirement.blanket {
+            // A blanket or shareable copy needs a feasible source, but can
+            // reuse a prize already counted by another slot.
+            if slot[0].distinct_reward {
                 quest_only[usize::from(live)] += 1;
             }
         }
@@ -2119,6 +2130,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             source: None,
             identity_group: None,
@@ -2346,6 +2358,39 @@ mod tests {
     }
 
     #[test]
+    fn shared_copy_does_not_require_a_third_quest_reward() {
+        let anchor = Requirement {
+            item: Some(ItemId::WandFrost),
+            ..requirement(ItemKind::Wand, UpgradeRequirement::Exact(4))
+        };
+        let copy = Requirement {
+            item: anchor.item,
+            ..requirement(ItemKind::Wand, UpgradeRequirement::Any)
+        };
+        let upgraded = Requirement {
+            allow_extra_copies: true,
+            ..requirement(ItemKind::Wand, UpgradeRequirement::AtLeast(1))
+        };
+        let items = [
+            item(ItemId::WandFrost, 4, 18, ItemSource::VaultTreasure),
+            item(ItemId::WandFrost, 2, 8, ItemSource::WandmakerReward),
+        ];
+        let mut search = query(vec![anchor, copy, upgraded], 19);
+        let plan = QueryPlan::analyze(&search);
+        assert!(viable(&plan, 19, &items));
+        assert!(!viable(&plan, 19, &items[1..]));
+        search.requirements[2].allow_extra_copies = false;
+        assert!(!viable(&QueryPlan::analyze(&search), 19, &items));
+
+        // A second +4 cannot borrow the anchor. Both +4s still need the Imp.
+        search.requirements[2] = Requirement {
+            upgrade: UpgradeRequirement::Exact(4),
+            ..upgraded
+        };
+        assert!(QueryPlan::analyze(&search).is_unsatisfiable());
+    }
+
+    #[test]
     fn two_quest_only_imp_slots_are_impossible() {
         // The player carries one item out of the vault, so two requirements
         // that only the Imp can satisfy can never both be met — whether they
@@ -2497,6 +2542,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             ..requirement(ItemKind::Weapon, UpgradeRequirement::Exact(3))
         };
@@ -2513,6 +2559,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             ..requirement(ItemKind::Armor, UpgradeRequirement::Exact(3))
         };
@@ -2525,6 +2572,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             ..requirement(ItemKind::Weapon, UpgradeRequirement::Exact(4))
         };
@@ -2537,6 +2585,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             ..requirement(ItemKind::Weapon, UpgradeRequirement::Exact(5))
         };
@@ -2557,6 +2606,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             ..requirement(ItemKind::Weapon, UpgradeRequirement::Exact(3))
         };
@@ -2569,6 +2619,7 @@ mod tests {
             trinket_transmutations: 0,
             artifact_transmutations: 0,
             blanket: false,
+            allow_extra_copies: false,
             exclude_resin: false,
             ..requirement(ItemKind::Weapon, UpgradeRequirement::Exact(3))
         };
@@ -5578,6 +5629,7 @@ mod closed_multiplicity_grouping_tests {
 
     fn ordinary_plan() -> RequirementPlan {
         RequirementPlan {
+            distinct_reward: true,
             requirement: Requirement {
                 kind: ItemKind::Weapon,
                 weapon_category: None,
@@ -5590,6 +5642,7 @@ mod closed_multiplicity_grouping_tests {
                 trinket_transmutations: 0,
                 artifact_transmutations: 0,
                 blanket: false,
+                allow_extra_copies: false,
                 exclude_resin: false,
                 source: Some(ItemSource::Heap),
                 identity_group: None,
@@ -5761,8 +5814,12 @@ mod closed_multiplicity_grouping_tests {
         ]
     }
 
-    fn metadata_changes() -> [(&'static str, Change); 12] {
+    fn metadata_changes() -> [(&'static str, Change); 14] {
         [
+            ("allow_extra_copies", |p| {
+                p.requirement.allow_extra_copies = true;
+            }),
+            ("distinct_reward", |p| p.distinct_reward = false),
             ("select_trinket", |p| p.requirement.select_trinket = true),
             ("source_chest", |p| {
                 p.requirement.source = Some(ItemSource::Chest);

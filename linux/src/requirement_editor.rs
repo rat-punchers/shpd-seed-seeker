@@ -46,6 +46,7 @@ struct Editor {
     effect_checks: RefCell<Vec<(Effect, gtk::CheckButton)>>,
     details_group: adw::PreferencesGroup,
     uncursed: adw::SwitchRow,
+    allow_extra_copies: adw::SwitchRow,
     exclude_resin: adw::SwitchRow,
     select_trinket: adw::SwitchRow,
     allow_transmutations: adw::SwitchRow,
@@ -207,6 +208,7 @@ fn build(sheet: Sheet) -> Editor {
         ],
         effect_checks: RefCell::new(Vec::new()),
         details_group: adw::PreferencesGroup::builder().title("Details").build(),
+        allow_extra_copies: adw::SwitchRow::new(),
         exclude_resin: adw::SwitchRow::new(),
         uncursed: adw::SwitchRow::new(),
         allow_transmutations: adw::SwitchRow::new(),
@@ -245,6 +247,7 @@ fn groups(editor: &Rc<Editor>) -> Vec<adw::PreferencesGroup> {
     editor.effect_mode_group.add(&editor.effect_mode);
 
     let details_group = editor.details_group.clone();
+    details_group.add(&editor.allow_extra_copies);
     details_group.add(&editor.exclude_resin);
     details_group.add(&editor.uncursed);
     details_group.add(&editor.source_row);
@@ -338,6 +341,11 @@ fn connect(editor: &Rc<Editor>) {
         .uncursed
         .connect_active_notify(hook(editor, |_, row: &adw::SwitchRow| {
             Some(Change::SetUncursed(row.is_active()))
+        }));
+    editor
+        .allow_extra_copies
+        .connect_active_notify(hook(editor, |_, row: &adw::SwitchRow| {
+            Some(Change::SetAllowExtraCopies(row.is_active()))
         }));
     editor
         .exclude_resin
@@ -476,6 +484,7 @@ fn apply_form(editor: &Rc<Editor>) {
 
     apply_effects(editor, before.map(|before| &before.effect), &form.effect);
 
+    toggle(&editor.allow_extra_copies, &form.allow_extra_copies);
     toggle(&editor.exclude_resin, &form.exclude_resin);
     toggle(&editor.uncursed, &form.uncursed);
     editor.source_row.set_visible(form.source.visible);
@@ -490,7 +499,8 @@ fn apply_form(editor: &Rc<Editor>) {
     );
     floor_toggle(&editor.floor_switch, &editor.floor_value, &form.floor_limit);
     editor.details_group.set_visible(
-        form.exclude_resin.visible
+        form.allow_extra_copies.visible
+            || form.exclude_resin.visible
             || form.uncursed.visible
             || form.source.visible
             || form.floor_limit.visible,

@@ -502,6 +502,7 @@ mod tests {
             "uncursed": toggle(&form.uncursed),
             "source": choice(&form.source, |source| source.map(source_name).into()),
             "floor_limit": floor_toggle(&form.floor_limit),
+            "allow_extra_copies": toggle(&form.allow_extra_copies),
             "exclude_resin": toggle(&form.exclude_resin),
             "transmutations": range_toggle(&form.transmutations),
             "select_trinket": toggle(&form.select_trinket),
@@ -841,6 +842,19 @@ mod tests {
         assert_eq!(floor.value_label, "Within first 9 floors");
         assert_eq!(spin_value(-3.0), 0);
         assert_eq!(spin_value(700.0), 255);
+    }
+
+    #[test]
+    fn matching_extra_copies_survives_save_and_reopen() {
+        let mut state = AppState::default();
+        let mut wand = filled(&mut state, &[Change::SetKind(ItemKind::Wand, None)]);
+        assert!(wand.form().allow_extra_copies.visible);
+        assert!(!wand.form().allow_extra_copies.value);
+        wand.change(&Change::SetAllowExtraCopies(true));
+        assert!(matches!(state.save(wand.draft()), SaveResult::Saved { .. }));
+        let key = state.requirements[0].key;
+        let reopened = Sheet::new(state.open_sheet(Some(key), false));
+        assert!(reopened.form().allow_extra_copies.value);
     }
 
     #[test]

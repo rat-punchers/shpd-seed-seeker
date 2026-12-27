@@ -2,6 +2,8 @@
 package dev.seedseeker.app.ui
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -13,12 +15,15 @@ import dev.seedseeker.app.catalog.PackagedCatalog
 import dev.seedseeker.app.engine.DemoNativeSeedFinder
 import dev.seedseeker.app.model.*
 import dev.seedseeker.app.ui.theme.SeedSeekerTheme
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
+import java.io.File
 
 /**
  * The app's own wiring around the shared requirement editor: the sheets it
@@ -57,6 +62,40 @@ class RequirementEditingAppTest {
     }
 
     private fun items() = draft.requirements.map { it.item?.id }
+
+    @Test fun allowAnExtraWandToFillTheUpgradeRequirement() {
+        val query = ResultsExport.decodeQuery(JSONObject("""
+            {"max_depth":19,"auto_apply_trinket":true,"requirements":[
+                {"item":"wand_disintegration","upgrade":4},
+                {"item":"wand_disintegration"},
+                {"item":"wand_disintegration"},
+                {"item":"ring_energy","upgrade":2},
+                {"item":"eye_of_newt"},
+                {"item":"mail_armor","upgrade":3,"max_depth":4},
+                {"kind":"wand","upgrade":{"at_least":1}}
+            ]}
+        """))
+        show(query)
+        compose.onNodeWithContentDescription("Show requirements").performClick()
+        compose.onNodeWithContentDescription("Any wand,", substring = true).performClick()
+        inSheet("Allow matching extra copies").performScrollTo().assertIsOff().performClick().assertIsOn()
+        showcase("extra-copies-sheet", requireNotNull(ShadowDialog.getLatestDialog().window))
+        inSheet("Save").performClick()
+        compose.onNodeWithText("Copies OK").assertIsDisplayed()
+        compose.runOnIdle {
+            val rows = query.requirements
+            assertEquals(rows.dropLast(1) + rows.last().copy(allowExtraCopies = true), draft.requirements)
+        }
+        showcase("extra-copies-board", compose.activity.window)
+    }
+
+    private fun showcase(name: String, window: Window) {
+        if (System.getenv("SEEDSEEKER_SHOWCASE") != "1") return
+        val image = compose.captureWindow(window)
+        val output = File("build/outputs/showcase/$name.png")
+        output.parentFile?.mkdirs()
+        output.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
 
     @Test fun aChipIsAddedResavedAndRemovedThroughTheSheet() {
         show(PresetQuery(listOf(ItemRequirement(1, ItemCatalog.findById("wand_frost")!!, 2))))

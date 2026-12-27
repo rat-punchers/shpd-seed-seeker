@@ -194,6 +194,8 @@ pub(crate) struct FileRequirement {
     #[serde(default)]
     blanket: bool,
     #[serde(default)]
+    allow_extra_copies: bool,
+    #[serde(default)]
     exclude_resin: bool,
     #[serde(default)]
     source: Option<FileItemSource>,
@@ -534,6 +536,7 @@ pub(crate) fn convert_requirement(
         trinket_transmutations: requirement.trinket_transmutations,
         artifact_transmutations: requirement.artifact_transmutations,
         blanket: requirement.blanket,
+        allow_extra_copies: requirement.allow_extra_copies,
         exclude_resin: requirement.exclude_resin,
         source: requirement.source.map(ItemSource::from),
         identity_group: requirement.identity_group,
@@ -709,6 +712,9 @@ pub(crate) fn requirement_object(requirement: &Requirement) -> Map<String, Value
             }
         };
         output.insert("effect".to_owned(), effect);
+    }
+    if requirement.allow_extra_copies {
+        output.insert("allow_extra_copies".to_owned(), json!(true));
     }
     if requirement.exclude_resin {
         output.insert("exclude_resin".to_owned(), json!(true));
@@ -1151,6 +1157,7 @@ mod tests {
                     trinket_transmutations: 0,
                     artifact_transmutations: 0,
                     blanket: false,
+                    allow_extra_copies: false,
                     exclude_resin: false,
                     source: Some(ItemSource::LockedChest),
                     identity_group: Some(2),
@@ -1170,6 +1177,7 @@ mod tests {
                     trinket_transmutations: 0,
                     artifact_transmutations: 0,
                     blanket: false,
+                    allow_extra_copies: false,
                     exclude_resin: false,
                     source: None,
                     identity_group: None,
@@ -1230,6 +1238,7 @@ mod tests {
                 trinket_transmutations: 0,
                 artifact_transmutations: 0,
                 blanket: false,
+                allow_extra_copies: false,
                 exclude_resin: false,
                 source: None,
                 identity_group: None,

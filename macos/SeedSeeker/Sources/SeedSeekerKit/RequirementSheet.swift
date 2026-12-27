@@ -183,6 +183,7 @@ public enum SheetChange: Sendable {
     case source(String?)
     case floorLimitEnabled(Bool)
     case floorLimit(Int)
+    case allowExtraCopies(Bool)
     case excludeResin(Bool)
     case transmutationsEnabled(Bool)
     case transmutations(Int)
@@ -212,6 +213,7 @@ public enum SheetChange: Sendable {
         case .source(let source): return ["type": "set_source", "value": nullable(source)]
         case .floorLimitEnabled(let on): return ["type": "set_floor_limit_enabled", "value": on]
         case .floorLimit(let depth): return ["type": "set_floor_limit", "value": wireByte(depth)]
+        case .allowExtraCopies(let on): return ["type": "set_allow_extra_copies", "value": on]
         case .excludeResin(let on): return ["type": "set_exclude_resin", "value": on]
         case .transmutationsEnabled(let on): return ["type": "set_transmutations_enabled", "value": on]
         case .transmutations(let count): return ["type": "set_transmutations", "value": wireByte(count)]
@@ -283,6 +285,7 @@ public struct SheetForm: Hashable, Sendable {
     public let uncursed: SheetToggle
     public let source: SheetPicker
     public let floorLimit: SheetFloorToggle
+    public let allowExtraCopies: SheetToggle
     public let excludeResin: SheetToggle
     public let transmutations: SheetRangeToggle
     public let selectTrinket: SheetToggle
@@ -320,6 +323,7 @@ public struct SheetForm: Hashable, Sendable {
         uncursed = SheetToggle(json: object["uncursed"])
         source = SheetPicker(json: object["source"])
         floorLimit = SheetFloorToggle(json: object["floor_limit"])
+        allowExtraCopies = SheetToggle(json: object["allow_extra_copies"])
         excludeResin = SheetToggle(json: object["exclude_resin"])
         transmutations = SheetRangeToggle(json: object["transmutations"])
         selectTrinket = SheetToggle(json: object["select_trinket"])

@@ -24,7 +24,10 @@ import { GroupedPicker } from './GroupedPicker'
 import { HEADING, SECTION } from './ItemSection'
 import { type SourceEntry, SourceIcon, sourceGroups } from './source-choices'
 
-type Change = (change: EditorChange) => void
+type SectionProps = {
+  form: EditorForm
+  onChange: (change: EditorChange) => void
+}
 
 /**
  * A floor switch and its slider, which offers the floors the core lists. The
@@ -63,13 +66,23 @@ function FloorLimit({
 }
 
 /** How many of the item, their floor, and whether their levels count together. */
-export function StackSection({
-  form,
-  onChange,
-}: {
-  form: EditorForm
-  onChange: Change
-}) {
+export function StackSection({ form, onChange }: SectionProps) {
+  return (
+    <>
+      {form.allow_extra_copies.visible ? (
+        <CheckBox
+          control={form.allow_extra_copies}
+          onChange={(value) =>
+            onChange({ type: 'set_allow_extra_copies', value })
+          }
+        />
+      ) : null}
+      <StackCount form={form} onChange={onChange} />
+    </>
+  )
+}
+
+function StackCount({ form, onChange }: SectionProps) {
   const { stack } = form
   if (!stack.visible) return null
   const levels = stack.count_levels
@@ -143,13 +156,7 @@ function EffectIcon({ entry }: { entry: EffectEntry }) {
 }
 
 /** Effects can be ticked in place, leaving the picker open for more. */
-export function EffectPicker({
-  form,
-  onChange,
-}: {
-  form: EditorForm
-  onChange: Change
-}) {
+export function EffectPicker({ form, onChange }: SectionProps) {
   const { effect } = form
   const noun = effect.label.toLowerCase()
   const summary = effectSummary(form)
@@ -178,13 +185,7 @@ export function EffectPicker({
 }
 
 /** Where the item comes from, as a searchable list under headings. */
-function SourcePicker({
-  form,
-  onChange,
-}: {
-  form: EditorForm
-  onChange: Change
-}) {
+function SourcePicker({ form, onChange }: SectionProps) {
   const { source } = form
   const label =
     source.options.find((option) => option.value === source.value)?.label ??
@@ -213,13 +214,7 @@ function SourcePicker({
 }
 
 /** Uncursed, source and floor limit. */
-export function DetailsSection({
-  form,
-  onChange,
-}: {
-  form: EditorForm
-  onChange: Change
-}) {
+export function DetailsSection({ form, onChange }: SectionProps) {
   if (
     !form.uncursed.visible &&
     !form.source.visible &&
@@ -254,13 +249,7 @@ export function DetailsSection({
 }
 
 /** The resin switches: the Mage's starting wand, and a wand's own exclusion. */
-export function ResinSwitches({
-  form,
-  onChange,
-}: {
-  form: EditorForm
-  onChange: Change
-}) {
+export function ResinSwitches({ form, onChange }: SectionProps) {
   return (
     <>
       {form.resin.include_mage_wand.visible ? (

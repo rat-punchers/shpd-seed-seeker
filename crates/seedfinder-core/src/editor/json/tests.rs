@@ -110,6 +110,7 @@ fn wire_change(change: &Change) -> Value {
         Change::SetSource(source) => ("set_source", source_value(source)),
         Change::SetFloorLimitEnabled(value) => ("set_floor_limit_enabled", json!(value)),
         Change::SetFloorLimit(value) => ("set_floor_limit", json!(value)),
+        Change::SetAllowExtraCopies(value) => ("set_allow_extra_copies", json!(value)),
         Change::SetExcludeResin(value) => ("set_exclude_resin", json!(value)),
         Change::SetTransmutationsEnabled(value) => ("set_transmutations_enabled", json!(value)),
         Change::SetTransmutations(value) => ("set_transmutations", json!(value)),
@@ -1329,4 +1330,23 @@ fn no_request_panics_and_every_written_row_reads_back() {
             assert_eq!(saved["form"]["can_save"], json!(false), "{context}");
         }
     }
+}
+
+#[test]
+fn allow_extra_copies_round_trips_in_sheet_and_chip() {
+    let rows = json!([{"key":1, "kind":"wand", "upgrade":{"at_least":1}}]);
+    let opened = editor_json(&json!({"op":"open", "rows":rows, "key":1}));
+    let draft = changed_draft(
+        &opened["draft"],
+        &[wire_change(&Change::SetAllowExtraCopies(true))],
+    );
+    let saved = editor_json(&json!({"op":"save", "draft":draft, "rows":rows}));
+    let rows = &saved["saved"]["rows"];
+    assert_eq!(rows[0]["allow_extra_copies"], true, "{saved}");
+    let reopened = editor_json(&json!({"op":"open","rows":rows,"key":1}));
+    assert_eq!(reopened["form"]["allow_extra_copies"]["value"], true);
+    assert_eq!(
+        reopened["form"]["preview"]["trailing_tags"][0]["text"],
+        "Copies OK"
+    );
 }

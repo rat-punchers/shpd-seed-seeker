@@ -89,6 +89,15 @@ pub fn row_problems(requirement: &Requirement) -> Vec<String> {
     if requirement.trinket_transmutations > 0 && requirement.select_trinket {
         say("Only an initial offer can be chosen at +3.");
     }
+    if requirement.allow_extra_copies
+        && (family != ItemKind::Wand
+            || requirement.blanket
+            || requirement.identity_group.is_some()
+            || requirement.alternative_group.is_some()
+            || requirement.level_sum.is_some())
+    {
+        say("Only a standalone wand requirement can match extra copies.");
+    }
     if requirement.exclude_resin && (family != ItemKind::Wand || requirement.blanket) {
         say("Only an ordinary wand can exclude Auto resin.");
     }

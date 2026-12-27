@@ -46,6 +46,7 @@ export type EditorChange =
         | 'set_uncursed'
         | 'set_floor_limit_enabled'
         | 'set_exclude_resin'
+        | 'set_allow_extra_copies'
         | 'set_transmutations_enabled'
         | 'set_select_trinket'
         | 'set_copy_depth_enabled'
@@ -180,6 +181,7 @@ export interface EditorForm {
   source: EditorChoice<ItemSource | null>
   floor_limit: EditorFloorToggle
   exclude_resin: EditorToggle
+  allow_extra_copies: EditorToggle
   transmutations: EditorRangeToggle
   select_trinket: EditorToggle
   stack: {
