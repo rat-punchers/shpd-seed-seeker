@@ -15,15 +15,15 @@ written in Rust — with native apps for Android, iOS, Linux, macOS, and Windows
 **[Try it in your browser →](https://seedseeker.nerdcoder.xyz/)**
 
 <p align="center">
-  <img alt="Matching seeds per minute on an Apple M4 Pro, 12 workers. +2 Runic Blade (Grim, Corrupting, Vampiric or Crystal) and +2 Ring of Might: Seed Seeker (AutoTrinket on) 94.4, Java 4.5. +5 Crossbow: Seed Seeker (AutoTrinket on) 33,641.8, Java 1,170.5. Both queries through floor 19; separate bar scales. Four trinkets with grass on floor 4 and a dark garden on floor 7: seeds per second on Apple M4 Pro, Seed Seeker 9,747,782, Java 215,455. GPU acceleration, best case on Apple M4 Pro: 364 million seeds per second." src="assets/benchmark.svg">
+  <img alt="Seeds searched per second. Four trinkets with grass on floor 4 and a dark garden on floor 7: Seed Seeker on an RTX 5090 9.4 billion, Java 508,339. +5 Crossbow through floor 19: Seed Seeker on the CPU 53,737, Java 1,499. Separate bar scales." src="assets/benchmark.svg">
 </p>
 
 <p align="center">
-  <i>Matches/minute on an Apple M4 Pro (12 cores). The four-trinket and GPU rows use seeds/second.</i>
+  <i>Seeds searched per second. GPU: RTX 5090. CPU and Java: the same 16 vCPU AMD EPYC machine.</i>
 </p>
 
-- ⚡️ **21.2–45.2× faster** than Java seed finders on the benchmark queries
-- 🚀 **Up to 364 million seeds/second** with [GPU acceleration](docs/gpu-benchmark.md) on an Apple M4 Pro
+- ⚡️ **36× faster** than a Java seed finder on the same CPU
+- 🚀 **Up to 9.4 billion seeds/second** with [GPU acceleration](docs/gpu-benchmark.md) on an RTX 5090
 - 🔍 **Rich queries**: multiple requirements across melee and thrown weapons, armor, wands, and rings
 - 🔗 **Share links**: short links to share your search
 - 📅 **Daily scouting**: scout today’s UTC daily run, or choose a past or future date
@@ -119,40 +119,31 @@ See [docs/search-query-format.md](docs/search-query-format.md) for the JSON sche
 
 ## Benchmarks<a id="benchmarks"></a>
 
-First two rows: **matching seeds per minute**, through floor 19. +2 Grim/Vampiric/Corrupting/Crystal Runic Blade and +2 Ring of Might.
+Seeds searched per second, each side at its best:
 
-| Query | Java baseline | AutoTrinket off | AutoTrinket on | AutoTrinket on / Java |
-| --- | ---: | ---: | ---: | ---: |
-| [+2 Runic Blade and +2 Ring of Might](https://seedseeker.nerdcoder.xyz/#q=QyAhKCsAAeAAAuoKAA) | 4.5 | 65.9 | **94.4** | 21.2× |
-| +5 Crossbow | 1,170.5 | 33,756.2 | 33,641.8 | 28.7× |
-| [Four trinkets; grass floor 4; dark garden floor 7 (seeds/s)](docs/four-trinket-java-benchmark.md) | 215,454.9 | — | **9,747,781.6** | 45.2× |
+| Query | Seed Seeker | Java | Seed Seeker / Java |
+| --- | ---: | ---: | ---: |
+| Four trinkets; grass floor 4; dark garden floor 7 (GPU) | **9,443,685,751** | 508,339 | about 18,600× |
+| +5 Crossbow through floor 19 (CPU) | **53,737** | 1,499 | 35.8× |
 
-AutoTrinket improved match throughput by **43.2%**. These three rows ran on the CPU only.
+- **GPU:** RTX 5090 with a Ryzen 9 9950X. Java cannot use a GPU, so its rate comes from the CPU machine. With the GPU off, Seed Seeker is 40× faster than Java on that same machine.
+- **CPU and Java:** AMD EPYC, 16 vCPUs, Shattered Pixel Dungeon v4.0.4. Java's rate is its fastest 10 seconds once warmed up.
 
-With GPU acceleration, best case per device:
+See [GPU benchmark](docs/gpu-benchmark.md) for the method and more machines.
 
-| Device | Seeds/second |
-| --- | ---: |
-| Apple M4 Pro | **364 million** |
-| GeForce GTX 1660 SUPER | 90.1 million |
-| Galaxy S10 | 2.6 million |
-
-The best case is a query the GPU can almost fully screen, such as trinkets, early items and floor feelings. See [GPU benchmark](docs/gpu-benchmark.md) for the queries and the speedup over each device's CPU.
-
-- **Machine for the Java comparison:** Apple M4 Pro (12 cores), macOS arm64, Shattered Pixel Dungeon v4.0.4.
-
-Reproduce the Java comparison:
-
-```sh
-tooling/benchmarks/run.sh --minutes 2 --workers 12 --output /tmp/seed-seeker-benchmark
-tooling/benchmarks/run-four-trinkets.sh --minutes 2 --workers 12 --output /tmp/seed-seeker-four-trinkets
-```
-
-Quick check of Seed Seeker's own speed, CPU and GPU, in about 15 seconds. The archive holds a prebuilt CLI, so the machine being tested only needs Python 3:
+Seed Seeker takes about 15 seconds to measure. The archive holds a prebuilt CLI, so the machine being tested only needs Python 3:
 
 ```sh
 tooling/benchmarks/pack-quick.sh        # or: pack-quick.sh linux
 tar -xzf seed-seeker-bench-*.tar.gz && seed-seeker-bench-*/quick.py  # on the test machine
+```
+
+Java needs a few minutes to warm up:
+
+```sh
+tooling/java-finder/build.sh
+tooling/benchmarks/java_rate.py crossbow
+tooling/benchmarks/java_rate.py four-trinkets --jvm large
 ```
 
 ## Development<a id="development"></a>

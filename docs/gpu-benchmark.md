@@ -1,66 +1,47 @@
-# GPU acceleration: best case
+# GPU benchmark and Java comparison
 
-These are the highest rates we have recorded with GPU acceleration on. They come
-from runs made on 2026-12-22 and 2026-12-23 while the feature was being built;
-nothing was re-run for this page.
+Measured on 2026-12-27. Rates are seeds searched per second.
 
-The GPU rejects seeds that cannot match on trinkets, early items, floor
-feelings, quests or the Imp Vault. The CPU then generates and checks the seeds
-that are left. A query that rejects almost everything on the GPU is the best
-case. A query the GPU cannot screen, such as a single weapon through floor 19,
-runs on the CPU at its usual speed.
+| Query | Seed Seeker | Java | Seed Seeker / Java |
+| --- | ---: | ---: | ---: |
+| Four trinkets, on the GPU | 9,443,685,751 | 508,339 | about 18,600× |
+| Four trinkets, on the CPU | 20,315,293 | 508,339 | 40× |
+| +5 Crossbow, on the CPU | 53,737 | 1,499 | 35.8× |
 
-## Highest rate per device
+The four-trinket query needs Dimensional Sundial, Rat Skull, Parchment Scrap and
+Petrified Seed in the first four offers, grass on floor 4 and a dark garden on
+floor 7. The GPU rejects almost every seed on trinkets and floor feelings, which
+makes it close to a best case. The +5 Crossbow query cannot use the GPU.
 
-| Device | Query | Seeds | Matches | Seeds/second |
-| --- | --- | ---: | ---: | ---: |
-| Apple M4 Pro (Metal) | Rare early items, below | 60,000,000 | 0 | **364 million** |
-| Apple M4 Pro (Metal) | Trinket, early item and floor feelings | 8,388,608 | 123 | 291.3 million |
-| GeForce GTX 1660 SUPER, i5-10400F (Vulkan) | Trinket, early item and floor feelings | 8,388,608 | 123 | 90.1 million |
-| Galaxy S10, Adreno 640 (Vulkan) | Trinket, early item and floor feelings | 524,288 | 34 | 2.6 million |
+**Machines**
 
-The first row is the median of 12 runs of the final code (0.165 s, range
-0.164–0.180 s). The other rows were measured on earlier builds of the feature
-([#238](https://github.com/rat-punchers/shpd-seed-seeker/pull/238),
-[#240](https://github.com/rat-punchers/shpd-seed-seeker/pull/240)).
+- **GPU row:** RTX 5090 with a Ryzen 9 9950X (28 vCPUs).
+- **Java and both CPU rows:** the same AMD EPYC machine with 16 vCPUs.
 
-Rates cover the search itself and leave out GPU start-up. Short searches gain
-less for that reason.
+The GPU row therefore compares two machines. Java was not timed on the 9950X.
+Seed Seeker's CPU searches ran 1.9 to 2.3 times faster there, so Java would
+probably gain about as much, which would still leave the GPU roughly 8,000 times
+faster.
 
-## Against the same device's CPU
+## Seed Seeker on more machines
 
-Same query and same matches, with the GPU on and off. This query also screens
-the Imp Vault, which costs the CPU the most.
+| Machine | Four trinkets, GPU | Four trinkets, CPU | +5 Crossbow, CPU |
+| --- | ---: | ---: | ---: |
+| RTX 5090, Ryzen 9 9950X (28 vCPUs) | 9.4 billion | 47.4 million | 104,065 |
+| Apple M4 Pro (12 cores) | 489 million | 34.4 million | 37,962 |
+| AMD EPYC (16 vCPUs) | no GPU | 20.3 million | 53,737 |
 
-| Device | CPU threads | GPU speedup |
-| --- | ---: | ---: |
-| Apple M4 Pro | 12 | 6.4× |
-| GeForce GTX 1660 SUPER, i5-10400F | 12 | 7.6× |
-| Galaxy S10 | 8 | 10.5× |
+The Mac was running other work at the time, so its CPU rates are a little low.
 
-There is no Java figure here: the queries in the
-[Java comparison](../README.md#benchmarks) have not been timed with the GPU on.
+## Method
 
-## Reproduce the top result
+- **Seed Seeker:** `tooling/benchmarks/quick.py`, the median of three runs of
+  about 0.8 seconds, after checking a known answer. Rates leave out start-up.
+- **Java:** `tooling/benchmarks/java_rate.py`, one process per vCPU. It speeds up
+  for over a minute on the crossbow query, so the rate is its fastest 10 seconds
+  of 160 (crossbow) or 100 (four trinkets), with the faster of two sets of JVM
+  settings.
 
-Save this as `query.json`:
-
-```json
-{
-  "max_depth": 4,
-  "floor_requirements": [
-    { "depth": 2, "feeling": "secrets" },
-    { "depth": 3, "feeling": "secrets" },
-    { "depth": 4, "feeling": "secrets" }
-  ],
-  "requirements": [
-    { "item": "mimic_tooth", "select_trinket": true },
-    { "item": "ring_haste", "max_depth": 1 },
-    { "item": "ethereal_chains", "max_depth": 1 }
-  ]
-}
-```
-
-```sh
-cargo run --release -p shpd-seedfinder-cli -- -i query.json -b 60000000 --gpu on
-```
+The [raw results](benchmarks/java-comparison/summary.json) include every Java
+10-second rate. The older [matches-per-minute comparison](four-trinket-java-benchmark.md)
+used an M4 Pro.
