@@ -19,20 +19,16 @@ written in Rust — with native apps for Android, iOS, Linux, macOS, and Windows
 </p>
 
 <p align="center">
-  <i>Seeds searched per second. Java cannot use a GPU.</i>
+  <i>Seeds searched per second</i>
 </p>
 
-- ⚡️ **35.8–18,600× faster** than Java seed finders on the benchmark queries
+- ⚡️ **35.8–18,600× faster** than Java seed finders
 - 🚀 **Up to 9.4 billion seeds/second** with [GPU acceleration](docs/gpu-benchmark.md) on an RTX 5090
 - 🔍 **Rich queries**: multiple requirements across melee and thrown weapons, armor, wands, and rings
 - 🔗 **Share links**: short links to share your search
 - 📅 **Daily scouting**: scout today’s UTC daily run, or choose a past or future date
 - 🗺️ **Interactive maps**: explore fullscreen floors and the Imp Vault, reveal secrets, and find the Rat King
 - 📱 **Native apps**: Material 3, GTK 4 and libadwaita, SwiftUI, WinUI 3
-
-https://github.com/user-attachments/assets/b5baa6be-b305-4d9b-bbdb-bfd1009c187e
-
-https://github.com/user-attachments/assets/7a4dd801-44dc-4ef1-82ce-a7911c46ecad
 
 ## Table of contents
 
@@ -126,7 +122,7 @@ Seeds searched per second, each side at its best:
 | Four trinkets; grass floor 4; dark garden floor 7 (GPU) | **9,443,685,751** | 508,339 | about 18,600× |
 | +5 Crossbow through floor 19 (CPU) | **53,737** | 1,499 | 35.8× |
 
-- **GPU:** RTX 5090 with a Ryzen 9 9950X. Java cannot use a GPU, so its rate comes from the CPU machine. With the GPU off, Seed Seeker is 40× faster than Java on that same machine.
+- **GPU:** RTX 5090 with a Ryzen 9 9950X. Java's rate comes from the CPU machine. With the GPU off, Seed Seeker is 40× faster than Java on that same machine.
 - **CPU and Java:** AMD EPYC, 16 vCPUs, Shattered Pixel Dungeon v4.0.4. Java's rate is its fastest 10 seconds once warmed up.
 
 See [GPU benchmark](docs/gpu-benchmark.md) for the method and more machines.
