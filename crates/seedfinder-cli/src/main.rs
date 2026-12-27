@@ -7,6 +7,8 @@ mod gpu_eval;
 #[cfg(feature = "gpu")]
 mod gpu_screen;
 mod gpu_search;
+#[cfg(feature = "gpu")]
+mod gpu_window;
 mod json_output;
 mod scout;
 
@@ -485,7 +487,8 @@ fn help() -> &'static str {
         "      --gpu [MODE]          Stage-A GPU preflight: auto, on, off, metal, vulkan, dx12\n",
         "                            [default: auto; bare --gpu means on; env: SEEDFINDER_GPU]\n",
         "      --no-gpu              Disable GPU preflight (alias for --gpu off)\n",
-        "      --gpu-batch SEEDS     Seeds per GPU dispatch [default: 524288 iGPU / 1048576 dGPU]\n",
+        "      --gpu-batch SEEDS     Seeds per GPU dispatch [default: 524288 iGPU / 1048576 dGPU,\n",
+        "                            up to 4194240 on a dGPU that finishes batches in under 1 ms]\n",
         "      --gpu-info            List detected Metal/Vulkan/DX12 GPU adapters and exit\n",
         "      --random-start        Start at a random seed [default: AAA-AAA-AAA]\n",
         "                            Advance by 1, wrapping after ZZZ-ZZZ-ZZZ\n",
@@ -774,16 +777,26 @@ fn search_start(random_start: bool) -> DungeonSeed {
 /// an absolute end seed, so a full search also covers the seeds before its start.
 fn search_ranges(
     start_seed: DungeonSeed,
-    mut count: u64,
+    count: u64,
     window_seeds: u64,
 ) -> impl Iterator<Item = Range<u64>> {
+    search_ranges_sized(start_seed, count, move || window_seeds)
+}
+
+/// [`search_ranges`] that asks for the window size before each range.
+fn search_ranges_sized(
+    start_seed: DungeonSeed,
+    mut count: u64,
+    window_seeds: impl Fn() -> u64,
+) -> impl Iterator<Item = Range<u64>> {
     debug_assert!(count <= TOTAL_SEEDS);
-    debug_assert!(window_seeds > 0);
     let mut start = start_seed.value();
     std::iter::from_fn(move || {
         if count == 0 {
             return None;
         }
+        let window_seeds = window_seeds();
+        debug_assert!(window_seeds > 0);
         let len = count.min(window_seeds).min(TOTAL_SEEDS - start);
         let range = start..start + len;
         count -= len;

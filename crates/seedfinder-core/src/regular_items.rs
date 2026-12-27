@@ -433,11 +433,9 @@ fn place_generated_item<P: RegularItemPlacement>(
     };
 
     if is_locked_chest_candidate(random, item) {
-        let spawn_golden = if depth > 1 {
-            random.float() < 0.1 * random.trinket.mimic_multiplier() && !placement.has_mob(cell)
-        } else {
-            false
-        };
+        let spawn_golden = depth > 1
+            && random.float() < 0.1 * random.trinket.mimic_multiplier()
+            && !placement.has_mob(cell);
         if spawn_golden {
             spawn_golden_mimic(
                 random,

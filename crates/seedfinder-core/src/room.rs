@@ -2467,11 +2467,11 @@ fn direction_allows_connection(
     } else if intersection.width() == 0 && intersection.right == rooms[first].bounds.right {
         can_connect_direction(rooms, first, Direction::Right)
             && can_connect_direction(rooms, second, Direction::Left)
-    } else if intersection.height() == 0 && intersection.bottom == rooms[first].bounds.bottom {
-        can_connect_direction(rooms, first, Direction::Bottom)
-            && can_connect_direction(rooms, second, Direction::Top)
     } else {
-        false
+        intersection.height() == 0
+            && intersection.bottom == rooms[first].bounds.bottom
+            && can_connect_direction(rooms, first, Direction::Bottom)
+            && can_connect_direction(rooms, second, Direction::Top)
     }
 }
 
