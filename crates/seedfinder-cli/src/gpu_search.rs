@@ -2,6 +2,8 @@
 
 use std::num::NonZeroUsize;
 use std::time::Duration;
+#[cfg(feature = "gpu")]
+use std::time::Instant;
 
 use shpd_seedfinder_core::challenges::Challenges;
 use shpd_seedfinder_core::feasibility::QueryPlan;
@@ -25,6 +27,13 @@ use shpd_seedfinder_gpu::{
 use crate::gpu_eval::VerifyContext;
 #[cfg(feature = "gpu")]
 use crate::gpu_screen::{WindowScreener, screen_windows};
+#[cfg(feature = "gpu")]
+use crate::gpu_window::BatchWindow;
+
+/// The most seeds one dispatch holds on common GPUs. Larger batches are split
+/// up and lose the overlap between GPU and CPU work.
+#[cfg(feature = "gpu")]
+const LARGE_BATCH: u32 = 4_194_240;
 
 /// Cumulative metrics returned by a GPU-screened search or benchmark run.
 #[derive(Clone, Copy, Debug)]
@@ -58,6 +67,9 @@ pub(crate) struct PreparedGpuPreflight {
     filter_summary: String,
     #[cfg(feature = "gpu")]
     batch_size: u32,
+    /// The batch size a fast enough GPU moves to.
+    #[cfg(feature = "gpu")]
+    larger_batch: Option<u32>,
     #[cfg(feature = "gpu")]
     challenges: u32,
     #[cfg(feature = "gpu")]
@@ -123,6 +135,8 @@ impl PreparedGpuPreflight {
             let batch_size = resolved
                 .batch_size
                 .unwrap_or_else(|| ctx.info.recommended_stage_a_batch());
+            let larger_batch = (resolved.batch_size.is_none() && ctx.info.is_discrete())
+                .then(|| GpuPreflightPipeline::max_chunk_seeds(&ctx).min(LARGE_BATCH));
             let strict = resolved.mode.is_explicit_on();
             let pipeline = match compile_pipeline(&ctx, &compiled) {
                 Ok(pipeline) => pipeline,
@@ -137,6 +151,7 @@ impl PreparedGpuPreflight {
                 ctx,
                 compiled,
                 batch_size,
+                larger_batch,
                 challenges: u32::from(challenges.bits()),
                 needs_vault: plan.wants_vault_treasure(),
                 strict,
@@ -205,15 +220,17 @@ impl PreparedGpuPreflight {
                 workers,
                 progress,
             };
+            let window = BatchWindow::new(self.batch_size, self.larger_batch);
             screen_windows(
                 StreamScreener {
+                    window: &window,
                     prepared: self,
                     stream: self.pipeline.stream(&self.ctx),
                     gen_depth,
                 },
                 self.strict,
                 &verify,
-                super::search_ranges(start_seed, total_seeds, u64::from(self.batch_size)),
+                super::search_ranges_sized(start_seed, total_seeds, || u64::from(window.seeds())),
                 max_results,
                 |message| eprintln!("seed-seeker: {message}"),
                 on_match_batch,
@@ -239,6 +256,7 @@ impl PreparedGpuPreflight {
 struct StreamScreener<'a> {
     prepared: &'a PreparedGpuPreflight,
     stream: GpuPreflightStream<'a>,
+    window: &'a BatchWindow,
     gen_depth: u8,
 }
 
@@ -252,7 +270,9 @@ impl WindowScreener for StreamScreener<'_> {
     }
 
     fn finish(&mut self, pending: Self::Pending) -> Result<Vec<u32>, GpuError> {
-        self.stream.finish(pending)
+        let survivors = self.stream.finish(pending)?;
+        self.window.finished(Instant::now());
+        Ok(survivors)
     }
 }
 
