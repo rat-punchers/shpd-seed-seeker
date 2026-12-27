@@ -40,9 +40,9 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.25.0" date="2026-12-27">
+    <release version="0.25.1" date="2026-12-27">
       <description>
-        <p>Speed up supported seed searches with GPU acceleration in the desktop, mobile, web, and command-line apps.</p>
+        <p>Let an extra wand from a stack satisfy a separate wand requirement, or find another wand if no extra copy qualifies.</p>
       </description>
     </release>
     <release version="0.9.1" date="2026-09-07">
