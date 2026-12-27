@@ -711,11 +711,11 @@ pub fn can_connect_rooms(rooms: &[VaultRoom], this: usize, other: usize) -> bool
     } else if intersection.width() == 0 && intersection.right == this_bounds.right {
         can_connect_direction(rooms, this, Direction::Right)
             && can_connect_direction(rooms, other, Direction::Left)
-    } else if intersection.height() == 0 && intersection.bottom == this_bounds.bottom {
-        can_connect_direction(rooms, this, Direction::Bottom)
-            && can_connect_direction(rooms, other, Direction::Top)
     } else {
-        false
+        intersection.height() == 0
+            && intersection.bottom == this_bounds.bottom
+            && can_connect_direction(rooms, this, Direction::Bottom)
+            && can_connect_direction(rooms, other, Direction::Top)
     }
 }
 
