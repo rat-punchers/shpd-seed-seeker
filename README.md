@@ -148,6 +148,13 @@ tooling/benchmarks/run.sh --minutes 2 --workers 12 --output /tmp/seed-seeker-ben
 tooling/benchmarks/run-four-trinkets.sh --minutes 2 --workers 12 --output /tmp/seed-seeker-four-trinkets
 ```
 
+Quick check of Seed Seeker's own speed, CPU and GPU, in about 15 seconds. The archive holds a prebuilt CLI, so the machine being tested only needs Python 3:
+
+```sh
+tooling/benchmarks/pack-quick.sh        # or: pack-quick.sh linux
+tar -xzf seed-seeker-bench-*.tar.gz && seed-seeker-bench-*/quick.py  # on the test machine
+```
+
 ## Development<a id="development"></a>
 
 ### Web app
