@@ -74,11 +74,22 @@ for (const viewport of [
     await expect(chip).toBeFocused()
     await page.getByRole('button', { name: 'Reset search' }).tap()
     await page.getByText('Presets & files', { exact: true }).tap()
-    await page.getByRole('button', { name: /Ethereal Chains By floor 4/ }).tap()
-    await expect(chip).toContainText('Ethereal Chains')
+    const presets = page.getByRole('list', { name: 'Included presets' })
+    await expect(presets.getByRole('button')).toHaveCount(5)
+    expect(
+      await presets.evaluate((node) => node.scrollWidth - node.clientWidth)
+    ).toBe(0)
+    await presets.getByRole('button', { name: /Necromancer By floor 14/ }).tap()
+    await expect(presets).toBeHidden()
+    await expect(chip).toHaveCount(3)
+    await expect(chip.first()).toContainText('Wand of Corruption')
     await expect(
       page.getByRole('slider', { name: 'Floor limit' })
-    ).toHaveAttribute('aria-valuetext', '4')
+    ).toHaveAttribute('aria-valuetext', '14')
+    await expect(
+      page.getByRole('button', { name: 'Limit to floor 14 Caves' })
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(await overflow(page)).toBe(0)
     expectNoBrowserErrors(errors)
   })
 }

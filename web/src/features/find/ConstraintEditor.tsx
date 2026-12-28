@@ -19,49 +19,8 @@ import {
   newRowDepth,
   removeSimpleRow,
   rowDepth,
-  saveSimpleRow,
 } from './simple-edit'
-import { choiceFor, type ItemChoice } from './simple-items'
-
-/** A few one-tap starts. They use the same floor as the item picker. */
-function QuickPicks({
-  depth,
-  disabled,
-  onPick,
-}: {
-  depth: number
-  disabled: boolean
-  onPick: (choice: ItemChoice) => void
-}) {
-  const picks = [
-    choiceFor('ring', 'ring_wealth'),
-    choiceFor('wand', 'wand_frost'),
-    choiceFor('armor'),
-  ]
-  return (
-    <section aria-label="Quick picks" className="mt-3 border-t pt-3">
-      <div className="mb-1 flex items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold">Quick picks</h3>
-        <span className="text-muted-foreground text-xs">By floor {depth}</span>
-      </div>
-      {picks.map((choice) => (
-        <Button
-          type="button"
-          key={choice.value}
-          variant="ghost"
-          className="h-12 w-full justify-start gap-3 px-2"
-          aria-label={`Add ${choice.label} by floor ${depth}`}
-          disabled={disabled}
-          onClick={() => onPick(choice)}
-        >
-          <ItemSprite art={requirementArt(choice)} />
-          {choice.label}
-          <PlusIcon className="text-muted-foreground ml-auto" />
-        </Button>
-      ))}
-    </section>
-  )
-}
+import { choiceFor } from './simple-items'
 
 /** Fast item searches, with each row's upgrade and floor in plain sight. */
 export function ConstraintEditor({
@@ -187,16 +146,6 @@ export function ConstraintEditor({
             Simple supports up to {MAX_SIMPLE_ROWS} items. Switch to Advanced to
             add more.
           </p>
-        ) : null}
-        {rows.length === 0 ? (
-          <QuickPicks
-            depth={nextDepth}
-            disabled={running}
-            onPick={(choice) => {
-              focusIndex.current = 0
-              saveSimpleRow(choice, nextDepth)
-            }}
-          />
         ) : null}
       </FieldGroup>
     </FieldSet>

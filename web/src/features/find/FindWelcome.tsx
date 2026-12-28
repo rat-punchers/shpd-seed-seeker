@@ -1,17 +1,15 @@
-import {
-  ArrowRightIcon,
-  BookmarkSimpleIcon,
-  CaretDownIcon,
-} from '@phosphor-icons/react'
+import { BookmarkSimpleIcon, CaretDownIcon } from '@phosphor-icons/react'
 import { useStore } from '@tanstack/react-store'
+import type { RefObject } from 'react'
 import { $findView } from '../../app/store/find-view'
-import { $query, setQuery } from '../../app/store/query'
+import { $userPresets, type Preset } from '../../app/store/presets'
+import { $query } from '../../app/store/query'
 import { requirementArt } from '../../shared/sprites/requirement-art'
 import { ItemSprite } from '../../shared/ui/ItemSprite'
 import { PresetsSection } from '../advanced/PresetsSection'
+import { selectedPreset } from '../advanced/presets'
 import { changeEditor, openEditor } from '../advanced/store'
 import { useSearchRunning } from '../search/use-search-running'
-import { exampleQuery, examples, isPristine } from './quick-add'
 import { ResultsActions } from './results/ResultsActions'
 import { kindLabel } from './simple-items'
 
@@ -49,65 +47,52 @@ export function Categories() {
   )
 }
 
-function Examples() {
-  const pristine = useStore($query, isPristine)
-  if (!pristine) return null
-  return (
-    <section aria-label="Example searches">
-      <h3 className="font-pixel text-px-1 mb-1">Example searches</h3>
-      {examples.map((example) => (
-        <button
-          key={example.item}
-          type="button"
-          onClick={() => setQuery(exampleQuery(example))}
-          className="group hover:bg-accent/50 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition-colors"
-        >
-          <ItemSprite art={requirementArt(example)} />
-          <span className="min-w-0 flex-1 font-medium">
-            {example.name}
-            {example.upgrade ? (
-              <span className="text-tier-1 ml-1">
-                +{example.upgrade} or better
-              </span>
-            ) : null}
-          </span>
-          <span className="text-muted-foreground text-xs">
-            By floor {example.depth}
-          </span>
-          <ArrowRightIcon
-            aria-hidden
-            className="text-primary size-4 shrink-0"
-          />
-        </button>
-      ))}
-    </section>
-  )
-}
-
 /** Browse saved searches and files without occupying a permanent toolbar. */
-export function SearchTools() {
+export function SearchTools({
+  panel,
+  onChoose,
+}: {
+  panel: RefObject<HTMLDetailsElement | null>
+  onChoose: (preset: Preset) => void
+}) {
   const advanced = useStore($findView) === 'advanced'
   const running = useSearchRunning()
+  const query = useStore($query)
+  const saved = useStore($userPresets)
+  const selected = advanced ? selectedPreset(query, saved) : undefined
   return (
-    <details className="group/tools min-w-0">
-      <summary className="flex min-h-11 w-fit list-none items-center gap-2 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground group-open/tools:text-primary">
-        <BookmarkSimpleIcon aria-hidden className="size-5 max-[355px]:hidden" />
-        {advanced ? 'Presets & files' : 'Files'}
+    <details ref={panel} className="group/tools min-w-0">
+      <summary className="flex min-h-11 w-fit max-w-[calc(100%-9.5rem)] flex-wrap list-none items-center gap-x-2 text-sm font-semibold hover:text-primary group-open/tools:text-primary max-[355px]:gap-x-1 sm:max-w-[calc(100%-10.75rem)]">
+        <BookmarkSimpleIcon
+          aria-hidden
+          weight={selected ? 'fill' : 'regular'}
+          className="size-5 shrink-0 max-[355px]:hidden"
+        />
+        <span className="whitespace-nowrap">
+          {advanced ? 'Presets & files' : 'Files'}
+        </span>
         <CaretDownIcon
           aria-hidden
-          className="size-3.5 transition-transform group-open/tools:rotate-180"
+          className="size-3.5 shrink-0 transition-transform group-open/tools:rotate-180"
         />
+        {selected ? (
+          <span
+            className="min-w-0 truncate text-primary group-open/tools:hidden max-sm:-mt-1 max-sm:basis-full max-sm:text-xs min-[355px]:max-sm:pl-7 sm:ml-1 sm:flex-1 sm:border-l sm:pl-3"
+            title={selected.name}
+          >
+            {selected.name}
+          </span>
+        ) : null}
       </summary>
-      <div className="bg-muted/60 mb-1 grid min-w-0 gap-4 rounded-xl p-3 sm:p-4">
+      <div className="mb-1 grid min-w-0 gap-2 border-b py-2">
         {advanced ? (
-          <div className="grid min-w-0 gap-3" inert={running}>
-            <PresetsSection />
-            <Examples />
+          <div className="min-w-0" inert={running}>
+            <PresetsSection selected={selected} onChoose={onChoose} />
           </div>
         ) : null}
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-1">
           <span className="text-sm text-muted-foreground">
-            Search or results file
+            Search & results files
           </span>
           <ResultsActions />
         </div>

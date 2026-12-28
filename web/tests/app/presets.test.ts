@@ -5,7 +5,6 @@ import {
   $presetName,
   applyPreset,
   deletePreset,
-  presetOf,
   saveNamedPreset,
   selectedPreset,
   toggleNaming,
@@ -106,15 +105,15 @@ describe('built-in presets', () => {
 
 describe('applying and saving presets', () => {
   it('loads an included preset and names it as the selection', () => {
-    const preset = presetOf('b:3')
+    const preset = builtInPresets[3]
     expect(preset?.name).toBe('Necromancer')
     if (preset) applyPreset(preset)
     expect($query.get()).toEqual(preset?.query ?? defaultQueryState())
     // A copy: editing the query leaves the preset alone.
     expect($query.get()).not.toBe(preset?.query)
-    expect(selectedPreset($query.get(), $userPresets.get())).toBe('b:3')
+    expect(selectedPreset($query.get(), $userPresets.get())).toBe(preset)
     setQuery({ ...$query.get(), maxDepth: 9 })
-    expect(selectedPreset($query.get(), $userPresets.get())).toBe('')
+    expect(selectedPreset($query.get(), $userPresets.get())).toBeUndefined()
   })
 
   it('saves the query under a name, replaces a same-named one, and deletes it', () => {
@@ -127,7 +126,9 @@ describe('applying and saving presets', () => {
     expect($userPresets.get().map((preset) => preset.name)).toEqual([
       'My wands',
     ])
-    expect(selectedPreset($query.get(), $userPresets.get())).toBe('u:0')
+    expect(selectedPreset($query.get(), $userPresets.get())).toBe(
+      $userPresets.get()[0]
+    )
     // Stored as query documents under the prefixed key.
     expect(
       JSON.parse(localStorage.getItem('seed-seeker-v2-presets') ?? '[]')

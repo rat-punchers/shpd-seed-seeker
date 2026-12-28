@@ -102,12 +102,14 @@ export function RunControls({
   const validation = useMemo(() => validateQuery(query), [query])
   const impossible = Boolean(analysis?.valid && analysis.impossible)
   const unusable = analysis !== undefined && !analysis.valid
-  const blocked = validation.valid ? undefined : validation.errors[0]
+  const blocked = !hasRequirements(query)
+    ? 'Choose an item or a preset to start.'
+    : validation.errors[0]
   return (
     <div
       ref={actions}
       className={cn(
-        'find-actions z-10 -mx-4 flex flex-col gap-2 border-t px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] short-phone:gap-1 short-phone:pt-1.5 short-phone:pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:-mx-7 sm:flex-row sm:items-center sm:gap-4 sm:px-7 sm:pt-4 sm:pb-6 laptop:pb-4',
+        'find-actions z-10 -mx-4 flex flex-col gap-1 border-t px-4 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] short-phone:pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:-mx-7 sm:flex-row sm:items-center sm:gap-4 sm:px-7 sm:pt-4 sm:pb-6 laptop:pb-4',
         sticky ? 'sticky bottom-0' : 'relative'
       )}
     >

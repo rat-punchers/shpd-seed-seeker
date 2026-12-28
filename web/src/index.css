@@ -4,6 +4,7 @@
 @import "@seed-seeker/design/theme.css";
 @import "./controls.css";
 @import "./sliders.css";
+@import "./requirements.css";
 @import "./workbench.css";
 @import "./braziers.css";
 
@@ -16,7 +17,7 @@
 
 @theme inline {
   --shadow-window: var(--window-shadow);
-  /* Square joinery on the workbench. Region dots keep their circular shape. */
+  /* Square joinery on the workbench. */
   --radius-sm: 0px;
   --radius-md: 0px;
   --radius-lg: 0px;

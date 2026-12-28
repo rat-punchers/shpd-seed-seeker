@@ -144,12 +144,3 @@
     background: ButtonText;
   }
 }
-
-.floor-limit fieldset button[aria-pressed="true"] {
-  color: var(--primary);
-  background: color-mix(in srgb, var(--accent), transparent 20%);
-  box-shadow:
-    inset 0 0 0 1px var(--primary),
-    inset 0 2px 2px var(--bevel-dark),
-    0 1px var(--bevel-light);
-}

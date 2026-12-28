@@ -163,4 +163,4 @@ export function ResinChipBody({
 
 /** Keep a chip's face, stack controls and menu on one visual surface. */
 export const CHIP_CLASS =
-  'flex min-w-0 max-w-full items-center rounded-lg bg-card px-1 py-1 text-sm select-none outline-none focus-visible:ring-2 focus-visible:ring-ring'
+  'requirement-chip dark text-foreground flex min-w-0 max-w-full items-center rounded-lg bg-card px-1 py-1 text-sm select-none outline-none focus-visible:ring-2 focus-visible:ring-ring'

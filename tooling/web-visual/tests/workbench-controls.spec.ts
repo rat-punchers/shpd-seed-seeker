@@ -1,4 +1,4 @@
-import { openOptions, openPresets } from './helpers/advanced'
+import { openOptions, openPresets, sectionToggle } from './helpers/advanced'
 import { openApp } from './helpers/app'
 import { expect, type Locator, test } from './helpers/test'
 
@@ -35,7 +35,15 @@ test('fields, menus and buttons have square corners', async ({ page }) => {
   await expect(page.getByRole('option')).toHaveCSS('border-radius', '0px')
   await search.press('Escape')
   await openPresets(page)
-  const picker = page.getByLabel('Load preset')
+  const preset = page
+    .getByRole('list', { name: 'Included presets' })
+    .getByRole('button')
+    .first()
+  await expect(preset).toHaveCSS('border-radius', '0px')
+  await page.getByText('Presets & files', { exact: true }).click()
+  await openOptions(page)
+  await sectionToggle(page, 'Wandmaker').click()
+  const picker = page.getByLabel('Quest', { exact: true })
   await expect(picker).toHaveCSS('border-radius', '0px')
   await picker.click()
   await expect(page.getByRole('listbox')).toHaveCSS('border-radius', '0px')

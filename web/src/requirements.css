@@ -1,0 +1,210 @@
+/* Preset previews occupy a single recessed list on the workbench. */
+.preset-list {
+  background: color-mix(in srgb, var(--card) 68%, transparent);
+  border: 1px solid var(--border);
+  box-shadow:
+    inset 0 2px var(--bevel-dark),
+    0 1px var(--bevel-light);
+  & button {
+    box-shadow: inset 0 1px var(--bevel-light);
+    outline-offset: -2px;
+    &:hover,
+    &[aria-current="true"] {
+      background-color: var(--accent);
+      color: var(--accent-foreground);
+    }
+  }
+}
+
+/* A dark stone backing keeps outlined names and item effects legible on
+   both the limestone and slate workbenches. */
+@layer components {
+  .requirement-chip {
+    background-image: linear-gradient(#ffffff08, #00000018), var(--granite);
+    background-blend-mode: normal, soft-light;
+    background-size:
+      auto,
+      480px 288px;
+    border: 1px solid #161e19;
+    box-shadow:
+      inset 0 2px #ffffff2e,
+      inset 0 -2px #10171399,
+      0 1px var(--bevel-light);
+  }
+}
+
+/* Give dark wands and weapons a faint rim against slate. */
+.dark .preset-gear,
+.requirement-chip [data-drag-handle] + span {
+  filter: drop-shadow(0 0 2px #e0ffe745);
+}
+
+/* Keep the focal point of each loading screen in view on narrow buttons. */
+.region-scene {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fffef0;
+  background-color: #1f2723;
+  background-image:
+    var(--shade, linear-gradient(#05090555, #05090588)), var(--splash);
+  background-size: cover;
+  background-position: var(--focus);
+  text-shadow:
+    0 1px 2px #000,
+    0 1px 3px #000;
+  box-shadow:
+    inset 0 2px #ffffff42,
+    inset 0 -2px #070b09a8;
+  &[data-region="sewers"] {
+    --splash: url("./art/splashes/sewers.webp");
+    --focus: 90% 65%;
+  }
+  &[data-region="prison"] {
+    --splash: url("./art/splashes/prison.webp");
+    --focus: 50% 15%;
+  }
+  &[data-region="caves"] {
+    --splash: url("./art/splashes/caves.webp");
+    --focus: 15% 40%;
+  }
+  &[data-region="city"] {
+    --splash: url("./art/splashes/city.webp");
+    --focus: 65% 30%;
+  }
+  &[data-region="halls"] {
+    --splash: url("./art/splashes/halls.webp");
+    --focus: 50% 75%;
+  }
+}
+
+.segmented .region-scene {
+  align-self: stretch;
+  padding-inline: clamp(0.25rem, 3vw, 1.5rem);
+  font-weight: 600;
+}
+
+.region-limits {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+  & .region-scene {
+    --shade: linear-gradient(#05090520, transparent 40% 60%, #050905d9);
+    width: 100%;
+    height: 70px;
+    flex-direction: column;
+    justify-content: space-between;
+    padding-block: 3px 4px;
+  }
+  & button {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border: 1px solid #101913;
+    box-shadow: 0 1px var(--bevel-light);
+    &:disabled .region-scene {
+      filter: grayscale(0.85);
+      color: #c2c9c3;
+    }
+    &:enabled:hover .region-scene {
+      filter: brightness(1.2);
+    }
+    &[aria-pressed="true"]::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border: 2px solid #a4ffab;
+      box-shadow:
+        inset 0 0 0 1px #1c5725,
+        inset 0 0 10px #58fa6a99;
+    }
+  }
+  & .region-name {
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.2;
+  }
+  & .font-pixel {
+    align-self: flex-start;
+    margin-left: 7px;
+    -webkit-text-stroke: 2.5px #090e0b;
+    paint-order: stroke fill;
+  }
+}
+
+.region-check {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 18px;
+  height: 18px;
+  color: #112a15;
+  background: #a4ffab;
+  padding: 2px;
+}
+.region-odds {
+  align-self: stretch;
+  padding: 0.5rem 0.125rem;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  background: var(--card);
+  button:disabled & {
+    color: var(--muted-foreground);
+    font-weight: 400;
+  }
+  button[aria-pressed="true"] & {
+    background-color: #24452f;
+    color: #cbffd4;
+  }
+}
+
+@media (width < 40rem) {
+  .region-limits {
+    gap: 3px;
+    & .region-name {
+      font-size: 0.75rem;
+    }
+    & .region-scene {
+      height: 54px;
+    }
+    & .region-check {
+      width: 14px;
+      height: 14px;
+      padding: 1px;
+    }
+  }
+  .region-limits[data-comparing] {
+    grid-template-columns: auto;
+    & button {
+      flex-direction: row;
+    }
+    & .region-scene {
+      --shade: initial;
+      width: 144px;
+      height: 44px;
+      flex-direction: row;
+      justify-content: center;
+      padding: 0;
+      gap: 0.5rem;
+    }
+    & .font-pixel {
+      align-self: center;
+      margin-left: 0;
+    }
+    & .region-name {
+      font-size: 0.875rem;
+    }
+    & .region-odds {
+      flex: 1;
+      align-content: center;
+      padding-right: 1rem;
+      text-align: right;
+    }
+    & .region-check {
+      left: 0;
+    }
+  }
+}

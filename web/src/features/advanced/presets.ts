@@ -14,28 +14,14 @@ const cloneQuery = (query: QueryState): QueryState =>
 /** The name being typed for a new preset, or `null` while not naming one. */
 export const $presetName = new AppStore<string | null>(null)
 
-/**
- * The preset the query is, as the picker's value: `b:<index>` for an
- * included one, `u:<index>` for a saved one, `''` for none. Presets match by
- * their query document.
- */
+/** Compare whole documents so changes to quests and floor filters count too. */
 export function selectedPreset(
   query: QueryState,
   saved: readonly Preset[]
-): string {
+): Preset | undefined {
   const current = toQueryJson(query)
   const matches = (preset: Preset) => toQueryJson(preset.query) === current
-  const included = builtInPresets.findIndex(matches)
-  if (included >= 0) return `b:${included}`
-  const own = saved.findIndex(matches)
-  return own >= 0 ? `u:${own}` : ''
-}
-
-/** The preset a picker value names. */
-export function presetOf(value: string): Preset | undefined {
-  const [scope, index] = value.split(':')
-  const list = scope === 'b' ? builtInPresets : $userPresets.get()
-  return scope ? list[Number(index)] : undefined
+  return builtInPresets.find(matches) ?? saved.find(matches)
 }
 
 /** Replaces the query with a copy of the preset's. */

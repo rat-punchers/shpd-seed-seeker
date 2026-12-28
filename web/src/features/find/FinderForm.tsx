@@ -13,11 +13,14 @@ import {
   TabsTrigger,
 } from '@seed-seeker/design/ui/tabs'
 import { useStore } from '@tanstack/react-store'
-import { type FormEvent, useMemo } from 'react'
+import { type FormEvent, useMemo, useRef } from 'react'
 import { $findView, isFindView, setFindView } from '../../app/store/find-view'
+import type { Preset } from '../../app/store/presets'
 import { $query } from '../../app/store/query'
 import { WorkspaceHeading } from '../../shared/ui/WorkspaceHeading'
 import { AdvancedQuery } from '../advanced'
+import { IncludedPresets } from '../advanced/IncludedPresets'
+import { applyPreset } from '../advanced/presets'
 import { hasRequirements } from '../query/validation'
 import { isSearchActive } from '../search/coordinator-state'
 import { resultsTabsStore } from '../search/tabs'
@@ -95,6 +98,17 @@ export function FinderForm() {
   )
   const running = status !== undefined
   const simple = useMemo(() => toSimple(query), [query])
+  const tools = useRef<HTMLDetailsElement>(null)
+  function choosePreset(preset: Preset) {
+    if (running) return
+    applyPreset(preset)
+    if (view === 'simple') setFindView('advanced')
+    if (tools.current) {
+      tools.current.open = false
+      tools.current.querySelector('summary')?.focus()
+    }
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     void toggleSearch()
@@ -116,14 +130,14 @@ export function FinderForm() {
         onSubmit={submit}
         aria-label="Find seeds"
         noValidate
-        className="flex min-w-0 flex-col gap-3 px-4 pt-3 sm:px-7 sm:pt-4 laptop:gap-2 laptop:pt-2"
+        className="flex min-w-0 flex-col gap-1.5 px-4 pt-1.5 sm:gap-3 sm:px-7 sm:pt-4 laptop:gap-2 laptop:pt-2"
       >
         <Tabs
           value={view}
           onValueChange={(value) => {
             if (isFindView(value)) setFindView(value)
           }}
-          className="relative min-w-0 gap-3 laptop:gap-2"
+          className="relative min-w-0 gap-1.5 sm:gap-3 laptop:gap-2"
         >
           <div className="absolute top-0 right-0 flex h-11 items-center">
             <TabsList className="h-9! p-0.5" aria-label="Query view">
@@ -143,7 +157,7 @@ export function FinderForm() {
               </TabsTrigger>
             </TabsList>
           </div>
-          <SearchTools />
+          <SearchTools panel={tools} onChoose={choosePreset} />
           <ResultsNotice />
           <div className="min-w-0">
             <TabsContent value="advanced">
@@ -158,6 +172,23 @@ export function FinderForm() {
               {simple ? (
                 <>
                   <ConstraintEditor simple={simple} running={running} />
+                  {simple.constraints.length === 0 ? (
+                    <section
+                      aria-label="Presets"
+                      className="groove border-t pt-3"
+                    >
+                      <div className="mb-2 flex items-baseline justify-between gap-2">
+                        <h3 className="font-pixel text-px-1">Search presets</h3>
+                        <span className="text-muted-foreground text-xs">
+                          Open in Advanced
+                        </span>
+                      </div>
+                      <IncludedPresets
+                        onChoose={choosePreset}
+                        disabled={running}
+                      />
+                    </section>
+                  ) : null}
                   {simple.constraints.length > 1 ? (
                     <MatchRule
                       all={simple.matchMode === 'all'}

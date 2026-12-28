@@ -9,9 +9,9 @@ import { expect, type Page, test } from './helpers/test'
 /** Opens Find with an empty query and adds one item row. */
 async function openFindWithOneRow(page: Page) {
   await openApp(page, { mode: 'find', 'find-view': 'simple' })
-  await page
-    .getByRole('button', { name: 'Add Ring of Wealth by floor 4' })
-    .click()
+  const search = page.getByLabel('Search all items')
+  await search.fill('wealth ring')
+  await search.press('Enter')
   await expect(itemPicker(page, 1)).toBeVisible()
 }
 

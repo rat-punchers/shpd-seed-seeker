@@ -182,7 +182,7 @@ function PickerDraft({ row, number, depth: initialDepth }: PickerProps) {
 
   return (
     <>
-      <DialogTitle className="shrink-0 px-4 pt-4">
+      <DialogTitle className="shrink-0 px-4 pt-4 short-phone:pt-2">
         {row ? `Edit item ${number}` : 'Add item'}
       </DialogTitle>
       {choosing || !choice ? (
@@ -195,7 +195,7 @@ function PickerDraft({ row, number, depth: initialDepth }: PickerProps) {
           }}
         />
       ) : (
-        <div className="flex min-h-0 flex-col gap-5 overflow-y-auto overscroll-contain px-4 py-1">
+        <div className="flex min-h-0 flex-col gap-5 short-phone:gap-2 overflow-y-auto overscroll-contain px-4 py-1">
           <button
             type="button"
             ref={change}
@@ -218,7 +218,7 @@ function PickerDraft({ row, number, depth: initialDepth }: PickerProps) {
           />
         </div>
       )}
-      <div className="flex shrink-0 items-center justify-end gap-2 border-t p-3">
+      <div className="flex shrink-0 items-center justify-end gap-2 border-t p-3 short-phone:p-2">
         {choosing && choice ? (
           <Button
             type="button"
@@ -267,7 +267,7 @@ export function ItemPicker({
             if (event.target instanceof HTMLElement) event.target.focus()
           }
         }}
-        className="flex max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] flex-col gap-3 overflow-hidden p-0 sm:max-w-[33rem]"
+        className="flex max-h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] flex-col gap-3 short-phone:gap-1 overflow-hidden p-0 sm:max-w-[33rem]"
       >
         <PickerDraft {...props} />
       </DialogContent>
