@@ -1,0 +1,258 @@
+/* Tinted masonry and inset brass around the stair and boss sprites. */
+.floor-stone,
+.floor-emblem {
+  background-image: linear-gradient(#ffffff0a, #070c0a52), var(--granite);
+  background-size:
+    auto,
+    480px 288px;
+  background-blend-mode: normal, soft-light;
+  box-shadow:
+    inset 0 1px #ffffc752,
+    inset 0 -2px #0b0c0ab3;
+}
+.floor-stone {
+  text-shadow: 0 1px 2px #070a05;
+}
+.floor-emblem {
+  background-image: radial-gradient(#fcf1b633, #070c0a55), var(--granite);
+  border-right: 2px solid #15160f;
+  box-shadow:
+    inset 0 0 0 2px #171913,
+    inset 0 0 0 3px #a18c5f,
+    inset 0 0 0 5px #292b22;
+  & > span {
+    filter: drop-shadow(0 2px 0 #131512) drop-shadow(0 0 4px #ffe88e55);
+  }
+}
+
+.seed-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  background-color: var(--ledge);
+  & > nav:first-of-type {
+    grid-area: 2 / 2;
+    padding: 10px 16px;
+  }
+}
+.preview-banner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  grid-column: 1 / -1;
+  gap: 16px;
+  min-height: 122px;
+  padding: 16px 24px 20px 108px;
+  overflow: hidden;
+  color: #f4f7e8;
+  text-shadow: 0 2px #040a06;
+  background:
+    linear-gradient(90deg, #02100822, #101a15b0 35%, transparent 70%, #08120ea1),
+    url("./art/arches.png") left -46px bottom -18px / 648px 190px repeat-x,
+    #161e1b;
+  box-shadow:
+    inset 0 -2px #101814,
+    inset 0 -4px #717d6e,
+    inset 0 -6px #303933;
+  & .brazier {
+    left: 56px;
+  }
+}
+.preview-banner h2 {
+  text-shadow:
+    0 2px #6b8061,
+    0 4px #080f09;
+}
+.preview-jumps {
+  grid-area: 2 / 1;
+  padding-left: 20px;
+}
+.floor-jump {
+  border: 1px solid #111813;
+  background: linear-gradient(#39453e, #222b26);
+  box-shadow:
+    inset 0 1px #ffffff40,
+    inset 0 -2px #080f0bb3;
+  & > :last-child {
+    filter: drop-shadow(0 0 1px #eefff6a3);
+  }
+  &:hover {
+    background: #415d48;
+    border-color: var(--ring);
+  }
+}
+/* The ghost's translucent white pixels disappear against limestone. */
+.ghost-sprite {
+  background-color: #202c28;
+  box-shadow: 0 0 0 2px #202c28;
+}
+.preview-body {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 16px 20px 28px;
+  border-top: 1px solid var(--seam);
+  background-color: var(--background);
+  background-image: linear-gradient(#0002, #0002), var(--granite);
+  background-blend-mode: normal, soft-light;
+  background-size: 480px 288px;
+  & > * + * {
+    margin-top: 12px;
+  }
+}
+.preview-floor {
+  display: grid;
+  grid-template-columns: 124px minmax(0, 1fr) auto;
+  min-height: 110px;
+  background: var(--card);
+  border: 1px solid var(--seam);
+  box-shadow:
+    inset 0 1px var(--bevel-light),
+    inset 0 -2px var(--bevel-dark),
+    0 2px #0b100e50;
+  &:focus {
+    border-color: var(--ring);
+    outline: 1px solid var(--ring);
+  }
+  & > h3 {
+    --shade: linear-gradient(0deg, #070b0ae8, #070a0885 45%, #060a080a);
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: flex-start;
+    padding: 10px 14px;
+    border-right: 1px solid #151916;
+  }
+}
+.floor-contents {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  justify-content: center;
+  min-width: 0;
+  padding: 16px 20px;
+}
+.floor-map {
+  display: grid;
+  place-items: center;
+  padding-inline: 14px;
+  border-left: 1px solid var(--seam);
+  & button {
+    width: 42px;
+    height: 42px;
+  }
+}
+.preview-match,
+.quest-options,
+.match-source,
+.reward-choices ul {
+  display: flex;
+  align-items: center;
+}
+.preview-match {
+  flex: 1;
+  min-width: 0;
+  gap: 14px;
+}
+.quest-portrait {
+  background: radial-gradient(#415149, #1a2420);
+  box-shadow:
+    inset 0 0 0 1px #101c13,
+    0 1px var(--bevel-light);
+}
+.preview-floor [data-slot="item-box"] > span:first-child {
+  filter: drop-shadow(0 0 1px #e0ffe778);
+}
+.matched-sprite:not([data-cursed]) {
+  background: radial-gradient(ellipse, #405d41, #1c3024 76%);
+  box-shadow:
+    0 0 0 1px #527a53,
+    inset 0 0 0 1px #101c13;
+}
+.preview-check {
+  position: absolute;
+  pointer-events: none;
+  bottom: -3px;
+  right: -3px;
+  padding: 1px;
+  width: 18px;
+  height: 18px;
+  color: #122917;
+  background: #9bef9d;
+  box-shadow: 0 0 0 1px #152515;
+}
+.match-source {
+  margin-top: 4px;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--muted-foreground);
+  & button[data-variant] {
+    width: 30px;
+    height: 28px;
+    & svg {
+      width: 24px;
+      height: 24px;
+    }
+  }
+}
+.quest-options {
+  gap: 12px;
+}
+.reward-choices {
+  width: 11rem;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-align: center;
+  & ul {
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-top: 2px;
+  }
+  & li {
+    background: #19221e;
+    box-shadow:
+      inset 0 0 0 1px #101713,
+      inset 0 2px #0b120f80;
+    margin: 2px;
+  }
+}
+@container (width < 48rem) {
+  .preview-body {
+    padding: 12px;
+  }
+  .preview-floor {
+    grid-template-columns: 100px minmax(0, 1fr) auto;
+  }
+  .floor-contents {
+    padding: 12px;
+  }
+  .floor-map {
+    padding-inline: 10px;
+  }
+  .preview-match {
+    gap: 10px;
+  }
+  .reward-choices {
+    width: 10.5rem;
+  }
+  .preview-jumps {
+    padding-left: 12px;
+  }
+}
+@media (height <= 820px) {
+  .preview-banner {
+    min-height: 100px;
+    padding-block: 10px 12px;
+  }
+  .preview-floor {
+    min-height: 94px;
+  }
+  .floor-contents {
+    padding-block: 10px;
+  }
+  .preview-body > * + * {
+    margin-top: 8px;
+  }
+}

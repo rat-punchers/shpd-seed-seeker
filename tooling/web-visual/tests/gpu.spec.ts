@@ -38,7 +38,7 @@ async function openPerformance(page: Page): Promise<void> {
 
 /** The editor is out of reach while a search runs. */
 async function stopAndOpenPerformance(page: Page): Promise<void> {
-  await cancel(page)
+  await pause(page)
   await page.getByRole('button', { name: 'Edit search' }).click()
   await openPerformance(page)
 }
@@ -49,8 +49,8 @@ async function startSearch(page: Page): Promise<void> {
   await expect(searching(page)).toBeVisible()
 }
 
-const cancel = (page: Page) =>
-  page.getByRole('button', { name: 'Stop search', exact: true }).click()
+const pause = (page: Page) =>
+  page.getByRole('button', { name: 'Pause search', exact: true }).click()
 const searching = (page: Page) =>
   page.getByRole('status').filter({ hasText: /^Searching$/ })
 const gpuSwitch = (page: Page) =>
@@ -177,7 +177,7 @@ test('a driver problem leaves the search running and offers Try Again', async ({
   await expect(setting(page)).toHaveText(`GPU acceleration${HELP}Apple M4 Pro`)
   await startSearch(page)
   await expect(tag(page)).toBeVisible()
-  await cancel(page)
+  await pause(page)
   expectNoBrowserErrors(errors)
 })
 
@@ -195,7 +195,7 @@ test('a browser without WebGPU shows the switch off', async ({ page }) => {
   await startSearch(page)
   await expect(page.getByText(/\d.*\/s$/)).toBeVisible()
   await expect(tag(page)).toBeHidden()
-  await cancel(page)
+  await pause(page)
   // The saved choice stays, and nothing was downloaded for a GPU.
   expect(await saved(page, 'gpu')).toBe('on')
   expect(downloads).toEqual([])
@@ -215,7 +215,7 @@ test('the switch keeps searches on the CPU, and saves its choice', async ({
   await startSearch(page)
   await expect(page.getByText(/\d.*\/s$/)).toBeVisible()
   await expect(tag(page)).toBeHidden()
-  await cancel(page)
+  await pause(page)
   await page.reload()
   await page.getByRole('button', { name: 'Edit search' }).click()
   await openPerformance(page)

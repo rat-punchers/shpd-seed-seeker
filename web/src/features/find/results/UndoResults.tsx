@@ -90,14 +90,14 @@ export function UndoResults() {
   }
 
   return (
-    <div className="bg-accent flex items-center gap-2 border-b px-4 py-1.5">
+    <div className="results-undo bg-accent text-accent-foreground flex items-center gap-2 border-b border-primary/25 px-4 py-1.5">
       <span role="status" className="min-w-0 flex-1 text-sm">
         {resultsTabLabel(tab.id)} {removed.kind}.
       </span>
       <Button
         id="undo-results"
         type="button"
-        variant="ghost"
+        variant="outline"
         size="sm"
         onClick={restore}
       >

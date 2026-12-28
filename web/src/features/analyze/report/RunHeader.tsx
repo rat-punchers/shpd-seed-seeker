@@ -1,4 +1,5 @@
-import { CheckIcon, CopyIcon } from '@phosphor-icons/react'
+import { CopyIcon } from '@phosphor-icons/react'
+import { PixelCheck } from '@seed-seeker/design/spd/pixel-icons'
 import { Badge } from '@seed-seeker/design/ui/badge'
 import { Button } from '@seed-seeker/design/ui/button'
 import { useEffect, useState } from 'react'
@@ -48,7 +49,7 @@ function SeedTitle({
           <h2
             data-seed-title
             tabIndex={-1}
-            className="font-pixel text-px-2 min-w-0 break-all select-all text-[#ffff66] focus-visible:outline-ring max-sm:text-[clamp(1.5rem,calc(16vw-1.5rem),2.56rem)] max-sm:leading-none"
+            className="font-pixel text-px-2 min-w-0 break-all select-all text-foreground focus-visible:outline-ring max-sm:text-[clamp(1.5rem,calc(16vw-1.5rem),2.56rem)] max-sm:leading-none"
           >
             {text}
           </h2>
@@ -64,7 +65,7 @@ function SeedTitle({
             aria-label={copied ? `Copied ${text}` : `Copy seed ${text}`}
             title={copied ? 'Copied seed' : 'Copy seed'}
           >
-            {copied ? <CheckIcon weight="bold" /> : <CopyIcon />}
+            {copied ? <PixelCheck className="size-4" /> : <CopyIcon />}
           </Button>
           <ShareSeedButton
             seed={text}
@@ -80,9 +81,7 @@ function SeedTitle({
           className="h-auto min-h-6 max-w-full py-1 text-sm whitespace-normal tabular-nums data-[variant=secondary]:bg-transparent data-[variant=secondary]:text-muted-foreground"
           aria-live="polite"
         >
-          {complete ? (
-            <CheckIcon data-icon="inline-start" weight="bold" />
-          ) : null}
+          {complete ? <PixelCheck className="size-4 text-primary" /> : null}
           <span>
             Matches {query.matchedRequirements} of {query.totalRequirements}{' '}
             query{' '}

@@ -1,5 +1,5 @@
 /** The fire is decorative. Its two sprite strips run entirely in CSS. */
-function Brazier() {
+export function Brazier() {
   return (
     <span aria-hidden className="brazier">
       <span className="green-fire" />

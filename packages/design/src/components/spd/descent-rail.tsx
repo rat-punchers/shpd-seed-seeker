@@ -1,8 +1,8 @@
-import { SkullIcon } from '@phosphor-icons/react'
 import { isBossFloor, REGIONS } from '../../lib/regions'
 import type { SampleFloor } from '../../lib/sample-seed'
 import { cn } from '../../lib/utils'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
+import { PixelSkull } from './pixel-icons'
 
 function floorSummary(floor: SampleFloor) {
   const parts = [`Floor ${floor.depth}`]
@@ -61,7 +61,7 @@ export function DescentRail({
                           >
                             <span className="flex h-3 items-center">
                               {isBossFloor(floor.depth) ? (
-                                <SkullIcon weight="fill" className="size-3" />
+                                <PixelSkull className="size-2" />
                               ) : floor.quest ? (
                                 <span className="size-1.5 bg-region-foreground" />
                               ) : null}

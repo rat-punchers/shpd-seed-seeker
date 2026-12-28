@@ -1,4 +1,4 @@
-import { CheckIcon } from '@phosphor-icons/react'
+import { PixelCheck } from '@seed-seeker/design/spd/pixel-icons'
 import { useStore } from '@tanstack/react-store'
 import { useEffect, useState } from 'react'
 import { $query } from '../../../app/store/query'
@@ -115,7 +115,7 @@ export function RegionLimits({
             }}
           >
             <span className="region-scene" data-region={id}>
-              <span className="font-pixel text-px-1">
+              <span className="font-pixel text-px-1 text-region-foreground">
                 <span className="max-sm:hidden">Floor </span>
                 {depth}
               </span>
@@ -124,9 +124,7 @@ export function RegionLimits({
                 <span className="max-sm:hidden">{name}</span>
               </span>
             </span>
-            {active ? (
-              <CheckIcon className="region-check" aria-hidden weight="bold" />
-            ) : null}
+            {active ? <PixelCheck className="region-check" /> : null}
             {comparing ? (
               <span className="region-odds">{estimate?.label ?? '…'}</span>
             ) : null}

@@ -19,20 +19,30 @@ React 19, Vite, Tailwind CSS v4 and `@seed-seeker/design` components.
   to find an item. **Identities** reveals the potion, scroll and ring key.
   **Run settings** changes the challenges and journal for the current seed.
 
-Find switches from the editor to the results list when a search starts. At
-1024 CSS pixels and wider the list also shows a preview beside it. On smaller
+Find shows scan statistics and the requested items until the first match.
+The count beside **Matching seeds** updates as new seeds arrive. A green
+check marks a matching item. Cursed gear has a red inventory slot and a
+skull beside the curse label. Select an item to read its details.
+**Pause** keeps the matches and scan progress. **Resume** continues that
+tab’s original search, even after a reload or changes to the shared editor.
+**New tab** keeps separate results for another search. The tab sprites show
+the items each search requested. Only one search runs at a time.
+**Clear results** resets the current tab without clearing the editor.
+Choose **Undo** within 15 seconds to restore the last cleared or closed results.
+
+At 1024 CSS pixels and wider, a preview appears beside the list. On smaller
 screens, select a seed to open its report. **Edit search** reopens the form
 and **Results** returns to the current selection. A result opened in Analyze
 links back to its row. The Guide lists keyboard shortcuts.
 
-| Shortcut                         | Action                                                |
-| -------------------------------- | ----------------------------------------------------- |
-| `?`                              | Open the guide                                        |
-| `/`                              | Search items, the current report or an open map       |
-| `Ctrl/Cmd+Enter`                 | Start or cancel a search, or save an open requirement |
-| `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z` | Undo or redo a query edit                             |
-| `J`, `K`                         | Step through results in preview or Analyze            |
-| `[`, `]`, `0`                    | Previous map, next map, fit to window                 |
+| Shortcut                         | Action                                                 |
+| -------------------------------- | ------------------------------------------------------ |
+| `?`                              | Open the guide                                         |
+| `/`                              | Search items, the current report or an open map        |
+| `Ctrl/Cmd+Enter`                 | Start, pause or resume a search, or save a requirement |
+| `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z` | Undo or redo a query edit                              |
+| `J`, `K`                         | Step through results in preview or Analyze             |
+| `[`, `]`, `0`                    | Previous map, next map, fit to window                  |
 
 Undo keeps up to 40 query edits in memory. A slider drag counts as one
 edit. Reloading restores the saved query, presets and tabs and starts a

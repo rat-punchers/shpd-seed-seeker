@@ -10,6 +10,7 @@ export interface WorkspaceTab {
   title: string
   description?: string
   icon?: ReactNode
+  shortLabel?: string
   mono?: boolean
   close?: () => void
 }
@@ -20,15 +21,20 @@ export function WorkspaceTabs({
   list,
   name,
   tabs,
+  className,
 }: {
   list: RefObject<HTMLDivElement | null>
   name: string
   tabs: WorkspaceTab[]
+  className?: string
 }) {
   return (
     <div
       ref={list}
-      className="grid h-12 min-w-0 flex-1 justify-start gap-x-1 overflow-x-auto [scrollbar-width:thin]"
+      className={cn(
+        'grid h-12 min-w-0 flex-1 justify-start gap-x-1 overflow-x-auto [scrollbar-width:thin]',
+        className
+      )}
       style={{ gridTemplateColumns: `repeat(${tabs.length},max-content)` }}
     >
       <TabsList
@@ -36,27 +42,41 @@ export function WorkspaceTabs({
         aria-label={name}
         className="col-span-full row-start-1 grid h-full! w-full grid-cols-subgrid gap-x-1 border-b-0"
       >
-        {tabs.map(({ value, label, title, description, icon, mono, close }) => (
-          <TabsTrigger
-            key={value}
-            value={value}
-            className={cn(
-              'min-w-0 max-w-56 gap-2 rounded-t-sm! border-b-2 border-transparent px-3.5 after:hidden data-active:bg-card data-active:border-primary focus-visible:ring-inset',
-              close && 'pr-9 pointer-coarse:pr-11'
-            )}
-            title={title}
-            aria-description={description}
-            aria-keyshortcuts={close ? 'Delete' : undefined}
-            onKeyDown={(event) => {
-              if (!close || event.key !== 'Delete' || event.repeat) return
-              event.preventDefault()
-              close()
-            }}
-          >
-            {icon}
-            <span className={cn('truncate', mono && 'font-mono')}>{label}</span>
-          </TabsTrigger>
-        ))}
+        {tabs.map(
+          ({
+            value,
+            label,
+            title,
+            description,
+            icon,
+            shortLabel,
+            mono,
+            close,
+          }) => (
+            <TabsTrigger
+              key={value}
+              value={value}
+              className={cn(
+                'min-w-0 max-w-56 gap-2 rounded-t-sm! border-b-2 border-transparent px-3.5 after:hidden data-active:bg-card data-active:border-primary focus-visible:ring-inset',
+                close && 'pr-9 pointer-coarse:pr-11'
+              )}
+              title={title}
+              aria-label={shortLabel ? label : undefined}
+              aria-description={description}
+              aria-keyshortcuts={close ? 'Delete' : undefined}
+              onKeyDown={(event) => {
+                if (!close || event.key !== 'Delete' || event.repeat) return
+                event.preventDefault()
+                close()
+              }}
+            >
+              {icon}
+              <span className={cn('truncate text-left', mono && 'font-mono')}>
+                {shortLabel ?? label}
+              </span>
+            </TabsTrigger>
+          )
+        )}
       </TabsList>
       {tabs.map(({ value, label, close }, index) =>
         close ? (

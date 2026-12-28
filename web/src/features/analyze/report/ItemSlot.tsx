@@ -1,5 +1,5 @@
-import { CheckIcon, SkullIcon } from '@phosphor-icons/react'
 import { formatLevel } from '@seed-seeker/design/spd/item-slot'
+import { PixelCheck } from '@seed-seeker/design/spd/pixel-icons'
 import { cn } from '@seed-seeker/design/utils'
 import {
   createContext,
@@ -110,11 +110,11 @@ export function ItemSlot({
   item,
   ringGems,
   scale = 2,
-  labeled = false,
+  previewMatch = false,
 }: {
   item: ReportItem
-  /** When a visible name carries the upgrade and status, show them just once. */
-  labeled?: boolean
+  /** Emphasize the preview match. Its name carries the upgrade and status. */
+  previewMatch?: boolean
   ringGems?: RingGems
   scale?: number
 }) {
@@ -128,7 +128,7 @@ export function ItemSlot({
   )
   const art = itemArt(item.spriteIndex, ringGems, item.icon)
   const subject = { kind: 'item', item, art } as const
-  const size = slotSize(scale)
+  const size = slotSize(scale) + (previewMatch ? 4 : 0)
   const quantity = item.ranges?.quantity
   const quantityText = quantity
     ? quantity.min === quantity.max
@@ -151,6 +151,7 @@ export function ItemSlot({
       ref={register}
       type="button"
       data-slot="item-box"
+      data-cursed={item.cursed || undefined}
       data-matched={item.matched || undefined}
       data-prediction={item.prediction}
       aria-label={label}
@@ -158,7 +159,10 @@ export function ItemSlot({
       aria-description={
         item.prediction === 'variable' ? 'Varies with play' : undefined
       }
-      className="relative grid shrink-0 cursor-pointer place-items-center rounded-lg p-0 select-none hover:bg-muted/80 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+      className={cn(
+        'relative grid shrink-0 cursor-pointer place-items-center rounded-lg p-0 select-none hover:bg-muted/80 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring',
+        previewMatch && 'matched-sprite'
+      )}
       style={{ width: size, height: size }}
       onPointerMove={(event) => {
         if (event.pointerType !== 'touch')
@@ -168,24 +172,16 @@ export function ItemSlot({
       onClick={(event) => togglePinItemDetail(event.currentTarget, subject)}
     >
       <ItemSprite art={art} size={16 * scale} glow={itemGlow(item.effect)} />
-      {!labeled && item.matched ? (
-        <CheckIcon
-          aria-hidden
-          weight="bold"
-          className="text-primary absolute bottom-0 left-0 size-3.5"
+      {item.matched ? (
+        <PixelCheck
+          className={
+            previewMatch
+              ? 'preview-check'
+              : 'slot-match absolute bottom-0 left-0 size-4'
+          }
         />
       ) : null}
-      {!labeled && item.cursed ? (
-        <SkullIcon
-          aria-hidden
-          weight="fill"
-          className={cn(
-            'text-destructive absolute top-0 size-3.5',
-            item.prediction === 'variable' ? 'right-2.5' : 'right-0'
-          )}
-        />
-      ) : null}
-      {!labeled && item.prediction === 'variable' ? (
+      {!previewMatch && item.prediction === 'variable' ? (
         <span
           aria-hidden
           className="item-amount pointer-events-none absolute top-0 right-0 text-xs font-semibold text-white"
@@ -193,7 +189,7 @@ export function ItemSlot({
           ?
         </span>
       ) : null}
-      {!labeled && item.upgrade !== 0 ? (
+      {!previewMatch && item.upgrade !== 0 ? (
         <span
           aria-hidden
           data-upgrade={formatLevel(item.upgrade)}

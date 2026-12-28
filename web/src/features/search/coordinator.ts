@@ -1,4 +1,4 @@
-import type { ParsedSeed, QueryDocument } from '../../engine/types'
+import type { QueryDocument } from '../../engine/types'
 import {
   applyProgress,
   type CoordinatorState,
@@ -19,6 +19,7 @@ import { beginGpuSession } from './gpu-control'
 import { type ScanMessage, WorkerPool } from './pool'
 import type { SearchWorkerRequest } from './protocol'
 import {
+  canResume,
   distributeSegments,
   remainingSegments,
   resumedRunState,
@@ -60,17 +61,14 @@ export class SearchCoordinator {
     this.onMessage(workerId, message)
   )
   private sessionId = 0
-  private totalSeeds = 0
   private nextTraversalStart: number | undefined
   private startedWorkers = 0
-  /** Present while a refine's filter phase runs: how to restore the previous
-   * finished state if the filter is cancelled or fails. */
+  /** Previous state to restore if verification is cancelled or fails. */
   private filterRestore: FilterRestore | undefined
   /** The results tab the current or last search writes to. */
   private runTab = activeResultsTabId()
 
-  constructor(totalSeeds: number) {
-    this.totalSeeds = totalSeeds
+  constructor(private readonly totalSeeds: number) {
     setResultsTotal(totalSeeds)
     // Restored tabs keep their session ids; new sessions must not reuse one.
     this.sessionId = latestSessionId()
@@ -87,7 +85,8 @@ export class SearchCoordinator {
   /** Every search rechecks the entire retained pool, then scans for more. */
   start(
     query: QueryDocument,
-    workerCount = Math.max(1, navigator.hardwareConcurrency ?? 4)
+    workerCount = Math.max(1, navigator.hardwareConcurrency ?? 4),
+    probability?: number | null
   ): void {
     // One search at a time: the workers are shared by every tab.
     if (searchingTabId(resultsTabsStore.state) !== undefined) return
@@ -95,9 +94,10 @@ export class SearchCoordinator {
     const previous = this.search()
     const sessionId = ++this.sessionId
     const pooled = previous.target?.matches.length ?? 0
+    const queryJson = JSON.stringify(query)
     const sameQuery =
-      previous.queryJson === JSON.stringify(query) &&
-      (previous.state === 'completed' || previous.state === 'cancelled')
+      previous.queryJson === queryJson &&
+      (previous.state === 'completed' || canResume(previous))
     const remainder = sameQuery
       ? remainingSegments(previous.segments, previous.workerScanned)
       : partitionRotated(this.totalSeeds, 1, this.claimTraversalStart()).flat()
@@ -115,12 +115,12 @@ export class SearchCoordinator {
       refined: { kept: 0, of: pooled },
       error: undefined,
     }))
-    beginGpuSession(sessionId, JSON.stringify(query))
+    beginGpuSession(sessionId, queryJson)
     void Promise.all(
       [...poolBySource(previous.target, query)].map(([source, entries]) =>
         fanOutFilter(
           this.pool.ensure(filterChunkCount(entries.length, workerCount)),
-          JSON.stringify(query),
+          queryJson,
           entries,
           source
         )
@@ -130,7 +130,17 @@ export class SearchCoordinator {
       .then((kept) => {
         if (this.filterRestore?.sessionId !== sessionId) return
         this.filterRestore = undefined
-        this.beginResumedScan(query, remainder, kept, pooled, workerCount)
+        const paused =
+          sameQuery && previous.state === 'cancelled' ? previous : undefined
+        const run = resumedRunState(
+          query,
+          remainder,
+          kept,
+          pooled,
+          paused,
+          probability
+        )
+        this.beginResumedScan(queryJson, remainder, run, workerCount)
       })
       .catch((error: unknown) =>
         this.restoreAfterFilter(
@@ -156,15 +166,12 @@ export class SearchCoordinator {
   }
 
   private beginResumedScan(
-    query: QueryDocument,
+    queryJson: string,
     remainder: SeedRange[],
-    kept: ParsedSeed[],
-    previousCount: number,
+    run: Partial<CoordinatorState>,
     workerCount: number
   ): void {
     const sessionId = this.sessionId
-    const queryJson = JSON.stringify(query)
-    const run = resumedRunState(query, remainder, kept, previousCount)
     // An unchanged query can have exhausted its scan range.
     if (segmentsLength(remainder) === 0) {
       this.update((state) =>
@@ -232,10 +239,7 @@ export class SearchCoordinator {
     }
     const sessionId = current.sessionId
     this.stopWorkers(sessionId)
-    // Workers acknowledge with search:stopped carrying their exact final
-    // positions; the state turns cancelled once every worker has reported.
-    // Cancel stays available while stopping (it re-broadcasts), and a
-    // watchdog finalizes the stop even if an acknowledgment never arrives.
+    // The watchdog finalizes even if an acknowledgment never arrives.
     if (current.state === 'running') {
       this.update((state) => ({
         ...state,

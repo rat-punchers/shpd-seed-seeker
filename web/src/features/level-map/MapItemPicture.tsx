@@ -13,5 +13,12 @@ export function MapItemPicture({ item }: { item: MapTooltipItem }) {
         period: item.glow.periodMs / 1000,
       }
     : undefined
-  return <ItemSprite art={art} size={32} glow={glow} />
+  return (
+    <span
+      className="grid size-9 shrink-0 place-items-center"
+      data-cursed={item.cursed || !!item.curse || undefined}
+    >
+      <ItemSprite art={art} size={32} glow={glow} />
+    </span>
+  )
 }

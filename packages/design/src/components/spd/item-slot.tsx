@@ -55,7 +55,7 @@ export function ItemSlot({
         title={label}
         className={cn(
           'relative grid place-items-center border border-border bg-muted inset-shadow-recessed',
-          item.cursed && 'border-degraded/80 bg-degraded/10'
+          item.cursed && 'border-degraded/80 bg-(--cursed-slot)'
         )}
         style={{ width: size, height: size, ...frame }}
       >

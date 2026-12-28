@@ -1,0 +1,25 @@
+/* Keep the curse visible even when the picker highlights a row. */
+.curse-mark {
+  color: #ff8376;
+}
+
+.slot-match {
+  color: #91f29d;
+  filter: drop-shadow(0 1px #0e2412) drop-shadow(0 -1px #0e2412)
+    drop-shadow(1px 0 #0e2412) drop-shadow(-1px 0 #0e2412);
+}
+
+/* A recessed inventory cell leaves the type glyph and upgrade unobstructed. */
+[data-cursed] {
+  background: var(--cursed-slot);
+  box-shadow:
+    inset 0 0 0 1px #2e120e,
+    inset 0 2px #d46552,
+    inset 0 -3px #481a16,
+    inset 2px 0 #a94436,
+    inset -2px 0 #63261e,
+    0 0 0 1px #ae5748;
+}
+button:is([data-cursed], .matched-sprite):hover {
+  filter: brightness(1.2);
+}

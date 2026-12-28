@@ -1,4 +1,5 @@
-import { MapPinIcon, MapPinLineIcon, XIcon } from '@phosphor-icons/react'
+import { XIcon } from '@phosphor-icons/react'
+import { PixelPin } from '@seed-seeker/design/spd/pixel-icons'
 import { Button } from '@seed-seeker/design/ui/button'
 import {
   Combobox,
@@ -42,7 +43,7 @@ function PlaceRow({ place, bundle }: { place: MapPlace; bundle: MapBundle }) {
         ) : place.portrait ? (
           <MobPortrait bundle={bundle} detail={place.portrait} still />
         ) : (
-          <MapPinIcon className="text-muted-foreground size-5" />
+          <PixelPin className="text-muted-foreground size-4" />
         )}
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
@@ -86,7 +87,7 @@ export function MapLocator({
           aria-keyshortcuts="/"
           className="max-sm:h-11 max-sm:gap-1 max-sm:px-2"
         >
-          <MapPinLineIcon />
+          <PixelPin className="size-4" />
           Locate
           <Kbd aria-hidden className="hidden h-5 min-w-5 px-1 sm:inline-flex">
             /

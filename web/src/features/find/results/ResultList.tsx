@@ -44,7 +44,7 @@ function PagePicker({
     <nav
       ref={header}
       aria-label="Matching seed pages"
-      className="bg-background sticky top-[var(--results-tabs-height,3rem)] z-10 flex h-12 items-center gap-1.5"
+      className="bg-background sticky z-10 flex h-12 items-center gap-1.5"
     >
       <Button
         type="button"
@@ -97,12 +97,15 @@ export function ResultList({ preview }: { preview: boolean }) {
   const paged = shown.length > PAGE_SIZE
 
   return (
-    <section
-      aria-labelledby="find-results-heading"
-      className="scroll-mt-[var(--results-tabs-height,3rem)]"
-    >
-      <h2 id="find-results-heading" className="pb-1 font-pixel text-px-1">
-        Matching seeds
+    <section aria-labelledby="find-results-heading" className="matches">
+      <h2
+        id="find-results-heading"
+        className="flex items-center gap-2 pb-3 font-pixel text-px-1"
+      >
+        Matching seeds{' '}
+        <span className="match-count font-sans text-xs font-semibold tabular-nums">
+          {shown.length.toLocaleString()}
+        </span>
       </h2>
       {preview ? (
         <Button
@@ -130,7 +133,7 @@ export function ResultList({ preview }: { preview: boolean }) {
       ) : null}
       <ol
         start={start + 1}
-        className={`stone bg-card divide-y overflow-hidden rounded-lg ${paged ? '[--pager-height:3rem]' : ''}`}
+        className={`seed-list ${paged ? '[--pager-height:3rem]' : ''}`}
       >
         {shown.slice(start, start + PAGE_SIZE).map((match, offset) => (
           <li key={match.code}>

@@ -7,7 +7,7 @@ import {
   it,
 } from 'bun:test'
 import { $mode, setMode } from '../../../src/app/store/mode'
-import { setQuery } from '../../../src/app/store/query'
+import { $query, setQuery } from '../../../src/app/store/query'
 import { $analyzeRequest } from '../../../src/features/analyze'
 import {
   $analysis,
@@ -19,6 +19,7 @@ import {
 import {
   defaultQueryState,
   fromQueryJson,
+  toQueryDocument,
 } from '../../../src/features/query/query'
 import { initialCoordinatorState } from '../../../src/features/search/coordinator-state'
 import { searchStore } from '../../../src/features/search/store'
@@ -88,7 +89,7 @@ describe('toggleSearch', () => {
     expect(StubWorker.posted).toEqual([])
   })
 
-  it('starts the saved query, then cancels it', async () => {
+  it('starts the saved query, then pauses it', async () => {
     setQuery(possible)
     await toggleSearch()
     await waitFor(() => expect(postedTypes()).toContain('search:start'))
@@ -99,6 +100,25 @@ describe('toggleSearch', () => {
     await toggleSearch()
     expect(searchStore.state.state).toBe('stopping')
     expect(postedTypes()).toContain('search:stop')
+  })
+
+  it('resumes the paused tab without running or replacing a different draft', async () => {
+    const query = toQueryDocument(possible)
+    setQuery(impossible)
+    searchStore.setState((state) => ({
+      ...state,
+      state: 'cancelled',
+      query,
+      queryJson: JSON.stringify(query),
+      segments: [[{ startSeed: 0, endSeedExclusive: 100 }]],
+      workerScanned: { 0: [30] },
+      tested: 30,
+    }))
+    await toggleSearch()
+    await waitFor(() => expect(postedTypes()).toContain('search:start'))
+    expect(searchStore.state.segments.flat()[0]?.startSeed).toBe(30)
+    expect(searchStore.state.query).toEqual(query)
+    expect($query.get()).toBe(impossible)
   })
 })
 

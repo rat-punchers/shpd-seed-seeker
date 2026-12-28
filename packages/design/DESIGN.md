@@ -55,22 +55,24 @@ the light lantern is the same hue deepened to brass so chalk text reads on it.
 
 One hue per region, **identical in both themes**. They fill floor numbers,
 banner depth blocks, the descent rail, and region badges, and appear nowhere
-else. Text on a region fill is always `--region-foreground` (`#100f0c`).
+else. Text on region stone uses soft white
+(`--region-foreground`, `#f1f4ef`).
 Tailwind: `bg-sewers`, `bg-prison`, `bg-caves`, `bg-city`, `bg-halls`,
 `text-region-foreground`. They double as `--chart-1` … `--chart-5`.
 
-| Token             | Region       | Floors | Hex       | Source in the game              | Ink contrast |
-| ----------------- | ------------ | ------ | --------- | ------------------------------- | ------------ |
-| `--region-sewers` | Sewers       | 1–5    | `#94b072` | Moss on the sewer flagstones    | 7.95:1       |
-| `--region-prison` | Prison       | 6–10   | `#de9b52` | Torchlight in the prison halls  | 8.14:1       |
-| `--region-caves`  | Caves        | 11–15  | `#7aa3c8` | Cold night air over the mines   | 7.21:1       |
-| `--region-city`   | Dwarven City | 16–20  | `#ba85a8` | Rose stone of the dwarven walls | 6.40:1       |
-| `--region-halls`  | Demon Halls  | 21–26  | `#d86353` | Lava in the hex floor           | 5.32:1       |
+| Token             | Region       | Floors | Hex       | Source in the game             | Ink contrast |
+| ----------------- | ------------ | ------ | --------- | ------------------------------ | ------------ |
+| `--region-sewers` | Sewers       | 1–5    | `#35482f` | Moss on the sewer flagstones   | 8.93:1       |
+| `--region-prison` | Prison       | 6–10   | `#5c3926` | Torchlight in the prison halls | 9.15:1       |
+| `--region-caves`  | Caves        | 11–15  | `#304355` | Cold night air over the mines  | 9.19:1       |
+| `--region-city`   | Dwarven City | 16–20  | `#544320` | Brass in the dwarven halls     | 8.60:1       |
+| `--region-halls`  | Demon Halls  | 21–26  | `#5a2b26` | Lava in the hex floor          | 10.47:1      |
 
 ### Loot tiers and status
 
 The `+N` on an item is colored by tier: `+1`, `+2`, `+3`, then `+4` and
-above. Negative levels and cursed frames use `--degraded`, the game's
+above. Cursed items sit on a dark red inventory tile (`--cursed-slot`).
+Negative levels and cursed frames use `--degraded`, the game's
 `ItemSlot.DEGRADED` red. Labels drawn over sprite art carry the `dark` class
 so they use the Torchlit values in both themes: the game always outlines them
 in black (`ink-outline`), so they need the bright colors.

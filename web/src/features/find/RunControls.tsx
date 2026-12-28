@@ -2,9 +2,9 @@ import {
   ArrowLeftIcon,
   BinocularsIcon,
   SpinnerGapIcon,
-  StopIcon,
   WarningCircleIcon,
 } from '@phosphor-icons/react'
+import { PixelPause } from '@seed-seeker/design/spd/pixel-icons'
 import {
   Alert,
   AlertDescription,
@@ -151,7 +151,7 @@ export function RunControls({
               ? 'flex-1'
               : 'search-button relative h-12 flex-1 font-pixel text-px-1 font-normal sm:min-w-52'
           }
-          variant={running ? 'destructive' : 'default'}
+          variant={running ? 'outline' : 'default'}
           disabled={
             running
               ? status === 'stopping'
@@ -167,16 +167,16 @@ export function RunControls({
           {status === 'stopping' || starting ? (
             <SpinnerGapIcon className="animate-spin" />
           ) : running ? (
-            <StopIcon weight="fill" />
+            <PixelPause className="size-4" />
           ) : (
             <BinocularsIcon weight="fill" className="size-5" />
           )}
           {starting
             ? 'Preparing…'
             : status === 'stopping'
-              ? 'Cancelling…'
+              ? 'Pausing…'
               : running
-                ? 'Cancel'
+                ? 'Pause search'
                 : 'Find seeds'}
           {!running && !hasResults ? (
             <Kbd

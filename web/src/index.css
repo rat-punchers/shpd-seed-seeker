@@ -7,6 +7,10 @@
 @import "./requirements.css";
 @import "./workbench.css";
 @import "./braziers.css";
+@import "./results-tabs.css";
+@import "./results.css";
+@import "./seed-preview.css";
+@import "./loot.css";
 
 /* Keep short laptop windows usable without shrinking touch targets. */
 @custom-variant laptop (
@@ -31,7 +35,7 @@
 }
 
 /* Painting the fill last leaves a 1.25px outline outside each glyph. */
-.match-title,
+.dark .match-title,
 .chip-wildcard,
 .chip-enchantment,
 .chip-tier,
@@ -42,7 +46,7 @@
 }
 
 [data-slot="chip-name"],
-.match-title {
+.dark .match-title {
   color: #f2f4e9;
 }
 
@@ -55,18 +59,26 @@
 }
 
 .chip-enchantment,
-.match-title {
+.dark .match-title {
   --effect-text-l: 0.78;
   --color-info: #b6dcff;
   --color-destructive: #ff9a90;
 }
 
-.match-title [data-item-upgrade],
+.match-title [data-item-upgrade] {
+  color: var(--primary);
+}
+
+.dark .match-title [data-item-upgrade],
 [data-slot="chip-tag"][data-style="upgrade"] {
   color: #44ff44;
 }
 
 .match-title [data-item-upgrade].text-destructive {
+  color: var(--destructive);
+}
+
+.dark .match-title [data-item-upgrade].text-destructive {
   color: #ff4444;
 }
 

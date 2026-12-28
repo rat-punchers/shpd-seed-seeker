@@ -92,7 +92,9 @@ export function ConstraintEditor({
                     <span className="block font-pixel text-px-1">{name}</span>
                     <span className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs tabular-nums">
                       <span className="inline-flex items-center gap-1.5">
-                        <span className={`size-2 ${regionOf(depth).fill}`} />
+                        <span
+                          className={`size-2.5 border border-input ${regionOf(depth).fill}`}
+                        />
                         By floor {depth}
                       </span>
                       {level !== undefined ? (

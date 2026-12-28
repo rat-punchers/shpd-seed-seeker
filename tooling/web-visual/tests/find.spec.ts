@@ -47,11 +47,11 @@ test('the first match previews beside the list and a click previews another', as
   expectNoBrowserErrors(errors)
 })
 
-test('Ctrl+Enter starts and cancels a search, and leaving asks first', async ({
+test('Ctrl+Enter starts and pauses a search, and leaving asks first', async ({
   page,
 }) => {
   const errors = collectBrowserErrors(page)
-  // Two rows that rarely meet, so the search is still scanning when cancelled.
+  // Two rows that rarely meet, so the search is still scanning when paused.
   await openApp(page, {
     mode: 'find',
     'find-view': 'simple',
@@ -68,7 +68,7 @@ test('Ctrl+Enter starts and cancels a search, and leaving asks first', async ({
   await expect(page.getByTestId('query-estimate')).toContainText('1 in')
 
   await page.keyboard.press('Control+Enter')
-  await expect(page.getByRole('button', { name: 'Stop search' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Pause search' })).toBeVisible()
   await expect(page.getByText('Searching', { exact: true })).toBeVisible()
   // The editor is unavailable while the search runs.
   await expect(itemPicker(page, 1)).toHaveCount(0)
@@ -82,7 +82,7 @@ test('Ctrl+Enter starts and cancels a search, and leaving asks first', async ({
   expect(page.isClosed()).toBe(false)
 
   await page.keyboard.press('Control+Enter')
-  await expect(page.getByText('Cancelled', { exact: true })).toBeVisible()
+  await expect(page.getByText('Paused', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Edit search' }).click()
   await expect(itemPicker(page, 1)).toBeEnabled()
   expectNoBrowserErrors(errors)
@@ -205,4 +205,49 @@ test.describe('touch item picker', () => {
     await expect(itemPicker(page, 1)).not.toContainText('At least +2')
     expectNoBrowserErrors(errors)
   })
+})
+
+test('a cursed match keeps its green check, red slot and skull badge', async ({
+  page,
+}) => {
+  const query = {
+    max_depth: 14,
+    requirements: [{ kind: 'armor', item: 'plate_armor', upgrade: 3 }],
+  }
+  // The real report has cursed +3 plate armor in a tomb on floor 12.
+  const search = {
+    state: 'completed',
+    query,
+    queryJson: JSON.stringify(query),
+    matches: [{ code: 'EDP-SWA-ZRD', value: 864261361057 }],
+  }
+  await openApp(page, {
+    mode: 'find',
+    query: JSON.stringify(query),
+    'results-tabs': JSON.stringify({
+      version: 1,
+      activeId: 1,
+      nextId: 2,
+      tabs: [{ id: 1, search }],
+    }),
+  })
+  const floor = page.locator('[data-floor-depth="12"]')
+  const armor = floor.getByRole('button', {
+    name: /Plate armor of corrosion \+3, cursed, matches the query/i,
+  })
+  await expect(armor).toHaveCSS('background-color', 'rgb(114, 41, 35)')
+  await expect(armor.locator('.preview-check')).toBeVisible()
+  const source = floor.locator('.match-source').filter({ hasText: 'Tomb' })
+  const badge = source.getByText('Cursed', { exact: true })
+  await expect(badge).toBeVisible()
+  await expect(badge.locator('.curse-mark')).toBeVisible()
+  await expect(floor.getByText('Floor 12', { exact: true })).toHaveCSS(
+    'color',
+    'rgb(241, 244, 239)'
+  )
+  await armor.click()
+  const detail = page.locator('[data-slot="item-detail"]')
+  await expect(detail).toContainText('Cursed')
+  await expect(detail.locator('.curse-mark')).toBeVisible()
+  await expect(detail).toContainText('Matches the query')
 })

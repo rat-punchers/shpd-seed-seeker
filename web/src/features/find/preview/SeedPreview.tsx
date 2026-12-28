@@ -8,6 +8,7 @@ import { Button } from '@seed-seeker/design/ui/button'
 import { useStore } from '@tanstack/react-store'
 import { memo, useEffect, useMemo, useRef } from 'react'
 import type { QueryDocument, SeedReport } from '../../../engine/types'
+import { ResultSteps } from '../../../shared/ui/ResultSteps'
 import {
   ReportMapContext,
   type ReportMapRun,
@@ -30,6 +31,7 @@ import {
   listedMatches,
   matchTrinket,
   previewedMatch,
+  stepPreview,
 } from './selection'
 import { previewRequest, usePreviewReport } from './use-preview-report'
 
@@ -67,7 +69,7 @@ const PreviewDetails = memo(function PreviewDetails({
     const offset =
       target.getBoundingClientRect().top - panel.getBoundingClientRect().top
     panel.scrollTo({
-      top: panel.scrollTop + offset,
+      top: panel.scrollTop + offset - 12,
       behavior: prefersReducedMotion() ? 'auto' : 'smooth',
     })
   }
@@ -78,7 +80,7 @@ const PreviewDetails = memo(function PreviewDetails({
       <div
         ref={scroll}
         data-seed-preview={report.seed.code}
-        className="min-h-0 flex-1 scroll-pt-12 overflow-y-auto [scrollbar-gutter:stable]"
+        className="preview-body"
       >
         <PreviewOutcomes outcomes={outcomes} />
         <PreviewFloors report={report} floors={floors} />
@@ -115,7 +117,7 @@ export function SeedPreview() {
       tabIndex={-1}
       aria-label="Seed preview"
       aria-describedby="preview-seed-code"
-      className="stone bg-card focus-visible:outline-ring sticky flex min-w-0 flex-col self-start border-l outline-none focus-visible:outline-2 focus-visible:-outline-offset-2"
+      className="seed-preview @container focus-visible:outline-ring sticky min-w-0 self-start outline-none focus-visible:outline-2 focus-visible:-outline-offset-2"
       style={{
         top: 'var(--results-tabs-height, 3rem)',
         height: 'calc(100svh - var(--results-tabs-height, 3rem))',
@@ -123,15 +125,19 @@ export function SeedPreview() {
     >
       <PreviewHeader
         code={match.code}
-        index={listed.indexOf(match)}
-        total={listed.length}
         report={report}
         onAnalyze={() => analyzeMatch(match)}
+      />
+      <ResultSteps
+        index={listed.indexOf(match)}
+        total={listed.length}
+        onStep={stepPreview}
+        label="Previewed result"
       />
       {report ? (
         <PreviewDetails key={match.code} report={report} query={query} />
       ) : error !== null ? (
-        <div className="overflow-y-auto p-4">
+        <div className="preview-body">
           <Alert variant="destructive">
             <AlertTitle>Preview failed</AlertTitle>
             <AlertDescription className="wrap-anywhere">
@@ -146,7 +152,7 @@ export function SeedPreview() {
       ) : (
         <p
           role="status"
-          className="text-muted-foreground flex items-center justify-center gap-2 px-3 py-10 text-sm"
+          className="preview-body text-muted-foreground flex items-start justify-center gap-2 text-sm"
         >
           <SpinnerGapIcon className="size-5 animate-spin" />
           Reading floors…

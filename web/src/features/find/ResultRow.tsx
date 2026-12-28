@@ -60,28 +60,24 @@ export const ResultRow = memo(function ResultRow({
       data-testid="result-row"
       data-selected={selected || undefined}
       className={cn(
-        'group/result relative flex min-h-11 items-center gap-1 border-l-[3px] px-1 py-1.5',
+        'seed-row group/result relative flex min-h-13 items-center gap-1 border-l-[3px] px-1 py-1.5',
         selected
           ? 'border-primary bg-accent'
           : 'hover:bg-muted border-transparent'
       )}
-      style={{
-        scrollMarginTop:
-          'calc(var(--results-tabs-height, 3rem) + var(--pager-height, 0rem) + 0.25rem)',
-      }}
     >
       <span
         aria-hidden="true"
-        className="text-muted-foreground mr-1 w-7 shrink-0 text-right text-xs tabular-nums"
+        className="text-muted-foreground mr-1 w-7 shrink-0 text-center text-xs tabular-nums"
       >
-        {index + 1}
+        {String(index + 1).padStart(2, '0')}
       </span>
       <div className="min-w-0 flex-1">
-        <h3 className="font-mono text-sm font-semibold">
+        <h3 className="font-mono text-base font-semibold tracking-wide">
           <button
             type="button"
             id={selected ? 'selected-result' : undefined}
-            className="focus-visible:before:ring-ring cursor-pointer scroll-mt-[calc(var(--results-tabs-height,3rem)+var(--pager-height,0rem)+1rem)] outline-none before:absolute before:inset-0 focus-visible:before:ring-2 focus-visible:before:ring-inset"
+            className="focus-visible:before:ring-ring cursor-pointer outline-none before:absolute before:inset-0 focus-visible:before:ring-2 focus-visible:before:ring-inset"
             aria-label={preview ? `Preview ${match.code}` : analyzeLabel}
             aria-current={selected ? 'true' : undefined}
             onClick={() => (preview ? onPreview(match.code) : open())}

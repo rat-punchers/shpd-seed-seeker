@@ -4,7 +4,8 @@ import { cn } from '@seed-seeker/design/utils'
 import { itemArt, type RingGems } from '../../../shared/sprites/sprites'
 import { FloorStairs } from '../../../shared/ui/FloorStairs'
 import { ItemSprite } from '../../../shared/ui/ItemSprite'
-import { alchemyPotSprite, BOSS_FILMS, QUEST_NPCS } from './art'
+import { alchemyPotSprite, BOSS_FILMS } from './art'
+import { QuestSprite } from './FilmSprite'
 import { ItemName } from './ItemName'
 import { itemGlow } from './item-glow'
 import type { ReportHit } from './report-search'
@@ -22,7 +23,7 @@ function ResultArt({ hit, gems }: { hit: ReportHit; gems?: RingGems }) {
       )
     }
     case 'quest':
-      return <Sprite sprite={QUEST_NPCS[destination.quest]} />
+      return <QuestSprite quest={destination.quest} />
     case 'boss': {
       const frame = BOSS_FILMS[depth]?.frames[0]
       return frame ? (
@@ -48,14 +49,20 @@ export function ReportSearchResult({
     <>
       <span
         className={cn(
-          'text-region-foreground inset-shadow-raised font-pixel text-px-1 grid size-8 shrink-0 place-items-center',
+          'floor-stone text-region-foreground font-pixel text-px-1 grid size-8 shrink-0 place-items-center',
           regionOf(depth).fill
         )}
       >
         <span className="sr-only">Floor </span>
         {depth}
       </span>
-      <span aria-hidden className="grid size-10 shrink-0 place-items-center">
+      <span
+        aria-hidden
+        className="grid size-10 shrink-0 place-items-center"
+        data-cursed={
+          (destination.kind === 'item' && destination.item.cursed) || undefined
+        }
+      >
         <ResultArt hit={hit} gems={gems} />
       </span>
       <span className="min-w-0">

@@ -1,15 +1,17 @@
 import { regionOf } from '@seed-seeker/design/lib/regions'
 import { Sprite } from '@seed-seeker/design/spd/sprite'
 import { Badge } from '@seed-seeker/design/ui/badge'
-import { cn } from '@seed-seeker/design/utils'
+import type { ReactNode } from 'react'
 import type {
   ReportItem,
   ReportItemRef,
   SeedReport,
 } from '../../../engine/types'
 import { itemArt, type RingGems } from '../../../shared/sprites/sprites'
+import { CurseBadge } from '../../../shared/ui/CurseBadge'
 import { ItemSprite } from '../../../shared/ui/ItemSprite'
 import { QUEST_NPCS } from '../../analyze/report/art'
+import { QuestSprite } from '../../analyze/report/FilmSprite'
 import {
   BranchMapButton,
   FloorMapButton,
@@ -25,53 +27,59 @@ import {
   itemName,
   questTitle,
 } from '../../analyze/report/report-text'
+import { SourceIcon } from '../../analyze/report/SourceIcon'
 import type { PreviewFloor, PreviewQuest } from './preview-floors'
 
-/** A match's useful details stay readable without opening the item. */
-function MatchLabel({
+/** The requested item always leads. Show where to get it directly below. */
+function Match({
   item,
-  quest,
+  ringGems,
+  source,
   offers,
 }: {
   item: ReportItem
-  quest?: boolean
+  ringGems?: RingGems
+  source?: ReactNode
   offers?: ReportItemRef[]
 }) {
-  const detail = [
-    quest ? null : itemLocation(item),
-    item.resinDonor ? 'Resin donor' : null,
-    item.prediction === 'variable' ? 'Varies with play' : null,
-  ].filter(Boolean)
   return (
-    <div className="min-w-0">
-      <p className="match-title text-foreground font-pixel text-px-1 [overflow-wrap:anywhere]">
-        <ItemName item={item} />
-        {item.cursed ? (
-          <span className="text-destructive ml-1 text-xs">Cursed</span>
+    <div className="preview-match">
+      <ItemSlot item={item} ringGems={ringGems} previewMatch />
+      <div className="min-w-0">
+        <h4 className="match-title font-pixel text-px-1 [overflow-wrap:anywhere]">
+          <ItemName item={item} />
+        </h4>
+        <div className="match-source">
+          {source ?? (
+            <>
+              <SourceIcon source={item.source} />
+              {itemLocation(item)}
+            </>
+          )}
+          {item.cursed ? <CurseBadge compact /> : null}
+          {item.resinDonor ? ' · Resin donor' : null}
+          {item.prediction === 'variable' ? ' · Varies with play' : null}
+        </div>
+        {item.id === 'trinket_catalyst' && offers?.length ? (
+          <ul
+            aria-label="Catalyst offers"
+            className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs"
+          >
+            {offers.map((offer) => (
+              <li key={offer.id} className="flex items-center gap-1.5">
+                <ItemSprite art={itemArt(offer.spriteIndex)} size={16} />
+                {offer.name}
+              </li>
+            ))}
+          </ul>
         ) : null}
-      </p>
-      {detail.length > 0 ? (
-        <p className="text-muted-foreground text-sm">{detail.join(' · ')}</p>
-      ) : null}
-      {/* The engine marks the Catalyst itself for any of its offers. */}
-      {item.id === 'trinket_catalyst' && offers?.length ? (
-        <ul
-          aria-label="Catalyst offers"
-          className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs"
-        >
-          {offers.map((offer) => (
-            <li key={offer.id} className="flex items-center gap-1.5">
-              <ItemSprite art={itemArt(offer.spriteIndex)} size={16} />
-              {offer.name}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      </div>
     </div>
   )
 }
 
-/** Preserve reward order. Name the options that match the search. */
+/** Separate matching rewards from alternatives. Keep the choice rule with
+ * the giver, including quests where none of the rewards is a match. */
 function QuestRewards({
   entry,
   ringGems,
@@ -86,52 +94,59 @@ function QuestRewards({
     : quest.quest === 'wandmaker'
       ? itemName(quest.variant)
       : humanize(quest.variant)
+  const npc = QUEST_NPCS[quest.quest]
+  const name = questTitle(quest.quest)
+  const matches = rewards.filter((item) => item.matched)
+  const options = rewards.filter((item) => !item.matched)
+  const alternatives = matches.length > 0 && options.length > 0
+  const map = branch && <BranchMapButton depth={quest.depth} branch={branch} />
+  const choice = `${quest.quest === 'imp' ? 'Final room · ' : ''}Choose ${selectedCount} of ${optionCount}${favorRequirement ? ` at ${favorRequirement.toLocaleString()} favor` : ''}`
   return (
-    <section
-      data-quest={quest.quest}
-      aria-label={`${questTitle(quest.quest)} rewards`}
-      className="flex flex-wrap items-center gap-x-5 gap-y-2"
-    >
-      <div className="flex min-w-0 basis-[22rem] items-center gap-2.5">
-        <span className="grid w-10 shrink-0 place-items-center">
-          <Sprite sprite={QUEST_NPCS[quest.quest]} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h4 className="font-pixel text-px-1">
-            {questTitle(quest.quest)}{' '}
-            <span className="text-muted-foreground font-sans text-base font-normal">
-              · {target}
-            </span>
-          </h4>
-          <p className="text-muted-foreground text-sm">
-            {quest.quest === 'imp' ? 'Final room · ' : null}
-            Choose {selectedCount} of {optionCount} rewards
-            {favorRequirement
-              ? ` at ${favorRequirement.toLocaleString()} favor`
-              : null}
-          </p>
-        </div>
-        {branch ? (
-          <BranchMapButton depth={quest.depth} branch={branch} />
-        ) : null}
-      </div>
-      {rewards.length > 0 ? (
-        <ul className="flex min-w-0 flex-wrap gap-2">
-          {rewards.map((item, index) => (
-            <li
-              key={`${item.id}-${index}`}
-              className="flex min-w-0 items-center gap-2.5"
-            >
-              <ItemSlot
+    <section data-quest={quest.quest} aria-label={`${name} rewards`}>
+      <div className="quest-options">
+        {matches.length ? (
+          <div className="grid min-w-0 flex-1 gap-2">
+            {matches.map((item, index) => (
+              <Match
+                key={`${item.id}-${index}`}
                 item={item}
                 ringGems={ringGems}
-                labeled={item.matched}
+                source={
+                  <>
+                    <QuestSprite quest={quest.quest} scale={1} />
+                    {name} · {target}
+                    {index === 0 ? map : null}
+                  </>
+                }
               />
-              {item.matched ? <MatchLabel item={item} quest /> : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+            ))}
+          </div>
+        ) : (
+          <div className="preview-match">
+            <span className="quest-portrait grid size-12 shrink-0 place-items-center">
+              <Sprite sprite={npc} />
+            </span>
+            <div>
+              <h4 className="font-pixel text-px-1">{name}</h4>
+              <div className="match-source">
+                {target}
+                {map}
+              </div>
+            </div>
+          </div>
+        )}
+        <div className="reward-choices">
+          <p>{alternatives ? 'Other rewards' : choice}</p>
+          <ul aria-label={matches.length ? 'Other rewards' : 'Rewards'}>
+            {options.map((item, index) => (
+              <li key={`${item.id}-${index}`}>
+                <ItemSlot item={item} ringGems={ringGems} />
+              </li>
+            ))}
+          </ul>
+          {alternatives ? <p className="text-xs">{choice}</p> : null}
+        </div>
+      </div>
       {quest.quest === 'imp' ? (
         <ImpVaultLoot treasure={vaultTreasure} ringGems={ringGems} />
       ) : null}
@@ -154,72 +169,52 @@ function FloorSection({
       data-floor-depth={floor.depth}
       aria-label={`Floor ${floor.depth}`}
       tabIndex={-1}
-      className="group/floor outline-none"
+      className="preview-floor"
     >
-      <div className="bg-muted group-focus/floor:outline-ring sticky top-0 z-10 flex min-h-11 items-center gap-2.5 border-y pr-1 group-focus/floor:outline-2 group-focus/floor:-outline-offset-2">
-        <span
-          aria-hidden
-          className={cn(
-            'text-region-foreground inset-shadow-raised font-pixel text-px-1 grid w-11 shrink-0 place-items-center self-stretch',
-            region.fill
-          )}
-        >
-          {floor.depth}
+      <h3 className="region-scene" data-region={region.id}>
+        <span className="font-pixel text-px-1 text-region-foreground">
+          Floor {floor.depth}
         </span>
-        <h3 className="min-w-0 flex-1 text-sm font-semibold">
-          <span className="sr-only">Floor {floor.depth}, </span>
+        <span className="text-sm font-medium text-[#d0d6d2]">
           {region.name}
-        </h3>
-        {floor.feeling ? (
-          <Badge variant="outline" data-preview-feeling={floor.feeling}>
-            {floor.feeling === 'none' ? 'Normal' : humanize(floor.feeling)}{' '}
-            floor
-          </Badge>
+        </span>
+      </h3>
+      <div className="floor-contents">
+        {floor.feeling || floor.rooms.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {floor.feeling ? (
+              <Badge variant="outline" data-preview-feeling={floor.feeling}>
+                {floor.feeling === 'none' ? 'Normal' : humanize(floor.feeling)}{' '}
+                floor
+              </Badge>
+            ) : null}
+            {floor.rooms.map((room) => (
+              <Badge key={room} variant="secondary" data-preview-room={room}>
+                {humanize(room)}
+              </Badge>
+            ))}
+          </div>
         ) : null}
+        {floor.items.length > 0 ? (
+          <ul aria-label="Matched items" className="grid gap-3">
+            {floor.items.map((item, index) => (
+              <li key={`${item.id}-${index}`}>
+                <Match item={item} ringGems={ringGems} offers={offers} />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {floor.quests.map((entry) => (
+          <QuestRewards
+            key={entry.quest.quest}
+            entry={entry}
+            ringGems={ringGems}
+          />
+        ))}
+      </div>
+      <div className="floor-map">
         <FloorMapButton depth={floor.depth} />
       </div>
-      {floor.rooms.length > 0 ||
-      floor.items.length > 0 ||
-      floor.quests.length > 0 ? (
-        <div className="@container flex flex-col gap-3 px-4 py-3.5">
-          {floor.rooms.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {floor.rooms.map((room) => (
-                <Badge key={room} variant="secondary" data-preview-room={room}>
-                  {humanize(room)}
-                </Badge>
-              ))}
-            </div>
-          ) : null}
-          {floor.items.length > 0 ? (
-            <ul
-              aria-label="Matched items"
-              className="grid gap-3 @lg:grid-cols-2"
-            >
-              {floor.items.map((item, index) => (
-                <li
-                  key={`${item.id}-${index}`}
-                  className={cn(
-                    'flex min-w-0 items-center gap-3',
-                    item.id === 'trinket_catalyst' &&
-                      'items-start @lg:col-span-2'
-                  )}
-                >
-                  <ItemSlot item={item} ringGems={ringGems} labeled />
-                  <MatchLabel item={item} offers={offers} />
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {floor.quests.map((entry) => (
-            <QuestRewards
-              key={entry.quest.quest}
-              entry={entry}
-              ringGems={ringGems}
-            />
-          ))}
-        </div>
-      ) : null}
     </section>
   )
 }

@@ -1,8 +1,5 @@
-import {
-  BookOpenTextIcon,
-  CompassIcon,
-  MapTrifoldIcon,
-} from '@phosphor-icons/react'
+import { BookOpenTextIcon, CompassIcon } from '@phosphor-icons/react'
+import { PixelMap } from '@seed-seeker/design/spd/pixel-icons'
 import { Button } from '@seed-seeker/design/ui/button'
 import {
   Dialog,
@@ -19,7 +16,7 @@ import { modifierKey } from '../shared/keyboard'
 
 const shortcuts = [
   ['Search items, a report or a map', '/'],
-  ['Start or cancel a search', modifierKey, 'Enter'],
+  ['Start, pause or resume a search', modifierKey, 'Enter'],
   ['Undo a search edit', modifierKey, 'Z'],
   ['Redo a search edit', modifierKey, 'Shift', 'Z'],
   ['Next or previous result', 'J', 'K'],
@@ -82,14 +79,21 @@ export function Guide() {
             Open <strong>More options</strong> for quests, rooms and challenges.
           </p>
           <p>
-            Choose the last floor and press <strong>Find seeds</strong>.
-            Stopping keeps your matches. Use <strong>Edit search</strong> to
-            change a filter and check those seeds first.
+            Choose the last floor and press <strong>Find seeds</strong>.{' '}
+            <strong>Pause</strong> saves your place. <strong>Resume</strong>{' '}
+            continues the same search, even after a reload. Use{' '}
+            <strong>Edit search</strong> to change a filter and check your
+            matches first.
+          </p>
+          <p>
+            Choose <strong>New tab</strong> to keep another set of results.{' '}
+            <strong>Clear results</strong> resets just that tab. Choose{' '}
+            <strong>Undo</strong> within 15 seconds to restore it.
           </p>
         </section>
         <section className="space-y-2">
           <h3 className="flex items-center gap-2 font-semibold">
-            <MapTrifoldIcon aria-hidden className="text-primary size-5" />
+            <PixelMap className="size-6" />
             Analyze a seed
           </h3>
           <p>

@@ -39,10 +39,19 @@ test('the header invites users to star the project and shows the star count on d
 
   for (const width of [1440, 1024]) {
     await page.setViewportSize({ width, height: 844 })
-    const text = await label.boundingBox()
-    const badge = await count.boundingBox()
-    if (!text || !badge) throw new Error('Missing GitHub label or star count')
-    expect(badge.x).toBeGreaterThan(text.x + text.width)
+    await expect(label).toBeVisible()
+    await expect(count).toBeVisible()
+    // Read both edges in the same frame while the header settles after resize.
+    const gap = await label.evaluate((text) => {
+      const badge = text
+        .closest('a')
+        ?.querySelector('[data-slot="github-star-count"]')
+      if (!badge) throw new Error('Missing GitHub star count')
+      return (
+        badge.getBoundingClientRect().left - text.getBoundingClientRect().right
+      )
+    })
+    expect(gap).toBeGreaterThan(0)
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth
     )

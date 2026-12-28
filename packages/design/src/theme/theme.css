@@ -152,20 +152,19 @@
   --color-sidebar-ring: var(--sidebar-ring);
 }
 
-/*
- * Regions are information, not decoration: each marks a band of floors and
- * stays the same in both themes. Text on a region fill uses
- * --region-foreground (pitch), at least 5.3:1 on every fill.
- */
+/* Floor labels sit on dark stone or dungeon art in both themes. */
 :root {
   --radius: 3px;
 
-  --region-sewers: oklch(0.72 0.09 128);
-  --region-prison: oklch(0.74 0.12 66);
-  --region-caves: oklch(0.7 0.07 245);
-  --region-city: oklch(0.68 0.08 340);
-  --region-halls: oklch(0.64 0.15 30);
-  --region-foreground: oklch(0.17 0.006 95);
+  --region-sewers: #35482f;
+  --region-prison: #5c3926;
+  --region-caves: #304355;
+  --region-city: #544320;
+  --region-halls: #5a2b26;
+  --region-foreground: #f1f4ef;
+
+  /* InventorySlot.java’s curse tint on a dark inventory cell. */
+  --cursed-slot: #722923;
 
   --chart-1: var(--region-sewers);
   --chart-2: var(--region-prison);

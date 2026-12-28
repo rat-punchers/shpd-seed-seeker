@@ -125,6 +125,23 @@ it('ticks effects through the core and keeps an unchanged save from touching the
   expect($query.get()).toBe(state)
 })
 
+it('keeps the pixel skull on a selected curse, separate from ordinary enchantments', async () => {
+  await render('{"requirements":[{"kind":"weapon","item":"spear"}]}')
+  await press(chip('Spear'), 'Enter')
+  await togglePicker('Enchantment')
+  const mark = (name: string) =>
+    entries()
+      .find((entry) => entry.textContent?.trim() === name)
+      ?.querySelector('.curse-mark')
+  expect(mark('Blazing')).toBeNull()
+  expect(mark('Displacing')?.getAttribute('aria-hidden')).toBe('true')
+  await choose('Displacing')
+  await togglePicker('Enchantment')
+  const field = inSheet('[aria-label="Enchantment"]')
+  expect(field.textContent).toBe('Displacing')
+  expect(field.querySelector('.curse-mark')).not.toBeNull()
+})
+
 it('shows why a draft cannot be saved and keeps its button off', async () => {
   await render('{"requirements":[{"item":"rat_skull"}]}')
   await click('Add requirement')

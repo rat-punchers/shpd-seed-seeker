@@ -236,7 +236,7 @@ for (const state of ['running', 'stopping'] as const) {
     )
     const search = searchStore.state
     await act(async () => resolve(fixture))
-    expect(alertText()).toContain('Stop it before importing')
+    expect(alertText()).toContain('Pause it before importing')
     expect($query.get()).toBe(query)
     expect(searchStore.state).toBe(search)
   })

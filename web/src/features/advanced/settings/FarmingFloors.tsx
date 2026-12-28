@@ -1,9 +1,5 @@
-import {
-  CheckIcon,
-  PencilSimpleIcon,
-  PlusIcon,
-  XIcon,
-} from '@phosphor-icons/react'
+import { PencilSimpleIcon, PlusIcon, XIcon } from '@phosphor-icons/react'
+import { PixelCheck } from '@seed-seeker/design/spd/pixel-icons'
 import { Sprite } from '@seed-seeker/design/spd/sprite'
 import { Button } from '@seed-seeker/design/ui/button'
 import { Toggle } from '@seed-seeker/design/ui/toggle'
@@ -123,9 +119,7 @@ export function FarmingFloors() {
                 disabled={occupied.includes(depth)}
                 onPressedChange={() => toggleFarming(depth)}
               >
-                {selected ? (
-                  <CheckIcon className="size-3.5" aria-hidden />
-                ) : null}
+                {selected ? <PixelCheck className="size-4" /> : null}
                 Floor {depth}
               </Toggle>
             )

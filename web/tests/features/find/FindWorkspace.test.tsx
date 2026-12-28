@@ -79,8 +79,17 @@ it('lists the matches as rows that open in Analyze', () => {
     ],
   })
   expect(container.textContent).toContain('Completed')
-  expect(container.textContent).toContain('2 seeds')
-  expect(container.textContent).toContain('Tested 1.20 K in 2s')
+  expect(container.querySelector('#find-results-heading')?.textContent).toBe(
+    'Matching seeds 2'
+  )
+  const metrics = [...container.querySelectorAll('dl > div')].map((row) => [
+    row.querySelector('dt')?.textContent,
+    row.querySelector('dd')?.textContent,
+  ])
+  expect(metrics).toEqual([
+    ['Tested', '1.20 K'],
+    ['Elapsed', '2s'],
+  ])
   const cards = [...container.querySelectorAll('[data-testid="result-row"]')]
   expect(cards.map((card) => card.querySelector('h3')?.textContent)).toEqual([
     'AAA-AAA-AAB',
@@ -121,6 +130,19 @@ it('shows live stats while scanning and the reason a search failed', () => {
   const alert = container.querySelector('[role="alert"]')
   expect(alert?.textContent).toContain('Search failed')
   expect(alert?.textContent).toContain('worker crashed')
+})
+
+it('counts matches without presenting the result cap as a search goal', () => {
+  show({
+    state: 'running',
+    query,
+    matches: [{ code: 'AAA-AAA-AAB', value: 1 }],
+  })
+  expect(container.querySelector('#find-results-heading')?.textContent).toBe(
+    'Matching seeds 1'
+  )
+  expect(container.querySelector('[role="progressbar"]')).toBeNull()
+  expect(container.textContent).not.toContain('1,024')
 })
 
 it('notes the result limit once a capped run ends', () => {

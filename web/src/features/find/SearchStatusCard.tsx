@@ -1,43 +1,43 @@
 import {
-  CheckCircleIcon,
   DownloadSimpleIcon,
-  PauseCircleIcon,
   SpinnerGapIcon,
-  TrashIcon,
   WarningCircleIcon,
+  XIcon,
 } from '@phosphor-icons/react'
+import { regionOf } from '@seed-seeker/design/lib/regions'
+import {
+  PixelCheck,
+  PixelPause,
+  PixelPlay,
+} from '@seed-seeker/design/spd/pixel-icons'
 import { Button } from '@seed-seeker/design/ui/button'
-import { Progress } from '@seed-seeker/design/ui/progress'
 import { cn } from '@seed-seeker/design/utils'
 import { useStore } from '@tanstack/react-store'
-import { type ReactNode, useEffect, useState } from 'react'
-import { $query } from '../../app/store/query'
-import {
-  compactNumber,
-  estimateDuration,
-  formatDuration,
-  formatRate,
-  probabilityLabel,
-} from '../../shared/format'
-import { toQueryJson } from '../query/query'
+import { MAX_DEPTH } from '../query/query'
 import {
   type CoordinatorState,
-  canClearResults,
   isSearchActive,
   RESULT_CAP,
   runSaturated,
 } from '../search/coordinator-state'
 import { $gpuStatus, spedUpByGpu } from '../search/gpu'
+import { canResume } from '../search/refine'
 import { searchStatusNotes } from '../search/status'
 import { searchStore } from '../search/store'
-import { GpuNote, GpuTag } from './GpuSpeedup'
-import { discardResults } from './results/results-io'
-import { $analysis } from './run'
+import { useSearchRunning } from '../search/use-search-running'
+import { GpuNote } from './GpuSpeedup'
+import { RunStats } from './results/RunStats'
+import { $engineUnavailable, $starting, toggleSearch } from './run'
 
 const plural = (count: number, word: string) =>
   `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`
 
-function statusCopy(search: CoordinatorState) {
+interface PlaybackProps {
+  search: CoordinatorState
+  resume: boolean
+}
+
+function statusCopy({ search, resume }: PlaybackProps) {
   switch (search.state) {
     case 'running':
       return {
@@ -47,131 +47,129 @@ function statusCopy(search: CoordinatorState) {
     case 'stopping':
       return {
         Icon: SpinnerGapIcon,
-        label: runSaturated(search) ? 'Finishing' : 'Cancelling',
+        label: runSaturated(search) ? 'Finishing' : 'Pausing',
       }
     case 'cancelled':
-      return { Icon: PauseCircleIcon, label: 'Cancelled' }
+      return resume
+        ? { Icon: PixelPause, label: 'Paused' }
+        : { Icon: WarningCircleIcon, label: 'Interrupted' }
     case 'failed':
       return { Icon: WarningCircleIcon, label: 'Failed' }
     case 'imported':
       return { Icon: DownloadSimpleIcon, label: 'Imported' }
     default:
-      return { Icon: CheckCircleIcon, label: 'Completed' }
+      return { Icon: PixelCheck, label: 'Completed' }
   }
 }
 
-function Stat({
-  label,
-  value,
-  tag,
-}: {
-  label: string
-  value: string
-  tag?: ReactNode
-}) {
+function SearchPlayback({ search, resume }: PlaybackProps) {
+  const locked = useSearchRunning()
+  const starting = useStore($starting)
+  const busy = search.state === 'stopping' || starting
+  if (!isSearchActive(search) && !resume) return null
+  const Icon = busy
+    ? SpinnerGapIcon
+    : resume
+      ? PixelPlay
+      : search.filtering
+        ? XIcon
+        : PixelPause
+  const label = resume
+    ? 'Resume search'
+    : search.filtering
+      ? 'Cancel verification'
+      : 'Pause search'
   return (
-    <div className="flex flex-col">
-      <dt className="text-muted-foreground flex items-center gap-1.5 text-xs">
-        {label}
-        {tag}
-      </dt>
-      <dd className="font-mono text-sm font-medium tabular-nums">{value}</dd>
-    </div>
+    <Button
+      type="button"
+      variant={resume ? 'default' : 'outline'}
+      className="h-10 gap-1.5 px-3 pointer-coarse:h-11 @lg:h-12 @lg:px-5 @lg:text-base"
+      disabled={busy || (resume && locked)}
+      aria-label={label}
+      aria-keyshortcuts="Control+Enter Meta+Enter"
+      title={
+        resume && locked ? 'Pause the search in the other tab first' : label
+      }
+      onClick={() => void toggleSearch()}
+    >
+      <Icon className={cn('size-4', busy && 'animate-spin')} />
+      {busy ? (
+        starting ? (
+          'Preparing…'
+        ) : runSaturated(search) ? (
+          'Finishing…'
+        ) : (
+          'Pausing…'
+        )
+      ) : search.filtering ? (
+        'Cancel'
+      ) : (
+        <>
+          {resume ? 'Resume' : 'Pause'}
+          <span className="hidden @sm:inline"> search</span>
+        </>
+      )}
+    </Button>
   )
 }
 
-/** Matches can pass the quota briefly as each worker finishes its batch. */
-function matchTarget(search: CoordinatorState) {
-  return search.sessionBaseline >= RESULT_CAP
-    ? search.sessionBaseline + RESULT_CAP
-    : RESULT_CAP
-}
-
-/** The estimate describes the query being scanned, never a later edit. */
-function LiveStats({ search }: { search: CoordinatorState }) {
-  const [now, setNow] = useState(() => performance.now())
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(performance.now()), 1_000)
-    return () => window.clearInterval(timer)
-  }, [])
-  const query = useStore($query, toQueryJson)
-  const analysis = useStore($analysis)
-  const spedUp = useStore($gpuStatus, (status) => spedUpByGpu(search, status))
-  const probability =
-    query === search.queryJson && analysis?.valid ? analysis.probability : null
-  const wait =
-    probability && probability > 0 && search.rate > 0
-      ? 1_000 / (probability * search.rate)
-      : undefined
-  const elapsed = Math.max(search.elapsed, now - search.startedAt)
-  const target = matchTarget(search)
-  const count = search.matches.length
-  return (
-    <>
-      {count > 0 ? (
-        <Progress
-          className="h-1.5"
-          value={Math.min(100, (count / target) * 100)}
-          aria-label="Matches toward this run’s result limit"
-        />
-      ) : null}
-      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 @sm:grid-cols-4">
-        <Stat label="Tested" value={compactNumber(search.tested)} />
-        <Stat
-          label="Rate"
-          value={search.rate > 0 ? formatRate(search.rate) : '—'}
-          tag={spedUp ? <GpuTag /> : undefined}
-        />
-        <Stat label="Elapsed" value={formatDuration(elapsed)} />
-        <Stat label="Avg. per match" value={estimateDuration(wait)} />
-      </dl>
-      {probability !== null ? (
-        <p className="text-muted-foreground text-xs">
-          {probabilityLabel(probability)}
-        </p>
-      ) : null}
-    </>
-  )
-}
-
-function RunSummary({ search }: { search: CoordinatorState }) {
+function RunNotes({ search, resume }: PlaybackProps) {
   const count = search.matches.length
   const dropped = search.importedDropped ?? 0
-  if (search.state === 'imported')
-    return (
-      <>
-        <p>
-          {count
-            ? `${plural(count, 'seed')} loaded from a file.`
-            : 'The imported file contained no seeds.'}
-        </p>
-        {dropped ? (
-          <p className="text-warning">
-            Skipped {dropped.toLocaleString()}{' '}
-            {dropped === 1 ? 'entry' : 'entries'} due to duplicates or the{' '}
-            {RESULT_CAP.toLocaleString()} seed limit.
-          </p>
-        ) : null}
-      </>
-    )
-
+  const unavailable = useStore($engineUnavailable)
   return (
     <>
-      <p title={`${search.tested.toLocaleString()} seeds tested`}>
-        Tested {compactNumber(search.tested)} in{' '}
-        {formatDuration(search.elapsed)}
-      </p>
-      {search.state === 'completed' && count === 0 ? (
+      {search.state === 'imported' ? (
+        <>
+          <p>
+            {count
+              ? `${plural(count, 'seed')} loaded from a file.`
+              : 'The imported file contained no seeds.'}
+          </p>
+          {dropped ? (
+            <p className="text-warning">
+              Skipped {dropped.toLocaleString()}{' '}
+              {dropped === 1 ? 'entry' : 'entries'} due to duplicates or the{' '}
+              {RESULT_CAP.toLocaleString()} seed limit.
+            </p>
+          ) : null}
+        </>
+      ) : null}
+      {search.state === 'completed' && !count ? (
         <p>
           No seeds matched this query in the searched range. Try a broader item
           category or fewer filters.
         </p>
       ) : null}
-      {search.state === 'cancelled' ? (
-        <p>Run the same search again to continue where you left off.</p>
-      ) : null}
       {search.state === 'failed' && count > 0 ? (
         <p>These partial results are still available to analyze or export.</p>
+      ) : null}
+      {search.state === 'running' && !count && !search.filtering ? (
+        <p>Matching seeds will appear here as they are found.</p>
+      ) : null}
+      {resume && !count ? <p>No matching seeds yet.</p> : null}
+      {search.state === 'cancelled' && !resume ? (
+        <p>
+          Scan progress is unavailable. Choose Edit search to run the search
+          again.
+        </p>
+      ) : null}
+      {search.state === 'cancelled' && unavailable ? (
+        <p className="text-destructive" role="alert">
+          Couldn’t load the engine. Check your connection and try again.
+        </p>
+      ) : null}
+      {searchStatusNotes(search).map((note) =>
+        note.kind === 'refine' && !search.refined?.of ? null : (
+          <p key={note.kind} className="text-xs">
+            {note.text}
+          </p>
+        )
+      )}
+      {!isSearchActive(search) && count > RESULT_CAP ? (
+        <p className="text-xs">
+          {plural(count - RESULT_CAP, 'additional seed')} saved for refining.
+        </p>
       ) : null}
     </>
   )
@@ -181,77 +179,47 @@ export function SearchStatusCard() {
   const search = useStore(searchStore)
   const spedUp = useStore($gpuStatus, (status) => spedUpByGpu(search, status))
   const running = isSearchActive(search)
-  const { Icon, label } = statusCopy(search)
-  const notes = searchStatusNotes(search)
-  const count = search.matches.length
-  const target = matchTarget(search)
+  const playback = { search, resume: canResume(search) }
+  const { Icon, label } = statusCopy(playback)
+  const solo = !search.matches.length
+  const limit = search.query?.max_depth ?? MAX_DEPTH
+  const region = regionOf(limit)
 
   return (
-    <section
-      aria-label="Search status"
-      className="@container flex flex-col gap-1.5 py-1 text-sm"
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        <Icon
-          aria-hidden="true"
-          className={cn(
-            'text-primary size-5',
-            running && 'animate-spin',
-            search.state === 'failed' && 'text-destructive'
-          )}
-        />
-        <span role="status" className="font-pixel text-px-1">
-          {label}
-        </span>
-        <span className="text-muted-foreground ml-auto text-xs tabular-nums">
-          {running && !search.filtering && count < target
-            ? `${count.toLocaleString()} of ${target.toLocaleString()} matches`
-            : search.state !== 'imported'
-              ? plural(count, 'seed')
-              : null}
-        </span>
-        {!running ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            className="text-muted-foreground hover:text-destructive -mr-1 pointer-coarse:size-9"
-            aria-label="Clear results"
-            title="Clear results so the next search starts from scratch"
-            disabled={!canClearResults(search)}
-            onClick={discardResults}
-          >
-            <TrashIcon />
-          </Button>
-        ) : null}
-      </div>
-      {running ? (
-        search.filtering ? null : (
-          <LiveStats search={search} />
-        )
-      ) : (
-        <div className="text-muted-foreground flex flex-col gap-1">
-          <RunSummary search={search} />
+    <section aria-label="Search status" className="run-panel">
+      <div className="run-head region-scene dark" data-region={region.id}>
+        <div>
+          <div className="flex items-center gap-2 text-foreground">
+            <Icon
+              aria-hidden="true"
+              className={cn(
+                'size-5 text-primary @lg:size-7',
+                running && 'animate-spin',
+                search.state === 'cancelled' && 'text-foreground',
+                search.state === 'failed' && 'text-destructive'
+              )}
+            />
+            <span role="status" className="font-pixel text-px-1 @lg:text-px-2">
+              {label}
+            </span>
+          </div>
+          {solo && search.query && !search.filtering ? (
+            <p className="mt-1 text-sm font-medium">
+              Floors 1–{limit} · {region.name}
+            </p>
+          ) : null}
         </div>
-      )}
-      {notes.map((note) =>
-        note.kind === 'refine' && !search.refined?.of ? null : (
-          <p
-            key={note.kind}
-            className={
-              note.kind === 'cap' ? 'text-muted-foreground' : undefined
-            }
-          >
-            {note.text}
-          </p>
-        )
-      )}
-      {!running && count > RESULT_CAP ? (
-        <p className="text-muted-foreground text-xs">
-          {plural(count - RESULT_CAP, 'additional seed')} saved for refining.
-        </p>
-      ) : null}
-      {spedUp ? <GpuNote /> : null}
+        <SearchPlayback {...playback} />
+      </div>
+      <div className="run-body flex flex-col gap-3">
+        {!search.filtering && search.state !== 'imported' ? (
+          <RunStats search={search} />
+        ) : null}
+        <div className="space-y-1 text-muted-foreground text-sm empty:hidden">
+          <RunNotes {...playback} />
+        </div>
+        {spedUp ? <GpuNote /> : null}
+      </div>
     </section>
   )
 }
