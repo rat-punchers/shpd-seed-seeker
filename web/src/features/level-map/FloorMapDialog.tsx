@@ -1,11 +1,11 @@
 import {
   CaretLeftIcon,
   CaretRightIcon,
-  MapTrifoldIcon,
   SpinnerGapIcon,
   XIcon,
 } from '@phosphor-icons/react'
 import { regionOf } from '@seed-seeker/design/lib/regions'
+import { PixelMap } from '@seed-seeker/design/spd/pixel-icons'
 import { Button } from '@seed-seeker/design/ui/button'
 import {
   Dialog,
@@ -90,7 +90,7 @@ export function FloorMapDialog({
           title={`Open the ${mapLabel}`}
           aria-label={`Expand ${mapLabel}`}
         >
-          <MapTrifoldIcon className="size-5" />
+          <PixelMap className="size-6" />
         </Button>
       </DialogTrigger>
       <DialogContent

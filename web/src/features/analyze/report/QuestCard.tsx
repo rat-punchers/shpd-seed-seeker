@@ -11,8 +11,8 @@ import type { ReportBranch, ReportQuest } from '../../../engine/types/report'
 import type { RingGems } from '../../../shared/sprites/sprites'
 import { itemArt } from '../../../shared/sprites/sprites'
 import { ItemSprite } from '../../../shared/ui/ItemSprite'
-import { BLACKSMITH_TARGETS, GHOST_TARGET_FILMS, QUEST_NPC_FILMS } from './art'
-import { FilmSprite } from './FilmSprite'
+import { BLACKSMITH_TARGETS, GHOST_TARGET_FILMS } from './art'
+import { FilmSprite, QuestSprite } from './FilmSprite'
 import { ItemList } from './FloorItemSections'
 import { BranchMapButton } from './FloorMapButton'
 import type { QuestItemGroups } from './floor-items'
@@ -113,7 +113,7 @@ export function QuestCard({
     >
       <div className="min-w-0 basis-[22rem]">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <FilmSprite film={QUEST_NPC_FILMS[quest.quest]} />
+          <QuestSprite quest={quest.quest} animated />
           <h4 className="font-pixel text-px-1">{questTitle(quest.quest)}</h4>
           <QuestTarget quest={quest} />
           {branch ? (

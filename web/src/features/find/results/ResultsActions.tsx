@@ -108,7 +108,7 @@ export function ResultsNotice() {
   )
 }
 
-const ACTION = 'h-9 px-2 text-sm pointer-coarse:h-10'
+const ACTION = 'h-10 gap-1.5 px-2 text-[13px] pointer-coarse:h-11'
 
 export function ResultsActions() {
   const running = useStore(searchStore, isSearchActive)
@@ -122,7 +122,7 @@ export function ResultsActions() {
 
   return (
     <fieldset
-      className="flex min-w-0 flex-wrap items-center gap-1"
+      className="result-files flex min-w-0 flex-wrap items-center text-muted-foreground"
       aria-label="Results file"
       aria-busy={!!busy}
     >

@@ -29,6 +29,7 @@ export function useActiveTabStrip(
     focusNext.current = false
     const observer = new ResizeObserver(reveal)
     observer.observe(strip)
+    observer.observe(active)
     return () => observer.disconnect()
   }, [activeId, count])
 

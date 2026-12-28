@@ -1,4 +1,4 @@
-import { CheckIcon } from '@phosphor-icons/react'
+import { PixelCheck } from '@seed-seeker/design/spd/pixel-icons'
 import { cn } from '@seed-seeker/design/utils'
 import type { ChipFace, ChipTag, ResinChipView } from '../../../engine/types'
 import {
@@ -52,7 +52,7 @@ function UncursedCheck({ title }: { title: string }) {
       className="text-tier-1 inline-flex"
       title={title}
     >
-      <CheckIcon className="size-3" weight="bold" />
+      <PixelCheck className="size-4" />
     </span>
   )
 }

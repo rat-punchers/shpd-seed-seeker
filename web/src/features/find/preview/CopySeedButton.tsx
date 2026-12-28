@@ -1,4 +1,5 @@
-import { CheckIcon, CopyIcon } from '@phosphor-icons/react'
+import { CopyIcon } from '@phosphor-icons/react'
+import { PixelCheck } from '@seed-seeker/design/spd/pixel-icons'
 import { Button } from '@seed-seeker/design/ui/button'
 import {
   Dialog,
@@ -53,11 +54,7 @@ export function CopySeedButton({
         title={copied ? 'Copied' : 'Copy seed'}
         onClick={() => void copy()}
       >
-        {copied ? (
-          <CheckIcon className="text-primary" weight="bold" />
-        ) : (
-          <CopyIcon />
-        )}
+        {copied ? <PixelCheck className="size-4 text-primary" /> : <CopyIcon />}
       </Button>
       {copied ? (
         <span role="status" className="sr-only">

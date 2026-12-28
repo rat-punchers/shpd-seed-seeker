@@ -36,6 +36,17 @@ export function segmentsLength(segments: SeedRange[]): number {
   )
 }
 
+/** An interrupted scan can continue with the exact query and remaining ranges
+ * from its own tab, including when restored from local storage. */
+export function canResume(search: CoordinatorState): boolean {
+  return (
+    search.state === 'cancelled' &&
+    !!search.query &&
+    search.queryJson === JSON.stringify(search.query) &&
+    remainingSegments(search.segments, search.workerScanned).length > 0
+  )
+}
+
 /**
  * Splits a flat list of ranges into `workerCount` contiguous slices of nearly
  * equal seed count, preserving traversal order within each slice.
@@ -86,20 +97,28 @@ export function resumedRunState(
   query: QueryDocument,
   remainder: SeedRange[],
   kept: ParsedSeed[],
-  previousCount: number
+  previousCount: number,
+  paused?: CoordinatorState,
+  probability?: number | null
 ): Partial<CoordinatorState> {
+  // Worker progress is relative to the newly distributed remainder. A pause
+  // must not reset the totals or count time spent away from the search.
+  const tested = paused?.tested ?? 0
+  const elapsed = paused?.elapsed ?? 0
   return {
     filtering: false,
     matches: kept,
     capped: kept.length >= RESULT_CAP,
-    sessionBaseline: kept.length,
+    sessionBaseline: paused?.sessionBaseline ?? kept.length,
     queryJson: JSON.stringify(query),
     query,
-    refined: { kept: kept.length, of: previousCount },
-    startedAt: performance.now(),
-    elapsed: 0,
-    tested: 0,
-    total: segmentsLength(remainder),
+    refined: paused ? paused.refined : { kept: kept.length, of: previousCount },
+    startedAt: performance.now() - elapsed,
+    elapsed,
+    tested,
+    testedBeforeResume: tested,
+    total: tested + segmentsLength(remainder),
+    probability,
     rate: 0,
     rateSamples: [],
     completedWorkers: 0,

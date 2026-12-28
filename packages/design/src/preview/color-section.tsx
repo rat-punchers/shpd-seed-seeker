@@ -56,7 +56,7 @@ function RegionRows() {
           <p className="col-span-2 text-sm text-muted-foreground sm:col-span-1">
             {region.source}{' '}
             <code className="font-mono text-xs">
-              {region.token} {values[i]?.hex}
+              {region.token} {values[i]?.hex ?? values[i]?.value}
             </code>
           </p>
           <div
@@ -87,19 +87,19 @@ export function ColorSection() {
       </Subsection>
       <Subsection
         title="Lantern"
-        note="The game titles every window in yellow. Here that yellow marks the one thing to do next: the primary button, the selected floor, keyboard focus."
+        note="The primary color marks actions, selection and keyboard focus."
       >
         <SwatchGrid swatches={LANTERN} />
       </Subsection>
       <Subsection
         title="Regions"
-        note="Five hues, one per region, identical in both themes. They tint floor numbers, banners and the descent rail, and never decorate anything else. Text on a region fill is always ink-dark."
+        note="Five hues, one per region, identical in both themes. They tint floor numbers, banners and the descent rail, and never decorate anything else. Floor numbers use soft white on dark stone."
       >
         <RegionRows />
       </Subsection>
       <Subsection
         title="Loot tiers"
-        note="The upgrade on a slot is drawn in the game's pixel face and colored by tier: +1, +2, +3, then +4 and above. A negative level takes the curse red, and so does the frame of cursed gear."
+        note="The pixel font shows each upgrade in its tier color. Negative levels use red text. Cursed gear sits in a dark red inventory slot."
       >
         <div className="flex flex-wrap gap-3">
           {TIERS.map((level) => (

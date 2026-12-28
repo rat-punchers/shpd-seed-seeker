@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import type { ReportIdentity, ReportItem } from '../../../engine/types/report'
 import { type ItemArt, itemArt } from '../../../shared/sprites/sprites'
+import { CurseBadge } from '../../../shared/ui/CurseBadge'
 import { ItemSprite } from '../../../shared/ui/ItemSprite'
 import { ItemName } from './ItemName'
 import { ItemRangeDetails } from './ItemRangeDetails'
@@ -36,7 +37,10 @@ export function ItemDetail({ item, art }: { item: ReportItem; art?: ItemArt }) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-start gap-3">
-        <div className="shrink-0">
+        <div
+          className="grid size-10 shrink-0 place-items-center"
+          data-cursed={item.cursed || undefined}
+        >
           <ItemSprite
             art={art ?? itemArt(item.spriteIndex, undefined, item.icon)}
             glow={itemGlow(item.effect)}
@@ -48,7 +52,7 @@ export function ItemDetail({ item, art }: { item: ReportItem; art?: ItemArt }) {
             <p className="text-popover-foreground font-pixel text-px-1">
               <ItemName item={item} />
             </p>
-            {item.cursed ? <Badge variant="destructive">Cursed</Badge> : null}
+            {item.cursed ? <CurseBadge /> : null}
             {item.prediction === 'variable' ? (
               <Badge variant="warning">Varies with play</Badge>
             ) : null}

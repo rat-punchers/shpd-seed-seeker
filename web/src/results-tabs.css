@@ -1,0 +1,116 @@
+/* The tab tray is the top course of the editor and the results frame. */
+.result-dock {
+  background-color: var(--recessed);
+  background-image: var(--granite);
+  background-size: 480px 288px;
+  background-blend-mode: soft-light;
+  border-bottom: 1px solid var(--seam);
+  box-shadow: inset 0 -2px var(--bevel-dark);
+}
+.workbench > .result-dock {
+  margin-inline: 5px;
+  margin-top: 6px;
+  padding: 6px 4px 2px;
+}
+.result-tabs {
+  scrollbar-width: thin;
+  overscroll-behavior-x: contain;
+  & [role="tab"] {
+    gap: 8px;
+    height: 44px;
+    min-width: 72px;
+    max-width: 215px;
+    justify-content: flex-start;
+    padding-left: 12px;
+    border: 1px solid var(--seam);
+    color: var(--muted-foreground);
+    background: var(--ledge);
+    box-shadow:
+      inset 0 1px var(--bevel-light),
+      inset 0 -2px var(--bevel-dark);
+    &:hover {
+      background: var(--secondary);
+      color: var(--foreground);
+    }
+    &[aria-selected="true"] {
+      border-color: color-mix(in srgb, var(--primary) 60%, var(--background));
+      color: var(--foreground);
+      background: linear-gradient(0deg, var(--ledge), var(--accent));
+      box-shadow:
+        inset 0 3px var(--primary),
+        inset 0 -2px var(--bevel-dark);
+    }
+  }
+  & .tab-items {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    order: 1;
+    & > span.relative + span.relative {
+      margin-left: -7px;
+    }
+  }
+  & button[aria-label^="Close"]:hover {
+    color: var(--destructive);
+    background: var(--recessed);
+  }
+}
+@media (width < 40rem) {
+  .result-tabs [role="tab"] {
+    gap: 4px;
+    padding-left: 6px;
+  }
+  .tab-items {
+    zoom: 0.75;
+  }
+}
+@media (width <= 415px) {
+  .result-tabs .tab-items {
+    zoom: 0.5;
+    & > span.relative + span.relative {
+      margin-left: -3px;
+    }
+  }
+}
+@media (width >= 40rem) {
+  .workbench > .result-dock {
+    margin-inline: 10px;
+    margin-top: 10px;
+  }
+}
+.new-result-tab:enabled {
+  text-shadow: 0 1px #0e331d;
+}
+
+#search-setup > .results-undo {
+  margin-inline: 6px;
+  @media (width >= 40rem) {
+    margin-inline: 10px;
+  }
+}
+
+/* Reclaim space for the floor picker when the editor also has a tab row. */
+@media (width >= 40rem) and (height <= 62rem) {
+  .workbench:is(#find-results:has(#search-setup), :has(> .results-undo)) {
+    margin-top: 1.125rem;
+    .workbench-title {
+      min-height: 6rem;
+      padding-block: 4px;
+      .brazier {
+        --cell: 100px;
+        --bowl-width: 46px;
+        --bowl-height: 28px;
+      }
+      & p {
+        margin-top: 0;
+      }
+    }
+    form[aria-label="Find seeds"] {
+      padding-top: 8px;
+      gap: 8px;
+    }
+    .find-actions {
+      padding-block: 12px 16px;
+    }
+  }
+}

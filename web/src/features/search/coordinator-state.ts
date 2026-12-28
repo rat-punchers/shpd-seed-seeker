@@ -29,6 +29,9 @@ export interface CoordinatorState {
   sessionId: number
   state: SearchStatus
   tested: number
+  /** Prefix covered before the current worker assignments. */
+  testedBeforeResume?: number
+  probability?: number | null
   total: number
   rate: number
   elapsed: number
@@ -92,25 +95,17 @@ export const initialCoordinatorState = (total = 0): CoordinatorState => ({
   sessionBaseline: 0,
 })
 
-/** Whether the current run has delivered its per-session quota of new
- * matches; the coordinator stops the workers once it has. */
-export function runSaturated(state: CoordinatorState): boolean {
-  return (
-    state.matches.length >=
-    (state.sessionBaseline >= RESULT_CAP
-      ? state.sessionBaseline + RESULT_CAP
-      : RESULT_CAP)
-  )
+/** A full retained list requests one more batch. A pause keeps the same goal. */
+export function resultLimit(baseline: number): number {
+  return baseline >= RESULT_CAP ? baseline + RESULT_CAP : RESULT_CAP
 }
 
-/**
- * Whether "Clear results" has anything to discard. A running or stopping
- * search owns the state — including the coverage bookkeeping a later refine
- * needs — so it is never cleared from underneath, and a state that is already
- * idle and empty has nothing to clear.
- */
+export function runSaturated(state: CoordinatorState): boolean {
+  return state.matches.length >= resultLimit(state.sessionBaseline)
+}
+
 export function canClearResults(state: CoordinatorState): boolean {
-  if (state.state === 'running' || state.state === 'stopping') return false
+  if (isSearchActive(state)) return false
   return (
     state.state !== 'idle' ||
     state.matches.length > 0 ||
@@ -123,11 +118,8 @@ export function mergeMatches(
   incoming: ParsedSeed[],
   cap = RESULT_CAP
 ): { matches: ParsedSeed[]; capped: boolean } {
-  // Deduplicate by seed value: a refined search may re-test a small overlap
-  // around the previous stop position and rediscover a filtered survivor.
-  // Nothing is evicted at the cap — the workers of a capped session are told
-  // to stop, and every match they delivered belongs to the scanned region a
-  // refine relies on. Only the display is limited to `RESULT_CAP`.
+  // A resumed scan may rediscover survivors. Keep every distinct match
+  // for later refinement, even past the display cap.
   const byValue = new Map<number, ParsedSeed>()
   for (const match of [...existing, ...incoming]) {
     if (!byValue.has(match.value)) byValue.set(match.value, match)
@@ -201,8 +193,11 @@ function poolSources(
 /** Retain every discovery, including partial results from failed runs. */
 export function settleRun(state: CoordinatorState): CoordinatorState {
   if (!state.query) return state
+  // A final worker flush may finish the last range while Pause is pending.
+  const exhausted = state.total > 0 && state.tested >= state.total
   return {
     ...state,
+    state: state.state === 'cancelled' && exhausted ? 'completed' : state.state,
     target: {
       query: state.target?.query ?? state.query,
       matches: mergeMatches(state.target?.matches ?? [], state.matches).matches,
@@ -242,7 +237,7 @@ export function applyProgress(
     ...state.workerScanned,
     [update.workerId]: update.scanned,
   }
-  const tested = sumScanned(workerScanned)
+  const tested = (state.testedBeforeResume ?? 0) + sumScanned(workerScanned)
   const merged = mergeMatches(state.matches, update.matches)
   // `capped` reports display truncation; the run itself ends on its own
   // accept quota, so a refine whose survivors already fill the display still
@@ -286,7 +281,7 @@ export function markWorkerDone(
   return settleRun({
     ...state,
     workerScanned,
-    tested: sumScanned(workerScanned),
+    tested: (state.testedBeforeResume ?? 0) + sumScanned(workerScanned),
     completedWorkers,
     state: finished
       ? state.state === 'stopping' && !runSaturated(state)

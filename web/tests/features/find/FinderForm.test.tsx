@@ -172,13 +172,13 @@ it('opens an Advanced query in the Advanced view, which shows all of it', () => 
   expect(container.querySelector('#finder-match-rule')).toBeNull()
 })
 
-it('locks the rows and offers Cancel while a search runs', () => {
+it('locks the rows and offers Pause while a search runs', () => {
   addRing()
   act(() => searchStore.setState((state) => ({ ...state, state: 'running' })))
-  expect(button('Cancel')).toBeDefined()
+  expect(button('Pause search')).toBeDefined()
   expect(findSeeds()).toBeUndefined()
   expect(picker(1)?.disabled).toBe(true)
   expect(button('Add item')?.disabled).toBe(true)
   act(() => searchStore.setState((state) => ({ ...state, state: 'stopping' })))
-  expect(button('Cancelling…')?.disabled).toBe(true)
+  expect(button('Pausing…')?.disabled).toBe(true)
 })

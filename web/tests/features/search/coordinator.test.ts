@@ -91,6 +91,49 @@ describe('implicit refine on start', () => {
     expect(postedTypes()).toEqual(['filter', 'filter', 'filter'])
   })
 
+  it('resumes untested ranges and cumulative progress across multiple pauses', async () => {
+    seedFinishedRun(baseQuery, 'cancelled')
+    searchStore.setState((state) => ({
+      ...state,
+      tested: 400,
+      elapsed: 3_000,
+      total: TOTAL,
+    }))
+    const coordinator = new SearchCoordinator(TOTAL)
+    for (const offset of [400, 460]) {
+      const elapsed = searchStore.state.elapsed
+      coordinator.start(baseQuery, 1, 0.01)
+      replyToFilter(StubWorker.posted.at(-1), [match(11), match(22)])
+      await waitForFilter()
+      const { sessionId } = searchStore.state
+      expect(searchStore.state).toMatchObject({
+        matches: [match(11), match(22)],
+        tested: offset,
+        elapsed,
+        total: TOTAL,
+        probability: 0.01,
+        sessionBaseline: 0,
+        segments: [[{ startSeed: offset, endSeedExclusive: TOTAL }]],
+      })
+      StubWorker.listeners[0]?.({
+        data: {
+          type: 'search:progress',
+          sessionId,
+          scanned: [50],
+          matches: [],
+        },
+      } as MessageEvent)
+      expect(searchStore.state.tested).toBe(offset + 50)
+      coordinator.cancel()
+      StubWorker.listeners[0]?.({
+        data: { type: 'search:stopped', sessionId, scanned: [60] },
+      } as MessageEvent)
+      expect(searchStore.state.state).toBe('cancelled')
+      expect(searchStore.state.tested).toBe(offset + 60)
+      expect(searchStore.state.elapsed).toBeGreaterThanOrEqual(elapsed)
+    }
+  })
+
   it('filters unrelated loaded seeds before starting a fresh scan', async () => {
     const coordinator = new SearchCoordinator(TOTAL)
     seedFinishedRun(baseQuery)

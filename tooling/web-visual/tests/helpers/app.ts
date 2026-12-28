@@ -35,16 +35,17 @@ export async function settleSearchResults(
   count = 2
 ): Promise<void> {
   await expect(page.getByTestId('result-row').nth(count - 1)).toBeVisible()
-  // The search can hit its result limit between rendering a row and cancelling.
+  // The search can hit its result limit between rendering a row and pausing.
   await page
-    .getByRole('button', { name: 'Stop search', exact: true })
+    .getByRole('button', { name: 'Pause search', exact: true })
     .evaluateAll(([button]) => {
-      // React reuses the same button for Edit search when the run ends.
+      // A narrow panel only renders the first word of the label.
       if (
         button instanceof HTMLButtonElement &&
-        button.textContent.trim() === 'Stop search'
+        !button.disabled &&
+        button.getAttribute('aria-label') === 'Pause search'
       )
         button.click()
     })
-  await expect(page.getByText(/^(Cancelled|Completed)$/)).toBeVisible()
+  await expect(page.getByText(/^(Paused|Completed)$/)).toBeVisible()
 }

@@ -132,17 +132,68 @@ it('undo restores a cleared or closed set with its coverage and identity', () =>
   expect(resultsTabsStore.state.tabs.map((tab) => tab.id)).toEqual([1, 2])
 })
 
-it('shows a running search before offering to stop it from another tab', () => {
+it('offers Clear results and Undo even before the first match', () => {
+  searchStore.setState((state) => ({
+    ...state,
+    state: 'cancelled',
+    tested: 400,
+    matches: [],
+    target: undefined,
+  }))
+  const paused = searchStore.state
+  draw(
+    <ResultsTabs>
+      <SearchStatusCard />
+    </ResultsTabs>
+  )
+  expect(button('Resume search').disabled).toBe(false)
+  act(() => button('Clear results').click())
+  expect(searchStore.state.tested).toBe(0)
+  act(() => button('Undo').click())
+  expect(searchStore.state).toBe(paused)
+  expect(button('Resume search').disabled).toBe(false)
+})
+
+it('shows sprites from each tab’s own query and blocks resume while another runs', () => {
+  updateTabSearch(1, (search) => ({ ...search, state: 'running' }))
+  addResultsTab()
+  seedFinishedRun(
+    { requirements: [{ item: 'plate_armor' }, { item: 'longsword' }] },
+    'cancelled'
+  )
+  draw(
+    <ResultsTabs>
+      <SearchStatusCard />
+    </ResultsTabs>
+  )
+  const tabs = [...host.querySelectorAll('[role="tab"]')]
+  expect(tabs.map((tab) => tab.getAttribute('aria-label'))).toEqual([
+    'Results #1',
+    'Results #2',
+  ])
+  expect(
+    tabs.map((tab) => tab.querySelectorAll('.tab-items > span').length)
+  ).toEqual([1, 2])
+  expect(tabs[0]?.getAttribute('title')).toContain('Any ring')
+  expect(tabs[1]?.getAttribute('title')).toContain('Plate Armor')
+  expect(button('Resume search').disabled).toBe(true)
+})
+
+it('shows a running search before offering to pause it from another tab', () => {
   const original = searchStore.state
   const second = addResultsTab()
   updateTabSearch(1, (search) => ({ ...search, state: 'running' }))
-  draw(<ResultsTabs>Results</ResultsTabs>)
+  draw(
+    <ResultsTabs>
+      <SearchStatusCard />
+    </ResultsTabs>
+  )
   expect(activeResultsTabId()).toBe(second)
-  expect(host.textContent).not.toContain('Stop search')
+  expect(host.querySelector('[aria-label="Pause search"]')).toBeNull()
   act(() => button('View search').click())
   expect(activeResultsTabId()).toBe(1)
   expect(searchStore.state).toEqual({ ...original, state: 'running' })
-  expect(button('Stop search').disabled).toBe(false)
+  expect(button('Pause search').disabled).toBe(false)
 })
 
 it('does not silently replace an old search at the tab limit', () => {
@@ -154,7 +205,7 @@ it('does not silently replace an old search at the tab limit', () => {
   expect(tabSearch(1)).toBe(original)
 })
 
-it('distinguishes a user cancellation from reaching a full batch', () => {
+it('distinguishes a user pause from reaching a full batch', () => {
   const stopping = (count: number) =>
     searchStore.setState((state) => ({
       ...state,
@@ -163,7 +214,7 @@ it('distinguishes a user cancellation from reaching a full batch', () => {
     }))
   stopping(1)
   draw(<SearchStatusCard />)
-  expect(host.querySelector('[role=status]')?.textContent).toBe('Cancelling')
+  expect(host.querySelector('[role=status]')?.textContent).toBe('Pausing')
   act(() => stopping(RESULT_CAP))
   expect(host.querySelector('[role=status]')?.textContent).toBe('Finishing')
 })

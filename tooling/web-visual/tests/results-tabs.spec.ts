@@ -61,10 +61,11 @@ test('results tabs keep their searches, survive a reload and name the Analyze ta
   )
 
   await page.reload()
-  await expect(resultsTabs(page).getByRole('tab')).toHaveText([
-    'Results #1',
-    'Results #2',
-  ])
+  for (const id of [1, 2]) {
+    const tab = resultsTabs(page).getByRole('tab', { name: `Results #${id}` })
+    await expect(tab).toContainText(`#${id}`)
+    await expect(tab).not.toContainText('Results')
+  }
   await expect(page.getByTestId('result-row').first()).toHaveText(
     new RegExp(first)
   )
@@ -110,17 +111,22 @@ test('a search shows on the Find tab from Analyze and resumes after a reload', a
 
   await expect(page.getByTestId('find-searching')).toHaveCount(0)
   await modeTab(page, 'Find').click()
-  await expect(
-    page.getByRole('status').filter({ hasText: /^Cancelled$/ })
-  ).toBeVisible()
-  await expect(page.getByText(/^Tested .+ in /)).not.toHaveText(/^Tested 0 in/)
-  await page.getByRole('button', { name: 'Edit search' }).click()
-  await page.getByRole('button', { name: 'Find seeds', exact: true }).click()
+  const paused = page.getByRole('status').filter({ hasText: /^Paused$/ })
+  await expect(paused).toBeVisible()
+  const tested = async () => {
+    const title = await page
+      .locator('[title$=" seeds tested"]')
+      .getAttribute('title')
+    return Number(title?.replace(/\D/g, ''))
+  }
+  const saved = await tested()
+  expect(saved).toBeGreaterThan(0)
+  await page.getByRole('button', { name: 'Resume search', exact: true }).click()
   await expect(status).toBeVisible()
-  await page.getByRole('button', { name: 'Stop search', exact: true }).click()
-  await expect(
-    page.getByRole('status').filter({ hasText: /^Cancelled$/ })
-  ).toBeVisible()
+  await expect.poll(tested).toBeGreaterThan(saved)
+  await page.getByRole('button', { name: 'Pause search', exact: true }).click()
+  await expect(paused).toBeVisible()
+  expect(await tested()).toBeGreaterThan(saved)
   expectNoBrowserErrors(errors)
 })
 
@@ -161,5 +167,49 @@ test('on a narrow screen deleting a results tab and undoing restores the search 
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
   ).toBe(0)
+  expectNoBrowserErrors(errors)
+})
+
+test('a paused search can be cleared before its first match and restored from the editor', async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page)
+  const query = { max_depth: 14, requirements: [{ item: 'plate_armor' }] }
+  const search = {
+    state: 'cancelled',
+    query,
+    queryJson: JSON.stringify(query),
+    tested: 125,
+    elapsed: 2_000,
+    segments: [[{ startSeed: 0, endSeedExclusive: 1000 }]],
+    workerScanned: { 0: [125] },
+    total: 1000,
+  }
+  await openApp(page, {
+    mode: 'find',
+    query: JSON.stringify(query),
+    'results-tabs': JSON.stringify({
+      version: 1,
+      activeId: 1,
+      nextId: 2,
+      tabs: [{ id: 1, search }],
+    }),
+  })
+  const resume = page.getByRole('button', { name: 'Resume search' })
+  await expect(resume).toBeEnabled()
+  await expect(page.getByText('Paused', { exact: true })).toHaveCSS(
+    'color',
+    'rgb(242, 244, 233)'
+  )
+  await expect(page.getByTestId('result-row')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Clear results' }).click()
+  const editor = page.getByRole('region', { name: 'Search setup' })
+  await expect(editor).toContainText('Plate Armor')
+  await expect(resume).toHaveCount(0)
+  const undo = editor.getByRole('button', { name: 'Undo', exact: true })
+  await expect(undo).toBeFocused()
+  await undo.click()
+  await expect(resume).toBeEnabled()
+  await expect(page.getByTitle('125 seeds tested')).toBeVisible()
   expectNoBrowserErrors(errors)
 })

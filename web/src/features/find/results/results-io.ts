@@ -98,7 +98,7 @@ export async function importResults(
     const { shpdVersion } = await getEngineInfo()
     // A read can outlive its tab, a query edit or even an entire scan.
     if (anySearchActive())
-      throw new Error('A search is running. Stop it before importing results.')
+      throw new Error('A search is running. Pause it before importing results.')
     if (
       activeResultsTabId() !== tab ||
       $query.get() !== editor ||

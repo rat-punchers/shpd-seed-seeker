@@ -45,7 +45,7 @@ export const REGIONS: readonly Region[] = [
     floors: [16, 20],
     fill: 'bg-city',
     token: '--region-city',
-    source: 'Rose stone of the dwarven walls.',
+    source: 'Brass in the dwarven halls.',
   },
   {
     id: 'halls',

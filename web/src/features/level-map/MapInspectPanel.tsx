@@ -1,8 +1,10 @@
-import { MapPinIcon, XIcon } from '@phosphor-icons/react'
+import { XIcon } from '@phosphor-icons/react'
+import { PixelPin } from '@seed-seeker/design/spd/pixel-icons'
 import { Badge } from '@seed-seeker/design/ui/badge'
 import { Button } from '@seed-seeker/design/ui/button'
 import { cn } from '@seed-seeker/design/utils'
 import type { ReactNode } from 'react'
+import { CurseBadge } from '../../shared/ui/CurseBadge'
 import {
   inspectionBounds,
   kindName,
@@ -73,7 +75,7 @@ function ItemSection({ item }: { item: MapTooltipItem }) {
         desc={item.description}
         badges={
           <>
-            {curse ? <Badge variant="destructive">{curse}</Badge> : null}
+            {curse ? <CurseBadge label={curse} /> : null}
             {item.deterministic ? null : (
               <Badge variant="warning">Varies with play</Badge>
             )}
@@ -178,10 +180,7 @@ export function MapInspectPanel({
       style={detailsPosition(frame, bounds)}
     >
       <div className="bg-card text-muted-foreground flex shrink-0 items-center gap-2 border-b py-1 pr-1 pl-3 text-xs font-medium tabular-nums">
-        <MapPinIcon
-          className="text-primary size-4"
-          weight={onUnpin ? 'fill' : 'regular'}
-        />
+        <PixelPin className={cn('size-4', onUnpin && 'text-primary')} />
         <span className="flex-1">{address.label}</span>
         {onUnpin ? (
           <Button

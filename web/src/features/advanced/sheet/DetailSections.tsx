@@ -1,10 +1,15 @@
-import { AsteriskIcon, SkullIcon, SparkleIcon } from '@phosphor-icons/react'
+import {
+  PixelAsterisk,
+  PixelSkull,
+  PixelSpark,
+} from '@seed-seeker/design/spd/pixel-icons'
 import type {
   EditorChange,
   EditorFloorToggle,
   EditorForm,
 } from '../../../engine/types'
 import { enchantGlow } from '../../../shared/sprites/glow'
+import { SourceIcon } from '../../analyze/report/SourceIcon'
 import {
   Caption,
   CheckBox,
@@ -22,7 +27,7 @@ import {
 } from './effect-choices'
 import { GroupedPicker } from './GroupedPicker'
 import { HEADING, SECTION } from './ItemSection'
-import { type SourceEntry, SourceIcon, sourceGroups } from './source-choices'
+import { type SourceEntry, sourceGroups } from './source-choices'
 
 type SectionProps = {
   form: EditorForm
@@ -138,20 +143,16 @@ function StackCount({ form, onChange }: SectionProps) {
 /** The game's glow, with a distinct mark for curses. */
 function EffectIcon({ entry }: { entry: EffectEntry }) {
   if (entry.effect === null)
-    return entry.mode === 'any_enchantment' ? (
-      <SparkleIcon aria-hidden className="text-primary" />
-    ) : (
-      <AsteriskIcon aria-hidden className="text-muted-foreground" />
-    )
-  const glow = enchantGlow(entry.effect)
+    return entry.mode === 'any_enchantment' ? <PixelSpark /> : <PixelAsterisk />
+  return <EffectMark effect={entry.effect} />
+}
+
+function EffectMark({ effect }: { effect: string }) {
+  const glow = enchantGlow(effect)
   return glow ? (
-    <span
-      aria-hidden
-      className="mx-0.5 size-3 shrink-0 rounded-full border border-foreground/30"
-      style={{ backgroundColor: glow.color }}
-    />
+    <PixelSpark color={glow.color} />
   ) : (
-    <SkullIcon aria-hidden className="text-degraded" />
+    <PixelSkull className="curse-mark size-4" />
   )
 }
 
@@ -160,14 +161,23 @@ export function EffectPicker({ form, onChange }: SectionProps) {
   const { effect } = form
   const noun = effect.label.toLowerCase()
   const summary = effectSummary(form)
+  const selected =
+    effect.mode === 'specific'
+      ? effect.choices.filter((entry) => entry.selected)
+      : []
   return (
     <LabeledControl label={effect.label}>
       <GroupedPicker<EffectEntry>
         label={effect.label}
         face={
-          <span className="min-w-0 flex-1 truncate" title={summary}>
-            {summary}
-          </span>
+          <>
+            {selected.length === 1 && selected[0] ? (
+              <EffectMark effect={selected[0].value} />
+            ) : null}
+            <span className="min-w-0 flex-1 truncate" title={summary}>
+              {summary}
+            </span>
+          </>
         }
         groups={() => effectGroups(form)}
         value={(groups) => checkedEffects(groups, form)}

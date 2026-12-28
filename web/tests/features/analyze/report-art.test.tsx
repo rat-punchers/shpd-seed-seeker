@@ -108,6 +108,25 @@ describe('game art in the report', () => {
     }
   })
 
+  it('backs cursed gear without obscuring upgrades or changing its accessible name', async () => {
+    render(await realReport('aaa-aaa-aaa.json'))
+    const cursed = container.querySelectorAll(
+      '[data-slot="item-box"][data-cursed]'
+    )
+    expect(cursed.length).toBeGreaterThan(0)
+    for (const slot of cursed) {
+      expect(slot.getAttribute('aria-label')).toContain(', cursed')
+    }
+    expect(
+      container.querySelector('[data-cursed] [data-upgrade="+1"]')
+    ).not.toBeNull()
+    expect(
+      container.querySelector(
+        '[data-slot="item-box"]:not([data-cursed])[aria-label*=", cursed"]'
+      )
+    ).toBeNull()
+  })
+
   it('draws the alchemy pot from the game tiles', async () => {
     render(await realReport('aaa-aaa-aaa.json'))
     const pot = container.querySelector<HTMLElement>(

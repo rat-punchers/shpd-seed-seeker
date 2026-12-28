@@ -30,9 +30,11 @@ export function FindWorkspace() {
       search.state === 'idle' && !search.matches.length && !search.error
   )
   const active = useStore(resultsTabsStore, (state) => state.activeId)
+  const multiple = useStore(resultsTabsStore, (state) => state.tabs.length > 1)
   const editing = useStore($editingResults) === active
   const running = useSearchRunning()
   const setup = idle || (editing && !running)
+  const docked = !idle || multiple
 
   useEffect(() => {
     if (setup || running) return
@@ -56,8 +58,8 @@ export function FindWorkspace() {
   }, [setup, running])
 
   return (
-    <ResultsTabs idle={idle} setup={setup}>
-      {setup ? <FinderForm /> : <FindResults />}
+    <ResultsTabs visible={docked} setup={setup}>
+      {setup ? <FinderForm docked={docked} /> : <FindResults />}
     </ResultsTabs>
   )
 }
@@ -76,10 +78,9 @@ function FindResults() {
   const results = (
     <div
       className={cn(
-        'flex min-w-0 flex-col gap-3 p-4',
-        preview
-          ? 'px-3 xl:px-4'
-          : 'mx-auto w-full max-w-2xl sm:p-6 max-lg:min-h-[calc(100svh-var(--results-tabs-height))]'
+        'result-rail @container flex min-w-0 flex-col',
+        !hasMatches && 'awaiting-results',
+        !preview && hasMatches && 'mx-auto w-full max-w-2xl'
       )}
     >
       {state === 'idle' ? null : <SearchStatusCard />}
@@ -90,20 +91,15 @@ function FindResults() {
           <AlertDescription className="wrap-anywhere">{error}</AlertDescription>
         </Alert>
       ) : null}
-      {!hasMatches && state === 'running' ? (
-        <p className="text-muted-foreground text-sm">
-          Matching seeds will appear here as they are found.
-        </p>
-      ) : null}
       <ResultQuery />
-      <ResultsActions />
       <ResultsNotice />
       {hasMatches ? <ResultList preview={preview} /> : null}
+      <ResultsActions />
     </div>
   )
   if (!preview) return results
   return (
-    <div className="grid grid-cols-[clamp(20rem,30vw,23rem)_minmax(0,1fr)] items-start">
+    <div className="result-columns grid grid-cols-[clamp(20rem,28vw,21.5rem)_minmax(0,1fr)] items-start">
       {results}
       <SeedPreview />
     </div>

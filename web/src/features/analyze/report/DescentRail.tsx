@@ -1,5 +1,5 @@
-import { SkullIcon } from '@phosphor-icons/react'
 import { regionOf } from '@seed-seeker/design/lib/regions'
+import { PixelSkull } from '@seed-seeker/design/spd/pixel-icons'
 import {
   Tooltip,
   TooltipContent,
@@ -144,18 +144,14 @@ export function DescentRail({
                       floor.depth === current
                         ? [
                             region.fill,
-                            'text-region-foreground hover:brightness-110',
+                            'floor-stone text-region-foreground hover:brightness-110',
                           ]
                         : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                     )}
                   >
                     <span className="font-pixel text-px-1">{floor.depth}</span>
                     {floor.boss ? (
-                      <SkullIcon
-                        aria-hidden
-                        weight="fill"
-                        className="absolute bottom-0.5 size-2.5"
-                      />
+                      <PixelSkull className="absolute bottom-0.5 size-2 text-white" />
                     ) : floor.quests.length > 0 ? (
                       <span
                         aria-hidden

@@ -1,7 +1,8 @@
 import { Combobox as ComboboxPrimitive } from '@base-ui/react'
-import { CaretDownIcon, CheckIcon, XIcon } from '@phosphor-icons/react'
+import { CaretDownIcon, XIcon } from '@phosphor-icons/react'
 import * as React from 'react'
 import { cn } from '../../lib/utils'
+import { PixelCheck } from '../spd/pixel-icons'
 import { Button } from './button'
 import {
   InputGroup,
@@ -153,7 +154,7 @@ function ComboboxItem({
           <span className="pointer-events-none absolute right-2 flex size-4 items-center justify-center" />
         }
       >
-        <CheckIcon className="pointer-events-none" />
+        <PixelCheck className="pointer-events-none size-4" />
       </ComboboxPrimitive.ItemIndicator>
     </ComboboxPrimitive.Item>
   )

@@ -39,7 +39,6 @@ function FloorJump({
   const sprite = npc
     ? QUEST_NPCS[npc]
     : (floorFeelingIcon(floor.feeling) ?? STAIRS_ICON)
-  const highlight = first || floor.feeling || floor.rooms.length > 0
   const summary = [
     `Floor ${floor.depth}`,
     ...items.slice(0, 2).map(itemTitle),
@@ -59,15 +58,12 @@ function FloorJump({
         <button
           type="button"
           aria-label={`Jump to ${summary}`}
-          className={cn(
-            'hover:bg-accent focus-visible:ring-ring flex h-9 cursor-pointer items-center gap-1.5 rounded-md px-1.5 font-semibold outline-none focus-visible:ring-2 pointer-coarse:h-10',
-            highlight && 'bg-accent text-accent-foreground'
-          )}
+          className="floor-jump flex h-9 items-center gap-1.5 px-1.5 font-semibold pointer-coarse:h-10"
           onClick={() => onJump(floor.depth)}
         >
           <span
             className={cn(
-              'text-region-foreground grid size-6 place-items-center rounded-md text-sm tabular-nums',
+              'floor-stone text-region-foreground grid size-6 place-items-center font-pixel text-px-1 font-normal',
               regionOf(floor.depth).fill
             )}
           >
@@ -99,16 +95,14 @@ export function PreviewFloorNav({
   ringGems?: RingGems
   onJump: (depth: number) => void
 }) {
-  if (floors.length < 2) return null
+  if (!floors.length) return null
   return (
     <nav
       aria-label="Preview floors"
-      className="flex shrink-0 items-center gap-2 px-3 py-1"
+      className="preview-jumps flex min-w-0 items-center gap-2"
     >
-      <span className="text-muted-foreground text-xs font-semibold">
-        Floors
-      </span>
-      <ol className="flex min-w-0 gap-1 overflow-x-auto p-1 [scrollbar-width:thin]">
+      <span className="font-semibold">Floors</span>
+      <ol className="flex min-w-0 gap-1.5 overflow-x-auto p-1 [scrollbar-width:thin]">
         {floors.map((floor) => (
           <li key={floor.depth}>
             <FloorJump floor={floor} ringGems={ringGems} onJump={onJump} />

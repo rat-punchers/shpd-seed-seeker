@@ -22,7 +22,7 @@ export function simpleAddProblem(simple: SimpleQuery | null) {
 /** Add through the current editor so grouping and per-item floors are kept. */
 export function quickAdd({ kind, item }: ItemChoice): string | null {
   if (anySearchActive())
-    return 'Wait for the search to finish or cancel it first.'
+    return 'Wait for the search to finish or pause it first.'
   const query = $query.get()
   if ($findView.get() === 'simple') {
     const simple = toSimple(query)

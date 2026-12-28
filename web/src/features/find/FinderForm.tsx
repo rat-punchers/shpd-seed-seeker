@@ -29,6 +29,7 @@ import { Categories, SearchTools } from './FindWelcome'
 import { QuickSearch } from './QuickSearch'
 import { RunControls } from './RunControls'
 import { ResultsNotice } from './results/ResultsActions'
+import { UndoResults } from './results/UndoResults'
 import { toggleSearch } from './run'
 import { toSimple } from './simple'
 import { clearQuery, setMatchMode } from './simple-edit'
@@ -87,7 +88,7 @@ function MatchRule({ all, running }: { all: boolean; running: boolean }) {
 }
 
 /** The form is shared across results tabs. Keep its run action in view. */
-export function FinderForm() {
+export function FinderForm({ docked = false }: { docked?: boolean }) {
   const query = useStore($query)
   const view = useStore($findView)
   // The search may run in another results tab; the query is shared.
@@ -120,12 +121,17 @@ export function FinderForm() {
       data-configured={hasRequirements(query) || undefined}
       tabIndex={-1}
       aria-label="Search setup"
-      className="workbench min-w-0 focus:outline-none"
+      className={
+        docked
+          ? 'min-w-0 focus:outline-none'
+          : 'workbench min-w-0 focus:outline-none'
+      }
     >
       <WorkspaceHeading
         title="Find a seed"
         description="Choose your loot and how early you want to find it."
       />
+      {!docked ? <UndoResults /> : null}
       <form
         onSubmit={submit}
         aria-label="Find seeds"

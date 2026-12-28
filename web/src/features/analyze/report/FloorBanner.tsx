@@ -28,8 +28,8 @@ export function FloorBossSprite({ depth }: { depth: number }) {
 }
 
 /**
- * Floor header: a region-colored depth block, then a strip of the region's
- * tiles, darkened so the outlined white title reads in either theme. Kept
+ * A framed stair or boss and a strip of the region’s tiles. Darken the
+ * tiles so the floor title reads in either theme. Keep the header
  * under 64px tall so a sticky stack of banners stays compact.
  */
 export function FloorBanner({
@@ -58,7 +58,7 @@ export function FloorBanner({
         title={bossLabel}
         data-boss={boss}
         className={cn(
-          'text-region-foreground inset-shadow-raised relative grid w-14 shrink-0 place-items-center',
+          'floor-emblem text-region-foreground relative grid w-14 shrink-0 place-items-center',
           region.fill
         )}
       >
@@ -80,7 +80,7 @@ export function FloorBanner({
           className="pointer-events-none absolute inset-0 bg-linear-to-r from-black/75 via-black/50 to-black/30"
         />
         <div className="relative flex min-w-0 items-baseline gap-1.5 @min-[22rem]/banner:gap-2.5">
-          <h3 className="ink-outline font-pixel text-px-1 whitespace-nowrap text-white">
+          <h3 className="ink-outline font-pixel text-px-1 whitespace-nowrap text-region-foreground">
             Floor {depth}
           </h3>
           <span className="truncate text-sm font-semibold text-white/85">

@@ -9,9 +9,10 @@ import { typingOrModal } from '../analyze/navigation'
 import { toQueryDocument, toQueryJson } from '../query/query'
 import { hasRequirements, validateQuery } from '../query/validation'
 import { SearchCoordinator } from '../search/coordinator'
+import { canResume } from '../search/refine'
 import { searchStore } from '../search/store'
 import { activeResultsTabId, anySearchActive } from '../search/tabs'
-import { showResults } from './navigation'
+import { $editingResults, showResults } from './navigation'
 import { initPreviewKeys } from './preview/selection'
 import { initQueryHistory } from './query-history'
 
@@ -51,35 +52,42 @@ export async function refreshAnalysis(): Promise<AnalysisResult | undefined> {
   }
 }
 
-/**
- * Starts a search for the saved query, or cancels the one running. A start
- * re-analyzes the query first, so a keyboard start during the debounce
- * checks the current query, never the last displayed estimate.
- */
+/** A paused tab owns its original query. The shared editor can contain
+ * entirely different requirements, and resuming must not overwrite them. */
 export async function toggleSearch(): Promise<void> {
   if (anySearchActive()) {
     coordinator?.cancel()
     return
   }
-  const query = $query.get()
-  if ($starting.get() || !validateQuery(query).valid) return
   const tab = activeResultsTabId()
   const mode = $mode.get()
+  const editing = $editingResults.get()
+  const search = searchStore.state
+  const resume = editing !== tab && canResume(search)
+  const query = $query.get()
+  if ($starting.get() || (!resume && !validateQuery(query).valid)) return
   $starting.set(true)
   try {
-    const analysis = await refreshAnalysis()
+    const analysis = resume
+      ? await analyzeQuery(search.queryJson)
+      : await refreshAnalysis()
     if (!analysis?.valid || analysis.impossible) return
     coordinator ??= new SearchCoordinator((await getEngineInfo()).totalSeeds)
-    // The first download can take a while. Never start a different tab or
-    // run an out-of-date query after the user has edited it.
+    // Downloads can outlast a tab switch, an edit or a cleared search.
     if (
-      $query.get() !== query ||
+      (resume ? searchStore.state !== search : $query.get() !== query) ||
       tab !== activeResultsTabId() ||
+      editing !== $editingResults.get() ||
       $mode.get() !== mode
     )
       return
-    coordinator.start(toQueryDocument(query), $workerCount.get())
-    if (mode === 'find') showResults()
+    $engineUnavailable.set(false)
+    coordinator.start(
+      resume && search.query ? search.query : toQueryDocument(query),
+      $workerCount.get(),
+      analysis.probability
+    )
+    if (mode === 'find' && !resume) showResults()
   } catch {
     $engineUnavailable.set(true)
   } finally {
@@ -100,7 +108,7 @@ export function analyzeMatch(match: ParsedSeed): void {
   })
 }
 
-/** Ctrl/Cmd+Enter starts or cancels the search while Find is open. */
+/** Ctrl/Cmd+Enter starts, pauses or resumes the search while Find is open. */
 function onKeyDown(event: KeyboardEvent): void {
   if (
     event.key !== 'Enter' ||
