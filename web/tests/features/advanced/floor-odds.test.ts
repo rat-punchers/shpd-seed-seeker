@@ -1,11 +1,11 @@
 import { beforeAll, expect, it } from 'bun:test'
+import { builtInPresets } from '../../../src/app/store/presets'
 import { analyzeQuery } from '../../../src/engine/wasm'
 import {
   compareFloors,
   floorOdds,
 } from '../../../src/features/advanced/settings/floor-odds'
 import { endpoints } from '../../../src/features/advanced/settings/regions'
-import { exampleQuery, examples } from '../../../src/features/find/quick-add'
 import {
   defaultQueryState,
   fromQueryJson,
@@ -17,16 +17,29 @@ import { loadEngine } from '../../engine/engine'
 
 beforeAll(loadEngine)
 
-it('offers valid, searchable examples with the same estimate at the chosen limit', async () => {
-  for (const example of examples) {
-    const query = exampleQuery(example)
+it('compares presets and single items at the region limits without changing the query', async () => {
+  const singleItems = [
+    '{"max_depth":4,"requirements":[{"item":"ring_wealth","kind":"ring"}]}',
+    '{"max_depth":9,"requirements":[{"item":"wand_frost","kind":"wand","upgrade":{"at_least":2}}]}',
+    '{"max_depth":4,"requirements":[{"item":"ethereal_chains","kind":"artifact"}]}',
+  ].map((json) => ({ ...fromQueryJson(json), autoApplyTrinket: true }))
+  for (const query of [
+    ...builtInPresets.map((preset) => preset.query),
+    ...singleItems,
+  ]) {
     expect(validateQuery(query).valid).toBe(true)
     const json = toQueryJson(query)
     const analysis = await analyzeQuery(json)
     expect(analysis).toMatchObject({ valid: true, impossible: false })
     const comparisons = await compareFloors(json)
-    const index = endpoints.findIndex(({ depth }) => depth === example.depth)
-    expect(comparisons[index]).toEqual(floorOdds(analysis))
+    // Some presets end between shortcuts (DISINTEGRATE stops at 19).
+    for (const [index, { depth }] of endpoints.entries()) {
+      const expected =
+        depth === query.maxDepth
+          ? analysis
+          : await analyzeQuery(toQueryJson({ ...query, maxDepth: depth }))
+      expect(comparisons[index]).toEqual(floorOdds(expected))
+    }
     expect(toQueryJson(query)).toBe(json)
   }
 })

@@ -10,10 +10,13 @@ export async function selectOption(
   await page.getByRole('option', { name, exact: true }).click()
 }
 
-/** Loads a preset by name from the Presets picker. */
+/** Loads an included preset by name. */
 export async function loadPreset(page: Page, name: string): Promise<void> {
   await openPresets(page)
-  await selectOption(page, page.getByLabel('Load preset'), name)
+  await page
+    .getByRole('list', { name: 'Included presets' })
+    .getByRole('button', { name })
+    .click()
 }
 
 // A closing select can still hide the rest of the page from role queries.

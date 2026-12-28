@@ -52,9 +52,9 @@ export function RowLimits({
   onDepth: (depth: number) => void
 }) {
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5 short-phone:gap-2">
       {levels.length > 0 ? (
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-2 short-phone:gap-1">
           <span className="text-sm font-semibold">Minimum upgrade</span>
           <ToggleGroup
             type="single"
@@ -84,7 +84,7 @@ export function RowLimits({
           </ToggleGroup>
         </div>
       ) : null}
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2 short-phone:gap-1">
         <span className="text-sm font-semibold">Found by floor</span>
         <ToggleGroup
           type="single"
@@ -95,12 +95,14 @@ export function RowLimits({
           }}
           onKeyDownCapture={moveRegion}
           aria-label={`Item ${number} floor`}
-          className="grid w-full grid-cols-[auto_repeat(5,minmax(0,1fr))] rounded-lg bg-muted/60 p-1"
+          className="segmented grid w-full grid-cols-[auto_repeat(5,minmax(0,1fr))]"
         >
           {regions.map((region) => (
             <Fragment key={region.id}>
-              <span className="text-muted-foreground col-start-1 flex items-center gap-1.5 pr-1 text-xs sm:pr-3 sm:text-sm">
-                <span className={`h-5 w-1 ${region.fill}`} />
+              <span
+                className="region-scene col-start-1 text-xs sm:text-sm"
+                data-region={region.id}
+              >
                 {region.name}
               </span>
               {region.choices.map((floor) => (

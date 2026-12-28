@@ -29,7 +29,7 @@ export function AdvancedSettings({
   return (
     <section
       aria-labelledby="search-scope-heading"
-      className="groove flex min-w-0 flex-col gap-3 border-t pt-4 short-phone:pt-2 laptop:pt-3"
+      className="groove flex min-w-0 flex-col gap-1 border-t pt-2 sm:gap-3 sm:pt-4 laptop:pt-3"
       data-testid="advanced-settings"
     >
       <h3 className="sr-only" id="search-scope-heading">
@@ -43,11 +43,11 @@ export function AdvancedSettings({
             currentTarget.scrollIntoView?.({ block: 'nearest' })
         }}
       >
-        <summary className="text-muted-foreground hover:text-foreground group-open/options:text-primary flex min-h-11 list-none items-center gap-2 rounded-md text-sm font-medium">
+        <summary className="hover:text-primary group-open/options:text-primary flex min-h-11 list-none items-center gap-2 text-sm font-semibold">
           <SlidersHorizontalIcon aria-hidden className="size-5 shrink-0" />
           <span className="shrink-0">More options</span>
           {active.length ? (
-            <span className="text-primary ml-auto text-right text-xs">
+            <span className="text-primary ml-auto text-right text-xs font-medium">
               {active.join(' · ')}
             </span>
           ) : null}

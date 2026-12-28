@@ -19,8 +19,7 @@ test('Share and Copy JSON select their output for manual copying if clipboard ac
     Object.defineProperty(navigator, 'clipboard', { value: undefined })
   })
   await openApp(page)
-  await openPresets(page)
-  await page.getByRole('button', { name: /Wand of Frost.*By floor 9/ }).click()
+  await loadPreset(page, 'Necromancer')
   for (const name of ['Share this search', 'Copy JSON']) {
     const trigger = page.getByRole('button', { name })
     await trigger.click()
@@ -36,8 +35,13 @@ test('Share and Copy JSON select their output for manual copying if clipboard ac
     ).toEqual([0, text.length])
     if (name === 'Copy JSON') {
       expect(JSON.parse(text)).toMatchObject({
-        max_depth: 9,
-        requirements: [{ item: 'wand_frost', upgrade: { at_least: 2 } }],
+        max_depth: 14,
+        wandmaker_quest: 'corpse_dust',
+        requirements: [
+          { item: 'wand_corruption', upgrade: 3 },
+          { kind: 'melee_weapon', tier: { exact: 5 }, upgrade: 3 },
+          { item: 'plate_armor', upgrade: 3 },
+        ],
       })
     } else {
       expect(new URL(text).pathname).toBe('/find/advanced')
@@ -59,6 +63,7 @@ test('named presets distinguish saving from replacing and can recover the last c
   const input = page.getByLabel('Preset name')
   const name = 'Necromancer with quest and armor '.repeat(4).trim()
   await loadPreset(page, 'Necromancer')
+  await openPresets(page)
   await trigger.click()
   await input.fill(name)
   await input.press('Enter')
@@ -70,6 +75,7 @@ test('named presets distinguish saving from replacing and can recover the last c
     await page.evaluate(() => document.documentElement.scrollWidth)
   ).toBeLessThanOrEqual(320)
   await loadPreset(page, 'Blood Berserker')
+  await openPresets(page)
   await trigger.click()
   await input.fill(name.toLowerCase())
   await page.getByRole('button', { name: 'Replace', exact: true }).click()
@@ -79,6 +85,7 @@ test('named presets distinguish saving from replacing and can recover the last c
   await expect(page.locator('[data-slot=chip]').first()).toContainText(
     'Wand of Corruption'
   )
+  await openPresets(page)
   await list.getByRole('button', { name: /Delete preset/ }).click()
   await expect(list).toHaveCount(0)
   await expect(undo).toBeFocused()
@@ -100,8 +107,10 @@ test('adding a custom floor protects its scope and undo restores the previous li
 }) => {
   const errors = collectBrowserErrors(page)
   await openApp(page)
-  await openPresets(page)
-  await page.getByRole('button', { name: /Ring of Wealth By floor 4/ }).click()
+  await page.getByRole('button', { name: 'Limit to floor 4 Sewers' }).click()
+  const search = page.getByLabel('Search all items')
+  await search.fill('wealth ring')
+  await search.press('Enter')
   await openOptions(page)
   await sectionToggle(page, 'Rooms and feelings').click()
   await page.getByRole('button', { name: 'Add floor filter' }).click()

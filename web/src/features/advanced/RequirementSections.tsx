@@ -97,7 +97,7 @@ export function RequirementSections({
   )
 
   return (
-    <div className="flex min-w-0 flex-col gap-4 short-phone:gap-2">
+    <div className="flex min-w-0 flex-col gap-3 sm:gap-4 short-phone:gap-2">
       <section aria-label="Requirements" className="space-y-3">
         {boardFor(false)}
         {counts.ordinary === 0 && !query.arcaneResin ? categories : null}

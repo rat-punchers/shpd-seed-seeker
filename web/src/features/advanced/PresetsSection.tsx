@@ -1,43 +1,29 @@
-import {
-  BookmarkSimpleIcon,
-  FloppyDiskIcon,
-  XIcon,
-} from '@phosphor-icons/react'
+import { CheckIcon, FloppyDiskIcon, XIcon } from '@phosphor-icons/react'
 import { Button } from '@seed-seeker/design/ui/button'
 import { Input } from '@seed-seeker/design/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from '@seed-seeker/design/ui/select'
 import { useStore } from '@tanstack/react-store'
 import { useRef, useState } from 'react'
-import {
-  $userPresets,
-  builtInPresets,
-  type Preset,
-} from '../../app/store/presets'
+import { $userPresets, type Preset } from '../../app/store/presets'
 import { $query } from '../../app/store/query'
+import { IncludedPresets } from './IncludedPresets'
 import {
   $presetName,
-  applyPreset,
   deletePreset,
-  presetOf,
   saveNamedPreset,
-  selectedPreset,
   toggleNaming,
 } from './presets'
 
 /** Load an included or saved preset, save the query as one, delete saved ones. */
-export function PresetsSection() {
+export function PresetsSection({
+  selected,
+  onChoose,
+}: {
+  selected: Preset | undefined
+  onChoose: (preset: Preset) => void
+}) {
   const query = useStore($query)
   const saved = useStore($userPresets)
   const name = useStore($presetName)
-  const selected = selectedPreset(query, saved)
   const trigger = useRef<HTMLButtonElement>(null)
   const undo = useRef<HTMLButtonElement>(null)
   const [change, setChange] = useState<{
@@ -78,52 +64,12 @@ export function PresetsSection() {
   return (
     <section
       aria-labelledby="presets-heading"
-      className="mb-2 laptop:mb-0 flex min-w-0 flex-col gap-2"
+      className="flex min-w-0 flex-col gap-2"
     >
-      <h3 id="presets-heading" className="sr-only">
-        Presets
-      </h3>
-      <div className="flex gap-2">
-        <Select
-          value={selected}
-          onValueChange={(value) => {
-            const preset = presetOf(value)
-            if (preset) applyPreset(preset)
-          }}
-        >
-          <SelectTrigger
-            className="min-w-0 flex-1 [&_[data-slot=select-value]]:min-w-0"
-            aria-label="Load preset"
-          >
-            <BookmarkSimpleIcon aria-hidden />
-            <SelectValue
-              className="min-w-0 flex-1 truncate text-left"
-              placeholder="Load preset…"
-            />
-          </SelectTrigger>
-          <SelectContent className="max-w-[min(26rem,calc(100vw-2rem))]">
-            <SelectGroup>
-              <SelectLabel>Included</SelectLabel>
-              {builtInPresets.map((preset, index) => (
-                <SelectItem key={preset.name} value={`b:${index}`}>
-                  {preset.name}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-            {saved.length > 0 ? (
-              <SelectGroup>
-                <SelectLabel>Saved</SelectLabel>
-                {saved.map((preset, index) => (
-                  <SelectItem key={preset.name} value={`u:${index}`}>
-                    <span className="block truncate" title={preset.name}>
-                      {preset.name}
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            ) : null}
-          </SelectContent>
-        </Select>
+      <div className="flex items-center justify-between gap-2">
+        <h3 id="presets-heading" className="font-pixel text-px-1">
+          Search presets
+        </h3>
         <Button
           type="button"
           variant="outline"
@@ -176,8 +122,10 @@ export function PresetsSection() {
                 size="sm"
                 className="min-w-0 shrink rounded-r-none"
                 title={`Apply ${preset.name}`}
-                onClick={() => applyPreset(preset)}
+                aria-current={selected === preset}
+                onClick={() => onChoose(preset)}
               >
+                {selected === preset ? <CheckIcon aria-hidden /> : null}
                 <span className="truncate">{preset.name}</span>
               </Button>
               <Button
@@ -234,6 +182,7 @@ export function PresetsSection() {
           </Button>
         </div>
       ) : null}
+      <IncludedPresets onChoose={onChoose} selected={selected} />
     </section>
   )
 }

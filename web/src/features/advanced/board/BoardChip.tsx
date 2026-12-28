@@ -122,7 +122,7 @@ export function BoardChip({ chip, board }: { chip: ChipView; board: Board }) {
       aria-label={face.description}
       className={cn(
         CHIP_CLASS,
-        'w-full gap-1 p-0.5 transition-colors hover:bg-muted data-[dragging]:opacity-40 data-[problem]:ring-1 data-[problem]:ring-destructive data-[pick=source]:ring-2 data-[pick=source]:ring-primary data-[pick=pickable]:ring-1 data-[pick=pickable]:ring-primary data-[pick=pickable]:bg-accent',
+        'w-full gap-1 p-0.5 transition-colors hover:bg-secondary data-[dragging]:opacity-40 data-[problem]:ring-1 data-[problem]:ring-destructive data-[pick=source]:ring-2 data-[pick=source]:ring-primary data-[pick=pickable]:ring-1 data-[pick=pickable]:ring-primary data-[pick=pickable]:bg-accent',
         DROP_STATE_CLASS
       )}
       {...board.gestures(chip.key)}
@@ -194,7 +194,7 @@ export function ResinChip({
       title={chip.tooltip ?? undefined}
       className={cn(
         CHIP_CLASS,
-        'w-full gap-1 p-0.5 transition-colors hover:bg-muted data-[dragging]:opacity-40'
+        'w-full gap-1 p-0.5 transition-colors hover:bg-secondary data-[dragging]:opacity-40'
       )}
       {...board.gestures('resin')}
     >

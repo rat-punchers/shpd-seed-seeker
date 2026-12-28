@@ -1,13 +1,8 @@
 import { $findView } from '../../app/store/find-view'
 import { $query } from '../../app/store/query'
-import type { QueryState, RequirementKind } from '../../engine/types'
+import type { QueryState } from '../../engine/types'
 import { $savedFocus, applyBoardEdits } from '../advanced/store'
-import {
-  defaultQueryState,
-  defaultTier,
-  defaultUpgrade,
-  toQueryJson,
-} from '../query/query'
+import { defaultQueryState, toQueryJson } from '../query/query'
 import { anySearchActive } from '../search/tabs'
 import { type SimpleQuery, toSimple } from './simple'
 import { MAX_SIMPLE_ROWS, newRowDepth, saveSimpleRow } from './simple-edit'
@@ -48,54 +43,4 @@ export function quickAdd({ kind, item }: ItemChoice): string | null {
   ])
   if (!notice && focus != null) $savedFocus.set({ key: focus })
   return notice
-}
-
-interface Example {
-  name: string
-  kind: RequirementKind
-  item: string
-  depth: number
-  upgrade?: number
-}
-
-/** Short, editable examples. The included full builds remain in Presets. */
-export const examples: Example[] = [
-  { name: 'Ring of Wealth', kind: 'ring', item: 'ring_wealth', depth: 4 },
-  {
-    name: 'Wand of Frost',
-    kind: 'wand',
-    item: 'wand_frost',
-    depth: 9,
-    upgrade: 2,
-  },
-  {
-    name: 'Ethereal Chains',
-    kind: 'artifact',
-    item: 'ethereal_chains',
-    depth: 4,
-  },
-]
-
-export function exampleQuery({
-  kind,
-  item,
-  depth,
-  upgrade,
-}: Example): QueryState {
-  return {
-    ...defaultQueryState(),
-    maxDepth: depth,
-    requirements: [
-      {
-        key: 1,
-        kind,
-        item,
-        tier: defaultTier(),
-        upgrade: upgrade
-          ? { mode: 'at_least', value: upgrade }
-          : defaultUpgrade(),
-        uncursed: false,
-      },
-    ],
-  }
 }

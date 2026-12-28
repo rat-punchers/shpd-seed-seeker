@@ -51,7 +51,8 @@ Use `settleSearchResults(page, count)` before asserting result order.
   off unless the entries say `gpu: 'on'`.
 - `advanced.ts`: `selectOption(page, trigger, name)` for the Select and
   grouped pickers. Use `openPresets(page)` or `loadPreset(page, name)` for
-  **Presets & files**. Call `openOptions(page)` before using
+  **Presets & files**. Loading a preset closes the panel.
+  Call `openOptions(page)` before using
   `sectionToggle(page, name)` for a section inside **More options**.
 - `browser-errors.ts`: `collectBrowserErrors(page)` and
   `expectNoBrowserErrors(errors)` for console errors and uncaught exceptions.

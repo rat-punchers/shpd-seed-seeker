@@ -144,8 +144,9 @@ test('a failed engine download can be retried without losing the chosen search',
   const engine = '**/assets/seedfinder_bg-*.wasm'
   await page.route(engine, (route) => route.abort('failed'))
   await openApp(page)
-  await page.getByText('Presets & files', { exact: true }).click()
-  await page.getByRole('button', { name: /Ring of Wealth By floor 4/ }).click()
+  await page.getByRole('button', { name: 'Limit to floor 4 Sewers' }).click()
+  await quick(page).fill('wealth ring')
+  await quick(page).press('Enter')
   await expect(page.getByRole('alert')).toContainText(
     'Couldn’t load the engine'
   )
@@ -213,5 +214,34 @@ test('slash from a result goes straight to item search and keeps the selected se
   await expect(row).toHaveAttribute('data-selected', 'true')
   await expect(page.locator('[data-preview-seed]')).toHaveText(seed)
   await expect(page.getByRole('tab', { name: 'Results #1' })).toBeFocused()
+  expectNoBrowserErrors(errors)
+})
+
+test('a preset keeps its exact limit between regions and undo restores its selection', async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page)
+  await openApp(page)
+  const tools = page.locator('summary').filter({ hasText: 'Presets & files' })
+  await tools.press('Enter')
+  const list = page.getByRole('list', { name: 'Included presets' })
+  const build = list.getByRole('button', { name: /DISINTEGRATE By floor 19/ })
+  await build.press('Enter')
+  await expect(tools).toBeFocused()
+  await expect(tools).toContainText('DISINTEGRATE')
+  const slider = page.getByRole('slider', { name: 'Floor limit' })
+  await expect(slider).toHaveAttribute('aria-valuetext', '19')
+  const city = page.getByRole('button', { name: 'Limit to floor 20 City' })
+  await expect(city).toHaveAttribute('aria-pressed', 'false')
+  await city.click()
+  await expect(city).toHaveAttribute('aria-pressed', 'true')
+  await expect(tools).not.toContainText('DISINTEGRATE')
+  await page.keyboard.press('Control+z')
+  await expect(slider).toHaveAttribute('aria-valuetext', '19')
+  await tools.click()
+  await expect(build).toHaveAttribute('aria-current', 'true')
+  await page.keyboard.press('Control+z')
+  await expect(build).toHaveAttribute('aria-current', 'false')
+  await expect(chip(page)).toHaveCount(0)
   expectNoBrowserErrors(errors)
 })

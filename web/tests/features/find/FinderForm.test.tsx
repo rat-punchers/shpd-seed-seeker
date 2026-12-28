@@ -65,12 +65,22 @@ function press(selector: string, text?: string) {
   act(() => element.click())
 }
 
+function addRing() {
+  press('button[data-item-index="-1"]')
+  press('[data-slot="combobox-item"]', 'Ring of Wealth')
+  press('[role="dialog"] button', 'Add item')
+}
+
 it('asks for a first item and keeps Find disabled until then', () => {
-  expect(container.textContent).toContain('Add at least one requirement.')
+  expect(container.textContent).toContain(
+    'Choose an item or a preset to start.'
+  )
   expect(findSeeds()?.disabled).toBe(true)
-  act(() => button('Ring of Wealth')?.click())
+  addRing()
   expect(picker(1)?.textContent).toContain('Ring of Wealth')
-  expect(container.textContent).not.toContain('Add at least one requirement.')
+  expect(container.textContent).not.toContain(
+    'Choose an item or a preset to start.'
+  )
 })
 
 it('stores the item and limits only on confirmation', () => {
@@ -94,7 +104,7 @@ it('stores the item and limits only on confirmation', () => {
 })
 
 it('discards a changed floor on Cancel', () => {
-  act(() => button('Ring of Wealth')?.click())
+  addRing()
   const before = $query.get()
   press('button[data-item-index="0"]')
   press('[aria-label="By floor 9"]')
@@ -104,7 +114,7 @@ it('discards a changed floor on Cancel', () => {
 })
 
 it('explains an impossible query and blocks Find', () => {
-  act(() => button('Ring of Wealth')?.click())
+  addRing()
   act(() =>
     $analysis.set({
       valid: true,
@@ -120,7 +130,7 @@ it('explains an impossible query and blocks Find', () => {
 })
 
 it('shows the match probability of a possible query', () => {
-  act(() => button('Ring of Wealth')?.click())
+  addRing()
   act(() =>
     $analysis.set({
       valid: true,
@@ -163,7 +173,7 @@ it('opens an Advanced query in the Advanced view, which shows all of it', () => 
 })
 
 it('locks the rows and offers Cancel while a search runs', () => {
-  act(() => button('Ring of Wealth')?.click())
+  addRing()
   act(() => searchStore.setState((state) => ({ ...state, state: 'running' })))
   expect(button('Cancel')).toBeDefined()
   expect(findSeeds()).toBeUndefined()

@@ -1,7 +1,6 @@
 import { ChartBarIcon } from '@phosphor-icons/react'
 import { Button } from '@seed-seeker/design/ui/button'
 import { Slider } from '@seed-seeker/design/ui/slider'
-import { cn } from '@seed-seeker/design/utils'
 import { useStore } from '@tanstack/react-store'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { $query } from '../../../app/store/query'
@@ -9,9 +8,8 @@ import { beginFloorDrag, endFloorDrag } from '../../find/query-history'
 import { FLOOR_LIMIT_OPTIONS, nearestOptionIndex } from '../../query/query'
 import { hasRequirements } from '../../query/validation'
 import { patchQuery } from './edit'
-import { FloorComparison } from './FloorOdds'
+import { FloorComparison, RegionLimits } from './FloorOdds'
 import { HelpNote, SettingSwitch } from './parts'
-import { endpoints } from './regions'
 
 export function FloorLimit() {
   useEffect(() => endFloorDrag, [])
@@ -19,8 +17,9 @@ export function FloorLimit() {
   const [compare, setCompare] = useState(false)
   const section = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    if (hasQuery && compare)
-      section.current?.scrollIntoView?.({ block: 'nearest' })
+    // Resetting the search should not reopen a comparison over the next preset.
+    if (!hasQuery) setCompare(false)
+    else if (compare) section.current?.scrollIntoView?.({ block: 'nearest' })
   }, [hasQuery, compare])
   const maxDepth = useStore($query, (query) => query.maxDepth)
   const requiredDepth = useStore($query, (query) =>
@@ -30,29 +29,6 @@ export function FloorLimit() {
     if (depth !== undefined && depth !== maxDepth)
       patchQuery({ maxDepth: depth })
   }
-
-  const regions = (
-    <fieldset className="grid min-w-0 grid-cols-5 gap-1">
-      <legend className="sr-only">Set floor limit by region</legend>
-      {endpoints.map(({ name, label, fill, depth }) => (
-        <button
-          key={name}
-          type="button"
-          title={`Search through floor ${depth} in ${name}`}
-          aria-label={`Limit to floor ${depth} ${label}`}
-          aria-pressed={depth === maxDepth}
-          onClick={() => setDepth(depth)}
-          className="hover:bg-muted focus-visible:ring-ring aria-pressed:bg-accent aria-pressed:text-accent-foreground flex min-h-10 laptop:min-h-9 min-w-0 cursor-pointer flex-col items-center justify-center rounded-lg py-1 text-xs leading-4 outline-none transition-colors focus-visible:ring-2 pointer-coarse:min-h-11"
-        >
-          <span className="flex items-center gap-1 text-sm font-semibold tabular-nums">
-            <span className={cn('size-1.5 rounded-full', fill)} />
-            {depth}
-          </span>{' '}
-          {label}
-        </button>
-      ))}
-    </fieldset>
-  )
 
   return (
     <div ref={section} className="floor-limit">
@@ -77,7 +53,7 @@ export function FloorLimit() {
             >
               <ChartBarIcon aria-hidden />
               <span className="max-[355px]:sr-only">
-                Compare<span className="max-[465px]:hidden"> floor limits</span>
+                Compare<span className="max-[420px]:hidden"> odds</span>
               </span>
             </Button>
           ) : null}
@@ -87,7 +63,7 @@ export function FloorLimit() {
         </span>
       </div>
       <Slider
-        className="h-10 cursor-pointer pointer-coarse:h-11"
+        className="mb-1 h-10 cursor-pointer pointer-coarse:h-11"
         min={0}
         max={FLOOR_LIMIT_OPTIONS.length - 1}
         value={[nearestOptionIndex(FLOOR_LIMIT_OPTIONS, maxDepth)]}
@@ -103,7 +79,7 @@ export function FloorLimit() {
           if (index !== undefined) setDepth(FLOOR_LIMIT_OPTIONS[index])
         }}
       />
-      {compare && hasQuery ? <FloorComparison fallback={regions} /> : regions}
+      {compare && hasQuery ? <FloorComparison /> : <RegionLimits />}
       {requiredDepth > maxDepth ? (
         <Button
           type="button"

@@ -4,11 +4,14 @@ Seed Seeker runs the repository's WebAssembly engine in the browser using
 React 19, Vite, Tailwind CSS v4 and `@seed-seeker/design` components.
 
 - **Find** opens in Advanced for new visitors. Search across all items, choose
-  a category or select **Custom item**. **Presets & files** has examples,
-  saved searches and imports. **More options** includes blanket requirements,
-  quests, room filters, challenges and performance. Choose **Compare floor
-  limits** to see the estimated odds for each region. Simple offers a shorter
-  item list with per-item floors. Both views edit the same saved query.
+  a category or select **Custom item**. **Presets & files** lists built-in
+  and saved searches alongside file imports. Choosing a preset loads the
+  whole search for editing. **More options** includes blanket requirements,
+  quests, room filters, challenges and performance. Choose a region to search
+  through its last loot floor or use the slider for an exact limit.
+  **Compare odds** shows the estimated odds for each region. Simple offers a
+  shorter item list with per-item floors. Its built-in presets open in
+  Advanced so all filters stay visible. Both views edit the same saved query.
 - **Analyze** opens a report per seed from the engine's `seed_report`
   ([format](../docs/seed-report-format.md)). Start from a match, a code,
   a daily run, a shared link or a hero stats screenshot. Screenshot reading
@@ -111,6 +114,7 @@ are the same.
 
 - `src/main.tsx` starts the app. `src/index.css` defines both themes and
   imports `src/controls.css` and `src/sliders.css` for the controls.
+  `src/requirements.css` styles preset previews, chips and region buttons.
   Sprite glows use the game's effect colors and timing. Reduced motion keeps
   the effect visible at a steady intensity.
 - `src/workbench.css` styles the stone surfaces. `src/braziers.css` plays

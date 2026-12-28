@@ -98,13 +98,20 @@ for (const viewport of [
     await viewTab(page, 'Simple').click()
     await banner.getByRole('button', { name: 'Clear' }).click()
     await expect(banner).toHaveCount(0)
+    const presets = page.getByRole('list', { name: 'Included presets' })
+    await expect(presets.getByRole('button')).toHaveCount(5)
+    await presets.getByRole('button', { name: /Ring of Wealth/ }).click()
+    await expect(viewTab(page, 'Advanced')).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+    await expect(chip(page, /^Ring of Wealth/)).toContainText('+4')
+    await expect(page.getByTestId('requirement-count')).toHaveText(
+      '6 requirements'
+    )
     await expect(
-      page.getByRole('region', { name: 'Quick picks' })
-    ).toBeVisible()
-    await page
-      .getByRole('button', { name: 'Add Ring of Wealth by floor 4' })
-      .click()
-    await expect(itemPicker(page, 1)).toBeVisible()
+      page.locator('summary').filter({ hasText: 'More options' })
+    ).toContainText('Rooms and feelings')
     expectNoBrowserErrors(errors)
   })
 }
@@ -181,6 +188,7 @@ test('a preset loads into the board, saves under a name, and Copy JSON copies it
     max_depth: 14,
   })
 
+  await openPresets(page)
   await page.getByRole('button', { name: 'Save…' }).click()
   await page.getByLabel('Preset name').fill('My necro')
   await page.getByLabel('Preset name').press('Enter')

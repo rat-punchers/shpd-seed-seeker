@@ -1,7 +1,6 @@
 import { CheckIcon } from '@phosphor-icons/react'
-import { cn } from '@seed-seeker/design/utils'
 import { useStore } from '@tanstack/react-store'
-import { type ReactNode, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { $query } from '../../../app/store/query'
 import { $analysis, $engineUnavailable } from '../../find/run'
 import { MAX_DEPTH, toQueryJson } from '../../query/query'
@@ -48,14 +47,12 @@ function useFloorOdds() {
   }
 }
 
-export function FloorComparison({ fallback }: { fallback: ReactNode }) {
-  const locked = useSearchRunning()
-  const limit = useStore($query, (query) => query.maxDepth)
+export function FloorComparison() {
   const { odds, retry } = useFloorOdds()
   if (odds === null)
     return (
       <>
-        {fallback}
+        <RegionLimits />
         <p className="text-muted-foreground mt-2 text-sm">
           Floor estimates are unavailable.{' '}
           {retry ? (
@@ -74,61 +71,68 @@ export function FloorComparison({ fallback }: { fallback: ReactNode }) {
     )
   return (
     <section aria-label="Estimated odds by floor limit">
-      <div
-        aria-busy={!odds}
-        className={cn(
-          'bg-card grid overflow-hidden rounded-lg border',
-          'divide-y sm:grid-cols-5 sm:divide-x sm:divide-y-0'
-        )}
-      >
-        {endpoints.map(({ depth, name, fill }, index) => {
-          const oddsHere = odds?.[index]
-          const active = limit === depth
-          return (
-            <button
-              key={depth}
-              type="button"
-              aria-pressed={active}
-              disabled={locked || !!oddsHere?.reason}
-              title={oddsHere?.reason ?? `Set floor limit to ${depth}`}
-              onClick={() => {
-                if (!active) patchQuery({ maxDepth: depth })
-              }}
-              className={cn(
-                'relative flex min-w-0 items-center gap-1.5 text-sm hover:enabled:bg-accent/40 aria-pressed:bg-accent/65 focus-visible:-outline-offset-2 disabled:text-muted-foreground',
-                'min-h-11 px-3 sm:flex-col sm:px-1 sm:py-3'
-              )}
-            >
-              <span
-                className={cn(
-                  fill,
-                  'size-2 rounded-full sm:absolute sm:top-0 sm:h-1 sm:w-full sm:rounded-none'
-                )}
-              />
-              <span className="text-muted-foreground text-xs">{name}</span>
-              <span className="flex items-center gap-1 font-semibold tabular-nums">
-                Floor {depth}
-                {active ? (
-                  <CheckIcon
-                    aria-hidden
-                    className="size-3.5 text-primary"
-                    weight="bold"
-                  />
-                ) : null}
-              </span>
-              <span
-                className={cn(
-                  'tabular-nums',
-                  'ml-auto sm:ml-0',
-                  oddsHere?.reason ? 'text-xs' : 'text-primary font-medium'
-                )}
-              >
-                {oddsHere?.label ?? '…'}
-              </span>
-            </button>
-          )
-        })}
-      </div>
+      <RegionLimits comparing odds={odds} />
     </section>
+  )
+}
+
+/** A region shortcut always sets the same endpoint, even while comparing. */
+export function RegionLimits({
+  comparing = false,
+  odds,
+}: {
+  comparing?: boolean
+  odds?: FloorOdds[] | undefined
+}) {
+  const locked = useSearchRunning()
+  const limit = useStore($query, (query) => query.maxDepth)
+  return (
+    <fieldset
+      aria-busy={comparing && !odds}
+      className="region-limits"
+      data-comparing={comparing || undefined}
+    >
+      <legend className="sr-only">Set floor limit by region</legend>
+      {endpoints.map(({ id, depth, name, label }, index) => {
+        const estimate = odds?.[index]
+        const active = limit === depth
+        return (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={active}
+            disabled={locked || !!estimate?.reason}
+            title={
+              estimate?.reason ?? `Search through floor ${depth} in ${name}`
+            }
+            aria-label={
+              comparing
+                ? `${name} Floor ${depth} ${estimate?.label ?? ''}`
+                : `Limit to floor ${depth} ${label}`
+            }
+            onClick={() => {
+              if (!active) patchQuery({ maxDepth: depth })
+            }}
+          >
+            <span className="region-scene" data-region={id}>
+              <span className="font-pixel text-px-1">
+                <span className="max-sm:hidden">Floor </span>
+                {depth}
+              </span>
+              <span className="region-name">
+                <span className="sm:hidden">{label}</span>
+                <span className="max-sm:hidden">{name}</span>
+              </span>
+            </span>
+            {active ? (
+              <CheckIcon className="region-check" aria-hidden weight="bold" />
+            ) : null}
+            {comparing ? (
+              <span className="region-odds">{estimate?.label ?? '…'}</span>
+            ) : null}
+          </button>
+        )
+      })}
+    </fieldset>
   )
 }
