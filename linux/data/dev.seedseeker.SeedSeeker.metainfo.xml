@@ -40,9 +40,9 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.25.2" date="2026-12-28">
+    <release version="0.25.3" date="2026-12-28">
       <description>
-        <p>Preview search presets and choose floor limits using the game’s region artwork in the web requirements editor.</p>
+        <p>Pause and resume web searches, identify tabs by their item sprites, and browse matching loot by floor.</p>
       </description>
     </release>
     <release version="0.9.1" date="2026-09-07">

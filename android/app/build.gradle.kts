@@ -23,8 +23,8 @@ android {
         // Compose 1.9+ (required for Material 3 Expressive) raised the floor to API 23.
         minSdk = 23
         targetSdk = 36
-        versionCode = 49
-        versionName = "0.25.2"
+        versionCode = 50
+        versionName = "0.25.3"
 
         ndk {
             // The Rust build produces exactly these ABIs. Without an explicit filter,
