@@ -9,6 +9,26 @@ implementation of the wire formats or query models.
 See the [iPhone screenshot gallery](../docs/ios/screenshots/README.md) for the
 Finder, requirement editors, search results, and Scout workflows.
 
+## Distributed searches
+
+Open **Finder → More options → Environments** and choose one role. Use a
+[private host](../docs/cluster.md), check the destination before connecting
+and grant local network access if prompted. Seed Seeker never saves links.
+
+- **Control** — Finish any local search, paste the private controller link and
+  tap **Connect as controller**. This replaces any other controller. Choose **Invite helper**
+  and **Copy helper link** for each trusted device. Links work once for five
+  minutes and can be revoked. Close the sheet and search normally in Finder.
+  New searches use CPU workers. Tap the Environments status in Finder to
+  see rates, tested seeds and matches, toggle local scans, or edit a helper’s
+  name, worker count and availability. You can also forget offline helpers.
+  Disconnecting or backgrounding the app cancels a distributed search.
+  The app keeps confirmed results and never resumes that search locally on its own.
+- **Help** — Paste a one-time helper link, choose a name and worker limit
+  (one by default), then tap **Join as a helper**. The screen stays awake.
+  **Stop helping**, dismissing the sheet or backgrounding the app ends the
+  pairing. Request a fresh invitation to rejoin.
+
 ## Scout Analyze beta and screenshots
 
 The **Scout** tab defaults to the Analyze beta UI: it opens a seed (or daily
@@ -208,9 +228,8 @@ release's `SHA256SUMS.txt` alongside the other assets.
 The bundle identifier is `dev.seedseeker.ios`. A device must run iOS 26 or later.
 The app registers `seedseeker://` query links, JSON result documents, and image
 document types for screenshot Open In. The Share Extension bundle is
-`dev.seedseeker.ios.share`. Background search uses iOS continued-processing
-tasks; availability and execution remain subject to the system's scheduling
-decisions.
+`dev.seedseeker.ios.share`. Local searches use iOS continued-processing
+tasks in the background when the system permits them.
 
 Background processing support can also depend on the sideloading tool's handling
 of the app's background-task registration. When continued processing is

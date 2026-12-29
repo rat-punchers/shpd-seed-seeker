@@ -24,6 +24,30 @@ bash scripts/build-macos-app.sh
 The app is written to `dist/Seed Seeker.app`. Local builds are ad-hoc signed. Set
 `MACOS_SIGN_IDENTITY` to a Developer ID Application identity for distribution signing.
 
+## Distributed searches
+
+Open **Environments** in the bottom bar or Window menu. Choose one role and
+verify the [private host](../docs/cluster.md) before connecting. The app
+never saves the links.
+
+- **Control** — Finish or cancel local searches in all windows first.
+  Paste the private controller link printed by the host and
+  click **Connect as controller**. This replaces any other controller.
+  Click **Invite helper** and **Copy helper link** for each trusted device.
+  Each link works once for five minutes and can be revoked. You can close
+  Environments and start searches in the main window. All search windows
+  share the connection. One window can search at a time while connected.
+  Closing that window stops its search and keeps the controller connected.
+  New searches use CPU workers and keep the normal
+  progress, results and Stop controls. Click the Environments status in the
+  bottom bar to view live rates, tested seeds and matches. Toggle local scans
+  or edit each helper’s name, worker count and availability. You can forget
+  helpers even when offline. Disconnecting cancels a distributed search.
+- **Help** — Paste a one-time helper link from the controller. Choose a
+  device name and worker limit (one by default) and click **Join as a helper**.
+  Keep the window open while helping. **Stop helping** or closing the window
+  ends the pairing. Request a new invitation to rejoin.
+
 ## Test
 
 Build the Rust static library before running the Swift tests:

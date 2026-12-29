@@ -69,6 +69,23 @@ struct FinderView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let title = model.cluster.finderTitle {
+                Button { model.sheet = .environments } label: {
+                    HStack {
+                        Label(title, systemImage: "network")
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption)
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(AppTheme.softGreen)
+                    .padding(.horizontal, 20)
+                    .frame(minHeight: 44)
+                    .background(AppTheme.accent.opacity(0.08))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .matchedTransitionSource(id: "cluster-finder", in: sheetZoom)
+            }
             pageHeader("Requirements (\(requirementCount))", open: !model.showResults,
                        actionLabel: "Show requirements", summary: requirementsSummary) { showResults(false) }
             if !model.showResults { queryPage.transition(.opacity) }
@@ -111,6 +128,7 @@ struct FinderView: View {
                         controller.clearResults(); model.importNotice = nil; model.showResults = false
                     }.disabled(!controller.canClearResults)
                     Divider()
+                    Button("Environments", systemImage: "network") { model.sheet = .environments }
                     Button("About and licenses", systemImage: "info.circle") { model.sheet = .about }
                 } label: {
                     // Copy search confirms in place, as the app's copy buttons do.

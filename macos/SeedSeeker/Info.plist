@@ -38,6 +38,8 @@
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Connect to a Seed Seeker host on your local network to share seed searches and matches across devices.</string>
     <!-- The appcast is generated and attached to each release by the
          macos-app job in .github/workflows/release.yml; "latest" makes the
          newest release's copy the live feed. Signed with the EdDSA key pair

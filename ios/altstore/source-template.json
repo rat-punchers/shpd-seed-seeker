@@ -28,7 +28,9 @@
       "versions": [],
       "appPermissions": {
         "entitlements": [],
-        "privacy": {}
+        "privacy": {
+          "NSLocalNetworkUsageDescription": "Connect to a Seed Seeker host on your local network to share seed searches and matches across devices."
+        }
       }
     }
   ],

@@ -13,6 +13,7 @@ final class BackgroundSearch {
 
     private let controller: SearchController
     private let gpu: GpuController
+    private let cluster: ClusterSession?
     private let isInBackground: @MainActor () -> Bool
     private let notifications: NotificationCenter
     private var backgroundObserver: (any NSObjectProtocol)?
@@ -24,10 +25,12 @@ final class BackgroundSearch {
     private var graceTask: UIBackgroundTaskIdentifier = .invalid
     private var isForeground = true
 
-    init(controller: SearchController, gpu: GpuController, notifications: NotificationCenter = .default,
+    init(controller: SearchController, gpu: GpuController, cluster: ClusterSession? = nil,
+         notifications: NotificationCenter = .default,
          isInBackground: @escaping @MainActor () -> Bool = { UIApplication.shared.applicationState == .background }) {
         self.controller = controller
         self.gpu = gpu
+        self.cluster = cluster
         self.notifications = notifications
         self.isInBackground = isInBackground
         identifierPrefix = (Bundle.main.bundleIdentifier ?? "dev.seedseeker.ios") + ".search."
@@ -39,8 +42,8 @@ final class BackgroundSearch {
         // didEnterBackground() still stops the GPU itself; twice is harmless.
         backgroundObserver = notifications.addObserver(
             forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil
-        ) { [gpu] _ in
-            MainActor.assumeIsolated { gpu.suspendForBackground() }
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.suspendForegroundWork() }
         }
     }
 
@@ -93,10 +96,15 @@ final class BackgroundSearch {
         // The observation loop then completes the activity and releases it.
     }
 
-    func didEnterBackground() {
-        // First, before any early return and synchronously: a search that keeps
-        // running on a continued-processing task may only use the CPU.
+    private func suspendForegroundWork() {
         gpu.suspendForBackground()
+        // Disconnect cancels a distributed run. Clear its pending checkpoint
+        // so a foreground return cannot silently continue on this device.
+        if cluster?.enterBackground() == true { stop() }
+    }
+
+    func didEnterBackground() {
+        suspendForegroundWork()
         isForeground = false
         guard controller.isRunning, continuedTask == nil else { return }
         finish(success: false)

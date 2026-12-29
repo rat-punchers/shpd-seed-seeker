@@ -46,6 +46,7 @@ def _make_fake_ipa(
         "CFBundleShortVersionString": version,
         "CFBundleVersion": build_version,
         "MinimumOSVersion": min_os,
+        "NSLocalNetworkUsageDescription": "Connect to your Seed Seeker cluster.",
     }
     if extra_plist:
         plist.update(extra_plist)
