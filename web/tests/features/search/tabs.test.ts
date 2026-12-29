@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it, jest } from 'bun:test'
+import { CONFIG } from '../../../src/config'
+import { controller } from '../../../src/features/environments/controller'
 import { SearchCoordinator } from '../../../src/features/search/coordinator'
 import {
   type CoordinatorState,
@@ -9,6 +11,7 @@ import {
   addResultsTab,
   closeResultsTab,
   resultsTabsStore,
+  saveResultsTabs,
   selectResultsTab,
   tabSearch,
 } from '../../../src/features/search/tabs'
@@ -95,6 +98,77 @@ describe('saved results tabs', () => {
     expect(decodeTabs('nope')).toBeUndefined()
     expect(decodeTabs('{"version":1,"tabs":[]}')).toBeUndefined()
   })
+})
+
+describe('checkpoint ownership', () => {
+  const original = controller.state
+  const key = CONFIG.storageKeys.resultsTabs
+  const saved = () =>
+    decodeTabs(localStorage.getItem(key) ?? '')?.tabs[0]?.search
+  const progress = (tested: number) =>
+    searchStore.setState(() =>
+      running({ tested, workerScanned: { 0: [tested] } })
+    )
+
+  beforeEach(() => {
+    saveResultsTabs()
+    jest.useFakeTimers()
+    controller.set({ ...original, status: 'online' })
+  })
+  afterEach(() => {
+    controller.set(original)
+    saveResultsTabs()
+    localStorage.removeItem(key)
+    jest.useRealTimers()
+  })
+
+  it('cannot roll back a replacement during reconnect or after rejection', () => {
+    progress(20)
+    controller.set({ ...original, status: 'reconnecting' })
+    localStorage.setItem(
+      key,
+      encodeTabs({
+        tabs: [{ id: 1, search: running({ tested: 512 }) }],
+        activeId: 1,
+        nextId: 2,
+      })
+    )
+    jest.advanceTimersByTime(1_000)
+    expect(saved()?.tested).toBe(512)
+    window.dispatchEvent(new Event('pagehide'))
+    expect(saved()?.tested).toBe(512)
+    controller.set({ ...original, status: 'closed' })
+    window.dispatchEvent(new Event('pagehide'))
+    expect(saved()?.tested).toBe(512)
+  })
+
+  it.each(['connecting', 'reconnecting'] as const)(
+    'flushes changes deferred while %s once ownership is confirmed',
+    (status) => {
+      progress(10)
+      saveResultsTabs()
+      controller.set({ ...original, status })
+      progress(20)
+      jest.advanceTimersByTime(1_000)
+      expect(saved()?.tested).toBe(10)
+      controller.set({ ...original, status: 'online' })
+      expect(saved()?.tested).toBe(20)
+    }
+  )
+
+  it.each(['standalone', 'online'] as const)(
+    'flushes the latest progress on reload while %s',
+    (status) => {
+      controller.set({ ...original, status })
+      progress(20)
+      window.dispatchEvent(new Event('pagehide'))
+      expect(saved()).toMatchObject({
+        state: 'cancelled',
+        tested: 20,
+        workerScanned: { 0: [20] },
+      })
+    }
+  )
 })
 
 describe('results tabs', () => {

@@ -6,6 +6,7 @@
  */
 import { Store } from '@tanstack/store'
 import { CONFIG } from '../../config'
+import { controller } from '../environments/controller'
 import {
   type CoordinatorState,
   initialCoordinatorState,
@@ -64,11 +65,17 @@ searchStore.subscribe(() => {
 })
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined
+let saveDeferred = false
 
 /** Writes the tabs now instead of on the throttle. */
 export function saveResultsTabs(): void {
   clearTimeout(saveTimer)
   saveTimer = undefined
+  // A reconnecting controller may already have been replaced. Even on
+  // pagehide, wait for the roster to confirm ownership before writing.
+  const { status } = controller.state
+  saveDeferred = status === 'connecting' || status === 'reconnecting'
+  if (status !== 'online' && status !== 'standalone') return
   try {
     localStorage.setItem(KEY, encodeTabs(resultsTabsStore.state))
   } catch {
@@ -76,6 +83,10 @@ export function saveResultsTabs(): void {
   }
 }
 
+controller.subscribe(({ status }) => {
+  if (status === 'closed') saveDeferred = false
+  if (status === 'online' && saveDeferred) saveResultsTabs()
+})
 resultsTabsStore.subscribe(() => {
   saveTimer ??= setTimeout(saveResultsTabs, SAVE_DELAY_MS)
 })

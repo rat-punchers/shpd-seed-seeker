@@ -1,6 +1,7 @@
 import type { GpuTimeout } from '../../engine/gpu-protocol'
 import { attachScanWorker, gpuTimedOut } from './gpu-control'
 import type { SearchWorkerRequest, SearchWorkerResponse } from './protocol'
+import type { SeedRange } from './traversal'
 
 /** What a scan worker reports about its search or its filter slice. */
 export type ScanMessage = Exclude<SearchWorkerResponse, GpuTimeout>
@@ -34,7 +35,19 @@ export class WorkerPool {
     return this.workers.slice(0, target)
   }
 
-  broadcast(message: SearchWorkerRequest): void {
+  start(queryJson: string, segments: SeedRange[][], sessionId: number) {
+    this.ensure(segments.length).forEach((worker, index) => {
+      worker.postMessage({
+        type: 'search:start',
+        queryJson,
+        segments: segments[index] ?? [],
+        sessionId,
+      } satisfies SearchWorkerRequest)
+    })
+  }
+
+  stop(sessionId: number): void {
+    const message: SearchWorkerRequest = { type: 'search:stop', sessionId }
     for (const worker of this.workers) worker.postMessage(message)
   }
 }

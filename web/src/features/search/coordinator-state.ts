@@ -1,5 +1,8 @@
 import type { ParsedSeed, QueryDocument } from '../../engine/types'
+import { nextRate, type RateSample } from './rate'
 import type { SeedRange } from './traversal'
+
+export { calculateRate, type RateSample } from './rate'
 
 export type SearchStatus =
   | 'idle'
@@ -9,10 +12,6 @@ export type SearchStatus =
   | 'cancelled'
   | 'failed'
   | 'imported'
-export interface RateSample {
-  at: number
-  tested: number
-}
 export interface RefineSummary {
   kept: number
   of: number
@@ -24,6 +23,9 @@ export interface TargetState {
   /** Every loaded or discovered seed, sorted by value. */
   matches: ParsedSeed[]
   sources?: Record<number, QueryDocument>
+  /** Seeds that failed verification but matched on a fresh scan. Replay the
+   * new recipe only for the traversal whose coverage depends on it. */
+  rediscovered?: { queryJson: string; matches: Record<number, ParsedSeed> }
 }
 export interface CoordinatorState {
   sessionId: number
@@ -35,9 +37,7 @@ export interface CoordinatorState {
   total: number
   rate: number
   elapsed: number
-  /** Every unique match delivered so far, sorted by seed value. Never
-   * truncated: matches beyond the display cap fall inside the scanned region
-   * and must survive into a refine's filter set. */
+  /** Sorted, unique discoveries, including those past the display cap. */
   matches: ParsedSeed[]
   capped: boolean
   /** Per-worker, per-segment scanned prefix lengths, aligned with
@@ -130,31 +130,6 @@ export function mergeMatches(
   return { matches: unique, capped: unique.length >= cap }
 }
 
-export function calculateRate(samples: RateSample[]): number {
-  const first = samples[0]
-  const last = samples[samples.length - 1]
-  if (samples.length < 2 || !first || !last) return 0
-  const seconds = (last.at - first.at) / 1_000
-  return seconds > 0 ? (last.tested - first.tested) / seconds : 0
-}
-
-/** The rate over the last 5 seconds of changes to `tested`. Between changes it
- * stands: a screened window resolves millions of seeds at once, then none for
- * a while. */
-function nextRate(
-  state: CoordinatorState,
-  tested: number,
-  now: number
-): Pick<CoordinatorState, 'rate' | 'rateSamples'> {
-  const { rate, rateSamples: samples } = state
-  if (samples.at(-1)?.tested === tested) return { rate, rateSamples: samples }
-  const rateSamples = [...samples, { at: now, tested }].filter(
-    // The previous change counts however long ago it was.
-    ({ at }, index) => now - at <= 5_000 || index === samples.length - 1
-  )
-  return { rate: calculateRate(rateSamples) || rate, rateSamples }
-}
-
 /** Imports replace the current view and add their entries to the retained pool. */
 export function importedResultsState(
   state: CoordinatorState,
@@ -170,24 +145,24 @@ export function importedResultsState(
     capped: matches.length >= RESULT_CAP,
     query,
     importedDropped: dropped,
-    target: {
-      query: state.target?.query ?? query,
-      matches: mergeMatches(state.target?.matches ?? [], matches).matches,
-      sources: poolSources(state.target, matches, query),
-    },
+    target: retain(state.target, matches, query),
   }
 }
 
-function poolSources(
+function retain(
   pool: TargetState | undefined,
   matches: ParsedSeed[],
   query: QueryDocument
-): Record<number, QueryDocument> {
+): TargetState {
   const sources = { ...pool?.sources }
   if (pool)
     for (const match of pool.matches) sources[match.value] ??= pool.query
   for (const match of matches) sources[match.value] ??= query
-  return sources
+  return {
+    query: pool?.query ?? query,
+    matches: mergeMatches(pool?.matches ?? [], matches).matches,
+    sources,
+  }
 }
 
 /** Retain every discovery, including partial results from failed runs. */
@@ -195,14 +170,13 @@ export function settleRun(state: CoordinatorState): CoordinatorState {
   if (!state.query) return state
   // A final worker flush may finish the last range while Pause is pending.
   const exhausted = state.total > 0 && state.tested >= state.total
+  const target = retain(state.target, state.matches, state.query)
+  if (state.target?.rediscovered?.queryJson === state.queryJson)
+    target.rediscovered = state.target.rediscovered
   return {
     ...state,
     state: state.state === 'cancelled' && exhausted ? 'completed' : state.state,
-    target: {
-      query: state.target?.query ?? state.query,
-      matches: mergeMatches(state.target?.matches ?? [], state.matches).matches,
-      sources: poolSources(state.target, state.matches, state.query),
-    },
+    target,
   }
 }
 
@@ -238,21 +212,45 @@ export function applyProgress(
     [update.workerId]: update.scanned,
   }
   const tested = (state.testedBeforeResume ?? 0) + sumScanned(workerScanned)
-  const merged = mergeMatches(state.matches, update.matches)
-  // `capped` reports display truncation; the run itself ends on its own
-  // accept quota, so a refine whose survivors already fill the display still
-  // scans for more.
+  return recordProgress(
+    { ...state, workerScanned },
+    tested,
+    update.matches,
+    update.now
+  )
+}
+
+export function recordProgress(
+  state: CoordinatorState,
+  tested: number,
+  matches: ParsedSeed[],
+  now: number,
+  rate = nextRate(state, tested, now)
+): CoordinatorState {
+  const merged = mergeMatches(state.matches, matches)
   const saturated = runSaturated({ ...state, matches: merged.matches })
-  return settleRun({
+  const next = settleRun({
     ...state,
-    workerScanned,
     tested,
     matches: merged.matches,
     capped: merged.capped,
     state: saturated && state.state === 'running' ? 'stopping' : state.state,
-    elapsed: update.now - state.startedAt,
-    ...nextRate(state, tested, update.now),
+    elapsed: now - state.startedAt,
+    ...rate,
   })
+  const { target, queryJson } = state
+  if (!state.query || !target || !next.target || !matches.length) return next
+  // A survivor already has a working source. Only a newly confirmed seed
+  // missing from this view needs a second recipe for the same seed value.
+  if (target.matches.length === state.matches.length) return next
+  const rejected = new Set(target.matches.map((seed) => seed.value))
+  for (const seed of state.matches) rejected.delete(seed.value)
+  const recovered = matches.filter((seed) => rejected.has(seed.value))
+  if (!recovered.length) return next
+  const recipes = { ...next.target.rediscovered?.matches }
+  for (const seed of recovered) recipes[seed.value] = seed
+  next.target.rediscovered = { queryJson, matches: recipes }
+  return next
 }
 
 export interface WorkerTerminal {

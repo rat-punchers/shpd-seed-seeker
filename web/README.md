@@ -91,6 +91,21 @@ bun run test:visual     # build, then Playwright in tooling/web-visual
 Run `bun run build:wasm` again after engine changes. The preview server
 (`vite preview`, port 46001) is started by the browser tests.
 
+## Private clusters
+
+After building the app, `bun run cluster` serves the production build on
+loopback port 46003. Add `--host` with an explicit LAN or tailnet IPv4
+address to invite other devices. See the [setup guide](../docs/cluster.md)
+for portable archives, native apps, headless helpers and HTTPS.
+
+The private host marks the entry page. `src/main.tsx` consumes a pairing
+fragment first, then opens either the helper page or the normal app via
+`src/start.tsx`. The public build opens no cluster connections.
+`scripts/cluster/` serves the static files and routes authenticated
+WebSocket messages. `src/features/environments/` owns pairing, worker
+limits, range assignment and progress. Find keeps the checkpoints in the
+ordinary results tabs. See the [wire format](../docs/cluster-protocol.md).
+
 ## Loading and search
 
 The shell requests the active workspace and requirement editor together.

@@ -28,6 +28,10 @@ Use `settleSearchResults(page, count)` before asserting result order.
   the return to a selected match from Analyze on narrow screens.
 - `find-recovery.spec.ts` covers manual copying, undoing preset changes
   and the interaction between room filters and the floor limit.
+- `cluster.spec.ts` and `cluster-native.spec.ts` start a private host on a
+  temporary loopback port. They cover pairing, aggregate results, dropped
+  progress, controller replacement and both native CLI roles. Traces and
+  screenshots are off for these tests to keep one-time links out of artifacts.
 - `github-star.spec.ts` checks the desktop star count fetch, compact
   formatting, reload caching, mobile deferral, API failure backoff and
   reduced-motion star swapping.
@@ -92,6 +96,14 @@ bun run install:visual-browser
 ```bash
 bun run test:visual        # build every workspace, then run the tests
 bun run test:visual:only   # run against the current web/dist
+```
+
+To include browser-to-native searches in both directions, as CI does, run
+from the repository root
+
+```bash
+cargo build --locked -p shpd-seedfinder-cli --no-default-features
+SEED_SEEKER_CLUSTER_CLI="$PWD/target/debug/seed-seeker" bun run test:visual
 ```
 
 Playwright starts and stops the preview server itself. Failures write the

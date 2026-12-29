@@ -2,6 +2,7 @@ import { Tabs, TabsContent } from '@seed-seeker/design/ui/tabs'
 import { TooltipProvider } from '@seed-seeker/design/ui/tooltip'
 import { useStore } from '@tanstack/react-store'
 import { useEffect } from 'react'
+import { controller } from '../features/environments/controller'
 import { AppHeader } from './AppHeader'
 import { SiteFooter } from './SiteFooter'
 import { $mode, isAppMode, setMode } from './store/mode'
@@ -14,6 +15,22 @@ export function App() {
   useEffect(() => {
     void preloadWorkspace(mode)
   }, [mode])
+  const error = useStore(controller, (state) =>
+    state.status === 'closed' ? state.error : undefined
+  )
+  if (error)
+    return (
+      <main className="dungeon grid min-h-svh place-items-center">
+        <div className="workbench max-w-lg space-y-3 p-6">
+          <h1 className="text-lg font-semibold">Controller disconnected</h1>
+          <p role="alert">{error}</p>
+          <p>
+            To take control, open the private link from the running cluster
+            host.
+          </p>
+        </div>
+      </main>
+    )
 
   return (
     <TooltipProvider delayDuration={200}>

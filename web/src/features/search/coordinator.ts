@@ -1,4 +1,6 @@
 import type { QueryDocument } from '../../engine/types'
+import { ClusterScan } from '../environments/cluster-scan'
+import { controller } from '../environments/controller'
 import {
   applyProgress,
   type CoordinatorState,
@@ -9,15 +11,9 @@ import {
   type SearchStatus,
   settleRun,
 } from './coordinator-state'
-import {
-  answerFilter,
-  fanOutFilter,
-  filterChunkCount,
-  poolBySource,
-} from './filter'
+import { answerFilter } from './filter'
 import { beginGpuSession } from './gpu-control'
 import { type ScanMessage, WorkerPool } from './pool'
-import type { SearchWorkerRequest } from './protocol'
 import {
   canResume,
   distributeSegments,
@@ -40,6 +36,7 @@ import {
   randomTraversalStart,
   type SeedRange,
 } from './traversal'
+import { verifyRetained } from './verify'
 
 export { clearResults, loadImportedResults, searchStore } from './store'
 
@@ -54,15 +51,14 @@ type FilterRestore = {
   refined?: RefineSummary
 }
 
-/** Runs searches on a pool of scan workers: each start re-verifies the
- * retained pool, then scans on, resuming coverage for an unchanged query. */
+/** Runs searches on a pool of scan workers and any paired helpers. */
 export class SearchCoordinator {
   private pool = new WorkerPool((workerId, message) =>
     this.onMessage(workerId, message)
   )
   private sessionId = 0
   private nextTraversalStart: number | undefined
-  private startedWorkers = 0
+  private cluster?: ClusterScan
   /** Previous state to restore if verification is cancelled or fails. */
   private filterRestore: FilterRestore | undefined
   /** The results tab the current or last search writes to. */
@@ -82,14 +78,18 @@ export class SearchCoordinator {
     updateTabSearch(this.runTab, change)
   }
 
-  /** Every search rechecks the entire retained pool, then scans for more. */
+  /** Recheck retained seeds for the query, then scan for more. */
   start(
     query: QueryDocument,
     workerCount = Math.max(1, navigator.hardwareConcurrency ?? 4),
     probability?: number | null
   ): void {
     // One search at a time: the workers are shared by every tab.
-    if (searchingTabId(resultsTabsStore.state) !== undefined) return
+    if (
+      controller.state.status === 'closed' ||
+      searchingTabId(resultsTabsStore.state) !== undefined
+    )
+      return
     this.runTab = activeResultsTabId()
     const previous = this.search()
     const sessionId = ++this.sessionId
@@ -101,7 +101,7 @@ export class SearchCoordinator {
     const remainder = sameQuery
       ? remainingSegments(previous.segments, previous.workerScanned)
       : partitionRotated(this.totalSeeds, 1, this.claimTraversalStart()).flat()
-    this.startedWorkers = 0
+    this.cluster = undefined
     this.filterRestore = {
       sessionId,
       state: previous.state,
@@ -115,21 +115,20 @@ export class SearchCoordinator {
       refined: { kept: 0, of: pooled },
       error: undefined,
     }))
-    beginGpuSession(sessionId, queryJson)
-    void Promise.all(
-      [...poolBySource(previous.target, query)].map(([source, entries]) =>
-        fanOutFilter(
-          this.pool.ensure(filterChunkCount(entries.length, workerCount)),
-          queryJson,
-          entries,
-          source
-        )
-      )
+    if (controller.state.status === 'standalone')
+      beginGpuSession(sessionId, queryJson)
+    void verifyRetained(
+      this.pool,
+      previous,
+      query,
+      queryJson,
+      workerCount,
+      sameQuery
     )
-      .then((parts) => parts.flat().sort((a, b) => a.value - b.value))
       .then((kept) => {
         if (this.filterRestore?.sessionId !== sessionId) return
-        this.filterRestore = undefined
+        if (controller.get().status === 'closed')
+          return this.restoreAfterFilter(sessionId)
         const paused =
           sameQuery && previous.state === 'cancelled' ? previous : undefined
         const run = resumedRunState(
@@ -141,6 +140,7 @@ export class SearchCoordinator {
           probability
         )
         this.beginResumedScan(queryJson, remainder, run, workerCount)
+        this.filterRestore = undefined
       })
       .catch((error: unknown) =>
         this.restoreAfterFilter(
@@ -185,24 +185,31 @@ export class SearchCoordinator {
       )
       return
     }
-    const workers = this.pool.ensure(workerCount)
-    const segments = distributeSegments(remainder, workers.length)
+    workerCount = Math.max(1, Math.floor(workerCount) || 1)
+    const clustered = controller.state.status !== 'standalone'
+    if (!clustered) this.pool.ensure(workerCount)
+    const segments = clustered
+      ? [remainder]
+      : distributeSegments(remainder, workerCount)
     this.update((state) => ({
       ...state,
       ...run,
       state: 'running',
-      workerCount: workers.length,
+      workerCount,
       segments,
     }))
-    this.startedWorkers = workers.length
-    workers.forEach((worker, index) => {
-      worker.postMessage({
-        type: 'search:start',
-        queryJson,
-        segments: segments[index] ?? [],
+    if (clustered) {
+      this.cluster = new ClusterScan(
+        this.runTab,
         sessionId,
-      } satisfies SearchWorkerRequest)
-    })
+        queryJson,
+        remainder,
+        this.pool,
+        workerCount
+      )
+      return
+    }
+    this.pool.start(queryJson, segments, sessionId)
   }
 
   // Like the native session layer, each search starts one golden-ratio turn
@@ -214,10 +221,6 @@ export class SearchCoordinator {
     return current
   }
 
-  private stopWorkers(sessionId: number): void {
-    this.pool.broadcast({ type: 'search:stop', sessionId })
-  }
-
   cancel(): void {
     const current = this.search()
     if (current.state !== 'running' && current.state !== 'stopping') return
@@ -227,18 +230,12 @@ export class SearchCoordinator {
       this.restoreAfterFilter(current.sessionId)
       return
     }
-    if (this.startedWorkers === 0) {
-      this.update((state) =>
-        settleRun({
-          ...state,
-          state: 'cancelled',
-          elapsed: performance.now() - state.startedAt,
-        })
-      )
+    if (this.cluster) {
+      this.cluster.finish()
       return
     }
     const sessionId = current.sessionId
-    this.stopWorkers(sessionId)
+    this.pool.stop(sessionId)
     // The watchdog finalizes even if an acknowledgment never arrives.
     if (current.state === 'running') {
       this.update((state) => ({
@@ -266,13 +263,17 @@ export class SearchCoordinator {
       answerFilter(message)
       return
     }
+    if (message.sessionId < 0) {
+      this.cluster?.localMessage(workerId, message)
+      return
+    }
     if (message.sessionId !== this.search().sessionId) return
     const now = performance.now()
     if (message.type === 'search:progress') {
       this.update((state) =>
         applyProgress(state, { ...message, workerId, now })
       )
-      if (runSaturated(this.search())) this.stopWorkers(message.sessionId)
+      if (runSaturated(this.search())) this.pool.stop(message.sessionId)
     }
     if (message.type === 'search:done' || message.type === 'search:stopped') {
       this.update((state) =>
@@ -287,7 +288,7 @@ export class SearchCoordinator {
     }
     if (message.type === 'search:error') {
       // A failed run cannot become a refine base: its coverage is unknown.
-      this.stopWorkers(message.sessionId)
+      this.pool.stop(message.sessionId)
       this.update((state) => ({
         ...state,
         state: 'failed',

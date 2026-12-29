@@ -1,0 +1,115 @@
+import { valid_search_match } from '../../engine/pkg/seedfinder.js'
+import type { ParsedSeed } from '../../engine/types'
+import { RESULT_CAP } from '../search/coordinator-state'
+import type { SeedRange } from '../search/traversal'
+import type { Report } from './protocol'
+
+export interface Lease {
+  id: string
+  slot: number
+  job: number
+  range: SeedRange
+  cursor: number
+  startedAt: number
+  lastProgress: number
+}
+
+// Ordinary Find sessions use positive IDs. Negative IDs also identify stale
+// cluster flushes after a pause, restart or worker reassignment.
+let serial = 0
+function nextJob() {
+  if (serial === 0) {
+    const [hi = 0, lo = 0] = crypto.getRandomValues(new Uint32Array(2))
+    serial = (hi & 0xfffff) * 2 ** 32 + lo
+  }
+  return -++serial
+}
+
+function validMatches(matches: ParsedSeed[], from: number, to: number) {
+  if (!Array.isArray(matches) || matches.length > RESULT_CAP) return false
+  let last = from - 1
+  try {
+    for (const { code, value, selectedTrinket } of matches) {
+      if (
+        !Number.isSafeInteger(value) ||
+        value <= last ||
+        value >= to ||
+        typeof code !== 'string' ||
+        (selectedTrinket !== null && typeof selectedTrinket !== 'string') ||
+        !valid_search_match(code, value, selectedTrinket)
+      )
+        return false
+      last = value
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Pending ranges and uncommitted lease tails together form the ordinary
+ * Find resume checkpoint. Completed jobs leave no bookkeeping behind. */
+export class Ranges {
+  private pending: SeedRange[]
+  readonly active = new Map<number, Lease>()
+
+  constructor(ranges: SeedRange[]) {
+    this.pending = [...ranges]
+  }
+
+  take(id: string, slot: number, size: number, now: number): Lease | undefined {
+    const first = this.pending[0]
+    if (!first) return
+    const { startSeed } = first
+    const endSeedExclusive = Math.min(first.endSeedExclusive, startSeed + size)
+    if (endSeedExclusive === first.endSeedExclusive) this.pending.shift()
+    else this.pending[0] = { ...first, startSeed: endSeedExclusive }
+    const lease = {
+      id,
+      slot,
+      job: nextJob(),
+      range: { startSeed, endSeedExclusive },
+      startedAt: now,
+      lastProgress: now,
+      cursor: startSeed,
+    }
+    this.active.set(lease.job, lease)
+    return lease
+  }
+
+  /** WebSocket delivery is ordered. A gap would lose the incremental matches
+   * in a missing frame, so never credit a later count across one. */
+  commit(id: string, report: Report, now: number) {
+    const lease = this.active.get(report.job)
+    if (!lease || lease.id !== id) return 'stale'
+    if (report.type === 'failed') return 'failed'
+    if (
+      report.from !== lease.cursor ||
+      !Number.isSafeInteger(report.to) ||
+      report.to <= report.from ||
+      report.to > lease.range.endSeedExclusive ||
+      !validMatches(report.matches, report.from, report.to)
+    )
+      return 'invalid'
+    lease.cursor = report.to
+    lease.lastProgress = now
+    if (lease.cursor === lease.range.endSeedExclusive)
+      this.active.delete(lease.job)
+    return lease
+  }
+
+  release(lease: Lease) {
+    if (this.active.delete(lease.job))
+      this.pending.unshift({ ...lease.range, startSeed: lease.cursor })
+  }
+
+  remaining() {
+    return [
+      ...Array.from(this.active.values(), ({ range, cursor }) => ({
+        ...range,
+        startSeed: cursor,
+      })),
+      ...this.pending,
+    ]
+  }
+}

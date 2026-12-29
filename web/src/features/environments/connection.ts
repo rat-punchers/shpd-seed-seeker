@@ -1,0 +1,129 @@
+import {
+  type Credentials,
+  type Hello,
+  type HelperEvent,
+  type HostEvent,
+  type HostRequest,
+  type Report,
+  SOCKET_PATH,
+  TIMEOUT_MS,
+  VERSION,
+  validToken,
+} from './protocol'
+
+export interface Endpoint {
+  origin: string
+  engine: string
+}
+
+/** An ordered stream bound to one socket. Never replay a report or command
+ * across connections. A disconnect invalidates every outstanding assignment. */
+export class Connection<Event extends HostEvent | HelperEvent> {
+  private socket?: WebSocket
+  private timer?: ReturnType<typeof setTimeout>
+  private delay = 500
+
+  constructor(
+    private readonly endpoint: Endpoint,
+    private credentials: Credentials,
+    private readonly receive: (message: Event) => boolean,
+    private readonly disconnected: (reason?: string) => void
+  ) {
+    this.connect()
+  }
+
+  send(message: HostRequest | Report | { type: 'leave' }) {
+    const socket = this.socket
+    if (socket?.readyState !== WebSocket.OPEN) return
+    if (socket.bufferedAmount > 2 * 1024 * 1024) {
+      this.lost(socket)
+      return
+    }
+    try {
+      socket.send(JSON.stringify(message))
+    } catch {
+      this.lost(socket)
+    }
+  }
+
+  close() {
+    clearTimeout(this.timer)
+    const previous = this.socket
+    this.socket = undefined
+    previous?.close()
+  }
+
+  private lost(socket: WebSocket, reason?: string) {
+    if (socket !== this.socket) return
+    this.close()
+    if (!reason) {
+      this.timer = setTimeout(
+        () => this.connect(),
+        this.delay * (1 + Math.random() / 4)
+      )
+      this.delay = Math.min(10_000, this.delay * 2)
+    }
+    this.disconnected(reason)
+  }
+
+  private connect() {
+    const { engine, origin } = this.endpoint
+    const url = new URL(SOCKET_PATH, origin)
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+    const socket = new WebSocket(url)
+    this.socket = socket
+    const arm = () => {
+      clearTimeout(this.timer)
+      this.timer = setTimeout(() => this.lost(socket), TIMEOUT_MS)
+    }
+    arm()
+    socket.onopen = () => {
+      if (socket !== this.socket) return
+      // Switch before sending. The host may accept a claim even if the
+      // socket drops before we see the first roster.
+      const credentials = this.credentials
+      if ('generation' in credentials)
+        this.credentials = {
+          role: 'host',
+          token: credentials.generation,
+          resume: true,
+        }
+      socket.send(
+        JSON.stringify({
+          type: 'hello',
+          version: VERSION,
+          engine,
+          ...credentials,
+        } satisfies Hello)
+      )
+    }
+    socket.onmessage = ({ data }) => {
+      if (socket !== this.socket) return
+      arm()
+      if (data === 'ping') {
+        socket.send('pong')
+        return
+      }
+      let event: Event
+      try {
+        if (typeof data !== 'string') throw new Error()
+        event = JSON.parse(data)
+        if (typeof event?.type !== 'string') throw new Error()
+        if (event.type === 'paired') {
+          if (this.credentials.role === 'host' || !validToken(event.token))
+            throw new Error()
+          this.credentials = { role: 'resume', token: event.token }
+        }
+      } catch {
+        return this.lost(socket, 'Invalid cluster response')
+      }
+      this.delay = 500
+      if (this.receive(event) === false)
+        this.lost(socket, 'Invalid cluster response')
+    }
+    socket.onclose = ({ code, reason }) => {
+      const permanent = code >= 4001 && code <= 4004
+      this.lost(socket, permanent ? reason || 'Connection refused' : undefined)
+    }
+  }
+}

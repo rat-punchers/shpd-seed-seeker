@@ -11,6 +11,7 @@ import { resetResultsTabs } from '../../../src/features/search/tabs'
  */
 interface StubMessage {
   type: string
+  sessionId?: number
   seeds?: number[]
   queryJson?: string
   baseQueryJson?: string

@@ -110,6 +110,10 @@ test('an opened screenshot lists its seeds and opens the chosen ones as tabs', a
 test('a screenshot dropped or pasted on the page is read', async ({ page }) => {
   const errors = collectBrowserErrors(page)
   await openApp(page, { mode: 'analyze' })
+  // The body exists before the lazy workspace installs its drop handlers.
+  await expect(
+    page.getByRole('button', { name: 'Open screenshot' })
+  ).toBeVisible()
   const transfer = await dataTransferWith(page, [
     png('stats.png', ['SEED RZN-LKU-EFS']),
   ])
@@ -148,6 +152,9 @@ test('files without a readable seed explain what went wrong', async ({
 }) => {
   const errors = collectBrowserErrors(page)
   await openApp(page, { mode: 'analyze' })
+  await expect(
+    page.getByRole('button', { name: 'Open screenshot' })
+  ).toBeVisible()
   const heading = (name: string) => dialog(page).getByRole('heading', { name })
   const tryAnother = async (file: FileSpec) => {
     const chooser = page.waitForEvent('filechooser')

@@ -64,8 +64,8 @@ export function Guide() {
         <DialogHeader>
           <DialogTitle>Seed Seeker guide</DialogTitle>
           <DialogDescription>
-            Searches and screenshot reading run in your browser. Your searches,
-            presets and seed tabs stay on this device.
+            Searches run on this device unless you pair helpers in Environments.
+            Screenshots, presets and seed tabs stay on this device.
           </DialogDescription>
         </DialogHeader>
         <section className="space-y-2">
