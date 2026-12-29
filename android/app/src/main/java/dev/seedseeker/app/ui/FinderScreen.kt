@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -134,7 +135,8 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun FinderScreen(
+internal fun FinderScreen(
+    cluster: ControllerSession = remember { ControllerSession() },
     requirements: List<ItemRequirement>,
     /** The requirement editor's board of [requirements]. */
     board: BoardView,
@@ -198,6 +200,10 @@ fun FinderScreen(
     bottomBar: @Composable () -> Unit,
 ) {
     var showPresets by remember { mutableStateOf(false) }
+    var helper by retainHelperPanel()
+    fun openEnvironments() {
+        if (helper == null) helper = HelperSession()
+    }
     var showOverflowMenu by remember { mutableStateOf(false) }
     // Copy search confirms in place on the menu button, as seed copies do.
     var searchCopied by remember { mutableStateOf(false) }
@@ -294,6 +300,14 @@ fun FinderScreen(
                             shape = MaterialTheme.shapes.large,
                         ) {
                             DropdownMenuItem(
+                                text = { Text("Environments") },
+                                leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    openEnvironments()
+                                },
+                            )
+                            DropdownMenuItem(
                                 text = { Text("About & licenses") },
                                 leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
                                 onClick = {
@@ -361,6 +375,7 @@ fun FinderScreen(
         },
         bottomBar = {
             Column {
+                ControllerEntry(cluster, ::openEnvironments)
                 SearchActionBar(
                     canSearch = validationMessage == null,
                     status = status,
@@ -513,6 +528,9 @@ fun FinderScreen(
         }
     }
 
+    helper?.let { session ->
+        EnvironmentsSheet(session, cluster, isSearching, onDismiss = { if (helper === session) helper = null })
+    }
     if (showPresets) {
         PresetsDialog(
             presets = presets,

@@ -36,6 +36,19 @@ internal data class SearchSnapshot(
     val error: String? = null,
 )
 
+/**
+ * Save the verified recipes without using a running cursor or scheduling a local
+ * restart after process death. A prior drained window is safe to replay on Search.
+ */
+internal fun SearchSnapshot.clusterCheckpoint(): SearchSnapshot {
+    val run = checkNotNull(pending)
+    return copy(
+        pending = null,
+        status = status?.copy(state = SearchState.CANCELLED),
+        lastRun = run.window?.let { FinishedRun(run.request, it.position, it.remaining, results) } ?: lastRun,
+    )
+}
+
 internal interface SearchCheckpointStore {
     fun load(): SearchSnapshot
     fun save(snapshot: SearchSnapshot)

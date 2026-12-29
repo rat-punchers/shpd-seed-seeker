@@ -597,6 +597,9 @@ object JniBindings {
     /** Logical processors available to search workers, never less than one. */
     @JvmStatic external fun availableWorkers(): Int
 
+    /** Nonblocking controller and helper commands and snapshots as UTF-8 JSON. See docs/cluster-protocol.md. */
+    @JvmStatic external fun cluster(request: ByteArray): ByteArray
+
     @JvmStatic external fun poll(handle: Long, maxResults: Int): ByteArray
     @JvmStatic external fun status(handle: Long): LongArray
     @JvmStatic external fun resumeHint(handle: Long): LongArray
@@ -610,8 +613,7 @@ object JniBindings {
     @JvmStatic external fun scoutMatches(request: ByteArray, query: ByteArray): ByteArray
     @JvmStatic external fun filterSeeds(request: ByteArray, seeds: LongArray): ByteArray
     // Share-link codec (docs/share-link-format.md): UTF-8 in, UTF-8 out.
-    // Unlike the search entry points above, these also run in debug APKs,
-    // which package the library solely for them.
+    // These and cluster commands use the real engine even in debug APKs.
     @JvmStatic external fun shareEncode(queryDocument: ByteArray): ByteArray
     @JvmStatic external fun shareDecode(text: ByteArray): ByteArray
     @JvmStatic external fun shareExtract(text: ByteArray): ByteArray?

@@ -170,6 +170,7 @@ internal fun SeedFinderApp(
     fakeLatestVersion: String? = null,
     sharedLink: SharedLink? = null,
 ) {
+    ControllerLifecycle(controller.cluster)
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val atlas = remember(context) {
@@ -694,6 +695,7 @@ internal fun SeedFinderApp(
           Box(Modifier.fillMaxSize()) {
         when (shown) {
             Destination.FINDER -> FinderScreen(
+                cluster = controller.cluster,
                 requirements = requirements,
                 board = board,
                 autoApplyTrinket = autoApplyTrinket,

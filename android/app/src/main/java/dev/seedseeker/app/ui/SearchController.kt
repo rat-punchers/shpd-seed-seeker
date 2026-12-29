@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.seedseeker.app.engine.NativeSearchSession
 import dev.seedseeker.app.engine.EngineInfo
+import dev.seedseeker.app.engine.DemoNativeSeedFinder
+import dev.seedseeker.app.engine.JniBindings
 import dev.seedseeker.app.engine.NativeSeedFinder
 import dev.seedseeker.app.model.PresetQuery
 import dev.seedseeker.app.model.ResumeHint
@@ -38,7 +40,12 @@ internal class SearchController(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val checkpointMillis: Long = 15_000,
+    clusterCommand: (ByteArray) -> ByteArray = { JniBindings.cluster(it) },
 ) {
+    val cluster = ControllerSession(
+        onDisconnect = { if (engine !is DemoNativeSeedFinder && (isSearching || snapshot.pending != null)) stop() },
+        command = clusterCommand,
+    )
     var snapshot by mutableStateOf(SearchSnapshot())
         private set
     var ready by mutableStateOf(false)
@@ -47,8 +54,15 @@ internal class SearchController(
         private set
     var isPreparing by mutableStateOf(false)
         private set
-    var seedsPerSecond by mutableStateOf(0.0)
-        private set
+    private var measuredRate by mutableStateOf(0.0)
+    val seedsPerSecond: Double
+        get() {
+            if (!distributed) return measuredRate
+            val view = cluster.status
+            if (!isSearching || !view.searching || view.waiting) return 0.0
+            if (!view.local && view.peers.none { it.online && it.enabled }) return 0.0
+            return view.total.rate
+        }
     var notice by mutableStateOf<String?>(null)
     var refineProgress by mutableStateOf<RefineProgress?>(null)
         private set
@@ -57,7 +71,8 @@ internal class SearchController(
 
     private var job: Job? = null
     private var preparation: Job? = null
-    private var stopRequested = false
+    private val distributed get() = engine !is DemoNativeSeedFinder && cluster.status.active
+    @Volatile private var stopRequested = false
     private var pauseRequested = false
     private val writes = Mutex()
     private var durable = SearchSnapshot()
@@ -156,7 +171,7 @@ internal class SearchController(
             }
             isSearching = true
             isPreparing = true
-            seedsPerSecond = 0.0
+            measuredRate = 0.0
             try {
                 drive()
             } catch (cancelled: CancellationException) {
@@ -224,6 +239,8 @@ internal class SearchController(
     }
 
     private suspend fun drive() {
+        val connection = if (distributed) cluster.connection else null
+        val clusterRun = connection != null
         // A kill before the first checkpoint restarts the whole fresh traversal. No partial
         // native cursor is used: it can skip claimed chunks whose workers have not started yet.
         save()
@@ -242,6 +259,11 @@ internal class SearchController(
             }
             isPreparing = false
             val kept = mutableListOf<SeedResult>()
+            // A scan may have rediscovered a pool seed with another automatic
+            // trinket behind this cursor. The pool still owns its original recipe.
+            val previousHits = snapshot.lastRun?.takeIf {
+                !refine.freshScan && pending.request.autoApplyTrinket && it.request == pending.request
+            }?.results?.associateBy { it.seed }.orEmpty()
             var checked = 0
             val startedAt = now()
             val elapsedBefore = snapshot.elapsedSeconds
@@ -249,8 +271,13 @@ internal class SearchController(
             for (chunk in refine.keepSeeds.chunked(24)) {
                 if (stopRequested || pauseRequested) break
                 kept += withContext(workerDispatcher) {
-                    chunk.groupBy { refine.sources[it.seed] ?: refine.base ?: pending.request }
+                    val verified = chunk.groupBy { refine.sources[it.seed] ?: refine.base ?: pending.request }
                         .flatMap { (source, seeds) -> engine.filterRecipes(pending.request, source, seeds) }
+                    if (stopRequested || previousHits.isEmpty() || verified.size == chunk.size) return@withContext verified
+                    val retry = chunk.mapNotNull { original ->
+                        if (verified.any { it.seed == original.seed }) null else previousHits[original.seed]
+                    }
+                    if (retry.isEmpty()) verified else verified + engine.filterRecipes(pending.request, pending.request, retry)
                 }
                 checked += chunk.size
                 refineProgress = RefineProgress(checked, refine.keepSeeds.size)
@@ -282,6 +309,7 @@ internal class SearchController(
             val elapsedBefore = snapshot.elapsedSeconds
             var previousScanned = 0L
             var previousTime = startedAt
+            var lastSave = startedAt
             var checkpointing = false
             var session: NativeSearchSession? = null
             try {
@@ -289,18 +317,28 @@ internal class SearchController(
                 // back to main must not orphan a just-created JNI handle.
                 // A checkpoint only reopens the same search, so the live figures stay up through it.
                 isPreparing = !reopening
+                if (clusterRun && !reopening) cluster.poll()
+                val previousCounts = if (clusterRun && reopening) cluster.checkpoint() else null
+                if (stopRequested) break
                 withContext(workerDispatcher) {
+                    if (clusterRun && (stopRequested || cluster.connection !== connection)) return@withContext
                     session = pending.window?.let {
                         engine.startResumedSearch(pending.request, it.position, it.remaining, pending.workers)
                     } ?: engine.startSearch(pending.request, pending.workers)
+                }
+                if (session == null) {
+                    stopRequested = true
+                    break
                 }
                 isPreparing = false
                 reopening = true
                 val opened = checkNotNull(session)
                 gpu.sessionOpened()
+                if (clusterRun) cluster.sessionOpened(previousCounts)
                 val seen = snapshot.results.mapTo(mutableSetOf()) { it.seed }
                 while (true) {
-                    if (stopRequested || pauseRequested || pending.scanMatches >= pending.scanLimit || now() - startedAt >= checkpointMillis) {
+                    val localCheckpoint = !clusterRun && now() - startedAt >= checkpointMillis
+                    if (stopRequested || pauseRequested || pending.scanMatches >= pending.scanLimit || localCheckpoint) {
                         checkpointing = true
                         withContext(workerDispatcher) { opened.cancel() }
                     }
@@ -313,9 +351,9 @@ internal class SearchController(
                     val time = now()
                     // Measured from one change of the count to the next, since it may move less
                     // often than it is polled; the last rate stands in between.
-                    if (time > previousTime && status.scannedSeeds > previousScanned) {
+                    if (!clusterRun && time > previousTime && status.scannedSeeds > previousScanned) {
                         val rate = (status.scannedSeeds - previousScanned) * 1000.0 / (time - previousTime)
-                        seedsPerSecond = if (seedsPerSecond == 0.0) rate else seedsPerSecond * 0.7 + rate * 0.3
+                        measuredRate = if (measuredRate == 0.0) rate else measuredRate * 0.7 + rate * 0.3
                         previousScanned = status.scannedSeeds
                         previousTime = time
                     }
@@ -343,13 +381,22 @@ internal class SearchController(
                         // A native session's cap includes duplicates already kept by the
                         // filter. Keep scanning its remainder until enough unique seeds
                         // arrive. A zero-work terminal session is an impossible query.
-                        if (stopRequested || hint.remaining == 0L || pending.scanMatches >= pending.scanLimit ||
+                        // A controller can lose its host before the UI's next poll. Never
+                        // reopen a native cancellation as a standalone checkpoint.
+                        val cancelled = stopRequested || (!checkpointing && status.state == SearchState.CANCELLED)
+                        if (cancelled || hint.remaining == 0L || pending.scanMatches >= pending.scanLimit ||
                             (!checkpointing && status.scannedSeeds == 0L)) {
-                            finish(pending, hint, if (stopRequested) SearchState.CANCELLED else SearchState.COMPLETED)
+                            finish(pending, hint, if (cancelled) SearchState.CANCELLED else SearchState.COMPLETED)
                             return
                         }
                         save()
                         break
+                    }
+                    // Keep the same leases alive long enough for a stalled helper to
+                    // time out. Only a local checkpoint cancels and reopens the scan.
+                    if (clusterRun && !checkpointing && time - lastSave >= checkpointMillis) {
+                        save()
+                        lastSave = time
                     }
                     delay(90)
                 }
@@ -384,7 +431,11 @@ internal class SearchController(
 
     private suspend fun save(value: SearchSnapshot = snapshot) {
         writes.withLock {
-            val saved = if (stopRequested) value.copy(pending = null) else value
+            val saved = when {
+                distributed && value.pending != null -> value.clusterCheckpoint()
+                stopRequested -> value.copy(pending = null)
+                else -> value
+            }
             withContext(ioDispatcher) { store.save(saved) }
             durable = saved
         }

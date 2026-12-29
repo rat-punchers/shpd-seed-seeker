@@ -40,7 +40,19 @@ rustup target add aarch64-linux-android x86_64-linux-android
 If a newer JDK is your shell default, set `JAVA_HOME` to JDK 21 before invoking
 the wrapper. `ANDROID_HOME` or `android/local.properties` must identify the SDK.
 
-The app targets API 36, supports API 23+, opts into edge-to-edge drawing, and uses AndroidX's predictive-back handler for in-app navigation. It uses Internet access for update checks, foreground-service and wake-lock permissions for background searches, and requests notification permission on Android 13+ when the first search starts. Declining notification permission does not prevent searching; Android still lists the service in its active-apps controls.
+The app targets API 36, supports API 23+, opts into edge-to-edge drawing, and uses AndroidX's predictive-back handler for in-app navigation. It uses Internet access for update checks and cluster connections, foreground-service and wake-lock permissions for local background searches, and requests notification permission on Android 13+ when the first search starts. Declining notification permission still allows searching. Android lists the service in its active-apps controls.
+
+## Environments
+
+Start a [private host](../docs/cluster.md) on a trusted LAN or tailnet. In **Finder → More options → Environments**, choose one role. Transfer original links privately without opening them first. The app reads the clipboard only on a tap, previews just the destination and never saves cluster credentials.
+
+**Control** — Stop any local search first. Choose **Paste controller link**, verify the host and tap **Connect**. Use the `/#host=` link printed in the host terminal. Anyone with this link can replace the current controller. Choose **Invite helper → Copy helper link** for each device. The one-time link expires after five minutes. **Revoke link** cancels it sooner.
+
+Choose **Back to Finder** and start or resume **Search** as usual. Canary and release distribute CPU work automatically. The debug demo keeps its sample searches local. Tap **Environments** above the search controls at any time to see rates, tested seeds and matches. Switch off **This device** to leave new scans to helpers. Toggle a helper to pause its work or tap its pencil to rename it, change workers within its limit or forget it. Offline helpers can be edited too.
+
+**Help** — Ask the controller for a one-time `/join#join=` link. Choose **Paste helper link**, verify the host, choose a name and worker limit, and tap **Join as helper**. Keep the panel open. Closing it or choosing **Stop helping** ends the pairing. Use a new invitation to rejoin.
+
+Both roles keep the screen awake and survive rotation. Locking the phone, backgrounding the app or exiting ends either connection. **Disconnect** or leaving the app stops a distributed search. Finder keeps the results and can resume later. Standalone searches continue in the background.
 
 ## Motion and screenshots
 
@@ -80,34 +92,17 @@ query and original recipe, allowing a previously unnecessary automatic
 trinket to be reapplied before testing. There is no separate filter action or
 related/unrelated classification.
 
-Searches belong to the application and run under a foreground service, so switching
-apps, recreating the activity, removing its recent-apps task, or locking the screen
-does not cancel the native engine. The ongoing **Seed searches** notification opens
-the app and provides a **Stop** action. A partial CPU wake lock is held only while
-the service is running and released when the search finishes, stops, or is interrupted.
+Local searches belong to the application and run under a foreground service, so switching apps, recreating the activity, removing its recent-apps task, or locking the screen does not cancel the native engine. The ongoing **Seed searches** notification opens the app and provides a **Stop** action. A partial CPU wake lock is held only while the service is running and released when the search finishes, stops, or is interrupted.
 
-Android's deep Doze mode and manufacturer battery restrictions can still suspend
-searching. **Settings → Background search → Battery settings** opens Android's
-battery controls; exempt Seed Seeker from optimization for uninterrupted locked-screen
-searching. This increases battery use. The app does not request an exemption automatically.
-See Android's [Doze documentation](https://developer.android.com/training/monitoring-device-state/doze-standby).
+Android's deep Doze mode and manufacturer battery restrictions can still suspend searching. **Settings → Background search → Battery settings** opens Android's battery controls. Exempt Seed Seeker from optimization for uninterrupted locked-screen searching. This increases battery use. The app does not request an exemption automatically. See Android's [Doze documentation](https://developer.android.com/training/monitoring-device-state/doze-standby).
 
-Every 15 seconds, the controller cooperatively stops the native workers, drains all
-matches, atomically saves the exact remaining traversal and full result collection,
-then resumes. The engine's running cursor is never used as a checkpoint. Queries,
-trinket recipes, worker count, Target and detached/refine history survive process
-death. A kill may replay work since the last checkpoint; overlapping results are
-deduplicated. A kill before the first checkpoint restarts the fresh traversal or
-filter. Completed and explicitly stopped searches stay stopped when restored.
+Every 15 seconds, a local search cooperatively stops the native workers, drains all matches, atomically saves the exact remaining traversal and full result collection, then resumes. The engine's running cursor is never used as a checkpoint. Queries, trinket recipes, worker count, Target and detached/refine history survive process death. A kill may replay work since the last checkpoint. Overlapping results are deduplicated. A kill before the first checkpoint restarts the fresh traversal or filter. Completed and explicitly stopped searches stay stopped when restored.
 
-Android may restart an interrupted service; otherwise reopening the app resumes
-the saved search. Force-stop and reboot require reopening the app. Recovery files
-are private and excluded from backup. An app/engine version change restores results
-but discards old traversal coverage so searches cannot silently mix engine versions.
-The foreground service uses `specialUse` for user-initiated offline computation;
-its use case is declared in the manifest.
+Distributed searches save verified recipes every 15 seconds without interrupting helper assignments. After process death, reconnect and tap **Search** to replay from the last fully drained window or start a fresh traversal.
 
-Device verification (use the real-engine Canary build):
+Android may restart an interrupted local service. If it does not, reopening the app resumes the saved search. Force-stop and reboot require reopening the app. Recovery files are private and excluded from backup. An app/engine version change restores results but discards old traversal coverage so searches cannot silently mix engine versions. The foreground service uses `specialUse` for user-initiated offline computation. Its use case is declared in the manifest.
+
+To verify local searches, use the real-engine Canary build.
 
 1. Start a long search, wait at least 20 seconds, then lock the phone. Unlock and
    verify progress increased; repeat with battery optimization disabled for a Doze test.
@@ -120,7 +115,7 @@ Device verification (use the real-engine Canary build):
 
 ## GPU acceleration
 
-**Search settings → Performance → GPU acceleration** lets the engine rule out
+Connecting to a host leaves your saved GPU preference unchanged. For standalone searches, **Search settings → Performance → GPU acceleration** lets the engine rule out
 seeds on the GPU; CPU workers still check every seed it keeps, so results never
 depend on it. The switch is on by default, applies at once even during a
 search, and is stored on the device beside the worker count. Neither it nor any
