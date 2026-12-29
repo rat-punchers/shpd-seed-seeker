@@ -46,6 +46,23 @@ written in Rust — with native apps for Android, iOS, Linux, macOS, and Windows
 Run searches directly at
 [seedseeker.nerdcoder.xyz](https://seedseeker.nerdcoder.xyz/).
 
+### Search together on a LAN or tailnet
+
+Use **Environments** to share a search across a laptop, phone and VPS.
+The browser, native apps and CLI can each control or help. See individual
+and combined seeds/s and one list of matches. Follow the [portable host
+guide](docs/cluster.md) or run these commands with the [build tools](#development).
+
+```sh
+bun install --frozen-lockfile
+bun run build:wasm && bun run build
+bun run cluster --host 192.168.1.20
+```
+
+Substitute your computer’s private IPv4 address. Open the printed link in
+one browser or paste it into **Environments → Control** in one native app.
+Keep that link private. Share only one-time helper invitations.
+
 ### Download a release
 
 Binaries are published on the [GitHub Releases page](https://github.com/rat-punchers/shpd-seed-seeker/releases).
