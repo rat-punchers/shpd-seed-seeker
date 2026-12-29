@@ -19,6 +19,7 @@ gpu = ["shpd-seedfinder-session/gpu"]
 # frontends need the same allocator the CLI uses; the system allocator costs
 # roughly a third of the throughput on Windows.
 mimalloc = "0.1.52"
+shpd-seedfinder-cluster = { path = "../seedfinder-cluster" }
 shpd-seedfinder-core = { path = "../seedfinder-core", features = ["json-query"] }
 shpd-seedfinder-seed-ocr = { path = "../seedfinder-seed-ocr" }
 shpd-seedfinder-session = { path = "../seedfinder-session", default-features = false }

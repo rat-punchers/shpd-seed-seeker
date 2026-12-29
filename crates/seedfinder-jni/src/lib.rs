@@ -14,6 +14,9 @@ use shpd_seedfinder_session::{
     production_filter_packet, production_scout_packet, registry,
 };
 
+mod cluster;
+pub use cluster::Java_dev_seedseeker_app_engine_JniBindings_cluster;
+
 mod gpu_jni;
 pub use gpu_jni::{
     Java_dev_seedseeker_app_engine_JniBindings_gpuConfigure,

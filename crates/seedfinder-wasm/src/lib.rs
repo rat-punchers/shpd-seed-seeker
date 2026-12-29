@@ -16,8 +16,10 @@ pub use shpd_seedfinder_core::results_export::MAX_RESULTS;
 use shpd_seedfinder_core::seed::{self, DungeonSeed, TOTAL_SEEDS};
 use wasm_bindgen::prelude::*;
 
+mod recipe;
 #[cfg(test)]
 mod report_tests;
+pub use recipe::valid_search_match;
 #[cfg(test)]
 mod screened_tests;
 mod seed_report;

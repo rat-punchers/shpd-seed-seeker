@@ -1,6 +1,9 @@
 #[global_allocator]
 static GLOBAL_ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+mod cluster_controller;
+mod cluster_input;
+mod cluster_worker;
 mod gpu_config;
 #[cfg(feature = "gpu")]
 mod gpu_eval;
@@ -54,6 +57,8 @@ struct BenchmarkOptions {
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum Command {
     Benchmark(BenchmarkOptions),
+    ClusterController(cluster_controller::Options),
+    ClusterWorker(cluster_worker::Options),
     Search {
         items: PathBuf,
         workers: Option<NonZeroUsize>,
@@ -200,6 +205,10 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Command::ClusterController(options) => {
+            cluster_exit("controller", cluster_controller::run(&options))
+        }
+        Command::ClusterWorker(options) => cluster_exit("worker", cluster_worker::run(&options)),
         Command::Search {
             items,
             workers,
@@ -260,9 +269,38 @@ fn main() -> ExitCode {
     }
 }
 
+fn cluster_exit(role: &str, result: Result<(), String>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("seed-seeker: cluster {role}: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 #[allow(clippy::too_many_lines)] // Linear option dispatch keeps argument conflicts together.
 fn parse_args(arguments: impl IntoIterator<Item = String>) -> Result<Command, String> {
     let arguments = arguments.into_iter().collect::<Vec<_>>();
+    // The general parser quotes unknown arguments. Never echo a misplaced link.
+    if arguments
+        .iter()
+        .any(|arg| arg.contains("#host=") || arg.starts_with("--cluster-controller="))
+    {
+        return Err("pass the controller link on stdin to --cluster-controller".to_owned());
+    }
+    if arguments
+        .iter()
+        .any(|arg| arg.contains("#join=") || arg.starts_with("--cluster-worker="))
+    {
+        return Err("pass the helper link on stdin to --cluster-worker".to_owned());
+    }
+    if arguments.iter().any(|arg| arg == "--cluster-worker") {
+        return cluster_worker::parse(&arguments).map(Command::ClusterWorker);
+    }
+    if arguments.iter().any(|arg| arg == "--cluster-controller") {
+        return cluster_controller::parse(&arguments).map(Command::ClusterController);
+    }
     if arguments.len() <= 1 {
         match arguments.first().map(String::as_str) {
             None | Some("--help" | "-h") => return Ok(Command::Help),
@@ -390,6 +428,7 @@ fn parse_args(arguments: impl IntoIterator<Item = String>) -> Result<Command, St
             "--gpu-info" => {
                 return Err("--gpu-info cannot be combined with other options".to_owned());
             }
+            "--name" => return Err("--name requires --cluster-worker".to_owned()),
             "--help" | "-h" | "--version" | "-V" => {
                 return Err("help and version cannot be combined with other options".to_owned());
             }
@@ -441,7 +480,10 @@ fn parse_args(arguments: impl IntoIterator<Item = String>) -> Result<Command, St
             gpu,
         });
     }
-    Err("--workers, --random-start and --gpu options require --benchmark or --items".to_owned())
+    if workers.is_some() && !random_start && gpu == GpuOptions::default() {
+        return Err("--workers requires --benchmark, --items or --cluster-worker".to_owned());
+    }
+    Err("--random-start and --gpu options require --benchmark or --items".to_owned())
 }
 
 fn parse_flag(flag: &mut bool, name: &str) -> Result<(), String> {
@@ -476,14 +518,26 @@ fn help() -> &'static str {
         "  seed-seeker [--items FILE] --benchmark [SEEDS] [--gpu [MODE]] [--random-start] [--workers WORKERS]\n",
         "  seed-seeker --daily [YYYY-MM-DD] [--items FILE] [--output FILE]\n",
         "  seed-seeker --scout CODE [--items FILE] [--output FILE]\n",
+        "  seed-seeker --cluster-controller --items FILE [--workers WORKERS] [--seeds N] [--remote-only]\n",
+        "  seed-seeker --cluster-worker [--name LABEL] [--workers WORKERS]\n",
         "  seed-seeker --gpu-info\n\n",
         "Options:\n",
+        "      --cluster-controller  Paste the private controller link on stdin\n",
+        "                            Type invite to pair a helper and start to search\n",
+        "                            Prints seed codes and optional tab-separated trinket IDs\n",
+        "                            Stops at 1024 matches, Ctrl+C or stdin EOF\n",
+        "      --seeds N             Controller scan length from AAA-AAA-AAA [default: all]\n",
+        "      --remote-only         Disable local scanning in controller mode\n",
+        "      --cluster-worker      Help a search until Ctrl+C stops and unpairs\n",
+        "                            Paste a one-time link from Environments on stdin\n",
+        "      --name LABEL          Helper name [default: machine name]\n",
         "      --daily [YYYY-MM-DD]  Scout a daily run [default: today in UTC]\n",
         "      --scout CODE          Scout a nine-letter seed code\n",
         "  -b, --benchmark [SEEDS]  Benchmark a seed search\n",
         "                            [default: 10000]\n",
         "  -i, --items FILE          Read search requirements from a JSON file\n",
         "      --workers WORKERS     Number of search workers [default: available CPUs]\n",
+        "                            Helpers default to 1 and use at most 32 available CPUs\n",
         "      --gpu [MODE]          Stage-A GPU preflight: auto, on, off, metal, vulkan, dx12\n",
         "                            [default: auto; bare --gpu means on; env: SEEDFINDER_GPU]\n",
         "      --no-gpu              Disable GPU preflight (alias for --gpu off)\n",

@@ -1,0 +1,18 @@
+[package]
+name = "shpd-seedfinder-cluster"
+description = "Native controller and helper for Seed Seeker clusters"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+shpd-seedfinder-core = { path = "../seedfinder-core", features = ["json-query"] }
+tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
+url = "2"
+
+[lints]
+workspace = true

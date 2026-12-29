@@ -13,6 +13,7 @@ gpu = ["dep:shpd-seedfinder-gpu"]
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+shpd-seedfinder-cluster = { path = "../seedfinder-cluster" }
 shpd-seedfinder-core = { path = "../seedfinder-core", features = ["json-query"] }
 shpd-seedfinder-gpu = { path = "../seedfinder-gpu", optional = true }
 

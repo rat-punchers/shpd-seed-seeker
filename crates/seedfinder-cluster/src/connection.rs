@@ -1,0 +1,191 @@
+//! An ordered WebSocket session with one-use enrollment and bounded retries.
+//! The controller alone owns checkpoints. No work survives a broken socket.
+
+use crate::transport::{Fault, INTERRUPTED, INVALID, Socket, TIMEOUT, connect, read, send};
+use crate::{
+    Control,
+    scan::Pool,
+    wire::{Event, Invitation, Peer},
+};
+use std::time::{Duration, Instant};
+
+struct Session {
+    pool: Pool,
+    peer: Option<Peer>,
+    sampled: Instant,
+    count: u64,
+}
+
+impl Session {
+    fn event(
+        &mut self,
+        event: Event,
+        invitation: &mut Invitation,
+        socket: &mut Socket,
+    ) -> Result<(), Fault> {
+        match event {
+            Event::Paired { peer, token }
+                if self.peer.is_none() && peer.valid(invitation.capacity) =>
+            {
+                invitation.paired(token).map_err(|()| Fault::End(INVALID))?;
+                self.peer = Some(peer);
+            }
+            Event::Settings { peer } if self.peer.is_some() && peer.valid(invitation.capacity) => {
+                self.pool.limit(if peer.enabled { peer.workers } else { 0 });
+                self.peer = Some(peer);
+            }
+            Event::Stop { slot } => self.pool.stop(slot),
+            Event::Scan(task) if self.peer.as_ref().is_some_and(|peer| task.valid(peer)) => {
+                let job = task.job;
+                if self.pool.start(task).is_err() {
+                    send(
+                        socket,
+                        serde_json::json!({"type":"failed","job":job}).to_string(),
+                    )?;
+                }
+            }
+            _ => return Err(Fault::End(INVALID)),
+        }
+        Ok(())
+    }
+
+    fn publish(&mut self, control: &Control, now: Instant) {
+        let Some(peer) = &self.peer else { return };
+        let mut view = control.view();
+        view.name.clone_from(&peer.name);
+        view.workers = peer.workers;
+        view.active = self.pool.active();
+        let reset = !peer.enabled || view.state == "disabled";
+        view.state = if !peer.enabled {
+            "disabled"
+        } else if view.active > 0 {
+            "searching"
+        } else {
+            "ready"
+        };
+        let elapsed = now.duration_since(self.sampled);
+        if reset || elapsed >= Duration::from_secs(1) {
+            #[allow(clippy::cast_precision_loss)]
+            // Only a one-second delta, not the cumulative count.
+            let rate = if reset {
+                0.0
+            } else {
+                (view.tested - self.count) as f64 / elapsed.as_secs_f64()
+            };
+            view.rate = rate;
+            self.count = view.tested;
+            self.sampled = now;
+        }
+    }
+}
+
+fn serve(control: &Control, invitation: &mut Invitation) -> Result<(), Fault> {
+    let mut socket = connect(&invitation.url, Duration::from_millis(50))?;
+    if control.stopped() {
+        return Ok(());
+    }
+    send(&mut socket, invitation.hello())?;
+    let mut session = Session {
+        pool: Pool::new(invitation.capacity),
+        peer: None,
+        sampled: Instant::now(),
+        count: control.view().tested,
+    };
+    let mut last = Instant::now();
+    while !control.stopped() {
+        if last.elapsed() > TIMEOUT {
+            return Err(Fault::Offline);
+        }
+        // A busy scan cannot starve incoming stops or settings.
+        for _ in 0..2 * invitation.capacity {
+            let Some(update) = session.pool.next() else {
+                break;
+            };
+            send(&mut socket, update.message)?;
+            let mut view = control.view();
+            view.tested += update.tested;
+            view.matches += update.matches;
+        }
+        session.publish(control, Instant::now());
+        match read(&mut socket) {
+            Ok(event) => {
+                last = Instant::now();
+                if let Some(event) = event {
+                    session.event(event, invitation, &mut socket)?;
+                }
+            }
+            Err(Fault::Timeout) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    session.pool.stop(None);
+    let _ = send(&mut socket, r#"{"type":"leave"}"#);
+    let _ = socket.close(None);
+    Ok(())
+}
+
+pub(crate) fn run(control: &Control, mut invitation: Invitation) -> &'static str {
+    let mut delay = Duration::from_millis(500);
+    let started = Instant::now();
+    while !control.stopped() {
+        let connected = Instant::now();
+        match serve(control, &mut invitation) {
+            Ok(()) => break,
+            Err(Fault::End(message)) => return message,
+            Err(Fault::Offline) if !invitation.paired && started.elapsed() > TIMEOUT => {
+                return INTERRUPTED;
+            }
+            Err(Fault::Offline | Fault::Timeout) => {
+                let mut view = control.view();
+                view.state = "reconnecting";
+                view.active = 0;
+                view.rate = 0.0;
+            }
+        }
+        if connected.elapsed() >= TIMEOUT {
+            delay = Duration::from_millis(500);
+        }
+        std::thread::park_timeout(delay);
+        delay = (2 * delay).min(Duration::from_secs(10));
+    }
+    INTERRUPTED
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Control, Duration, Instant, Pool, Session};
+    use crate::Snapshot;
+
+    #[test]
+    fn disabling_resets_the_rate_and_reenabling_starts_a_fresh_sample() {
+        let start = Instant::now();
+        let peer = serde_json::json!({"name":"Desk","capacity":1,"workers":1,"enabled":true});
+        let mut session = Session {
+            pool: Pool::new(1),
+            peer: Some(serde_json::from_value(peer).unwrap()),
+            sampled: start,
+            count: 0,
+        };
+        let control = Control {
+            stopped: false.into(),
+            view: Snapshot::idle().into(),
+        };
+        control.view().tested = 20;
+        session.publish(&control, start + Duration::from_secs(1));
+        assert!((control.view().rate - 20.0).abs() < f64::EPSILON);
+
+        control.view().tested = 27;
+        session.peer.as_mut().unwrap().enabled = false;
+        session.publish(&control, start + Duration::from_millis(1500));
+        assert_eq!(control.view().state, "disabled");
+        assert!(control.view().rate.abs() < f64::EPSILON);
+        assert_eq!(session.count, 27);
+
+        session.peer.as_mut().unwrap().enabled = true;
+        session.publish(&control, start + Duration::from_secs(10));
+        assert!(control.view().rate.abs() < f64::EPSILON);
+        control.view().tested = 32;
+        session.publish(&control, start + Duration::from_secs(11));
+        assert!((control.view().rate - 5.0).abs() < f64::EPSILON);
+    }
+}

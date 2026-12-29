@@ -20,6 +20,9 @@ use shpd_seedfinder_session::{
     production_filter_packet, production_scout_packet, registry,
 };
 
+mod cluster;
+pub use cluster::seedfinder_cluster;
+
 mod gpu_ffi;
 pub use gpu_ffi::{
     seedfinder_gpu_configure, seedfinder_gpu_info, seedfinder_gpu_retry, seedfinder_gpu_set_mode,

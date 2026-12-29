@@ -39,6 +39,9 @@ int64_t seedfinder_start_resumed_search(const uint8_t *request, size_t request_l
 // Logical processors available to search workers, never less than one: the
 // ceiling for a frontend's worker selector.
 uint32_t seedfinder_available_workers(void);
+// Cluster controller and helper. Request and response are UTF-8 JSON, as in
+// docs/cluster-protocol.md. Free the returned packet with seedfinder_buffer_free.
+int32_t seedfinder_cluster(const uint8_t *request, size_t request_len, uint8_t **out_packet, size_t *out_len);
 // Analyzes a query without starting workers, using the web app's feasibility
 // and probability model. Returns 0 for a possible query, 1 for an impossible
 // query, or a negative error code. out_probability is 0 when unavailable.

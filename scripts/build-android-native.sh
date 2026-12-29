@@ -80,7 +80,12 @@ for ABI in $ABIS; do
             exit 1
             ;;
     esac
+    # rustls uses ring, whose C and assembly sources need the same NDK
+    # toolchain as the Rust linker. Keep host build scripts on the host tools.
+    TARGET_ENV=$(printf '%s' "$TRIPLE" | tr '-' '_')
     env CARGO_PROFILE_RELEASE_OPT_LEVEL="$OPT_LEVEL" \
+        "CC_$TARGET_ENV=$TOOLCHAIN/$CLANG" \
+        "AR_$TARGET_ENV=$TOOLCHAIN/llvm-ar" \
         "$LINKER=$TOOLCHAIN/$CLANG" \
         cargo build --locked --release -p shpd-seedfinder-jni --target "$TRIPLE" \
         --target-dir "$ANDROID_TARGET_DIR"
