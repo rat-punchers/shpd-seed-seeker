@@ -328,6 +328,7 @@ impl QueryPane {
         preferences_page.add(&blacksmith_group);
         preferences_page.add(&rooms_group);
         preferences_page.add(&performance_group);
+        preferences_page.add(&crate::environments::sidebar_group());
 
         let challenges_button = gtk::Button::builder()
             .css_classes(["flat", "caption"])

@@ -2,6 +2,10 @@
 
 //! Results pane: streaming search session, live statistics, and seed list.
 
+mod refine;
+mod run;
+
+use run::Run;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroUsize;
@@ -11,13 +15,12 @@ use std::time::{Duration, Instant};
 
 use adw::prelude::*;
 use gtk::{gio, glib};
-use shpd_seedfinder_core::auto_trinkets::{SeedRecipe, TrinketSearchMatch};
+use shpd_seedfinder_core::auto_trinkets::{self, SeedRecipe, TrinketSearchMatch};
 use shpd_seedfinder_core::feasibility::QueryPlan;
 use shpd_seedfinder_core::query::SearchQuery;
 use shpd_seedfinder_core::search::SearchError;
 use shpd_seedfinder_session::{
     MAX_RESULTS, NativeSession, STATE_CANCELLED, STATE_COMPLETED, STATE_FAILED, STATE_RUNNING,
-    filter_matching_recipes,
 };
 
 use crate::format::{duration, group_digits, search_statistics};
@@ -107,6 +110,8 @@ pub struct ResultsPane {
     /// Target, refine filters, export, and scout navigation; `list` holds
     /// rows for its first `DISPLAY_CAP` entries only.
     seeds: RefCell<Vec<String>>,
+    run: Cell<Run>,
+    controller_rate: Cell<Option<f64>>,
     active: RefCell<Option<ActiveSearch>>,
     pending_refine: RefCell<Option<PendingRefine>>,
     base: RefCell<Option<BaseRun>>,
@@ -231,6 +236,8 @@ impl ResultsPane {
             list,
             seeds: RefCell::new(Vec::new()),
             recipes: RefCell::new(HashMap::new()),
+            run: Cell::default(),
+            controller_rate: Cell::default(),
             active: RefCell::new(None),
             pending_refine: RefCell::new(None),
             base: RefCell::new(None),
@@ -278,10 +285,6 @@ impl ResultsPane {
         if let Some(handler) = self.on_results_changed.borrow().as_ref() {
             handler();
         }
-    }
-
-    pub fn is_running(&self) -> bool {
-        self.active.borrow().is_some() || self.pending_refine.borrow().is_some()
     }
 
     /// Sets how many threads the next search spawns. A running search keeps
@@ -409,23 +412,6 @@ impl ResultsPane {
         self.notify_results_changed();
     }
 
-    pub fn cancel(self: &Rc<Self>) {
-        if let Some(active) = self.active.borrow().as_ref() {
-            active.session.cancel();
-            return;
-        }
-        // Abandoning the re-verification phase of a refine: its worker thread
-        // result is discarded by the poll loop finding the slot empty, and
-        // the previous results stay listed untouched.
-        if self.pending_refine.borrow_mut().take().is_some() {
-            self.progress_line.set_visible(false);
-            self.restore_count_subtitle();
-            self.stats_line
-                .set_label("Refine stopped · previous results unchanged");
-            self.finish();
-        }
-    }
-
     fn restore_count_subtitle(&self) {
         let count = self.seeds.borrow().len() as u64;
         self.title.set_subtitle(&match count {
@@ -444,6 +430,7 @@ impl ResultsPane {
             self.show_message("action-unavailable-symbolic", "Impossible Query", reason);
             return;
         }
+        self.begin_run();
         self.gpu.begin_search();
         let seeds = self.target.borrow().as_ref().map(|pool| pool.seeds.clone());
         if let Some(seeds) = seeds {
@@ -459,28 +446,17 @@ impl ResultsPane {
         }
     }
 
-    fn new_session(
-        &self,
-        query: &SearchQuery,
-        window: Option<(u64, u64)>,
-    ) -> Result<NativeSession, SearchError> {
-        if let Some((position, remaining)) = window {
-            NativeSession::production_resumed(
-                query.clone(),
-                position,
-                remaining,
-                self.workers.get(),
-            )
-        } else {
-            NativeSession::production(query.clone(), self.workers.get())
-        }
-    }
-
     /// Start a full traversal when there are no saved seeds to check.
     fn start_scan(self: &Rc<Self>, query: SearchQuery) {
-        self.base.replace(None);
-        let session = match NativeSession::production(query.clone(), self.workers.get()) {
-            Ok(session) => Rc::new(session),
+        let session = match self.new_session(&query, None) {
+            Ok(Some(session)) => Rc::new(session),
+            Ok(None) => {
+                self.toasts.add_toast(adw::Toast::new(
+                    "Search stopped because the cluster connection changed",
+                ));
+                self.finish();
+                return;
+            }
             Err(error) => {
                 self.toasts.add_toast(adw::Toast::new(&format!(
                     "Could not start search: {error:?}"
@@ -489,6 +465,7 @@ impl ResultsPane {
                 return;
             }
         };
+        self.base.replace(None);
         self.seeds.borrow_mut().clear();
         self.recipes.borrow_mut().clear();
         self.list.remove_all();
@@ -535,16 +512,18 @@ impl ResultsPane {
                 }
             }
         }
+        // Only a matching cursor makes the current view evidence for this
+        // query. Imports and edited queries always use the original pool.
+        let confirmed = if window.is_some() && auto_trinkets::enabled(&query) {
+            self.seed_recipes()
+        } else {
+            Vec::new()
+        };
         let previous_matches = seed_codes.len() as u64;
         let (sender, receiver) = mpsc::channel();
         let filter_query = query.clone();
         std::thread::spawn(move || {
-            let result = groups
-                .into_iter()
-                .try_fold(Vec::new(), |mut matches, (base, recipes)| {
-                    matches.extend(filter_matching_recipes(&filter_query, &base, &recipes)?);
-                    Ok(matches)
-                });
+            let result = refine::verify(&filter_query, groups, confirmed);
             let _ = sender.send(result);
         });
         let (resume_from, remaining) = window.unwrap_or((0, 0));
@@ -603,6 +582,34 @@ impl ResultsPane {
             }
         };
 
+        // Check the connection before replacing the previous results.
+        let session = if pending.remaining == 0 && !pending.fresh_scan {
+            if !self.same_route() {
+                self.refine_stopped();
+                return glib::ControlFlow::Break;
+            }
+            None
+        } else {
+            let window = (!pending.fresh_scan).then_some((pending.resume_from, pending.remaining));
+            match self.new_session(&pending.query, window) {
+                Ok(Some(session)) => Some(Rc::new(session)),
+                Ok(None) => {
+                    self.refine_stopped();
+                    return glib::ControlFlow::Break;
+                }
+                Err(error) => {
+                    self.restore_count_subtitle();
+                    self.stats_line
+                        .set_label("Refine failed · previous results unchanged");
+                    self.toasts.add_toast(adw::Toast::new(&format!(
+                        "Could not resume the search: {error:?}"
+                    )));
+                    self.finish();
+                    return glib::ControlFlow::Break;
+                }
+            }
+        };
+
         // Replace the list with the surviving subset, in their original order.
         self.seeds.borrow_mut().clear();
         self.recipes.borrow_mut().clear();
@@ -624,7 +631,7 @@ impl ResultsPane {
         }
         let kept = kept_worlds.len() as u64;
 
-        if pending.remaining == 0 && !pending.fresh_scan {
+        let Some(session) = session else {
             // The unchanged query already exhausted its traversal.
             self.base.replace(Some(BaseRun {
                 query: pending.query,
@@ -633,22 +640,8 @@ impl ResultsPane {
             }));
             self.conclude_refined_filter_only(kept, pending.previous_matches);
             return glib::ControlFlow::Break;
-        }
-
-        let window = (!pending.fresh_scan).then_some((pending.resume_from, pending.remaining));
-        let session = match self.new_session(&pending.query, window) {
-            Ok(session) => Rc::new(session),
-            Err(error) => {
-                self.restore_count_subtitle();
-                self.stats_line
-                    .set_label("Refine failed · kept seeds are listed");
-                self.toasts.add_toast(adw::Toast::new(&format!(
-                    "Could not resume the search: {error:?}"
-                )));
-                self.finish();
-                return glib::ControlFlow::Break;
-            }
         };
+
         self.title.set_subtitle("Searching…");
         self.stats_line.set_label("Measuring search speed…");
         self.progress_line.set_label("Resuming…");
@@ -735,7 +728,18 @@ impl ResultsPane {
         let tested = status[1].max(0).unsigned_abs();
         let probability = f64::from_bits(u64::from_ne_bytes(status[4].to_ne_bytes()));
 
-        let seeds_per_second = active.rate.observe(tested, Instant::now());
+        // Sample the last local count too, so a capped continuation keeps
+        // its smoothing history even if this session ended between ticks.
+        let statistics = match self.run.get() {
+            Run::Distributed => crate::format::distributed_statistics(
+                probability,
+                self.controller_rate.get().unwrap_or_default(),
+            ),
+            Run::Local => {
+                search_statistics(probability, active.rate.observe(tested, Instant::now()))
+            }
+            Run::Idle | Run::Stopping => "Stopping…".to_owned(),
+        };
 
         self.title.set_subtitle(&match active.matches {
             0 => "Searching…".to_owned(),
@@ -748,8 +752,7 @@ impl ResultsPane {
             if active.matches >= goal {
                 active.session.cancel();
             }
-            self.stats_line
-                .set_label(&search_statistics(probability, seeds_per_second));
+            self.stats_line.set_label(&statistics);
             self.progress_line.set_label(&format!(
                 "Tested {} · elapsed {}",
                 group_digits(tested),
@@ -762,10 +765,10 @@ impl ResultsPane {
         Self::drain_matches(self, active);
         let mut search_state = if active.replay_failed {
             STATE_FAILED
-        } else if search_state == STATE_CANCELLED && active.matches >= goal {
-            STATE_COMPLETED
         } else {
-            search_state
+            self.run
+                .get()
+                .terminal(search_state, active.matches >= goal)
         };
         let mut resume_error = None;
         let [position, remaining] = active.session.resume_hint();
@@ -778,7 +781,8 @@ impl ResultsPane {
                 )),
             );
             match next {
-                Ok(session) => {
+                Ok(None) => search_state = STATE_CANCELLED,
+                Ok(Some(session)) => {
                     active.session = Rc::new(session);
                     active.rate.restart_count();
                     self.gpu.reopen_search();
@@ -912,6 +916,7 @@ impl ResultsPane {
 
     /// Every search ends here, however it went.
     fn finish(&self) {
+        self.run.set(Run::Idle);
         self.gpu.end_search();
         if let Some(handler) = self.on_finished.borrow().as_ref() {
             handler();
@@ -921,8 +926,8 @@ impl ResultsPane {
     fn drain_matches(self: &Rc<Self>, active: &mut ActiveSearch) {
         let mut appended = false;
         loop {
-            let worlds = match active.session.drain_matches(DRAIN_BATCH) {
-                Ok(worlds) => worlds,
+            let recipes = match active.session.drain_recipes(DRAIN_BATCH) {
+                Ok(recipes) => recipes,
                 Err(error) => {
                     active.session.cancel();
                     active.replay_failed = true;
@@ -932,14 +937,14 @@ impl ResultsPane {
                     break;
                 }
             };
-            if worlds.is_empty() {
+            if recipes.is_empty() {
                 break;
             }
-            self.remember_pool(&active.query, worlds.iter().map(|world| world.recipe));
+            self.remember_pool(&active.query, recipes.iter().copied());
             let mut seeds = self.seeds.borrow_mut();
-            for world in &worlds {
-                let code = world.recipe.seed.to_code();
-                self.recipes.borrow_mut().insert(code.clone(), world.recipe);
+            for recipe in recipes {
+                let code = recipe.seed.to_code();
+                self.recipes.borrow_mut().insert(code.clone(), recipe);
                 // A resumed traversal may re-test a small overlap around the
                 // previous stop position; keep each seed listed once.
                 if !active.seen.insert(code.clone()) {

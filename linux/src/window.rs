@@ -78,7 +78,11 @@ pub fn present(app: &adw::Application) {
         .max_sidebar_width(420.0)
         .sidebar_width_fraction(0.3)
         .build();
-    toasts.set_child(Some(&outer_split));
+    toasts.set_child(Some(&crate::environments::finder(
+        app,
+        &outer_split,
+        &results,
+    )));
 
     let window = adw::ApplicationWindow::builder()
         .application(app)
@@ -852,6 +856,7 @@ fn build_menu() -> gio::Menu {
     let query_section = gio::Menu::new();
     query_section.append(Some("_Presets…"), Some("win.presets"));
     query_section.append(Some("_Challenges…"), Some("win.challenges"));
+    query_section.append(Some("En_vironments…"), Some("app.environments"));
     query_section.append(Some("Copy _Link"), Some("win.copy-link"));
     query_section.append(Some("Copy _Search"), Some("win.copy-search"));
     menu.append_section(None, &query_section);
