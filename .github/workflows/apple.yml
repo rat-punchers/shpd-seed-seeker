@@ -1,0 +1,97 @@
+name: Apple builds
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Commit to build
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ios:
+    name: iOS
+    # Match the release iOS job's Xcode and SDK for device builds.
+    runs-on: xcode-27
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source || github.sha }}
+
+      - name: Select Xcode 27
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '27.0'
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ios
+
+      # Keep this usable on fork PRs without signing credentials.
+      - name: Build unsigned device app
+        run: bash scripts/build-ios-app.sh device CODE_SIGNING_ALLOWED=NO
+
+      - name: Package and validate IPA
+        run: bash scripts/package-ios-ipa.sh
+
+      - name: Validate AltStore source metadata
+        env:
+          GITHUB_REPO: ${{ github.repository }}
+        run: |
+          python3 -m unittest scripts/test-generate-altstore-source.py
+          python3 -m unittest scripts/test-stage-altstore-source.py
+          python3 scripts/generate-altstore-source.py \
+            --ipa dist/ios/SeedSeeker.ipa \
+            --download-url "https://github.com/${GITHUB_REPO}/releases/download/v0.0.0/seed-seeker-v0.0.0-ios-arm64.ipa" \
+            --validate-only
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: dist/ios/SeedSeeker.ipa
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macOS
+    # Matches the release macos-app job so tests exercise the shipping SDK.
+    runs-on: macos-26
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source || github.sha }}
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: macos
+
+      - name: Build native library
+        run: bash scripts/build-macos-native.sh
+
+      - name: Test Swift package
+        working-directory: macos/SeedSeeker
+        run: swift test

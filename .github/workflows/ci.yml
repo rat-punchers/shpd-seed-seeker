@@ -185,81 +185,80 @@ jobs:
           ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease --stacktrace
           python3 ../scripts/check-android-apk.py app/build/outputs/apk/release/app-release-unsigned.apk "$ANDROID_ABIS"
 
-  ios:
-    name: iOS
-    # Match the release iOS job's Xcode and SDK for device builds.
-    runs-on: xcode-27
-    timeout-minutes: 30
+  dispatch-apple:
+    name: Schedule Apple builds
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    outputs:
+      run: ${{ steps.dispatch.outputs.result }}
+    steps:
+      # No checkout or execution of repository code with this token.
+      - id: dispatch
+        uses: actions/github-script@v8
+        with:
+          result-encoding: string
+          script: |
+            const pr = context.payload.pull_request
+            if (pr && (pr.head.repo.id !== context.payload.repository.id ||
+                       pr.user.login === 'dependabot[bot]')) return 'direct'
+            const { repo } = context
+            // Dispatch requires the workflow to exist on the default branch first.
+            if (pr) {
+              try {
+                await github.rest.repos.getContent({ ...repo, path: '.github/workflows/apple.yml',
+                  ref: context.payload.repository.default_branch })
+              } catch (error) {
+                if (error.status === 404) return 'direct'
+                throw error
+              }
+            }
+            // Checks follow the commit SHA. A second ref at the original SHA would
+            // still put GitHub's cancelled checks on the commit we're testing.
+            const git = github.rest.git
+            const { data: source } = await git.getCommit({ ...repo, commit_sha: context.sha })
+            const tag = `ci-apple-${context.runId}-${process.env.GITHUB_RUN_ATTEMPT}`
+            const { data: copy } = await git.createCommit({ ...repo, tree: source.tree.sha,
+              parents: [context.sha], message: `Apple builds for ${context.sha} (${tag})` })
+            await git.createRef({ ...repo, ref: `refs/tags/${tag}`, sha: copy.sha })
+            try {
+              const { data } = await github.request('POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches', {
+                ...repo, workflow_id: 'apple.yml', ref: tag, inputs: { source: context.sha },
+                headers: { 'X-GitHub-Api-Version': '2026-03-10' }
+              })
+              if (!data.workflow_run_id) throw Error('Missing Apple workflow run ID')
+              core.notice(data.html_url)
+              return String(data.workflow_run_id)
+            } finally {
+              await git.deleteRef({ ...repo, ref: `tags/${tag}` })
+            }
 
+  apple-direct:
+    needs: dispatch-apple
+    if: needs.dispatch-apple.outputs.run == 'direct'
+    uses: ./.github/workflows/apple.yml
+
+  apple:
+    name: Apple builds
+    needs: dispatch-apple
+    if: needs.dispatch-apple.outputs.run != 'direct'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     steps:
       - uses: actions/checkout@v6
-
-      - name: Select Xcode 27
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: '27.0'
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios
-
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: ios
-
-      # Keep this usable on fork PRs without signing credentials.
-      - name: Build unsigned device app
-        run: bash scripts/build-ios-app.sh device CODE_SIGNING_ALLOWED=NO
-
-      - name: Package and validate IPA
-        run: bash scripts/package-ios-ipa.sh
-
-      - name: Validate AltStore source metadata
+        with: { persist-credentials: false, sparse-checkout: .github/scripts }
+      - run: node --test .github/scripts/apple-result.test.cjs
+      - uses: actions/github-script@v8
         env:
-          GITHUB_REPO: ${{ github.repository }}
-        run: |
-          python3 -m unittest scripts/test-generate-altstore-source.py
-          python3 -m unittest scripts/test-stage-altstore-source.py
-          python3 scripts/generate-altstore-source.py \
-            --ipa dist/ios/SeedSeeker.ipa \
-            --download-url "https://github.com/${GITHUB_REPO}/releases/download/v0.0.0/seed-seeker-v0.0.0-ios-arm64.ipa" \
-            --validate-only
-
-      - name: Upload IPA
-        uses: actions/upload-artifact@v4
+          APPLE_RUN_ID: ${{ needs.dispatch-apple.outputs.run }}
         with:
-          name: ios-ipa
-          path: dist/ios/SeedSeeker.ipa
-          if-no-files-found: error
-          retention-days: 7
-
-  macos:
-    name: macOS
-    # Matches the release macos-app job so tests exercise the shipping SDK.
-    runs-on: macos-26
-    timeout-minutes: 30
-
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin
-
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: macos
-
-      - name: Build native library
-        run: bash scripts/build-macos-native.sh
-
-      - name: Test Swift package
-        working-directory: macos/SeedSeeker
-        run: swift test
+          script: |
+            await require('./.github/scripts/apple-result.cjs')({ github, context, core })
 
   windows:
     name: Windows
