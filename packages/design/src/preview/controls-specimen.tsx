@@ -4,7 +4,6 @@ import {
   MapTrifoldIcon,
   PlantIcon,
   PlusIcon,
-  SpinnerGapIcon,
   StopIcon,
   TrashIcon,
 } from '@phosphor-icons/react'
@@ -25,6 +24,7 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from '../components/ui/native-select'
+import { Spinner } from '../components/ui/spinner'
 import { Switch } from '../components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '../components/ui/toggle-group'
 import { Subsection } from './section'
@@ -110,10 +110,7 @@ export function ControlsSpecimen() {
               Large
             </Button>
             <Button disabled>
-              <SpinnerGapIcon
-                data-icon="inline-start"
-                className="animate-spin"
-              />
+              <Spinner data-icon="inline-start" />
               Analyzing
             </Button>
             <Button variant="secondary" size="icon" aria-label="Open the map">

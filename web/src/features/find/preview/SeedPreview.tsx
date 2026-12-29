@@ -1,10 +1,11 @@
-import { ArrowClockwiseIcon, SpinnerGapIcon } from '@phosphor-icons/react'
+import { ArrowClockwiseIcon } from '@phosphor-icons/react'
 import {
   Alert,
   AlertDescription,
   AlertTitle,
 } from '@seed-seeker/design/ui/alert'
 import { Button } from '@seed-seeker/design/ui/button'
+import { Spinner } from '@seed-seeker/design/ui/spinner'
 import { useStore } from '@tanstack/react-store'
 import { memo, useEffect, useMemo, useRef } from 'react'
 import type { QueryDocument, SeedReport } from '../../../engine/types'
@@ -154,7 +155,7 @@ export function SeedPreview() {
           role="status"
           className="preview-body text-muted-foreground flex items-start justify-center gap-2 text-sm"
         >
-          <SpinnerGapIcon className="size-5 animate-spin" />
+          <Spinner className="size-5" />
           Reading floors…
         </p>
       )}

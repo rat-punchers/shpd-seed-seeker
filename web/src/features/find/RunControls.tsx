@@ -1,7 +1,6 @@
 import {
   ArrowLeftIcon,
   BinocularsIcon,
-  SpinnerGapIcon,
   WarningCircleIcon,
 } from '@phosphor-icons/react'
 import { PixelPause } from '@seed-seeker/design/spd/pixel-icons'
@@ -12,6 +11,7 @@ import {
 } from '@seed-seeker/design/ui/alert'
 import { Button } from '@seed-seeker/design/ui/button'
 import { Kbd } from '@seed-seeker/design/ui/kbd'
+import { Spinner } from '@seed-seeker/design/ui/spinner'
 import { cn } from '@seed-seeker/design/utils'
 import { useStore } from '@tanstack/react-store'
 import { useMemo, useRef } from 'react'
@@ -165,7 +165,7 @@ export function RunControls({
           }
         >
           {status === 'stopping' || starting ? (
-            <SpinnerGapIcon className="animate-spin" />
+            <Spinner />
           ) : running ? (
             <PixelPause className="size-4" />
           ) : (

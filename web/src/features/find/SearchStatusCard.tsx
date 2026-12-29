@@ -1,6 +1,5 @@
 import {
   DownloadSimpleIcon,
-  SpinnerGapIcon,
   WarningCircleIcon,
   XIcon,
 } from '@phosphor-icons/react'
@@ -11,6 +10,7 @@ import {
   PixelPlay,
 } from '@seed-seeker/design/spd/pixel-icons'
 import { Button } from '@seed-seeker/design/ui/button'
+import { Spinner } from '@seed-seeker/design/ui/spinner'
 import { cn } from '@seed-seeker/design/utils'
 import { useStore } from '@tanstack/react-store'
 import { MAX_DEPTH } from '../query/query'
@@ -41,12 +41,12 @@ function statusCopy({ search, resume }: PlaybackProps) {
   switch (search.state) {
     case 'running':
       return {
-        Icon: SpinnerGapIcon,
+        Icon: Spinner,
         label: search.filtering ? 'Verifying' : 'Searching',
       }
     case 'stopping':
       return {
-        Icon: SpinnerGapIcon,
+        Icon: Spinner,
         label: runSaturated(search) ? 'Finishing' : 'Pausing',
       }
     case 'cancelled':
@@ -68,7 +68,7 @@ function SearchPlayback({ search, resume }: PlaybackProps) {
   const busy = search.state === 'stopping' || starting
   if (!isSearchActive(search) && !resume) return null
   const Icon = busy
-    ? SpinnerGapIcon
+    ? Spinner
     : resume
       ? PixelPlay
       : search.filtering
@@ -92,7 +92,7 @@ function SearchPlayback({ search, resume }: PlaybackProps) {
       }
       onClick={() => void toggleSearch()}
     >
-      <Icon className={cn('size-4', busy && 'animate-spin')} />
+      <Icon className="size-4" />
       {busy ? (
         starting ? (
           'Preparing…'
@@ -178,7 +178,6 @@ function RunNotes({ search, resume }: PlaybackProps) {
 export function SearchStatusCard() {
   const search = useStore(searchStore)
   const spedUp = useStore($gpuStatus, (status) => spedUpByGpu(search, status))
-  const running = isSearchActive(search)
   const playback = { search, resume: canResume(search) }
   const { Icon, label } = statusCopy(playback)
   const solo = !search.matches.length
@@ -194,7 +193,6 @@ export function SearchStatusCard() {
               aria-hidden="true"
               className={cn(
                 'size-5 text-primary @lg:size-7',
-                running && 'animate-spin',
                 search.state === 'cancelled' && 'text-foreground',
                 search.state === 'failed' && 'text-destructive'
               )}

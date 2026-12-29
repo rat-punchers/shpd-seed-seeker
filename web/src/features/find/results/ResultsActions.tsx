@@ -2,7 +2,6 @@ import {
   ClipboardTextIcon,
   DownloadSimpleIcon,
   InfoIcon,
-  SpinnerGapIcon,
   UploadSimpleIcon,
   WarningCircleIcon,
   XIcon,
@@ -13,6 +12,7 @@ import {
   AlertDescription,
 } from '@seed-seeker/design/ui/alert'
 import { Button } from '@seed-seeker/design/ui/button'
+import { Spinner } from '@seed-seeker/design/ui/spinner'
 import { Textarea } from '@seed-seeker/design/ui/textarea'
 import { useStore } from '@tanstack/react-store'
 import { useRef, useState } from 'react'
@@ -136,11 +136,7 @@ export function ResultsActions() {
         disabled={locked || !!busy}
         onClick={() => input.current?.click()}
       >
-        {busy === 'file' ? (
-          <SpinnerGapIcon className="animate-spin" />
-        ) : (
-          <UploadSimpleIcon />
-        )}
+        {busy === 'file' ? <Spinner /> : <UploadSimpleIcon />}
         Import
       </Button>
       <Button
@@ -156,11 +152,7 @@ export function ResultsActions() {
           void importClipboard().finally(() => setBusy(undefined))
         }}
       >
-        {busy === 'paste' ? (
-          <SpinnerGapIcon className="animate-spin" />
-        ) : (
-          <ClipboardTextIcon />
-        )}
+        {busy === 'paste' ? <Spinner /> : <ClipboardTextIcon />}
         Paste
       </Button>
       <Button

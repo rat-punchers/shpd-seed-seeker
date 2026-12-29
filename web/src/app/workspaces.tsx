@@ -1,5 +1,5 @@
-import { SpinnerGapIcon } from '@phosphor-icons/react'
 import { Button } from '@seed-seeker/design/ui/button'
+import { Spinner } from '@seed-seeker/design/ui/spinner'
 import type { ComponentType } from 'react'
 import { AppStore } from '../shared/store/persistent'
 import type { AppMode } from './store/mode'
@@ -14,7 +14,7 @@ const loading: Workspace = {
       role="status"
       className="text-muted-foreground flex min-h-48 items-center justify-center gap-2 p-6"
     >
-      <SpinnerGapIcon aria-hidden className="size-5 animate-spin" />
+      <Spinner className="size-5" />
       Loading workspace…
     </div>
   ),

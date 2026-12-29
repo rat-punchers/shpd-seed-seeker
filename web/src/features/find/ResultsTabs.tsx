@@ -1,10 +1,6 @@
-import {
-  PencilSimpleIcon,
-  PlusIcon,
-  SpinnerGapIcon,
-  TrashIcon,
-} from '@phosphor-icons/react'
+import { PencilSimpleIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react'
 import { Button } from '@seed-seeker/design/ui/button'
+import { Spinner } from '@seed-seeker/design/ui/spinner'
 import { Tabs, TabsContent } from '@seed-seeker/design/ui/tabs'
 import { cn } from '@seed-seeker/design/utils'
 import { useStore } from '@tanstack/react-store'
@@ -186,11 +182,7 @@ export function ResultsTabs({
                     showResults()
                   }}
                 >
-                  {live ? (
-                    <SpinnerGapIcon className="animate-spin" />
-                  ) : (
-                    <PencilSimpleIcon className="size-5" />
-                  )}
+                  {live ? <Spinner /> : <PencilSimpleIcon className="size-5" />}
                   <span>{live ? 'View search' : 'Edit search'}</span>
                 </Button>
               ) : null}

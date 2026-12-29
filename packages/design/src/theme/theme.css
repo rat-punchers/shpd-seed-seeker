@@ -6,6 +6,7 @@
  */
 @import "@fontsource-variable/atkinson-hyperlegible-next";
 @import "@fontsource-variable/atkinson-hyperlegible-mono";
+@import "./spinner.css";
 
 /* The game's own pixel font (Apache-2.0, Watabou / Shattered Pixel). */
 @font-face {

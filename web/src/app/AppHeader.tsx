@@ -2,9 +2,9 @@ import {
   BinocularsIcon,
   GithubLogoIcon,
   MagnifyingGlassIcon,
-  SpinnerGapIcon,
 } from '@phosphor-icons/react'
 import { Button } from '@seed-seeker/design/ui/button'
+import { Spinner } from '@seed-seeker/design/ui/spinner'
 import { TabsList, TabsTrigger } from '@seed-seeker/design/ui/tabs'
 import { CONFIG } from '../config'
 import { SHPD_VERSION } from '../engine/constants'
@@ -58,11 +58,7 @@ export function AppHeader() {
             className={modeClass}
           >
             {searching ? (
-              <SpinnerGapIcon
-                aria-hidden
-                className="animate-spin"
-                data-testid="find-searching"
-              />
+              <Spinner data-testid="find-searching" />
             ) : (
               <BinocularsIcon aria-hidden weight="duotone" />
             )}

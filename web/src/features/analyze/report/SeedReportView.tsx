@@ -1,10 +1,7 @@
-import {
-  CaretDownIcon,
-  SlidersHorizontalIcon,
-  SpinnerGapIcon,
-} from '@phosphor-icons/react'
+import { CaretDownIcon, SlidersHorizontalIcon } from '@phosphor-icons/react'
 import { Sprite } from '@seed-seeker/design/spd/sprite'
 import { Button } from '@seed-seeker/design/ui/button'
+import { Spinner } from '@seed-seeker/design/ui/spinner'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ChallengeName } from '../../../engine/types'
 import type { ReportItem, SeedReport } from '../../../engine/types/report'
@@ -122,7 +119,7 @@ export function SeedReportView({
                   onClick={() => show('settings')}
                 >
                   {runSettings.busy ? (
-                    <SpinnerGapIcon aria-hidden className="animate-spin" />
+                    <Spinner />
                   ) : (
                     <SlidersHorizontalIcon aria-hidden />
                   )}

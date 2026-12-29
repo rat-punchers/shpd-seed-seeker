@@ -1,9 +1,4 @@
-import {
-  CaretLeftIcon,
-  CaretRightIcon,
-  SpinnerGapIcon,
-  XIcon,
-} from '@phosphor-icons/react'
+import { CaretLeftIcon, CaretRightIcon, XIcon } from '@phosphor-icons/react'
 import { regionOf } from '@seed-seeker/design/lib/regions'
 import { PixelMap } from '@seed-seeker/design/spd/pixel-icons'
 import { Button } from '@seed-seeker/design/ui/button'
@@ -15,6 +10,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@seed-seeker/design/ui/dialog'
+import { Spinner } from '@seed-seeker/design/ui/spinner'
 import { type ReactNode, useRef, useState } from 'react'
 import type { FloorFeeling } from '../../engine/types'
 import { FloorStairs } from '../../shared/ui/FloorStairs'
@@ -265,7 +261,7 @@ function MapBody({
           </div>
         ) : (
           <div className="flex size-full items-center justify-center gap-2 text-white">
-            <SpinnerGapIcon className="size-5 animate-spin" />
+            <Spinner className="size-5" />
             <p role="status" className="text-sm">
               Charting {request.branch ? 'the quest level' : 'the floor'}…
             </p>
