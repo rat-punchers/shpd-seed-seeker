@@ -1,0 +1,19 @@
+/* Keep the gap at one o'clock when motion is reduced. */
+[data-slot="spinner"] > path:nth-child(2) {
+  opacity: 0.2;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="spinner"] > path {
+    animation: spinner-fade 1s steps(8) infinite;
+  }
+}
+
+@keyframes spinner-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.12;
+  }
+}

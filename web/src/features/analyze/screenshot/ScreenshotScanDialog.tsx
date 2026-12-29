@@ -1,8 +1,4 @@
-import {
-  ImageIcon,
-  SpinnerGapIcon,
-  WarningCircleIcon,
-} from '@phosphor-icons/react'
+import { ImageIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import { Button } from '@seed-seeker/design/ui/button'
 import {
   Dialog,
@@ -13,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@seed-seeker/design/ui/dialog'
+import { Spinner } from '@seed-seeker/design/ui/spinner'
 import { useStore } from '@tanstack/react-store'
 import { useRef } from 'react'
 import { focusSeedField } from '../seed-entry'
@@ -114,10 +111,7 @@ function ScanBody({
         <>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <SpinnerGapIcon
-                className="size-5 animate-spin text-primary"
-                aria-hidden
-              />
+              <Spinner className="size-5 text-primary" />
               Reading screenshot
             </DialogTitle>
             <DialogDescription>Looking for seed codes…</DialogDescription>

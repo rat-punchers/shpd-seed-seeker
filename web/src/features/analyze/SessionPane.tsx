@@ -2,7 +2,6 @@ import {
   ArrowClockwiseIcon,
   ArrowLeftIcon,
   PencilSimpleIcon,
-  SpinnerGapIcon,
 } from '@phosphor-icons/react'
 import {
   Alert,
@@ -10,6 +9,7 @@ import {
   AlertTitle,
 } from '@seed-seeker/design/ui/alert'
 import { Button } from '@seed-seeker/design/ui/button'
+import { Spinner } from '@seed-seeker/design/ui/spinner'
 import { useStore } from '@tanstack/react-store'
 import type { ReactNode } from 'react'
 import { setMode } from '../../app/store/mode'
@@ -134,7 +134,7 @@ export function SessionPane({ session }: { session: SeedSession }) {
   if (loading && !session.report) {
     body = (
       <div className="flex min-h-48 flex-col items-center justify-center gap-2 py-12">
-        <SpinnerGapIcon className="text-muted-foreground size-6 animate-spin" />
+        <Spinner className="text-muted-foreground size-6" />
         <p className="text-muted-foreground text-sm" role="status">
           Analyzing{' '}
           <span className="text-foreground wrap-anywhere font-mono">

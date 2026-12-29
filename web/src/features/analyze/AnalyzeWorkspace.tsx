@@ -1,9 +1,6 @@
-import {
-  PlusIcon,
-  SpinnerGapIcon,
-  WarningCircleIcon,
-} from '@phosphor-icons/react'
+import { PlusIcon, WarningCircleIcon } from '@phosphor-icons/react'
 import { Button } from '@seed-seeker/design/ui/button'
+import { Spinner } from '@seed-seeker/design/ui/spinner'
 import { Tabs, TabsContent } from '@seed-seeker/design/ui/tabs'
 import { useStore } from '@tanstack/react-store'
 import { type TouchEvent, useLayoutEffect, useRef } from 'react'
@@ -78,7 +75,7 @@ function seedTab(session: SeedSession, close: () => void): WorkspaceTab {
     title: session.seed,
     mono: id === undefined,
     icon: loading ? (
-      <SpinnerGapIcon aria-hidden className="animate-spin" />
+      <Spinner />
     ) : session.status === 'error' ? (
       <WarningCircleIcon
         className="text-destructive"
