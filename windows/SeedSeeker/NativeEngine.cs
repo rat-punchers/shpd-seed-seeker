@@ -10,6 +10,7 @@ internal static partial class Native
     [LibraryImport(Library)] internal static partial long seedfinder_start_search(byte[] request, nuint length, uint workers);
     [LibraryImport(Library)] internal static partial long seedfinder_start_resumed_search(byte[] request, nuint length, ulong resumeFrom, ulong scanLength, uint workers);
     [LibraryImport(Library)] internal static partial uint seedfinder_available_workers();
+    [LibraryImport(Library)] internal static partial int seedfinder_cluster(byte[] request, nuint length, out nint packet, out nuint outputLength);
     [LibraryImport(Library)] internal static partial int seedfinder_poll(long handle, uint maximum, out nint packet, out nuint length);
     [LibraryImport(Library)] internal static partial int seedfinder_status(long handle, [Out] long[] status);
     [LibraryImport(Library)] internal static partial int seedfinder_resume_hint(long handle, [Out] long[] hint);
@@ -137,21 +138,21 @@ public sealed class NativeEngine
 
     /// <param name="workers">Search threads to spawn; the engine clamps it to
     /// <see cref="AvailableWorkers"/> and 0 means every available core.</param>
-    public NativeSearch Start(QuerySettings query, int workers = 0)
-    {
-        var packet = EncodeQuery(query); var handle = Native.seedfinder_start_search(packet, (nuint)packet.Length, Workers(workers));
-        if (handle == 0) throw new InvalidOperationException("The native engine rejected the query.");
-        return new NativeSearch(handle);
-    }
+    public NativeSearch Start(QuerySettings query, int workers = 0) =>
+        StartSession(EncodeQuery(query), workers, null);
 
     /// <param name="workers">As in <see cref="Start"/>.</param>
-    public NativeSearch StartResumed(QuerySettings query, long resumeFrom, long scanLength, int workers = 0)
+    public NativeSearch StartResumed(QuerySettings query, long resumeFrom, long scanLength, int workers = 0) =>
+        StartSession(EncodeQuery(query), workers, (resumeFrom, scanLength));
+
+    internal static NativeSearch StartSession(byte[] packet, int workers, (long ResumeFrom, long Remaining)? window)
     {
-        var packet = EncodeQuery(query); var handle = Native.seedfinder_start_resumed_search(packet, (nuint)packet.Length, (ulong)resumeFrom, (ulong)scanLength, Workers(workers));
+        var handle = window is { } range
+            ? Native.seedfinder_start_resumed_search(packet, (nuint)packet.Length, (ulong)range.ResumeFrom, (ulong)range.Remaining, Workers(workers))
+            : Native.seedfinder_start_search(packet, (nuint)packet.Length, Workers(workers));
         if (handle == 0) throw new InvalidOperationException("The native engine rejected the query.");
         return new NativeSearch(handle);
     }
-
 
     /// <summary>A worker count as the FFI takes it: negatives, like 0, mean every core.</summary>
     private static uint Workers(int workers) => workers <= 0 ? 0u : (uint)workers;
@@ -188,7 +189,7 @@ public sealed class NativeEngine
     /// query-taking entry point accepts it, so there is one encoder here and
     /// the wire can never disagree with the documents.
     /// </summary>
-    private static byte[] EncodeQuery(QuerySettings query) => Encoding.UTF8.GetBytes(ResultsExport.EncodeQueryDocument(query));
+    internal static byte[] EncodeQuery(QuerySettings query) => Encoding.UTF8.GetBytes(ResultsExport.EncodeQueryDocument(query));
 
 
     /// <summary>The SSQ5 request naming one scouted world; scouting it is deterministic.</summary>
