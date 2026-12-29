@@ -239,8 +239,6 @@ registered `seedseeker://q/CODE` form works in local simulator builds.
 
 The [CI workflow](../.github/workflows/ci.yml) builds the unsigned ARM64 device
 app and packages and validates its IPA on every pull request and push to `main`.
-Follow the Apple builds summary to the [Apple workflow](../.github/workflows/apple.yml)
-for logs and artifacts. Fork and Dependabot PRs run the jobs directly in CI.
 The `iOS` job uses Xcode 27 and needs no signing secrets. Its `ios-ipa` artifact
 contains `SeedSeeker.ipa` and is retained for seven days.
 
