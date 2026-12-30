@@ -81,6 +81,8 @@ pub fn retry() {
 pub(crate) struct SessionGpuHandle {
     #[cfg(feature = "gpu")]
     inner: Option<Arc<screener::SessionScreener>>,
+    #[cfg(test)]
+    test_status: Option<GpuStatus>,
 }
 
 impl SessionGpuHandle {
@@ -88,6 +90,17 @@ impl SessionGpuHandle {
         Self {
             #[cfg(feature = "gpu")]
             inner: None,
+            #[cfg(test)]
+            test_status: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) const fn with_test_status(status: GpuStatus) -> Self {
+        Self {
+            #[cfg(feature = "gpu")]
+            inner: None,
+            test_status: Some(status),
         }
     }
 
@@ -95,11 +108,16 @@ impl SessionGpuHandle {
         #[cfg(feature = "gpu")]
         return Self {
             inner: Some(Arc::new(screener::SessionScreener::new(query, workers))),
+            #[cfg(test)]
+            test_status: None,
         };
         #[cfg(not(feature = "gpu"))]
         {
             let _ = (query, workers);
-            Self {}
+            Self {
+                #[cfg(test)]
+                test_status: None,
+            }
         }
     }
 
@@ -115,8 +133,12 @@ impl SessionGpuHandle {
     }
 
     #[must_use]
-    #[cfg_attr(not(feature = "gpu"), allow(clippy::unused_self))]
+    #[cfg_attr(all(not(feature = "gpu"), not(test)), allow(clippy::unused_self))]
     pub(crate) fn status(&self) -> GpuStatus {
+        #[cfg(test)]
+        if let Some(status) = self.test_status {
+            return status;
+        }
         #[cfg(feature = "gpu")]
         return self
             .inner

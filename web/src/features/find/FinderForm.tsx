@@ -21,6 +21,7 @@ import { WorkspaceHeading } from '../../shared/ui/WorkspaceHeading'
 import { AdvancedQuery } from '../advanced'
 import { IncludedPresets } from '../advanced/IncludedPresets'
 import { applyPreset } from '../advanced/presets'
+import { Environments } from '../environments/Environments'
 import { hasRequirements } from '../query/validation'
 import { isSearchActive } from '../search/coordinator-state'
 import { resultsTabsStore } from '../search/tabs'
@@ -208,6 +209,7 @@ export function FinderForm({ docked = false }: { docked?: boolean }) {
             </TabsContent>
           </div>
         </Tabs>
+        <Environments />
         <RunControls status={status} query={query} />
       </form>
     </section>

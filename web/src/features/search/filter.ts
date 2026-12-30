@@ -27,12 +27,18 @@ export function poolBySource(
   query: QueryDocument
 ): Map<string, ParsedSeed[]> {
   const groups = new Map<string, ParsedSeed[]>()
+  const queryJson = JSON.stringify(query)
+  const rediscovered =
+    pool?.rediscovered?.queryJson === queryJson
+      ? pool.rediscovered.matches
+      : undefined
   for (const seed of pool?.matches ?? []) {
-    const source = JSON.stringify(
-      pool?.sources?.[seed.value] ?? pool?.query ?? query
-    )
+    const confirmed = rediscovered?.[seed.value]
+    const source = confirmed
+      ? queryJson
+      : JSON.stringify(pool?.sources?.[seed.value] ?? pool?.query ?? query)
     const entries = groups.get(source) ?? []
-    entries.push(seed)
+    entries.push(confirmed ?? seed)
     groups.set(source, entries)
   }
   return groups
@@ -59,24 +65,32 @@ export function fanOutFilter(
 ): Promise<ParsedSeed[]> {
   if (seeds.length === 0) return Promise.resolve([])
   const chunkSize = Math.ceil(seeds.length / workers.length)
-  const requests = workers.map(
-    (worker, index) =>
+  const requests = workers.map(async (worker, index) => {
+    const chunk = seeds.slice(index * chunkSize, (index + 1) * chunkSize)
+    // WASM takes choices for the entire batch or none. A legacy seed without
+    // a saved choice must not discard a neighbour's explicit ID or null.
+    const send = (batch: ParsedSeed[]) =>
       new Promise<ParsedSeed[]>((resolve, reject) => {
-        const chunk = seeds.slice(index * chunkSize, (index + 1) * chunkSize)
         const requestId = ++nextRequestId
         pending.set(requestId, { resolve, reject })
         worker.postMessage({
           type: 'filter',
           queryJson,
           baseQueryJson,
-          seeds: chunk.map((match) => match.value),
-          ...(chunk.every((match) => match.selectedTrinket !== undefined)
-            ? { trinkets: chunk.map((match) => match.selectedTrinket ?? null) }
+          seeds: batch.map((match) => match.value),
+          ...(batch[0]?.selectedTrinket !== undefined
+            ? { trinkets: batch.map((match) => match.selectedTrinket ?? null) }
             : {}),
           requestId,
         } satisfies SearchWorkerRequest)
       })
-  )
+    const legacy = chunk.filter((seed) => seed.selectedTrinket === undefined)
+    if (!legacy.length || legacy.length === chunk.length) return send(chunk)
+    const saved = chunk.filter((seed) => seed.selectedTrinket !== undefined)
+    const parts = await Promise.all([send(saved), send(legacy)])
+    const kept = new Map(parts.flat().map((seed) => [seed.value, seed]))
+    return chunk.flatMap((seed) => kept.get(seed.value) ?? [])
+  })
   return Promise.all(requests).then((parts) => parts.flat())
 }
 

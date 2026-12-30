@@ -29,6 +29,7 @@ import org.robolectric.annotation.GraphicsMode
 class ClipboardImportUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private lateinit var controller: SearchController
+    private val cluster = FakeController()
     private val clipboard get() = compose.activity.getSystemService(ClipboardManager::class.java)
     private val preferences get() = compose.activity.getSharedPreferences("seed_seeker_settings", Context.MODE_PRIVATE)
 
@@ -41,7 +42,8 @@ class ClipboardImportUiTest {
                 SearchController(engine, object : SearchCheckpointStore {
                     override fun load() = SearchSnapshot()
                     override fun save(snapshot: SearchSnapshot) {}
-                }, scope, GpuController(engine, GpuPreference(preferences), scope), startService = {})
+                }, scope, GpuController(engine, GpuPreference(preferences), scope), startService = {},
+                    clusterCommand = cluster::command)
             }
             SeedSeekerTheme { SeedFinderApp(engine, controller, fakeLatestVersion = BuildConfig.VERSION_NAME) }
         }
@@ -51,6 +53,56 @@ class ClipboardImportUiTest {
     private fun importClipboard() {
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Import from clipboard").performClick()
+    }
+
+    @Test fun finderForgetsAnUnsubmittedHelperLinkWhenThePanelCloses() {
+        show()
+        val link = "http://192.168.0.2:46003/join#join=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        compose.runOnIdle { clipboard.setPrimaryClip(ClipData.newPlainText("Invitation", link)) }
+        fun openPanel() {
+            compose.onNodeWithContentDescription("More options").performClick()
+            compose.onNodeWithText("Environments").performClick()
+            compose.onNodeWithText("Help").performClick()
+            compose.onNodeWithText("Join as helper").assertIsNotEnabled()
+        }
+        openPanel()
+        compose.onNodeWithText("Paste helper link").performClick()
+        compose.onNodeWithText("Join as helper").assertIsEnabled()
+        compose.onNodeWithContentDescription("Close").performClick()
+        openPanel()
+        compose.onNodeWithText("Host ·", substring = true).assertDoesNotExist()
+        compose.runOnIdle { assertFalse(preferences.all.toString().contains("#join=")) }
+    }
+
+    @Test fun finderKeepsControllerAccessDuringSearchAndDoesNotStoreTheCredential() {
+        show()
+        compose.runOnIdle { clipboard.setPrimaryClip(ClipData.newPlainText("Host", FakeController.HOST)) }
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Environments").performClick()
+        compose.onNodeWithText("Paste controller link").performScrollTo().performClick()
+        compose.onNodeWithText("Connect").performClick()
+        compose.onNodeWithText("Back to Finder").performClick()
+        compose.runOnIdle {
+            assertTrue(controller.cluster.status.active)
+            assertFalse(preferences.all.toString().contains("#host="))
+            cluster.state = "online"
+            cluster.searching = true
+            cluster.waiting = true
+            preferences.edit().putBoolean("notification_permission_requested", true).apply()
+        }
+        compose.onNodeWithText("Search").performClick()
+        compose.mainClock.advanceTimeBy(1_100)
+        compose.runOnIdle { assertTrue(controller.isSearching) }
+        compose.onNodeWithText("Waiting for workers").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Enable this device or an online helper to continue.").assertIsDisplayed()
+        compose.onNodeWithText("Disconnect").performClick()
+        compose.onNodeWithText("Stop and disconnect").performClick()
+        compose.onNodeWithText("Connect").assertIsNotEnabled()
+        compose.runOnIdle {
+            assertEquals(1, cluster.types.count { it == "disconnect" })
+            assertEquals(1, cluster.types.count { it == "control" })
+            assertFalse(preferences.all.toString().contains("#host="))
+        }
     }
 
     private fun waitForText(text: String) {

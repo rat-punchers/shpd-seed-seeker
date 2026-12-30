@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/seedfinder-cli",
+    "crates/seedfinder-cluster",
     "crates/seedfinder-core",
     "crates/seedfinder-gpu",
     "crates/seedfinder-gpu-wasm",

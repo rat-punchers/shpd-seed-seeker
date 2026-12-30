@@ -9,6 +9,8 @@ export type SearchWorkerRequest =
       queryJson: string
       segments: SeedRange[]
       sessionId: number
+      /** Cluster assignments have their own IDs but share one GPU query. */
+      gpuSessionId?: number
     }
   | { type: 'search:stop'; sessionId: number }
   | {

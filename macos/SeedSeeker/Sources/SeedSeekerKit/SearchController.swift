@@ -8,6 +8,9 @@ public struct BaseRun: Codable, Sendable {
     public let request: SearchRequest
     public let resumeFrom: Int64
     public let remaining: Int64
+    /// Earlier pool entries rejected by verification but confirmed by this
+    /// traversal. Only reuse their new recipes with this exact cursor.
+    fileprivate var rediscovered: [String: SeedResult]?
     public init(request: SearchRequest, resumeFrom: Int64, remaining: Int64) {
         self.request = request; self.resumeFrom = resumeFrom; self.remaining = remaining
     }
@@ -44,7 +47,12 @@ public final class SearchController {
     public var probabilityLabel: String {
         return NumberFormat.probabilityPercent(matchProbability)
     }
-    public private(set) var seedsPerSecond: Double = 0
+    private var measuredRate: Double = 0
+    public var seedsPerSecond: Double {
+        guard distributed && isRunning else { return measuredRate }
+        // Unlike a local GPU batch, a stalled cluster can stop indefinitely.
+        return cluster?.status?.liveRate ?? 0
+    }
     public private(set) var elapsed: TimeInterval = 0
     public private(set) var errorCode: Int64 = 0
     public private(set) var message: String?
@@ -111,6 +119,17 @@ public final class SearchController {
     private var resumedElapsed: TimeInterval = 0
     private var resumedGoal: Int?
     private let gpu: GpuController?
+    private let cluster: ClusterSession?
+    private var distributed: Bool { cluster?.distributedFinder === self }
+    public var canStart: Bool {
+        !isRunning && cluster?.distributedFinder == nil && cluster?.helper.status == nil
+    }
+    public var startBlockedMessage: String? {
+        guard !isRunning else { return nil }
+        if cluster?.helper.status != nil { return "Stop helping in Environments before starting a search." }
+        if cluster?.distributedFinder != nil { return "Another window is using the controller." }
+        return nil
+    }
     /// The open session's last answer, nil before its first. `gpuStatus` can
     /// differ from it: see `observeGpu` and `retryGpu`.
     @ObservationIgnored private var polledGpuStatus: GpuStatus?
@@ -123,8 +142,9 @@ public final class SearchController {
     /// status changes, so the texts that name the device are up to date.
     public init(engine: any SeedFinderEngine = ProductionSeedFinderEngine(),
                 checkpointURL: URL? = nil, checkpointInterval: Duration = .seconds(15),
-                gpu: GpuController? = nil) {
+                gpu: GpuController? = nil, cluster: ClusterSession? = nil) {
         self.engine = engine
+        self.cluster = cluster
         self.gpu = gpu
         self.checkpointURL = checkpointURL
         self.checkpointInterval = checkpointInterval
@@ -169,7 +189,7 @@ public final class SearchController {
         collected = seeds
         importedDropped = dropped
         exportQuery = query
-        scannedSeeds = 0; totalSeeds = 0; matchProbability = nil; seedsPerSecond = 0; elapsed = 0
+        scannedSeeds = 0; totalSeeds = 0; matchProbability = nil; measuredRate = 0; elapsed = 0
         errorCode = 0; message = nil; state = nil; isImported = true; selectedSeed = nil
         impossibleReason = nil
         resetGpu()
@@ -190,7 +210,8 @@ public final class SearchController {
 
     /// Search checks every retained seed and then looks for more matches.
     public func start(_ request: SearchRequest, workers: Int = WorkerPersistence.unset) {
-        guard !isRunning else { return }
+        guard canStart else { return }
+        cluster?.beginSearch(self)
         let pool = target
         let encoded = try? QueryDocument.encode(request)
         let previous = baseRun.flatMap { (try? QueryDocument.encode($0.request)) == encoded ? $0 : nil }
@@ -211,8 +232,9 @@ public final class SearchController {
                 try Task.checkCancellation()
                 var groups: [(source: SearchRequest, recipes: [SeedResult])] = []
                 for seed in pool?.seeds ?? [] {
-                    let source = pool?.sources[seed] ?? pool?.request ?? request
-                    let recipe = pool?.recipes[seed] ?? SeedResult(seed: seed, matchedRequirements: source.slotCount)
+                    let confirmed = previous?.rediscovered?[seed]
+                    let source = confirmed == nil ? (pool?.sources[seed] ?? pool?.request ?? request) : request
+                    let recipe = confirmed ?? pool?.recipes[seed] ?? SeedResult(seed: seed, matchedRequirements: source.slotCount)
                     let key = try QueryDocument.encode(source)
                     if let index = try groups.firstIndex(where: { try QueryDocument.encode($0.source) == key }) {
                         groups[index].recipes.append(recipe)
@@ -251,7 +273,8 @@ public final class SearchController {
                     self.state = .completed; self.isRunning = false
                     return
                 }
-                await self.run(request, alreadyShown: Set(kept.map(\.seed)), workers: workers) { engine in
+                await self.run(request, alreadyShown: Set(kept.map(\.seed)), workers: workers,
+                               rediscovered: previous?.rediscovered ?? [:]) { engine in
                     if let previous {
                         return try await engine.startResumedSearch(request, resumeFrom: previous.resumeFrom,
                             scanLen: previous.remaining, workers: workers)
@@ -279,7 +302,7 @@ public final class SearchController {
         isImported = false; importedDropped = 0
         baseRun = nil; refinedKept = nil; refinedOf = nil
         target = nil
-        scannedSeeds = 0; totalSeeds = 0; matchProbability = nil; seedsPerSecond = 0; elapsed = 0
+        scannedSeeds = 0; totalSeeds = 0; matchProbability = nil; measuredRate = 0; elapsed = 0
         errorCode = 0; message = nil; state = nil
         impossibleReason = nil
         resetGpu()
@@ -293,7 +316,7 @@ public final class SearchController {
         guard !isRunning else { return }
         results = []; collected = []; collectedRecipes = [:]; selectedSeed = nil; exportQuery = nil
         isImported = false; importedDropped = 0; refinedKept = nil; refinedOf = nil
-        scannedSeeds = 0; totalSeeds = 0; matchProbability = nil; seedsPerSecond = 0; elapsed = 0
+        scannedSeeds = 0; totalSeeds = 0; matchProbability = nil; measuredRate = 0; elapsed = 0
         errorCode = 0; message = nil; state = nil; pendingSearch = nil
         impossibleReason = nil
         resetGpu()
@@ -301,7 +324,7 @@ public final class SearchController {
     }
 
     public func cancel() {
-        guard isRunning else { return }
+        guard isRunning, !stopRequested else { return }
         stopRequested = true; interruptionRequested = false; resumeWhenSettled = false
         // Commit Stop before draining so a killed process cannot restart it.
         pendingSearch = nil
@@ -318,7 +341,8 @@ public final class SearchController {
     /// Cooperatively closes native workers before iOS suspension. Only a
     /// settled session's resume hint is safe: an active hint can skip chunks.
     public func interrupt() {
-        guard isRunning else { return }
+        guard isRunning, !stopRequested else { return }
+        if distributed { cancel(); return }
         interruptionRequested = true; resumeWhenSettled = false
         if let session { Task { await session.cancel() } }
         else { task?.cancel() }
@@ -331,6 +355,7 @@ public final class SearchController {
         if isRunning {
             if interruptionRequested { resumeWhenSettled = true }
         } else {
+            guard canStart else { return }
             let previousScanned = scannedSeeds, previousElapsed = elapsed, previousTotal = totalSeeds
             let previousGpu = gpuStatus, previousIntro = showsGpuIntro
             start(pendingSearch.request, workers: pendingSearch.workers)
@@ -348,7 +373,7 @@ public final class SearchController {
     }
 
     private func resetProgress() {
-        scannedSeeds = 0; totalSeeds = 0; matchProbability = nil; seedsPerSecond = 0; elapsed = 0
+        scannedSeeds = 0; totalSeeds = 0; matchProbability = nil; measuredRate = 0; elapsed = 0
         errorCode = 0; message = nil; state = .running; isRunning = true
         isPreparing = true; refineProgress = nil
         resetGpu()
@@ -405,13 +430,26 @@ public final class SearchController {
 
     public func dismissGpuIntro() { showsGpuIntro = false }
 
+    // Native opens suspend this actor. Check both sides of the await so a
+    // controller lost during setup cannot leave a replacement local scan.
+    private func checkSessionStart() throws {
+        guard !stopRequested, !interruptionRequested else { throw CancellationError() }
+        if distributed, cluster?.confirmController() != true {
+            cancel()
+            throw CancellationError()
+        }
+        try Task.checkCancellation()
+    }
+
     /// Runs one native session's poll loop, appending results not already in
     /// `alreadyShown`. A run that stops cleanly (completed or cancelled)
     /// records its resume hint as the new base run; a failure clears it.
     private func run(_ request: SearchRequest, alreadyShown: Set<String>, workers: Int,
+                     rediscovered: [String: SeedResult],
                      startSession: (any SeedFinderEngine) async throws -> any SeedFinderSearchSession) async {
         let searchStart = ContinuousClock.now
         var shown = alreadyShown
+        var rediscovered = rediscovered
         let goal = resumedGoal ?? (shown.count >= Self.resultCap ? shown.count + Self.resultCap : Self.resultCap)
         pendingSearch?.resultGoal = goal
         var scannedBefore = resumedScanned
@@ -419,23 +457,24 @@ public final class SearchController {
         saveCheckpoint()
         do {
             isPreparing = true
+            try checkSessionStart()
             var session = try await startSession(engine)
             self.session = session
-            try Task.checkCancellation()
+            try checkSessionStart()
             isPreparing = false
             var rate = SeedRateMeter(startedAt: .now)
             var checkpointStarted = ContinuousClock.now
             var checkpointing = false
             while !Task.isCancelled {
                 let batch = try await session.poll(1_024)
-                self.append(batch, excluding: &shown, source: request)
+                self.append(batch, excluding: &shown, source: request, rediscovered: &rediscovered)
                 let status = try await session.status()
                 self.observeGpu(await session.gpuStatus())
                 let now = ContinuousClock.now
                 let totalDuration = searchStart.duration(to: now).components
                 self.elapsed = resumedElapsed + Double(totalDuration.seconds) + Double(totalDuration.attoseconds) / 1e18
                 rate.observe(status.scannedSeeds, at: now)
-                self.seedsPerSecond = rate.seedsPerSecond
+                self.measuredRate = rate.seedsPerSecond
                 if originalTotal == 0 { originalTotal = status.totalSeeds }
                 self.scannedSeeds = min(originalTotal, scannedBefore + status.scannedSeeds)
                 self.totalSeeds = originalTotal
@@ -445,8 +484,16 @@ public final class SearchController {
                     if stopRequested || interruptionRequested || shown.count >= goal {
                         await session.cancel()
                     } else if checkpointURL != nil && checkpointStarted.duration(to: now) >= checkpointInterval {
-                        checkpointing = true
-                        await session.cancel()
+                        if distributed {
+                            // A helper has 20 seconds to report progress. Save
+                            // recipes with the last settled cursor and let the
+                            // scheduler time out slow slots on its own.
+                            saveCheckpoint()
+                            checkpointStarted = now
+                        } else {
+                            checkpointing = true
+                            await session.cancel()
+                        }
                     }
                 } else {
                     // Cancellation joins workers, but any number of batches can
@@ -454,7 +501,7 @@ public final class SearchController {
                     while true {
                         let finalBatch = try await session.poll(1_024)
                         if finalBatch.isEmpty { break }
-                        self.append(finalBatch, excluding: &shown, source: request)
+                        self.append(finalBatch, excluding: &shown, source: request, rediscovered: &rediscovered)
                     }
                     if status.state == .failed {
                         self.baseRun = nil
@@ -464,7 +511,9 @@ public final class SearchController {
                         break
                     }
                     let hint = try await session.resumeHint()
-                    self.baseRun = BaseRun(request: request, resumeFrom: hint.position, remaining: hint.remaining)
+                    var cursor = BaseRun(request: request, resumeFrom: hint.position, remaining: hint.remaining)
+                    if !rediscovered.isEmpty { cursor.rediscovered = rediscovered }
+                    self.baseRun = cursor
                     let shouldContinue = !stopRequested && !interruptionRequested
                         && hint.remaining > 0 && shown.count < goal
                         && (checkpointing || (status.state == .completed && status.scannedSeeds > 0))
@@ -472,10 +521,13 @@ public final class SearchController {
                         self.state = .running
                         saveCheckpoint()
                         await session.close()
+                        self.session = nil
+                        try checkSessionStart()
                         scannedBefore = self.scannedSeeds
                         session = try await engine.startResumedSearch(request, resumeFrom: hint.position,
                             scanLen: hint.remaining, workers: workers)
                         self.session = session
+                        try checkSessionStart()
                         rate.restart(at: .now); checkpointStarted = .now; checkpointing = false
                         polledGpuStatus = nil; reopenedSession = true
                         continue
@@ -500,6 +552,7 @@ public final class SearchController {
     }
 
     private func finishedTask() {
+        defer { cluster?.endSearch(self) }
         isRunning = false
         isPreparing = false; refineProgress = nil
         if !interruptionRequested || stopRequested || state == .failed || state == .completed {
@@ -518,7 +571,9 @@ public final class SearchController {
         guard let checkpointURL else { return }
         let snapshot = SearchCheckpoint(results: results,
             collected: collected.compactMap { collectedRecipes[$0] }, query: exportQuery,
-            target: target, baseRun: baseRun, pending: pendingSearch, state: state,
+            // No host credential survives a relaunch, so a distributed run
+            // must never leave an instruction to resume on the local engine.
+            target: target, baseRun: baseRun, pending: distributed ? nil : pendingSearch, state: state,
             scanned: scannedSeeds, total: totalSeeds, elapsed: elapsed,
             probability: matchProbability, isImported: isImported, importedDropped: importedDropped,
             errorCode: errorCode, message: message)
@@ -558,11 +613,16 @@ public final class SearchController {
         target = pool
     }
 
-    private func append(_ batch: [SeedResult], excluding shown: inout Set<String>, source: SearchRequest) {
-        remember(batch, source: source)
-        guard !batch.isEmpty else { return }
+    private func append(_ batch: [SeedResult], excluding shown: inout Set<String>, source: SearchRequest,
+                        rediscovered: inout [String: SeedResult]) {
         let fresh = batch.filter { shown.insert($0.seed).inserted }
         guard !fresh.isEmpty else { return }
+        // A verified survivor is already in shown. Keep the original pool
+        // entry intact even when a different trinket now makes the seed match.
+        for result in fresh where target?.recipes[result.seed] != nil {
+            rediscovered[result.seed] = result
+        }
+        remember(fresh, source: source)
         collected.append(contentsOf: fresh.map(\.seed))
         for result in fresh { collectedRecipes[result.seed] = result }
         // Only the display is capped; everything delivered stays collected

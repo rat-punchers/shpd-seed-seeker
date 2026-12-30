@@ -14,6 +14,9 @@ use shpd_seedfinder_session::{
     production_filter_packet, production_scout_packet, registry,
 };
 
+mod cluster;
+pub use cluster::Java_dev_seedseeker_app_engine_JniBindings_cluster;
+
 mod gpu_jni;
 pub use gpu_jni::{
     Java_dev_seedseeker_app_engine_JniBindings_gpuConfigure,
@@ -194,6 +197,37 @@ pub extern "system" fn Java_dev_seedseeker_app_engine_JniBindings_levelMapAsset<
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum StartErrorClass {
+    IllegalArgument,
+    IllegalState,
+}
+
+fn classify_start_error(
+    error: &StartSessionError,
+    spawn_prefix: &str,
+) -> (StartErrorClass, String) {
+    match error {
+        StartSessionError::Request(error) => (StartErrorClass::IllegalArgument, error.to_string()),
+        StartSessionError::Spawn(error) => (
+            StartErrorClass::IllegalState,
+            format!("{spawn_prefix}: {error:?}"),
+        ),
+    }
+}
+
+fn throw_start_error(env: &mut JNIEnv<'_>, error: &StartSessionError, spawn_prefix: &str) {
+    let (class, message) = classify_start_error(error, spawn_prefix);
+    match class {
+        StartErrorClass::IllegalArgument => throw_illegal_argument(env, message),
+        StartErrorClass::IllegalState => throw_illegal_state(env, message),
+    }
+}
+
+fn catch_session_panic<T>(action: impl FnOnce() -> T) -> Result<T, ()> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(action)).map_err(|_| ())
+}
+
 /// `workers` is the number of search threads to spawn, clamped to the host's
 /// parallelism; 0 or a negative value uses every available core.
 #[unsafe(no_mangle)]
@@ -210,18 +244,21 @@ pub extern "system" fn Java_dev_seedseeker_app_engine_JniBindings_startSearch<'l
             return 0;
         }
     };
-    let session = match NativeSession::production_from_packet(&bytes, requested_workers(workers)) {
-        Ok(session) => session,
-        Err(StartSessionError::Request(error)) => {
-            throw_illegal_argument(&mut env, error.to_string());
-            return 0;
-        }
-        Err(StartSessionError::Spawn(error)) => {
-            throw_illegal_state(&mut env, format!("cannot start native search: {error:?}"));
-            return 0;
-        }
+    let Ok(result) = catch_session_panic(|| {
+        NativeSession::production_from_packet(&bytes, requested_workers(workers))
+            .map(|session| registry().insert(session))
+    }) else {
+        android_error("native search start panicked");
+        throw_illegal_state(&mut env, "cannot start native search");
+        return 0;
     };
-    registry().insert(session)
+    match result {
+        Ok(handle) => handle,
+        Err(error) => {
+            throw_start_error(&mut env, &error, "cannot start native search");
+            0
+        }
+    }
 }
 
 /// Starts a search which resumes a previous traversal: it scans only the
@@ -251,20 +288,21 @@ pub extern "system" fn Java_dev_seedseeker_app_engine_JniBindings_startResumedSe
         return 0;
     };
     let workers = requested_workers(workers);
-    let session =
-        match NativeSession::production_resumed_from_packet(&bytes, resume_from, scan_len, workers)
-        {
-            Ok(session) => session,
-            Err(StartSessionError::Request(error)) => {
-                throw_illegal_argument(&mut env, error.to_string());
-                return 0;
-            }
-            Err(StartSessionError::Spawn(error)) => {
-                throw_illegal_argument(&mut env, format!("cannot start resumed search: {error:?}"));
-                return 0;
-            }
-        };
-    registry().insert(session)
+    let Ok(result) = catch_session_panic(|| {
+        NativeSession::production_resumed_from_packet(&bytes, resume_from, scan_len, workers)
+            .map(|session| registry().insert(session))
+    }) else {
+        android_error("native resumed search start panicked");
+        throw_illegal_state(&mut env, "cannot start resumed search");
+        return 0;
+    };
+    match result {
+        Ok(handle) => handle,
+        Err(error) => {
+            throw_start_error(&mut env, &error, "cannot start resumed search");
+            0
+        }
+    }
 }
 
 /// Logical processors available to search workers, never less than one: the
@@ -288,11 +326,17 @@ pub extern "system" fn Java_dev_seedseeker_app_engine_JniBindings_resumeHint<'lo
     _class: JClass<'local>,
     handle: jlong,
 ) -> JLongArray<'local> {
-    let Some(session) = registry().get(handle) else {
+    let Ok(hint) =
+        catch_session_panic(|| registry().get(handle).map(|session| session.resume_hint()))
+    else {
+        android_error("native resume hint panicked");
+        throw_illegal_state(&mut env, "cannot read resume hint");
+        return JLongArray::default();
+    };
+    let Some(hint) = hint else {
         throw_illegal_state(&mut env, "unknown or closed native search handle");
         return JLongArray::default();
     };
-    let hint = session.resume_hint();
     let array = match env.new_long_array(2) {
         Ok(array) => array,
         Err(error) => {
@@ -755,15 +799,25 @@ pub extern "system" fn Java_dev_seedseeker_app_engine_JniBindings_poll<'local>(
     handle: jlong,
     max_results: jint,
 ) -> JByteArray<'local> {
-    if !usize::try_from(max_results).is_ok_and(|limit| (1..=MAX_RESULTS).contains(&limit)) {
+    let Some(limit) = usize::try_from(max_results)
+        .ok()
+        .filter(|limit| (1..=MAX_RESULTS).contains(limit))
+    else {
         throw_illegal_argument(&mut env, format!("maxResults must be 1..={MAX_RESULTS}"));
         return JByteArray::default();
-    }
-    let Some(session) = registry().get(handle) else {
+    };
+    let Ok(polled) =
+        catch_session_panic(|| registry().get(handle).map(|session| session.poll(limit)))
+    else {
+        android_error("native poll panicked");
+        throw_illegal_state(&mut env, "cannot poll native search");
+        return JByteArray::default();
+    };
+    let Some(result) = polled else {
         throw_illegal_state(&mut env, "unknown or closed native search handle");
         return JByteArray::default();
     };
-    let packet = match session.poll(usize::try_from(max_results).unwrap_or_default()) {
+    let packet = match result {
         Ok(packet) => packet,
         Err(error) => {
             throw_illegal_state(&mut env, format!("cannot encode result packet: {error}"));
@@ -785,12 +839,22 @@ pub extern "system" fn Java_dev_seedseeker_app_engine_JniBindings_status<'local>
     _class: JClass<'local>,
     handle: jlong,
 ) -> JLongArray<'local> {
-    let Some(session) = registry().get(handle) else {
+    let Ok(polled) = catch_session_panic(|| {
+        registry().get(handle).map(|session| {
+            let status = session.status();
+            let diagnostic = session.take_failure_diagnostic();
+            (status, diagnostic)
+        })
+    }) else {
+        android_error("native status panicked");
+        throw_illegal_state(&mut env, "cannot read native search status");
+        return JLongArray::default();
+    };
+    let Some((status, diagnostic)) = polled else {
         throw_illegal_state(&mut env, "unknown or closed native search handle");
         return JLongArray::default();
     };
-    let status = session.status();
-    if let Some(diagnostic) = session.take_failure_diagnostic() {
+    if let Some(diagnostic) = diagnostic {
         android_error(&diagnostic);
     }
     let array = match env.new_long_array(5) {
@@ -813,28 +877,45 @@ pub extern "system" fn Java_dev_seedseeker_app_engine_JniBindings_cancel<'local>
     _class: JClass<'local>,
     handle: jlong,
 ) {
-    let Some(session) = registry().get(handle) else {
-        throw_illegal_state(&mut env, "unknown or closed native search handle");
+    let Ok(found) = catch_session_panic(|| {
+        let Some(session) = registry().get(handle) else {
+            return false;
+        };
+        session.cancel();
+        true
+    }) else {
+        android_error("native cancel panicked");
+        throw_illegal_state(&mut env, "cannot cancel native search");
         return;
     };
-    session.cancel();
+    if !found {
+        throw_illegal_state(&mut env, "unknown or closed native search handle");
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_seedseeker_app_engine_JniBindings_close<'local>(
-    _env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _class: JClass<'local>,
     handle: jlong,
 ) {
-    close_session(registry(), handle);
+    if catch_session_panic(|| {
+        close_session(registry(), handle);
+    })
+    .is_err()
+    {
+        android_error("native close panicked");
+        throw_illegal_state(&mut env, "cannot close native search");
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use serde_json::Value;
-    use shpd_seedfinder_core::editor;
+    use shpd_seedfinder_core::{editor, wire::WireError};
+    use shpd_seedfinder_session::{SearchError, StartSessionError};
 
-    use super::editor_answer;
+    use super::{StartErrorClass, catch_session_panic, classify_start_error, editor_answer};
 
     #[test]
     fn editor_calls_answer_the_envelopes_and_never_throw_for_bad_bytes() {
@@ -856,5 +937,24 @@ mod tests {
         // A panic is contained and reported, never unwound into the JVM.
         let answer = editor_answer(Ok(Vec::new()), |_| panic!("boom"));
         assert_eq!(answer, Err("boom".to_owned()));
+    }
+
+    #[test]
+    fn start_session_spawn_errors_throw_illegal_state_and_panics_are_contained() {
+        let (class, message) = classify_start_error(
+            &StartSessionError::Spawn(SearchError::AlreadyJoined),
+            "cannot start resumed search",
+        );
+        assert_eq!(class, StartErrorClass::IllegalState);
+        assert_eq!(message, "cannot start resumed search: AlreadyJoined");
+
+        let (class, _) = classify_start_error(
+            &StartSessionError::Request(WireError::InvalidQueryDocument("bad".into())),
+            "cannot start resumed search",
+        );
+        assert_eq!(class, StartErrorClass::IllegalArgument);
+
+        assert_eq!(catch_session_panic(|| 42), Ok(42));
+        assert_eq!(catch_session_panic(|| -> i64 { panic!("boom") }), Err(()));
     }
 }

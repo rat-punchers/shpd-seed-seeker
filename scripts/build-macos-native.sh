@@ -4,6 +4,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROFILE="$ROOT/pgo/seed-seeker-aarch64-apple-darwin.profdata"
 
+# Compile native TLS dependencies for the same minimum OS as SwiftPM.
+# Otherwise their C and assembly objects inherit the build machine's SDK.
+export MACOSX_DEPLOYMENT_TARGET=14.0
+
 # The checked-in profile is recorded by scripts/record-pgo-profile.sh and
 # improves the seed search on top of the source-level optimizations. Resolve it
 # here because rustc evaluates profile-use paths from each dependency's source

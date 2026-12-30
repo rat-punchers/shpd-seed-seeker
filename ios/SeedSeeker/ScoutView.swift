@@ -136,7 +136,7 @@ struct ScoutView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Seed / date").font(.caption).foregroundStyle(.secondary)
                             TextField("Seed / YYYY-MM-DD", text: Binding(
-                                get: { model.input }, set: model.editInput))
+                                get: { model.input }, set: { model.editInput($0) }))
                                 .font(.system(.title3, design: .monospaced))
                                 .textInputAutocapitalization(.characters)
                                 .autocorrectionDisabled()

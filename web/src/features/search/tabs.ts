@@ -6,6 +6,7 @@
  */
 import { Store } from '@tanstack/store'
 import { CONFIG } from '../../config'
+import { controller } from '../environments/controller'
 import {
   type CoordinatorState,
   initialCoordinatorState,
@@ -34,14 +35,17 @@ const freshTabs = (search = initialCoordinatorState()): ResultsTabs => ({
   nextId: 2,
 })
 
-function load(): ResultsTabs {
+function readStorage(): string | null {
   try {
-    const text = localStorage.getItem(KEY)
-    if (text) return decodeTabs(text) ?? freshTabs()
+    return localStorage.getItem(KEY)
   } catch {
-    // Start empty when storage cannot be read.
+    return null
   }
-  return freshTabs()
+}
+
+function load(): ResultsTabs {
+  const text = readStorage()
+  return (text ? decodeTabs(text) : undefined) ?? freshTabs()
 }
 
 export const resultsTabsStore = new Store<ResultsTabs>(load())
@@ -49,11 +53,16 @@ export const resultsTabsStore = new Store<ResultsTabs>(load())
 const activeOf = (state: ResultsTabs) =>
   state.tabs.find((tab) => tab.id === state.activeId)
 
+let reloading = false
+let syncingTotal = false
+let lastTotal: number | undefined
+
 searchStore.setState(
   () => activeOf(resultsTabsStore.state)?.search ?? initialCoordinatorState()
 )
 
 searchStore.subscribe(() => {
+  if (reloading) return
   const search = searchStore.state
   resultsTabsStore.setState((state) => ({
     ...state,
@@ -64,11 +73,19 @@ searchStore.subscribe(() => {
 })
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined
+let saveDeferred = false
+let lastStatus = controller.state.status
+let editedWhileConnecting = false
+let allowDisplacementFlush = false
 
-/** Writes the tabs now instead of on the throttle. */
-export function saveResultsTabs(): void {
+function clearPendingSave(): void {
   clearTimeout(saveTimer)
   saveTimer = undefined
+  saveDeferred = false
+}
+
+function writeResultsTabs(): void {
+  clearPendingSave()
   try {
     localStorage.setItem(KEY, encodeTabs(resultsTabsStore.state))
   } catch {
@@ -76,11 +93,89 @@ export function saveResultsTabs(): void {
   }
 }
 
+/** Flushes a run settled synchronously when an online controller is displaced. */
+export function flushDisplacedTabs(): void {
+  if (!allowDisplacementFlush) return
+  allowDisplacementFlush = false
+  writeResultsTabs()
+}
+
+function reloadResultsTabs(): void {
+  const text = readStorage()
+  const next = text ? decodeTabs(text) : undefined
+  if (!next) return
+  clearPendingSave()
+  reloading = true
+  try {
+    resultsTabsStore.setState(() => next)
+    searchStore.setState(
+      () => activeOf(next)?.search ?? initialCoordinatorState(lastTotal)
+    )
+  } finally {
+    reloading = false
+  }
+  if (lastTotal !== undefined) setResultsTotal(lastTotal)
+}
+
+/** Writes the tabs now instead of on the throttle. */
+export function saveResultsTabs(): void {
+  clearPendingSave()
+  // A reconnecting controller may already have been replaced. Even on
+  // pagehide, wait for the roster to confirm ownership before writing.
+  const { status } = controller.state
+  saveDeferred = status === 'connecting' || status === 'reconnecting'
+  if (status !== 'online' && status !== 'standalone') return
+  writeResultsTabs()
+}
+
+controller.subscribe(({ status }) => {
+  const previous = lastStatus
+  lastStatus = status
+  if (status === 'connecting' && previous !== 'connecting') {
+    editedWhileConnecting = false
+    return
+  }
+  if (status === 'closed') {
+    if (previous === 'online') {
+      // Flush pending work before locking out writes as closed.
+      writeResultsTabs()
+      allowDisplacementFlush = true
+      queueMicrotask(() => {
+        allowDisplacementFlush = false
+      })
+    } else saveDeferred = false
+    return
+  }
+  if (status !== 'online') return
+  if (previous === 'connecting' && !editedWhileConnecting && !anySearchActive())
+    reloadResultsTabs()
+  else if (saveDeferred) saveResultsTabs()
+})
 resultsTabsStore.subscribe(() => {
+  if (reloading) return
+  if (!syncingTotal) editedWhileConnecting = true
   saveTimer ??= setTimeout(saveResultsTabs, SAVE_DELAY_MS)
 })
-if (typeof window !== 'undefined')
+function onStorage(event: StorageEvent): void {
+  if (
+    event.key !== KEY ||
+    controller.state.status !== 'online' ||
+    editedWhileConnecting ||
+    anySearchActive()
+  )
+    return
+  try {
+    if (event.storageArea && event.storageArea !== localStorage) return
+  } catch {
+    return
+  }
+  reloadResultsTabs()
+}
+
+if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', saveResultsTabs)
+  window.addEventListener('storage', onStorage)
+}
 
 export const activeResultsTabId = () => resultsTabsStore.state.activeId
 
@@ -118,9 +213,15 @@ export function updateTabSearch(
 
 /** Gives idle tabs the engine's seed count, which progress is shown against. */
 export function setResultsTotal(total: number): void {
-  for (const tab of resultsTabsStore.state.tabs)
-    if (tab.search.state === 'idle' && tab.search.total !== total)
-      updateTabSearch(tab.id, (search) => ({ ...search, total }))
+  lastTotal = total
+  syncingTotal = true
+  try {
+    for (const tab of resultsTabsStore.state.tabs)
+      if (tab.search.state === 'idle' && tab.search.total !== total)
+        updateTabSearch(tab.id, (search) => ({ ...search, total }))
+  } finally {
+    syncingTotal = false
+  }
 }
 
 export function selectResultsTab(id: number): void {
@@ -187,6 +288,9 @@ export function restoreResultsTab(tab: ResultsTab, index: number): void {
 
 /** Back to one empty tab, for tests. */
 export function resetResultsTabs(): void {
+  clearPendingSave()
+  editedWhileConnecting = false
+  allowDisplacementFlush = false
   resultsTabsStore.setState(() => freshTabs(searchStore.state))
   searchStore.setState(() => initialCoordinatorState())
 }

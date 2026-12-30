@@ -25,7 +25,17 @@
       <!-- Query sidebar, directly on Mica -->
       <Grid>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <TextBlock Text="Query" Style="{StaticResource SubtitleTextBlockStyle}" Margin="20,2,20,10"/>
+        <Grid Margin="20,2,20,10" ColumnSpacing="8">
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <TextBlock Text="Query" Style="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center"/>
+          <Button Grid.Column="1" Style="{StaticResource SubtleLabelButton}" Click="Environments_Click"
+                  AutomationProperties.Name="Environments" ToolTipService.ToolTip="Control searches or help another device on a private network">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <FontIcon Glyph="&#xE772;" FontSize="14" VerticalAlignment="Center"/>
+              <TextBlock Text="Environments" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+        </Grid>
         <ScrollView Grid.Row="1" HorizontalScrollMode="Disabled"
                     HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Auto">
           <StackPanel Padding="20,0,20,20">
@@ -226,8 +236,11 @@
           </StackPanel>
         </ScrollView>
         <StackPanel Grid.Row="2" Padding="20,14,20,10" Spacing="10" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
-          <!-- The button is disabled while a refine verifies the old results
-               and while a cancel lands. It keeps the focus meanwhile, so a
+          <HyperlinkButton x:Name="ControllerButton" Click="Environments_Click" Visibility="Collapsed"
+                           HorizontalAlignment="Center" Padding="6,2" FontSize="12"
+                           ToolTipService.ToolTip="Open Environments to manage this cluster"/>
+          <!-- The button stays enabled through verification. While a cancel
+               lands it is disabled and keeps the focus, so a
                Ctrl+Enter start does not hand it (and its tooltip) to the
                footer link. -->
           <Button x:Name="StartButton" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Padding="0,9" Click="Start_Click"

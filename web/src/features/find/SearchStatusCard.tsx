@@ -13,6 +13,7 @@ import { Button } from '@seed-seeker/design/ui/button'
 import { Spinner } from '@seed-seeker/design/ui/spinner'
 import { cn } from '@seed-seeker/design/utils'
 import { useStore } from '@tanstack/react-store'
+import { Environments } from '../environments/Environments'
 import { MAX_DEPTH } from '../query/query'
 import {
   type CoordinatorState,
@@ -216,6 +217,7 @@ export function SearchStatusCard() {
         <div className="space-y-1 text-muted-foreground text-sm empty:hidden">
           <RunNotes {...playback} />
         </div>
+        <Environments />
         {spedUp ? <GpuNote /> : null}
       </div>
     </section>

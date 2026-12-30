@@ -22,6 +22,11 @@
     <Compile Include="..\SeedSeeker\ScoutQuests.cs" Link="ScoutQuests.cs" />
     <Compile Include="..\SeedSeeker\ResultsExport.cs" Link="ResultsExport.cs" />
     <Compile Include="..\SeedSeeker\WorkerPreference.cs" Link="WorkerPreference.cs" />
+    <Compile Include="..\SeedSeeker\ClusterCommand.cs" Link="ClusterCommand.cs" />
+    <Compile Include="..\SeedSeeker\FindRun.cs" Link="FindRun.cs" />
+    <Compile Include="..\SeedSeeker\ClusterController.cs" Link="ClusterController.cs" />
+    <Compile Include="..\SeedSeeker\ClusterHelper.cs" Link="ClusterHelper.cs" />
+    <Compile Include="..\SeedSeeker\EnvironmentsDialogState.cs" Link="EnvironmentsDialogState.cs" />
     <Compile Include="..\SeedSeeker\GpuPreference.cs" Link="GpuPreference.cs" />
     <Compile Include="..\SeedSeeker\GpuEngine.cs" Link="GpuEngine.cs" />
     <Compile Include="..\SeedSeeker\GpuController.cs" Link="GpuController.cs" />

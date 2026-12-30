@@ -10,6 +10,7 @@ mod board;
 mod challenges_dialog;
 mod config;
 mod detail_pane;
+mod environments;
 #[cfg(test)]
 mod fixtures;
 mod format;

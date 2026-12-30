@@ -139,12 +139,22 @@ pub fn decode_query(packet: &[u8]) -> Result<SearchQuery, WireError> {
 /// Returns [`WireError::TooManyResults`] when the batch cannot fit its `u16`
 /// count field.
 pub fn encode_results(worlds: &[GeneratedWorld]) -> Result<Vec<u8>, WireError> {
-    let count = u16::try_from(worlds.len()).map_err(|_| WireError::TooManyResults)?;
-    let mut output = Vec::with_capacity(6 + worlds.len() * 12);
+    encode_seed_results(worlds.iter().map(|world| world.seed))
+}
+
+/// Encodes an `SSR1` batch directly from seeds in traversal order.
+///
+/// # Errors
+/// Returns [`WireError::TooManyResults`] if the count exceeds `u16`.
+pub fn encode_seed_results(
+    seeds: impl ExactSizeIterator<Item = DungeonSeed>,
+) -> Result<Vec<u8>, WireError> {
+    let count = u16::try_from(seeds.len()).map_err(|_| WireError::TooManyResults)?;
+    let mut output = Vec::with_capacity(6 + usize::from(count) * 12);
     output.extend_from_slice(RESULT_MAGIC);
     output.extend_from_slice(&count.to_be_bytes());
-    for world in worlds {
-        let code = world.seed.to_code();
+    for seed in seeds {
+        let code = seed.to_code();
         output.push(u8::try_from(code.len()).unwrap_or_default());
         output.extend_from_slice(code.as_bytes());
     }

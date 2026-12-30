@@ -5,6 +5,7 @@ import {
   maxWorkers,
   setWorkerCount,
 } from '../../../app/store/query'
+import { Environments } from '../../environments/Environments'
 import { loadGpu } from '../../search/gpu-control'
 import { SliderRow } from '../sheet/controls'
 import { GpuSetting } from './GpuSetting'
@@ -43,6 +44,7 @@ export function Performance() {
           </SettingCaption>
         </>
       ) : null}
+      <Environments settings />
       <GpuSetting />
     </SettingsDetails>
   )

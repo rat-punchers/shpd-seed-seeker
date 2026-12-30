@@ -37,7 +37,7 @@ struct SeedSeekerApp: App {
 
 enum AppTab: Hashable { case finder, scout }
 enum AppSheet: String, Identifiable {
-    case settings, searchSettings, about, presets, clipboardImport
+    case settings, searchSettings, about, presets, clipboardImport, environments
     var id: String { rawValue }
 }
 
@@ -57,6 +57,7 @@ final class AppModel {
     let controller: SearchController
     let gpu: GpuController
     let backgroundSearch: BackgroundSearch
+    let cluster = ClusterSession(deviceName: UIDevice.current.model)
     let scout = ScoutModel()
     let analyze: AnalyzeModel
     var tab: AppTab = .finder
@@ -90,8 +91,8 @@ final class AppModel {
         let checkpoint = checkpointURL ?? URL.applicationSupportDirectory
             .appendingPathComponent("SeedSeeker", isDirectory: true)
             .appendingPathComponent("search.json")
-        controller = SearchController(engine: engine, checkpointURL: checkpoint, gpu: gpu)
-        backgroundSearch = BackgroundSearch(controller: controller, gpu: gpu)
+        controller = SearchController(engine: engine, checkpointURL: checkpoint, gpu: gpu, cluster: cluster)
+        backgroundSearch = BackgroundSearch(controller: controller, gpu: gpu, cluster: cluster)
         if let saved = defaults.string(forKey: "savedQuery") {
             query = QueryPersistence.decode(saved).loadedForBoard()
         } else {
@@ -112,10 +113,10 @@ final class AppModel {
     var canSearch: Bool { request != nil && validationMessage == nil }
 
     func search() {
-        guard canSearch, let request else { return }
+        guard canSearch, controller.canStart, let request else { return }
         importNotice = nil
         controller.start(request, workers: defaults.integer(forKey: WorkerPersistence.defaultsKey))
-        backgroundSearch.start()
+        if !cluster.isDistributed { backgroundSearch.start() }
         showResults = true
     }
 
@@ -424,6 +425,17 @@ struct SeedSeekerRootView: View {
                                        enabled: !model.controller.isRunning,
                                        challengesEnabled: !model.scout.loading)
                 case .about: AboutView()
+                case .environments:
+                    NavigationStack {
+                        EnvironmentsView(session: model.cluster)
+                            .navigationTitle("Environments")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button("Close") { model.sheet = nil }
+                                }
+                            }
+                    }
                 case .presets: PresetsView(query: $model.query, presets: $model.presets)
                 case .clipboardImport:
                     ClipboardImportView { text in
@@ -448,6 +460,9 @@ struct SeedSeekerRootView: View {
         .onOpenURL(perform: model.open)
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
             if let url = activity.webpageURL { model.open(url) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+            model.cluster.enterBackground()
         }
         .onReceive(NotificationCenter.default.publisher(for: .seedSeekerPendingScreenshot)) { _ in
             model.consumePendingScreenshot()
@@ -476,6 +491,7 @@ struct SeedSeekerRootView: View {
             case .finder: "more-finder"
             }
         case .clipboardImport: "more-finder"
+        case .environments: model.cluster.finderTitle == nil ? "more-finder" : "cluster-finder"
         case .searchSettings: "search-settings"
         case .presets: "presets"
         }

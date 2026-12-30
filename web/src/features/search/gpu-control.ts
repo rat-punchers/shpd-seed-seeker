@@ -36,6 +36,7 @@ export function loadGpu(): void {
 
 /** A search started. Its scan runs on the CPU until the GPU is ready. */
 export function beginGpuSession(id: number, queryJson: string): void {
+  if (session?.id === id) return
   session = { id, queryJson, scanned: false }
   $gpuNote.set(false)
   const { state, reason } = info()
@@ -62,7 +63,11 @@ function prepare(): void {
   else if (state === 'failed') publish({ sessionId, state, reason })
   else {
     publish({ sessionId, state: 'starting', reason: null })
-    client.prepare(sessionId, session.queryJson)
+    try {
+      client.prepare(sessionId, session.queryJson)
+    } catch {
+      fail('failed', 'initFailed')
+    }
   }
 }
 
@@ -124,6 +129,14 @@ $gpuEnabled.subscribe((enabled) => {
 function forgetSearch(): void {
   $gpuNote.set(false)
   publish({ sessionId: undefined, state: 'off', reason: null })
+}
+
+/** A live cluster search can switch to helpers alone, then back again. */
+export function stopLocalGpu(id: number): void {
+  if (session?.id !== id) return
+  session = undefined
+  client.end(id)
+  forgetSearch()
 }
 
 resultsTabsStore.subscribe(({ tabs }) => {

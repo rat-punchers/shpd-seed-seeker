@@ -44,10 +44,6 @@ pub fn present(app: &adw::Application) {
         persist::state_dir().as_deref(),
         gpu::link::mode(gpu_enabled),
     );
-    // The query that produced the current results list, snapshotted at search
-    // start (or import) so an export never reflects later editor changes.
-    let exported_query: Rc<RefCell<Option<shpd_seedfinder_core::query::SearchQuery>>> =
-        Rc::new(RefCell::new(None));
     let toasts = adw::ToastOverlay::new();
 
     let query = query_pane::QueryPane::new(build_menu().upcast_ref());
@@ -78,7 +74,11 @@ pub fn present(app: &adw::Application) {
         .max_sidebar_width(420.0)
         .sidebar_width_fraction(0.3)
         .build();
-    toasts.set_child(Some(&outer_split));
+    toasts.set_child(Some(&crate::environments::finder(
+        app,
+        &outer_split,
+        &results,
+    )));
 
     let window = adw::ApplicationWindow::builder()
         .application(app)
@@ -271,12 +271,9 @@ pub fn present(app: &adw::Application) {
         let results = Rc::clone(&results);
         let inner_split = inner_split.clone();
         let outer_split = outer_split.clone();
-        let exported_query = Rc::clone(&exported_query);
         move |seed| {
-            if let (Some(recipe), Some(query)) =
-                (results.recipe(seed), exported_query.borrow().as_ref())
-            {
-                detail.scout_recipe(recipe, &AppState::from_query(query));
+            if let (Some(recipe), Some(query)) = (results.recipe(seed), results.displayed_query()) {
+                detail.scout_recipe(recipe, &AppState::from_query(&query));
             } else {
                 detail.scout(Some(seed), &state.borrow());
             }
@@ -305,14 +302,13 @@ pub fn present(app: &adw::Application) {
         }
     });
     detail.connect_scout({
-        let exported_query = Rc::clone(&exported_query);
         let state = Rc::clone(&state);
         let detail = Rc::clone(&detail);
         let results = Rc::clone(&results);
         move || {
             let recipe = detail.entered_seed().and_then(|seed| results.recipe(&seed));
-            if let (Some(recipe), Some(query)) = (recipe, exported_query.borrow().as_ref()) {
-                detail.scout_recipe(recipe, &AppState::from_query(query));
+            if let (Some(recipe), Some(query)) = (recipe, results.displayed_query()) {
+                detail.scout_recipe(recipe, &AppState::from_query(&query));
             } else {
                 detail.scout(None, &state.borrow());
             }
@@ -398,7 +394,6 @@ pub fn present(app: &adw::Application) {
         let state = Rc::clone(&state);
         let query = Rc::clone(&query);
         let results = Rc::clone(&results);
-        let exported_query = Rc::clone(&exported_query);
         let toasts = toasts.clone();
         let inner_split = inner_split.clone();
         let outer_split = outer_split.clone();
@@ -411,11 +406,12 @@ pub fn present(app: &adw::Application) {
             match state.borrow().to_query() {
                 Ok(search_query) => {
                     // Every search checks the retained pool and then scans for more matches.
-                    results.start_search(search_query.clone());
+                    results.start_search(search_query);
                     if results.is_running() {
-                        exported_query.replace(Some(search_query));
                         query.set_running(true);
-                        if query.needs_gpu_info() {
+                        if (results.is_local_run() || crate::environments::controller_local())
+                            && query.needs_gpu_info()
+                        {
                             gpu_link.load_info();
                         }
                         outer_split.set_show_content(true);
@@ -431,15 +427,12 @@ pub fn present(app: &adw::Application) {
 
     clear_action.connect_activate({
         let results = Rc::clone(&results);
-        let exported_query = Rc::clone(&exported_query);
         let refresh_all = Rc::clone(&refresh_all);
         move |_, _| {
             if results.is_running() {
                 return;
             }
             results.clear();
-            // Nothing is listed any more, so no query describes an export.
-            exported_query.replace(None);
             refresh_all();
         }
     });
@@ -591,7 +584,6 @@ pub fn present(app: &adw::Application) {
     let export_action = gio::SimpleAction::new("export-results", None);
     export_action.connect_activate({
         let results = Rc::clone(&results);
-        let exported_query = Rc::clone(&exported_query);
         let toasts = toasts.clone();
         let window = window.clone();
         move |_, _| {
@@ -602,7 +594,7 @@ pub fn present(app: &adw::Application) {
             let codes = results.seed_codes();
             // Export the query snapshot captured when these results were
             // produced, never the live editor state.
-            let query = exported_query.borrow().clone();
+            let query = results.displayed_query();
             let (Some(query), false) = (query, codes.is_empty()) else {
                 toasts.add_toast(adw::Toast::new(
                     "Run a search first — there are no results to export yet",
@@ -642,7 +634,6 @@ pub fn present(app: &adw::Application) {
         let state = Rc::clone(&state);
         let results = Rc::clone(&results);
         let refresh_all = Rc::clone(&refresh_all);
-        let exported_query = Rc::clone(&exported_query);
         let toasts = toasts.clone();
         move |text| {
             // A search may have started while the clipboard or file read was pending.
@@ -665,7 +656,6 @@ pub fn present(app: &adw::Application) {
                     // The import becomes the session's Target: the
                     // imported query plus seeds, with no coverage.
                     results.load_imported(&codes, &imported.query, &imported.recipes);
-                    exported_query.replace(Some(imported.query));
                     refresh_all();
                     let mut message = format!(
                         "Imported {} seed{}",
@@ -852,6 +842,7 @@ fn build_menu() -> gio::Menu {
     let query_section = gio::Menu::new();
     query_section.append(Some("_Presets…"), Some("win.presets"));
     query_section.append(Some("_Challenges…"), Some("win.challenges"));
+    query_section.append(Some("En_vironments…"), Some("app.environments"));
     query_section.append(Some("Copy _Link"), Some("win.copy-link"));
     query_section.append(Some("Copy _Search"), Some("win.copy-search"));
     menu.append_section(None, &query_section);

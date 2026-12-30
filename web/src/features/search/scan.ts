@@ -72,7 +72,7 @@ export async function runScan(
             const kept = windows.take(cursor, keptChunk)
             // Ask before testing, so the GPU works while this chunk runs.
             windows.request(
-              sessionId,
+              message.gpuSessionId ?? sessionId,
               cursor + (kept?.count ?? chunk),
               segment.endSeedExclusive
             )

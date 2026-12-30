@@ -43,6 +43,8 @@ push/pop navigation as the window narrows, down to a fully single-pane phone-siz
   game sprites beside the floor heading; normal floors have no icon. The magical catalyst appears on its
   generated floor with its source, four square trinket choices, and a single smaller row
   preserving the remaining deck order. Matched choices use a flat green fill and border.
+- **Environments** in the Query sidebar or main menu lets this computer control
+  a distributed search or contribute CPU workers to another controller.
 
 The engine is linked in-process through `shpd-seedfinder-session`. The shell also provides
 the application lifecycle, app actions and shortcuts (with a shortcuts dialog), an About
@@ -63,6 +65,54 @@ dialog's floor, zoom, pan and selected area when it remains available. Native br
 Blacksmith mine or Imp vault; the Secrets toggle reveals the alternative scene.
 Load failures offer Retry. Choice-group letter chips sit beside match badges;
 only alternatives conflicting with a matched choice are dimmed.
+
+## Environments
+
+Host a private cluster directly on a trusted LAN or tailnet, or connect to an
+optional [Bun web host](../docs/cluster.md) when inviting browser helpers.
+In **Environments**, choose one role. The app never saves cluster links.
+
+### Control
+
+1. Finish or stop any local search first, including checks of saved results.
+   For native helpers (desktop apps, phones, or `seed-seeker --cluster-worker`),
+   check or edit the suggested LAN/tailnet IPv4 address and port (`46003`) and
+   click **Start hosting** — no Bun, WASM build, or `#host=` link copy-paste is
+   needed. The embedded Rust hub binds only private IPv4 addresses and keeps the
+   controller credential in memory. Alternatively, paste the private controller
+   link (`/#host=…`) from an external Bun web host and choose **Connect** (this
+   replaces any other controller on that host).
+2. Select **Pair Device** and, when the invitation arrives, **Copy Link**.
+   Share the one-time `http://<ip>:<port>/join#join=<token>` link only with the
+   intended helper. It works once, expires after five minutes and can be
+   cancelled with **Revoke**.
+3. Close the dialog and use **Start Search** as usual. When **Scan on this
+   computer** is enabled, local scanning preserves local GPU Stage-A screening
+   (using your **GPU acceleration** preference) alongside local CPU workers
+   from **Workers**; turning off **Scan on this computer** keeps the local GPU
+   completely idle and leaves scanning to helpers' CPU workers.
+4. Use **Environments** on the window banner to return during a search. Check
+   the combined and individual rates, tested seeds and matches. The live rate
+   drops to zero while waiting for workers; enable local scanning or an online
+   helper to continue.
+5. Expand a helper, even an offline one, to change its name, worker count or
+   availability. Select **Apply Changes** to send all three settings, or
+   **Forget…** to revoke its access. **Disconnect** releases control and stops
+   any embedded hub. Quitting the app also disconnects.
+
+Disconnecting or losing control stops the distributed search, even while
+checking saved seeds. **Stop Search** keeps the matches already found and
+prevents another scan from starting while the last results arrive. Start a
+new search explicitly to continue locally or with a different controller.
+
+### Help
+
+Paste the one-use invitation (`http://<ip>:<port>/join#join=<token>`) from any
+native or web controller, verify the destination, choose a name and CPU limit
+(one worker by default), then select **Join as Helper**. Helpers run CPU
+workers within that limit and return matches to the controller. Keep the dialog
+open to follow active workers, tested seeds, matches and speed.
+**Stop Helping**, closing the dialog or quitting the app ends the pairing.
 
 ## Requirements
 
@@ -122,6 +172,8 @@ crash marker in the app's configuration directory.
 cargo check -p shpd-seedfinder-gtk
 cargo clippy -p shpd-seedfinder-gtk --all-targets -- -D warnings
 cargo test -p shpd-seedfinder-gtk
+# Run the Environments widget test on a GTK display with a disposable clipboard.
+cargo test -p shpd-seedfinder-gtk environments::widget_tests -- --ignored --test-threads=1
 desktop-file-validate linux/data/dev.seedseeker.SeedSeeker.desktop
 appstreamcli validate --no-net linux/data/dev.seedseeker.SeedSeeker.metainfo.xml
 ```

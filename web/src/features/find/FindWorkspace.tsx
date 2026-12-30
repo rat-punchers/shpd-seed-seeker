@@ -10,6 +10,7 @@ import { useEffect } from 'react'
 import { hasOpenOverlay } from '../../shared/keyboard'
 import { useMediaQuery } from '../../shared/ui/use-media-query'
 import { typingOrModal } from '../analyze/navigation'
+import { EnvironmentDialog } from '../environments/Environments'
 import { searchStore } from '../search/store'
 import { resultsTabsStore } from '../search/tabs'
 import { useSearchRunning } from '../search/use-search-running'
@@ -58,9 +59,11 @@ export function FindWorkspace() {
   }, [setup, running])
 
   return (
-    <ResultsTabs visible={docked} setup={setup}>
-      {setup ? <FinderForm docked={docked} /> : <FindResults />}
-    </ResultsTabs>
+    <EnvironmentDialog>
+      <ResultsTabs visible={docked} setup={setup}>
+        {setup ? <FinderForm docked={docked} /> : <FindResults />}
+      </ResultsTabs>
+    </EnvironmentDialog>
   )
 }
 

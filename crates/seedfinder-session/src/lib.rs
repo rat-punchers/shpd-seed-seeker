@@ -8,9 +8,11 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+mod backend;
 pub mod gpu;
 pub mod json;
 
+use backend::Backend;
 use shpd_seedfinder_core::auto_trinkets::{self, SeedRecipe, TrinketSearchMatch};
 use shpd_seedfinder_core::catalog::ItemId;
 use shpd_seedfinder_core::challenges::Challenges;
@@ -29,6 +31,7 @@ use shpd_seedfinder_core::seed::{DungeonSeed, TOTAL_SEEDS};
 use shpd_seedfinder_core::wire::{
     WireError, decode_query, decode_scout_request, decode_selected_scout_request,
     encode_recipe_results, encode_results, encode_scout_world, encode_scout_world_with_selection,
+    encode_seed_results,
 };
 
 pub const STATE_RUNNING: i64 = 0;
@@ -453,7 +456,7 @@ pub fn production_filter_packet(
             let query = decode_query(request).map_err(FilterPacketError::Request)?;
             let matches =
                 filter_seed_matches(&query, seed_values).map_err(FilterPacketError::Filter)?;
-            if query.auto_apply_trinket || query.requirements.iter().any(|r| r.select_trinket) {
+            if uses_recipe_packets(&query) {
                 encode_recipe_results(&matches.iter().map(|m| m.recipe).collect::<Vec<_>>())
                     .map_err(FilterPacketError::Response)
             } else {
@@ -474,7 +477,9 @@ pub enum FilterPacketError {
     Panicked,
 }
 
-type FinishMatches = dyn Fn(Vec<GeneratedWorld>) -> Vec<TrinketSearchMatch> + Send + Sync;
+fn uses_recipe_packets(query: &SearchQuery) -> bool {
+    query.auto_apply_trinket || query.requirements.iter().any(|r| r.select_trinket)
+}
 
 #[derive(Debug)]
 pub enum PollError {
@@ -488,39 +493,30 @@ impl std::fmt::Display for PollError {
 }
 
 pub struct NativeSession {
-    finish_matches: Box<FinishMatches>,
     recipe_packets: bool,
-    search: StreamingSearchHandle,
+    search: Backend,
     gpu: gpu::SessionGpuHandle,
     match_probability: f64,
     diagnostic_claimed: AtomicBool,
 }
 
 impl NativeSession {
-    fn wrap<G: WorldGenerator + Send + 'static>(
-        search: StreamingSearchHandle,
-        generator: &Arc<G>,
+    fn wrap(
         query: SearchQuery,
         gpu: gpu::SessionGpuHandle,
+        backend: impl FnOnce(SearchQuery) -> Backend,
     ) -> Self {
-        let match_probability = estimate_match_probability(&query);
-        let recipe_packets =
-            query.auto_apply_trinket || query.requirements.iter().any(|r| r.select_trinket);
-        let generator = Arc::clone(generator);
-        let plan = QueryPlan::analyze(&query);
         Self {
-            search,
+            match_probability: estimate_match_probability(&query),
+            recipe_packets: uses_recipe_packets(&query),
+            search: backend(query),
             gpu,
-            match_probability,
-            recipe_packets,
             diagnostic_claimed: AtomicBool::new(false),
-            finish_matches: Box::new(move |worlds| {
-                auto_trinkets::finish_matches(generator.as_ref(), &query, &plan, worlds)
-            }),
         }
     }
 
-    /// Starts a session using an injected generator and search range.
+    /// Starts a local session using an injected generator and search range,
+    /// even while a cluster controller is attached.
     ///
     /// # Errors
     ///
@@ -530,17 +526,21 @@ impl NativeSession {
         query: SearchQuery,
         options: SearchOptions,
     ) -> Result<Self, SearchError> {
-        spawn_streaming_search(generator, query.clone(), options)
-            .map(|search| Self::wrap(search, generator, query, gpu::SessionGpuHandle::disabled()))
+        let search = spawn_streaming_search(generator, query.clone(), options)?;
+        Ok(Self::wrap(
+            query,
+            gpu::SessionGpuHandle::disabled(),
+            |query| Backend::local(search, generator, query),
+        ))
     }
 
-    /// Starts the canonical full-range production search. `workers` is the
-    /// number of search threads to spawn, clamped to the host's parallelism;
-    /// `None` uses every available core.
+    /// Starts the canonical full-range search through the attached controller
+    /// or the standalone engine. `workers` limits local parallelism to at most
+    /// the available cores. `None` uses all of them.
     ///
     /// # Errors
     ///
-    /// Returns [`SearchError`] if workers cannot be spawned.
+    /// Returns [`SearchError`] if the controller or workers cannot start the search.
     pub fn production(
         query: SearchQuery,
         workers: Option<NonZeroUsize>,
@@ -570,31 +570,45 @@ impl NativeSession {
     /// # Errors
     ///
     /// Returns [`SearchError`] for an invalid query, a resume position outside
-    /// the seed space, or a scan length beyond it.
+    /// the seed space, a scan length beyond it, or a controller start failure.
     pub fn production_resumed(
         query: SearchQuery,
         resume_from: u64,
         scan_len: u64,
         workers: Option<NonZeroUsize>,
     ) -> Result<Self, SearchError> {
+        let workers = effective_workers(workers);
+        let gpu = gpu::SessionGpuHandle::for_production(&query, workers.get());
+        if let Some(search) = shpd_seedfinder_cluster::start_search_with_screener(
+            &query,
+            resume_from,
+            scan_len,
+            workers.get(),
+            gpu.screener(),
+        )? {
+            return Ok(Self::wrap(query, gpu, |query| {
+                Backend::cluster(search, query)
+            }));
+        }
         let options = SearchOptions {
             start_seed: 0,
             end_seed_exclusive: TOTAL_SEEDS,
-            workers: effective_workers(workers),
+            workers,
             chunk_size: NonZeroUsize::new(SEARCH_CHUNK_SIZE).unwrap_or(NonZeroUsize::MIN),
             max_results: NonZeroUsize::new(MAX_RESULTS).unwrap_or(NonZeroUsize::MIN),
         };
         let generator = canonical_generator(query.challenges);
-        let gpu = gpu::SessionGpuHandle::for_production(&query, options.workers.get());
-        spawn_partial_streaming_search_with_screener(
+        let search = spawn_partial_streaming_search_with_screener(
             &generator,
             query.clone(),
             options,
             resume_from,
             scan_len,
             gpu.screener(),
-        )
-        .map(|search| Self::wrap(search, &generator, query, gpu))
+        )?;
+        Ok(Self::wrap(query, gpu, |query| {
+            Backend::local(search, &generator, query)
+        }))
     }
 
     /// Decodes an query request and starts a resumed production search.
@@ -615,10 +629,8 @@ impl NativeSession {
 
     /// Where and how much a follow-up traversal must scan to finish this
     /// session's coverage of the seed space: `[resume_position, remaining]`.
-    /// Exact once the session has stopped (any terminal status implies the
-    /// workers have exited); meaningless while it is running — a running
-    /// session's hint can overshoot the work actually done and must never be
-    /// resumed from.
+    /// A terminal status freezes coverage. A running session's hint can
+    /// overshoot the work actually done and must never be resumed from.
     #[must_use]
     pub fn resume_hint(&self) -> [i64; 2] {
         let coverage = self.search.resume_coverage();
@@ -633,33 +645,76 @@ impl NativeSession {
     ///
     /// # Errors
     ///
-    /// Returns a wire error when the result count cannot be encoded.
+    /// Reports local verification failures or an unencodable result count.
     pub fn poll(&self, maximum: usize) -> Result<Vec<u8>, PollError> {
-        if !self.recipe_packets {
-            return encode_results(&self.search.drain_results(maximum))
+        if self.recipe_packets {
+            return encode_recipe_results(&self.drain_recipes(maximum)?)
                 .map_err(PollError::Response);
         }
-        let matches = self.drain_matches(maximum)?;
-        encode_recipe_results(&matches.iter().map(|m| m.recipe).collect::<Vec<_>>())
-            .map_err(PollError::Response)
+        match &self.search {
+            Backend::Local { search, .. } => encode_results(&search.drain_results(maximum)),
+            Backend::Cluster { .. } => {
+                encode_seed_results(self.drain_recipes(maximum)?.into_iter().map(|r| r.seed))
+            }
+        }
+        .map_err(PollError::Response)
     }
 
-    /// Drains reproducible matching worlds, replaying only auto-applied matches.
+    /// Drains up to `maximum` matches, preserving the controller's verified
+    /// trinket choices without generating those worlds on the polling thread.
+    ///
     /// # Errors
-    /// Contains generator panics from the no-trinket verification pass.
-    pub fn drain_matches(&self, maximum: usize) -> Result<Vec<TrinketSearchMatch>, PollError> {
-        catch_unwind(AssertUnwindSafe(|| {
-            (self.finish_matches)(self.search.drain_results(maximum))
-        }))
-        .map_err(|_| PollError::WorkerPanicked)
+    /// Reports a panic during local trinket verification.
+    pub fn drain_recipes(&self, maximum: usize) -> Result<Vec<SeedRecipe>, PollError> {
+        match &self.search {
+            Backend::Cluster {
+                search,
+                replay_failed,
+                ..
+            } => {
+                if replay_failed.load(Ordering::Acquire) {
+                    return Err(PollError::WorkerPanicked);
+                }
+                Ok(search.drain_recipes(maximum))
+            }
+            Backend::Local { .. } => Ok(self
+                .drain_matches(maximum)?
+                .into_iter()
+                .map(|m| m.recipe)
+                .collect()),
+        }
     }
 
-    /// Drains at most `maximum` matches as typed worlds. This is the in-process
-    /// sibling of [`Self::poll`] for frontends linking the session layer as a
-    /// Rust crate rather than over a wire boundary.
+    /// Drains matching worlds, reconstructing distributed matches on demand.
+    /// # Errors
+    /// Contains generation failures during verification or reconstruction.
+    pub fn drain_matches(&self, maximum: usize) -> Result<Vec<TrinketSearchMatch>, PollError> {
+        let result = match catch_unwind(AssertUnwindSafe(|| self.search.drain_matches(maximum))) {
+            Ok(result) => result,
+            Err(_) => Err(PollError::WorkerPanicked),
+        };
+        if result.is_err() {
+            self.search.mark_replay_failed();
+        }
+        result
+    }
+
+    /// Drains at most `maximum` matches as typed worlds. If reconstruction
+    /// fails, this infallible API reports failure through [`Self::status`].
     #[must_use]
     pub fn drain_worlds(&self, maximum: usize) -> Vec<GeneratedWorld> {
-        self.search.drain_results(maximum)
+        match &self.search {
+            Backend::Local { search, .. } => search.drain_results(maximum),
+            Backend::Cluster { replay_failed, .. } => {
+                if replay_failed.load(Ordering::Acquire) {
+                    return Vec::new();
+                }
+                let Ok(matches) = self.drain_matches(maximum) else {
+                    return Vec::new();
+                };
+                matches.into_iter().map(|found| found.world).collect()
+            }
+        }
     }
 
     pub fn cancel(&self) {
@@ -668,22 +723,36 @@ impl NativeSession {
 
     #[must_use]
     pub fn gpu_status(&self) -> gpu::GpuStatus {
-        self.gpu.status()
+        let status = self.gpu.status();
+        if self.search.cluster_local_enabled() == Some(false)
+            && matches!(
+                status.state,
+                gpu::GpuState::Starting | gpu::GpuState::Active
+            )
+        {
+            return gpu::GpuStatus {
+                state: gpu::GpuState::Idle,
+                reason: gpu::GpuReason::None,
+                screened: status.screened,
+                passed: status.passed,
+            };
+        }
+        status
     }
 
     #[must_use]
     pub fn status(&self) -> [i64; 5] {
-        let (state, error) = match self.search.state() {
+        let (state, tested, total) = self.search.progress();
+        let (state, error) = match state {
             StreamingSearchState::Running => (STATE_RUNNING, ERROR_NONE),
             StreamingSearchState::Completed => (STATE_COMPLETED, ERROR_NONE),
             StreamingSearchState::Cancelled => (STATE_CANCELLED, ERROR_NONE),
             StreamingSearchState::Failed => (STATE_FAILED, ERROR_SEARCH_WORKER_FAILED),
         };
-        let tested = self.search.tested();
         [
             state,
             i64::try_from(tested).unwrap_or(i64::MAX),
-            i64::try_from(self.search.total()).unwrap_or(i64::MAX),
+            i64::try_from(total).unwrap_or(i64::MAX),
             error,
             i64::from_ne_bytes(self.match_probability.to_bits().to_ne_bytes()),
         ]
@@ -695,7 +764,13 @@ impl NativeSession {
         {
             return None;
         }
-        worker_failure_diagnostic(&self.search)
+        match &self.search {
+            Backend::Local { search, .. } => worker_failure_diagnostic(search),
+            Backend::Cluster { replay_failed, .. } if replay_failed.load(Ordering::Acquire) => {
+                Some("Could not reconstruct a distributed search result.".to_owned())
+            }
+            Backend::Cluster { .. } => Some("Distributed search failed.".to_owned()),
+        }
     }
 
     #[cfg(test)]

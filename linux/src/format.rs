@@ -33,20 +33,33 @@ pub fn probability_percent(probability: Option<f64>) -> String {
 
 /// A search whose probability is unavailable still reports its measured speed.
 pub fn search_statistics(probability: f64, seeds_per_second: f64) -> String {
+    statistics(probability, seeds_per_second, &seed_rate(seeds_per_second))
+}
+
+/// The controller reports an explicit zero when a search is waiting for workers.
+pub fn distributed_statistics(probability: f64, seeds_per_second: f64) -> String {
+    if seeds_per_second < 1.0 {
+        statistics(
+            probability,
+            seeds_per_second,
+            &format!("{seeds_per_second:.1}"),
+        )
+    } else {
+        search_statistics(probability, seeds_per_second)
+    }
+}
+
+fn statistics(probability: f64, seeds_per_second: f64, speed: &str) -> String {
     if !probability.is_finite() {
-        return format!(
-            "Match probability unavailable · {} seeds/s",
-            seed_rate(seeds_per_second)
-        );
+        return format!("Match probability unavailable · {speed} seeds/s");
     }
     let probability = (probability > 0.0).then_some(probability);
     let time_to_seed = probability
         .filter(|_| seeds_per_second > 0.0)
         .map(|probability| 1.0 / probability / seeds_per_second);
     format!(
-        "Match probability {} · {} seeds/s · ~{} to a match",
+        "Match probability {} · {speed} seeds/s · ~{} to a match",
         probability_percent(probability),
-        seed_rate(seeds_per_second),
         estimate_duration(time_to_seed),
     )
 }

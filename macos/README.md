@@ -24,6 +24,37 @@ bash scripts/build-macos-app.sh
 The app is written to `dist/Seed Seeker.app`. Local builds are ad-hoc signed. Set
 `MACOS_SIGN_IDENTITY` to a Developer ID Application identity for distribution signing.
 
+## Distributed searches
+
+Open **Environments** in the bottom bar or Window menu and choose one role.
+See [the cluster guide](../docs/cluster.md) for network and security details.
+The app never saves cluster links.
+
+- **Control** — Finish or cancel local searches in all windows first.
+  For native helpers (macOS, Linux, Windows, Android, iOS, or CLI
+  `seed-seeker --cluster-worker`), check or edit the suggested LAN/tailnet
+  IPv4 address and port (`46003`) and click **Start hosting** — no Bun,
+  WASM build, or `#host=` link copy-paste is needed. The embedded Rust hub
+  binds only private IPv4 addresses and keeps the controller credential in
+  memory. Alternatively, to coordinate browser helpers or a mixed cluster,
+  paste the private controller link from the optional Bun web host and click
+  **Connect as controller** (this replaces any other controller).
+  Click **Invite helper** and **Copy helper link** for each trusted device.
+  Each one-time link expires after five minutes and can be revoked. Close
+  Environments and start searches in the main window; all search windows share
+  the connection, with one active search at a time. Local scanning preserves
+  local GPU Stage-A screening alongside this Mac’s CPU workers (using the
+  **GPU acceleration** setting); turning off **Scan on this device** leaves
+  the local GPU idle while helpers run CPU workers. Click the Environments
+  status in the bottom bar to view live rates, tested seeds and matches,
+  toggle local scans, or edit and forget helpers (including offline ones).
+  Disconnecting stops any embedded hub and cancels a distributed search.
+- **Help** — Paste a one-time helper link (`http://<ip>:<port>/join#join=<token>`)
+  from any native or web controller, verify the destination, choose a device
+  name and CPU worker limit (one by default), and click **Join as a helper**.
+  Keep the window open while helping. **Stop helping** or closing the window
+  ends the pairing. Request a new invitation to rejoin.
+
 ## Test
 
 Build the Rust static library before running the Swift tests:

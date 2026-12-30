@@ -13,12 +13,10 @@ import { ScreenedWindows } from './screened-windows'
 const context = self as unknown as DedicatedWorkerGlobalScope
 let activeSession = 0
 let stopRequested = false
-const ready = init({
-  module_or_path: new URL(
-    '../../engine/pkg/seedfinder_bg.wasm',
-    import.meta.url
-  ),
-})
+const engine = new URL('../../engine/pkg/seedfinder_bg.wasm', import.meta.url)
+// wasm-bindgen shares in-flight and successful initialization. Ask again
+// for each job so a failed download can recover on the same worker.
+const ready = () => init({ module_or_path: engine })
 const post = (message: SearchWorkerResponse) => context.postMessage(message)
 // A MessageChannel round trip lets a queued stop in without the 4ms clamp
 // nested timeouts get.
@@ -41,7 +39,15 @@ async function runSearch(
   // activeSession/stopRequested are assigned synchronously in the message
   // handler, so a stop that arrives while the wasm module is still
   // initializing is honored instead of dropped.
-  await ready
+  try {
+    await ready()
+  } catch (error) {
+    return post({
+      type: 'search:error',
+      sessionId: message.sessionId,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
   await runScan(message, {
     openSession: (...range) => new SearchSession(...range),
     windows,
@@ -55,8 +61,8 @@ async function runSearch(
 async function runFilter(
   message: Extract<SearchWorkerRequest, { type: 'filter' }>
 ) {
-  await ready
   try {
+    await ready()
     post({
       type: 'filter:result',
       requestId: message.requestId,

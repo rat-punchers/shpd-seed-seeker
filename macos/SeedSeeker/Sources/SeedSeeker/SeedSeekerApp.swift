@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 
 @main
 struct SeedSeekerApp: App {
+    @NSApplicationDelegateAdaptor(ClusterAppDelegate.self) private var delegate
+
     init() {
         // AppKit uses milliseconds here. Halve its 1.5-second hover delay
         // for both SwiftUI help tags and the map's NSView tooltip.
@@ -26,13 +28,19 @@ struct SeedSeekerApp: App {
         updaterDelegate: nil, userDriverDelegate: nil)
 
     var body: some Scene {
-        WindowGroup("Seed Seeker") { ContentView() }
+        WindowGroup("Seed Seeker") { ContentView(cluster: delegate.cluster) }
             .defaultSize(width: 1_360, height: 760)
             .commands {
                 CommandGroup(after: .appInfo) {
                     CheckForUpdatesView(updater: updaterController.updater)
                 }
             }
+        // A single window owns the helper across all open search windows.
+        Window("Environments", id: "environments") {
+            EnvironmentsView(session: delegate.cluster)
+                .frame(minWidth: 400, minHeight: 440)
+        }
+        .defaultSize(width: 480, height: 640)
         Settings { ChallengesSettingsView() }
     }
 }
@@ -64,6 +72,8 @@ private final class CheckForUpdatesViewModel: ObservableObject {
 }
 
 private struct ContentView: View {
+    let cluster: ClusterSession
+    @Environment(\.openWindow) private var openWindow
     @AppStorage("savedQuery") private var savedQueryJSON = ""
     @AppStorage("savedPresets") private var savedPresetsJSON = ""
     @AppStorage("challenges") private var challenges = 0
@@ -79,7 +89,7 @@ private struct ContentView: View {
     @State private var excludeBlacksmithRewards = false
     @State private var restored = false
     @State private var userPresets: [QueryPreset] = []
-    @State private var controller = SearchController(gpu: .shared)
+    @State private var controller: SearchController
     @State private var scout = ScoutViewModel()
     @State private var showingAbout = false
     @State private var resultKeyMonitor: Any?
@@ -91,6 +101,11 @@ private struct ContentView: View {
     /// Which copy action last succeeded, for the toolbar's brief checkmark.
     @State private var copied: CopiedQuery?
     @State private var copiedReset: Task<Void, Never>?
+
+    init(cluster: ClusterSession) {
+        self.cluster = cluster
+        _controller = State(initialValue: SearchController(gpu: .shared, cluster: cluster))
+    }
 
     /// Transient search notes shown in the window-bottom status bar rather
     /// than inside the results list.
@@ -139,8 +154,8 @@ private struct ContentView: View {
                     .navigationSplitViewColumnWidth(min: 380, ideal: 440)
             }
             Divider()
-            // One permanent bottom bar: attribution on the left, transient
-            // search status on the right. A bar that only existed once there
+            // One permanent bottom bar for attribution, transient search
+            // status and Environments. A bar that only existed once there
             // was status text resized the split view when it appeared,
             // clipping the sidebar's pinned Start Search button.
             HStack(spacing: 8) {
@@ -162,6 +177,13 @@ private struct ContentView: View {
                         .font(.caption).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.tail)
                 }
+                Button(cluster.finderTitle ?? "Environments", systemImage: "network") {
+                    openWindow(id: "environments")
+                }
+                .buttonStyle(.link)
+                .font(.caption)
+                .layoutPriority(1)
+                .help("Control a distributed search or help another device")
             }
             .padding(.horizontal, 16)
         }
@@ -198,6 +220,7 @@ private struct ContentView: View {
         }
         .frame(minWidth: 1_140, minHeight: 640)
         .background(WindowAccessor(window: $hostWindow))
+        .modifier(CancelFindOnClose(window: hostWindow, controller: controller))
         .onAppear {
             installResultKeyNavigation()
             guard !restored else { return }; restored = true
@@ -660,6 +683,11 @@ private struct QueryView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal).padding(.top, 8)
             }
+            if let blocked = controller.startBlockedMessage {
+                Label(blocked, systemImage: "network")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .padding(.top, 8)
+            }
             if let requestError {
                 Label(requestError, systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.orange)
@@ -685,7 +713,8 @@ private struct QueryView: View {
                       systemImage: controller.isRunning ? "stop.fill" : "play.fill")
                     .frame(maxWidth: .infinity).padding(.vertical, 5)
             }.buttonStyle(.borderedProminent).tint(controller.isRunning ? .red : .accentColor)
-                .disabled((builtRequest == nil || impossible || !board.problems.isEmpty) && !controller.isRunning).keyboardShortcut(.return, modifiers: .command)
+                .disabled(!controller.isRunning && (!controller.canStart || builtRequest == nil || impossible || !board.problems.isEmpty))
+                .keyboardShortcut(.return, modifiers: .command)
                 .padding()
         }
         .navigationTitle("Query")
