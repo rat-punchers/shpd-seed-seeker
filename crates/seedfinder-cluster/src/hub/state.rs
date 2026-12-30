@@ -1,8 +1,7 @@
 //! Protocol-v1 hub state machine mirroring `web/scripts/cluster/hub.ts`.
 
 use super::validate::{
-    INVITE_TTL_MS, MAX_FRAME_BYTES, ct_eq, parse_configure, parse_report, random_token,
-    valid_command,
+    MAX_FRAME_BYTES, ct_eq, parse_configure, parse_report, random_token, valid_command,
 };
 use crate::wire;
 use serde::Serialize;
@@ -41,18 +40,12 @@ pub(super) struct Member {
     pub socket: Option<ConnId>,
 }
 
-pub(super) struct Invite {
-    pub token: String,
-    pub expires_at: u64,
-}
-
 pub(super) struct HubState {
     pub(super) engine: String,
     pub(super) host_token: String,
     pub(super) host: Option<ConnId>,
     pub(super) generation: Option<String>,
     pub(super) members: Vec<Member>,
-    pub(super) invite: Option<Invite>,
 }
 
 pub(super) fn push_json(conn: ConnId, payload: &Value, actions: &mut Vec<Action>) {
@@ -67,7 +60,7 @@ pub(super) fn push_close(conn: ConnId, code: u16, reason: &'static str, actions:
 }
 
 pub(super) fn deny(conn: ConnId, actions: &mut Vec<Action>) {
-    push_close(conn, 4003, "Pairing expired or revoked", actions);
+    push_close(conn, 4003, "Cluster unavailable or disconnected", actions);
 }
 
 impl HubState {
@@ -78,12 +71,19 @@ impl HubState {
             host: None,
             generation: None,
             members: Vec::new(),
-            invite: None,
         })
     }
 
     pub fn host_token(&self) -> &str {
         &self.host_token
+    }
+
+    pub fn host_online(&self) -> bool {
+        self.host.is_some()
+    }
+
+    pub fn online_peer_count(&self) -> usize {
+        self.members.iter().filter(|m| m.peer.online).count()
     }
 
     pub fn authenticated(&self, conn: ConnId) -> bool {
@@ -101,17 +101,6 @@ impl HubState {
         }
     }
 
-    pub(super) fn revoke(&mut self, actions: &mut Vec<Action>) {
-        self.invite = None;
-        if let Some(host) = self.host {
-            push_json(
-                host,
-                &json!({"type": "invitation", "invite": Value::Null}),
-                actions,
-            );
-        }
-    }
-
     pub(super) fn find_member_by_token(&self, token: &str) -> Option<usize> {
         let mut found = None;
         for (i, member) in self.members.iter().enumerate() {
@@ -122,19 +111,19 @@ impl HubState {
         found
     }
 
-    pub fn receive(&mut self, conn: ConnId, text: &str, now_ms: u64) -> (bool, Vec<Action>) {
+    pub fn receive(&mut self, conn: ConnId, text: &str) -> (bool, Vec<Action>) {
         let mut actions = Vec::new();
         let Ok(message) = serde_json::from_str::<Value>(text) else {
             push_close(conn, 4001, "Invalid message", &mut actions);
             return (false, actions);
         };
         if self.host == Some(conn) {
-            self.control(&message, now_ms, &mut actions);
+            self.control(&message, &mut actions);
             return (true, actions);
         }
         let Some(index) = self.member_index(conn) else {
             if message.get("type").and_then(Value::as_str) == Some("hello") {
-                self.hello(conn, &message, now_ms, &mut actions);
+                self.hello(conn, &message, &mut actions);
             } else {
                 deny(conn, &mut actions);
             }
@@ -170,34 +159,17 @@ impl HubState {
         }
     }
 
-    fn control(&mut self, msg: &Value, now_ms: u64, actions: &mut Vec<Action>) {
-        match msg.get("type").and_then(Value::as_str) {
-            Some("invite") => {
-                let Ok(token) = random_token() else { return };
-                let expires_at = now_ms.saturating_add(INVITE_TTL_MS);
-                self.invite = Some(Invite {
-                    token: token.clone(),
-                    expires_at,
-                });
-                if let Some(host) = self.host {
-                    push_json(
-                        host,
-                        &json!({"type": "invitation", "invite": {"token": token, "expiresAt": expires_at}}),
-                        actions,
-                    );
-                }
-            }
-            Some("revoke") => self.revoke(actions),
-            Some(kind @ ("forget" | "configure" | "send")) => {
-                let Some(id) = msg.get("id").and_then(Value::as_str) else {
-                    return;
-                };
-                let Some(index) = self.members.iter().position(|m| m.peer.id == id) else {
-                    return;
-                };
-                self.control_member(kind, index, msg, actions);
-            }
-            _ => {}
+    fn control(&mut self, msg: &Value, actions: &mut Vec<Action>) {
+        if let Some(kind @ ("forget" | "configure" | "send")) =
+            msg.get("type").and_then(Value::as_str)
+        {
+            let Some(id) = msg.get("id").and_then(Value::as_str) else {
+                return;
+            };
+            let Some(index) = self.members.iter().position(|m| m.peer.id == id) else {
+                return;
+            };
+            self.control_member(kind, index, msg, actions);
         }
     }
 
@@ -249,7 +221,6 @@ impl HubState {
     pub fn leave_socket(&mut self, conn: ConnId, actions: &mut Vec<Action>) {
         if self.host == Some(conn) {
             self.host = None;
-            self.invite = None;
             for member in &self.members {
                 if let Some(socket) = member.socket {
                     push_json(socket, &json!({"type": "stop"}), actions);

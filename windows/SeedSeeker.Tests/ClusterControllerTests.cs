@@ -8,17 +8,15 @@ public sealed class ClusterControllerTests
 {
     private const string Origin = "http://127.0.0.1:46003";
     private const string Link = Origin + "/#host=private_sample";
-    private const string Invitation = Origin + "/join#join=one_time";
-    private const long Expiry = 1_893_456_000_000;
+    private const string JoinFragment = Origin + "/join#join=legacy_token";
 
     private static byte[] Snapshot(string state, bool searching = false, bool waiting = false,
-        bool local = true, string? invite = null, string? error = null, string origin = Origin) =>
+        bool local = true, string? error = null, string origin = Origin) =>
         JsonSerializer.SerializeToUtf8Bytes(new
         {
             state, origin, error, local, searching, waiting,
             tested = ulong.MaxValue, matches = 5_000_000_000UL, rate = 420.5,
             localTested = 500, localMatches = 1, localRate = 120.5,
-            invite = invite is null ? null : new { link = invite, expiresAt = Expiry },
             peers = new[]
             {
                 new { id = "node-a", kind = "native", name = "Desk", workers = 2, capacity = 4, enabled = true,
@@ -29,11 +27,11 @@ public sealed class ClusterControllerTests
         });
 
     [Fact]
-    public void PreviewsOnlyTheOriginOfTheCorrectRole()
+    public void PreviewsOnlyTheOriginOfAnExternalControllerLink()
     {
         Assert.Equal(Origin, ClusterController.Destination(Link));
         Assert.Equal("https://host.test", ClusterController.Destination("https://host.test/#host=example"));
-        Assert.Null(ClusterController.Destination(Invitation));
+        Assert.Null(ClusterController.Destination(JoinFragment));
         Assert.Null(ClusterController.Destination(Origin + "/#host="));
         Assert.Null(ClusterController.Destination(Origin + "//#host=example"));
         Assert.Null(ClusterController.Destination(Origin + "/#host=example#join=another"));
@@ -74,12 +72,11 @@ public sealed class ClusterControllerTests
         controller.Changed += () => changes++;
         controller.Poll();
         Assert.False(controller.Status.Active);
-        controller.Connect(Invitation);
+        controller.Connect(JoinFragment);
         controller.Connect($"  {Link}  ");
         Assert.All(Assert.IsType<byte[]>(credential), b => Assert.Equal(0, b));
         Assert.True(controller.Status.Active);
         controller.Connect(Link);
-        controller.Invite();
         controller.Poll();
         var status = controller.Status;
         Assert.Equal("Distributed search · 1 helper", status.FinderLabel);
@@ -100,39 +97,6 @@ public sealed class ClusterControllerTests
         Assert.False(controller.Status.Active);
         Assert.Equal(["controller", "control", "controller", "controller", "controller", "disconnect"], calls);
         Assert.Equal(calls.Count, changes);
-    }
-
-    [Fact]
-    public void InvitationArrivesAsynchronouslyAndMustMatchTheCurrentHostAndDeadline()
-    {
-        var calls = new List<string>();
-        var controller = new ClusterController(request =>
-        {
-            using var doc = JsonDocument.Parse(request);
-            Assert.Single(doc.RootElement.EnumerateObject());
-            calls.Add(doc.RootElement.GetProperty("type").GetString()!);
-            return Snapshot("online", invite: calls.Count switch
-            {
-                3 => Invitation,
-                5 => "https://another.test/join#join=example",
-                6 => Link,
-                _ => null,
-            });
-        });
-        controller.Poll();
-        controller.Invite();
-        Assert.Null(controller.Status.InvitationAt(Expiry - 1));
-        controller.Poll();
-        Assert.Equal(Invitation, controller.Status.InvitationAt(Expiry - 1)?.Link);
-        Assert.DoesNotContain("one_time", controller.Status.ToString());
-        Assert.Null(controller.Status.InvitationAt(Expiry));
-        controller.Revoke();
-        Assert.Null(controller.Status.InvitationAt(Expiry - 1));
-        controller.Poll();
-        Assert.Null(controller.Status.InvitationAt(Expiry - 1));
-        controller.Poll();
-        Assert.Null(controller.Status.InvitationAt(Expiry - 1));
-        Assert.Equal(["controller", "invite", "controller", "revoke", "controller", "controller"], calls);
     }
 
     [Fact]

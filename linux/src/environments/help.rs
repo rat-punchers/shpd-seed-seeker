@@ -1,40 +1,59 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+mod discovered;
+mod live;
+#[cfg(test)]
+#[path = "help_tests.rs"]
+pub(super) mod tests;
+
+use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use adw::prelude::*;
-use gtk::glib;
+use gtk::{gio, glib};
 use shpd_seedfinder_session::available_workers;
 
-use super::helper::{Request, Snapshot, valid_name};
-use super::{button, note, preview, speed};
-use crate::format::group_digits;
+use super::helper::{self, DiscoveredHost, Request, Snapshot, valid_name};
+use super::{button, note};
+use discovered::DiscoveredGroup;
+use live::LiveGroup;
+
+type CommandFn = Box<dyn Fn(Request<'_>) -> serde_json::Result<Snapshot>>;
+type DiscoverFn = Arc<dyn Fn() -> serde_json::Result<Vec<DiscoveredHost>> + Send + Sync>;
 
 pub(super) struct Panel {
     role: adw::ToggleGroup,
+    command: CommandFn,
+    discover_fn: DiscoverFn,
+    discovery_gen: Cell<u64>,
+    discovered: DiscoveredGroup,
     form: adw::PreferencesGroup,
-    link: adw::PasswordEntryRow,
+    address: adw::EntryRow,
     name: adw::EntryRow,
     cpu: adw::SpinRow,
     message: gtk::Label,
-    live: adw::PreferencesGroup,
-    device: adw::ActionRow,
-    workers: adw::ActionRow,
-    tested: gtk::Label,
-    matches: gtk::Label,
-    speed: gtk::Label,
+    live: LiveGroup,
 }
 
 impl Panel {
     pub(super) fn new(page: &adw::PreferencesPage, role: &adw::ToggleGroup) -> Rc<Self> {
+        Self::with_backend(page, role, helper::send, Arc::new(helper::discover))
+    }
+
+    fn with_backend(
+        page: &adw::PreferencesPage,
+        role: &adw::ToggleGroup,
+        command: impl Fn(Request<'_>) -> serde_json::Result<Snapshot> + 'static,
+        discover_fn: DiscoverFn,
+    ) -> Rc<Self> {
+        let discovered = DiscoveredGroup::new(page);
         let form = adw::PreferencesGroup::builder()
             .title("Join as a helper")
-            .description("Ask the controller to pair a device in Environments. Paste the original invitation here before opening it in a browser.")
+            .description(
+                "Pick a nearby controller above or enter a host address on your LAN or Tailnet.",
+            )
             .visible(false)
-            .build();
-        let link = adw::PasswordEntryRow::builder()
-            .title("One-use helper link")
-            .enable_undo(false)
             .build();
         let name = adw::EntryRow::builder()
             .title("Device name")
@@ -46,74 +65,74 @@ impl Panel {
         cpu.set_subtitle("Maximum number of workers");
         cpu.set_value(1.0);
         cpu.set_sensitive(max > 1);
-        form.add(&link);
+        let address = adw::EntryRow::builder().title("Host address").build();
         form.add(&name);
         form.add(&cpu);
-
-        let guidance = note(
-            "Only join a trusted controller on a private network. It can run seed searches \
-             on this computer and receive matches. Closing this panel stops helping.",
-        );
-        form.add(&guidance);
-        let host = note("");
-        form.add(&host);
+        form.add(&address);
+        form.add(&note(
+            "Enter a LAN or Tailnet address such as 192.168.1.20:46003. Only join a trusted \
+             controller on a private network. Closing this panel stops helping.",
+        ));
         let message = note("");
         message.add_css_class("error");
+        message.set_visible(false);
         form.add(&message);
-        let join = button("Join as Helper", "suggested-action");
+        let join = button("Join cluster", "suggested-action");
+        join.set_sensitive(false);
         form.add(&join);
         page.add(&form);
 
-        let live = adw::PreferencesGroup::builder()
-            .description("The controller assigns work. Closing this panel stops helping.")
-            .visible(false)
-            .build();
-        let device = adw::ActionRow::builder().use_markup(false).build();
-        let workers = adw::ActionRow::builder().title("Workers").build();
-        live.add(&device);
-        live.add(&workers);
-        let tested = metric(&live, "Seeds tested");
-        let matches = metric(&live, "Matches");
-        let speed = metric(&live, "Seeds per second");
-        let stop = button("Stop Helping", "destructive-action");
-        live.add(&stop);
-        page.add(&live);
-
-        preview(&link, &host, &join, "/join#join=");
+        let live = LiveGroup::new(page);
+        address.connect_changed(glib::clone!(
+            #[weak]
+            join,
+            move |entry| join.set_sensitive(!entry.text().trim().is_empty())
+        ));
         let panel = Rc::new(Self {
             role: role.clone(),
+            command: Box::new(command),
+            discover_fn,
+            discovery_gen: Cell::new(0),
+            discovered,
             form,
-            link,
+            address,
             name,
             cpu,
             message,
             live,
-            device,
-            workers,
-            tested,
-            matches,
-            speed,
+        });
+        let weak = Rc::downgrade(&panel);
+        panel.discovered.connect_refresh(move || {
+            if let Some(panel) = weak.upgrade() {
+                panel.start_discover();
+            }
+        });
+        let weak = Rc::downgrade(&panel);
+        panel.live.connect_stop(move || {
+            if let Some(panel) = weak.upgrade() {
+                panel.refresh(Request::Leave);
+            }
         });
         join.connect_clicked(glib::clone!(
             #[weak]
             panel,
-            move |_| panel.join()
-        ));
-        stop.connect_clicked(glib::clone!(
-            #[weak]
-            panel,
-            move |_| panel.refresh(Request::Leave)
+            move |_| panel.join_manual()
         ));
         panel
     }
 
-    pub(super) fn select(&self, selected: bool) {
-        self.link.set_text("");
+    pub(super) fn select(self: &Rc<Self>, selected: bool) {
         if selected {
             self.refresh(Request::Status);
+            if self.form.get_visible() {
+                self.start_discover();
+            }
         } else {
-            let _ = Request::Leave.send();
+            self.cancel_discovery();
+            let _ = (self.command)(Request::Leave);
+            self.discovered.set_visible(false);
             self.form.set_visible(false);
+            self.live.set_visible(false);
         }
     }
 
@@ -124,13 +143,58 @@ impl Panel {
     }
 
     pub(super) fn close(&self) {
-        self.link.set_text("");
+        self.cancel_discovery();
         if self.role.active() == 1 {
-            let _ = Request::Leave.send();
+            let _ = (self.command)(Request::Leave);
         }
     }
 
-    fn join(&self) {
+    fn cancel_discovery(&self) {
+        self.discovery_gen
+            .set(self.discovery_gen.get().wrapping_add(1));
+        self.discovered.set_discovering(false);
+    }
+
+    fn start_discover(self: &Rc<Self>) {
+        if self.discovered.is_discovering() {
+            return;
+        }
+        let generation = self.discovery_gen.get().wrapping_add(1);
+        self.discovery_gen.set(generation);
+        self.discovered.set_discovering(true);
+        let discover_fn = Arc::clone(&self.discover_fn);
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let hosts = gio::spawn_blocking(move || discover_fn())
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or_default();
+            let Some(panel) = weak.upgrade() else {
+                return;
+            };
+            if panel.discovery_gen.get() != generation {
+                return;
+            }
+            panel.apply_discovered(hosts);
+        });
+    }
+
+    fn apply_discovered(self: &Rc<Self>, hosts: Vec<DiscoveredHost>) {
+        let weak = Rc::downgrade(self);
+        self.discovered.set_hosts(hosts, move |origin| {
+            if let Some(panel) = weak.upgrade() {
+                panel.join_address(origin);
+            }
+        });
+    }
+
+    fn join_manual(&self) {
+        let address = self.address.text();
+        self.join_address(&address);
+    }
+
+    fn join_address(&self, address: &str) {
         let name = self.name.text();
         if !valid_name(&name) {
             self.show_form(Some(
@@ -139,14 +203,20 @@ impl Panel {
             self.name.grab_focus();
             return;
         }
-        let link = self.link.text();
-        self.link.set_text("");
+        let address = address.trim();
+        if address.is_empty() {
+            self.show_form(Some(
+                "Enter a LAN or Tailnet host address (for example 192.168.1.20:46003).",
+            ));
+            self.address.grab_focus();
+            return;
+        }
         self.cpu.update();
         // SpinRow bounds the value to the machine's limit, at most 1024.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let capacity = self.cpu.value().round() as u16;
         self.refresh(Request::Join {
-            link: link.trim(),
+            address,
             name: name.trim(),
             capacity,
         });
@@ -155,114 +225,29 @@ impl Panel {
     fn show_form(&self, error: Option<&str>) {
         self.role.set_sensitive(true);
         self.live.set_visible(false);
+        self.discovered.set_visible(true);
         self.form.set_visible(true);
         self.message.set_label(error.unwrap_or_default());
         self.message.set_visible(error.is_some());
     }
 
     fn refresh(&self, request: Request<'_>) {
-        match request.send() {
+        match (self.command)(request) {
             Ok(view) if view.state.can_join() => self.show_form(view.error.as_deref()),
             Ok(view) => self.show_live(&view),
             Err(_) => {
                 // Don't leave workers running if the UI can't track them.
-                let _ = Request::Leave.send();
+                let _ = (self.command)(Request::Leave);
                 self.show_form(Some("Could not read helper status. Helping has stopped."));
             }
         }
     }
 
     fn show_live(&self, view: &Snapshot) {
+        self.cancel_discovery();
         self.role.set_sensitive(false);
+        self.discovered.set_visible(false);
         self.form.set_visible(false);
-        self.live.set_visible(true);
-        self.device.set_title(&view.name);
-        self.device.set_subtitle(view.state.label());
-        self.workers.set_subtitle(&format!(
-            "{} active · {} assigned · {} maximum",
-            view.active, view.workers, view.capacity
-        ));
-        self.tested.set_label(&group_digits(view.tested));
-        self.matches.set_label(&group_digits(view.matches));
-        self.speed.set_label(&speed(view.rate));
+        self.live.update(view);
     }
-}
-
-fn metric(group: &adw::PreferencesGroup, title: &str) -> gtk::Label {
-    let row = adw::ActionRow::builder().title(title).build();
-    let value = gtk::Label::new(None);
-    value.add_css_class("numeric");
-    row.add_suffix(&value);
-    group.add(&row);
-    value
-}
-
-#[cfg(test)]
-pub(super) fn exercise_joining() {
-    use super::helper::State;
-    use super::widget_tests::find;
-
-    let page = adw::PreferencesPage::new();
-    let role = adw::ToggleGroup::new();
-    let panel = Panel::new(&page, &role);
-    let button = |label| {
-        find::<gtk::Button>(page.upcast_ref(), &|b| b.label().as_deref() == Some(label)).unwrap()
-    };
-    let join = button("Join as Helper");
-    let stop = button("Stop Helping");
-    panel.refresh(Request::Status);
-    assert!(panel.form.get_visible() && !panel.live.get_visible());
-    assert!(!join.is_sensitive());
-    assert!((panel.cpu.value() - 1.0).abs() < f64::EPSILON);
-    assert!(!panel.link.enables_undo());
-
-    panel.link.set_text("invalid");
-    assert!(!join.is_sensitive());
-    panel
-        .link
-        .set_text("http://127.0.0.1:46003/join#join=invalid");
-    assert!(join.is_sensitive());
-    join.emit_clicked();
-    assert!(panel.link.text().is_empty());
-    assert!(!join.is_sensitive());
-    assert!(panel.message.get_visible());
-
-    let mut view = Snapshot {
-        state: State::Searching,
-        name: "R&D <Desk>".to_owned(),
-        workers: 2,
-        capacity: 4,
-        active: 1,
-        tested: 1234,
-        matches: 5,
-        rate: 120.0,
-        error: None,
-    };
-    panel.show_live(&view);
-    assert!(!role.is_sensitive());
-    assert!(!panel.form.get_visible() && panel.live.get_visible());
-    assert_eq!(panel.device.title(), "R&D <Desk>");
-    assert_eq!(panel.device.subtitle().as_deref(), Some("Searching"));
-    assert_eq!(panel.tested.label(), "1\u{202f}234");
-    assert_eq!(panel.matches.label(), "5");
-    assert_eq!(panel.speed.label(), "120");
-
-    view.state = State::Disabled;
-    view.name = "New name".to_owned();
-    view.workers = 1;
-    view.active = 0;
-    panel.show_live(&view);
-    assert_eq!(panel.device.title(), "New name");
-    assert_eq!(
-        panel.device.subtitle().as_deref(),
-        Some("Disabled by controller")
-    );
-    assert_eq!(
-        panel.workers.subtitle().as_deref(),
-        Some("0 active · 1 assigned · 4 maximum")
-    );
-    stop.emit_clicked();
-    assert!(role.is_sensitive());
-    assert!(panel.form.get_visible() && !panel.live.get_visible());
-    assert!(!join.is_sensitive());
 }

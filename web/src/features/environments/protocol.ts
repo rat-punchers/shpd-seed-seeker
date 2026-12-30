@@ -8,6 +8,7 @@ export const MAX_FRAME_BYTES = 512 * 1024
 export const HEARTBEAT_MS = 5_000
 export const TIMEOUT_MS = HEARTBEAT_MS * 4
 export const SOCKET_PATH = '/cluster/socket'
+export const INFO_PATH = '/cluster/info'
 export const JOIN_PATH = '/join'
 
 export interface Device {
@@ -21,11 +22,6 @@ export interface Environment extends Device {
   workers: number
   enabled: boolean
   online: boolean
-}
-
-export interface Invitation {
-  token: string
-  expiresAt: number
 }
 
 export type HostCredentials =
@@ -44,7 +40,7 @@ export function claimHost(token: string) {
 export type Credentials =
   | HostCredentials
   | { role: 'resume'; token: string }
-  | { role: 'join'; token: string; device: Device }
+  | { role: 'join'; device: Device }
 
 export type Hello = Credentials & {
   type: 'hello'
@@ -75,7 +71,6 @@ export type Report =
   | { type: 'failed'; job: number }
 
 export type HostRequest =
-  | { type: 'invite' | 'revoke' }
   | {
       type: 'configure'
       id: string
@@ -88,7 +83,6 @@ export type HostRequest =
 
 export type HostEvent =
   | { type: 'roster'; peers: Environment[] }
-  | { type: 'invitation'; invite: Invitation | null }
   | { type: 'report'; id: string; report: Report }
 
 export type HelperEvent =

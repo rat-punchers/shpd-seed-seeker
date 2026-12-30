@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Native controller commands and live status. Only a fresh snapshot can
-//! supply a link to the clipboard. Widgets never hold the invitation.
+//! Native controller commands and live status.
 
+use gtk::glib;
 use serde::{Deserialize, Serialize};
-use std::time::{SystemTime, UNIX_EPOCH};
+
+pub(super) const DEFAULT_HOST: &str = "0.0.0.0";
+pub(super) const DEFAULT_PORT: u16 = 46003;
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
@@ -15,10 +17,10 @@ pub(super) enum Request<'a> {
     Host {
         host: &'a str,
         port: u16,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        name: Option<&'a str>,
     },
     Controller,
-    Invite,
-    Revoke,
     Local {
         enabled: bool,
     },
@@ -39,31 +41,13 @@ pub(super) fn send(request: Request<'_>) -> serde_json::Result<Snapshot> {
     serde_json::from_slice(&shpd_seedfinder_cluster::command(&bytes))
 }
 
-const DEFAULT_HOST: &str = "127.0.0.1";
-const DEFAULT_PORT: u16 = 46003;
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub(super) struct HostSuggestion {
-    pub host: String,
-    pub port: u16,
-}
-
-impl Default for HostSuggestion {
-    fn default() -> Self {
-        Self {
-            host: DEFAULT_HOST.to_owned(),
-            port: DEFAULT_PORT,
-        }
+pub(super) fn normalize_host(text: &str) -> &str {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        DEFAULT_HOST
+    } else {
+        trimmed
     }
-}
-
-pub(super) fn suggest_host() -> HostSuggestion {
-    serde_json::from_slice::<HostSuggestion>(&shpd_seedfinder_cluster::command(
-        br#"{"type":"suggestHost"}"#,
-    ))
-    .ok()
-    .filter(|suggestion| !suggestion.host.trim().is_empty() && suggestion.port > 0)
-    .unwrap_or_default()
 }
 
 pub(super) fn parse_port(text: &str) -> Option<u16> {
@@ -72,6 +56,30 @@ pub(super) fn parse_port(text: &str) -> Option<u16> {
         return None;
     }
     text.parse::<u16>().ok().filter(|&port| port >= 1)
+}
+
+/// Show where a masked external controller link points before the user opts in.
+/// Only the native engine validates credentials and decides whether to connect.
+pub(super) fn preview_origin(link: &str) -> Option<String> {
+    let (origin, token) = link.trim().split_once("/#host=")?;
+    if token.is_empty()
+        || !origin
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b":/.-_[]".contains(&c))
+    {
+        return None;
+    }
+    let uri = glib::Uri::parse(origin, glib::UriFlags::NONE).ok()?;
+    if !matches!(uri.scheme().as_str(), "http" | "https")
+        || uri.host()?.is_empty()
+        || uri.userinfo().is_some()
+        || !uri.path().is_empty()
+        || uri.query().is_some()
+        || uri.fragment().is_some()
+    {
+        return None;
+    }
+    Some(uri.to_string())
 }
 
 #[derive(Deserialize, PartialEq, Eq, Clone, Copy)]
@@ -108,7 +116,6 @@ pub(super) struct Snapshot {
     pub local_tested: u64,
     pub local_matches: u64,
     pub local_rate: f64,
-    pub invite: Option<Invite>,
     pub peers: Vec<Peer>,
 }
 
@@ -145,26 +152,6 @@ impl Snapshot {
         let connected = self.peers.iter().filter(|peer| peer.online).count();
         let noun = if connected == 1 { "helper" } else { "helpers" };
         format!("{} · {connected} {noun}", self.status())
-    }
-
-    pub fn invitation(&self) -> Option<(&str, u64)> {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
-        let millis = u64::try_from(now.as_millis()).ok()?;
-        self.invite.as_ref()?.remaining(millis)
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Invite {
-    link: String,
-    expires_at: u64,
-}
-
-impl Invite {
-    fn remaining(&self, millis: u64) -> Option<(&str, u64)> {
-        let seconds = self.expires_at.saturating_sub(millis).div_ceil(1000);
-        (seconds > 0).then_some((&self.link, seconds))
     }
 }
 

@@ -16,10 +16,11 @@ internal static partial class EnvironmentsDialog
         private readonly TextBlock origin = Caption("");
         private readonly TextBlock total = Caption("");
         private readonly TextBlock hint = Caption("");
-        private readonly Button pair = new() { Content = "Pair device", Style = ResourceStyle("AccentButtonStyle") };
-        private readonly Button copy = new() { Content = "Copy link" };
-        private readonly Button revoke = new() { Content = "Revoke link" };
-        private readonly TextBlock invitation = Caption("");
+        private readonly Border broadcastCard;
+        private readonly TextBlock broadcastHeading = Heading("");
+        private readonly TextBlock broadcastOrigin = Caption("");
+        private readonly TextBlock broadcastNote = Caption("");
+        private readonly Button copyAddress = new() { Content = "Copy address", VerticalAlignment = VerticalAlignment.Center };
         private readonly ToggleSwitch local = new() { Style = ResourceStyle("CompactToggle") };
         private readonly TextBlock localStats = Caption("");
         private readonly TextBlock disconnectPrompt = Caption("");
@@ -28,9 +29,9 @@ internal static partial class EnvironmentsDialog
         private readonly StackPanel helpers = new() { Spacing = 8 };
         private readonly Dictionary<string, PeerCard> cards = [];
         private readonly HashSet<Flyout> openFlyouts = [];
-        private readonly InviteRequestTracker inviteTracker = new();
         private readonly ClusterController controller;
-        private long? copiedExpiry;
+        private string? lastOrigin;
+        private string? copiedOrigin;
         private bool copyFailed;
         private bool rendering;
 
@@ -38,8 +39,9 @@ internal static partial class EnvironmentsDialog
         {
             this.controller = controller;
             AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
-            AutomationProperties.SetLiveSetting(invitation, AutomationLiveSetting.Polite);
+            AutomationProperties.SetLiveSetting(broadcastNote, AutomationLiveSetting.Polite);
             AutomationProperties.SetName(local, "Scan on this PC");
+            broadcastOrigin.FontFamily = Palette.Mono;
             var disconnectFlyout = new Flyout
             {
                 Content = new StackPanel { Spacing = 12, Width = 256, Children = { disconnectPrompt, disconnectConfirm } },
@@ -47,25 +49,26 @@ internal static partial class EnvironmentsDialog
             disconnectConfirm.Click += (_, _) => { disconnectFlyout.Hide(); controller.Disconnect(); };
             disconnect.Flyout = disconnectFlyout;
             TrackFlyout(openFlyouts, disconnectFlyout);
+            broadcastCard = Card(new StackPanel
+            {
+                Spacing = 6,
+                Children =
+                {
+                    Row(new StackPanel { Spacing = 2, Children = { broadcastHeading, broadcastOrigin } }, copyAddress),
+                    broadcastNote,
+                },
+            });
             Root.Children.Add(Row(new StackPanel { Spacing = 2, Children = { state, origin } }, disconnect));
             Root.Children.Add(total);
             Root.Children.Add(hint);
-            Root.Children.Add(new WrapPanel { Spacing = 8, LineSpacing = 8, Children = { pair, copy, revoke } });
-            Root.Children.Add(invitation);
+            Root.Children.Add(broadcastCard);
             Root.Children.Add(Card(new StackPanel
             {
                 Spacing = 6, Children = { Row(Heading("Scan on this PC"), local), localStats },
             }));
             Root.Children.Add(helpers);
             local.Toggled += (_, _) => { if (!rendering) controller.SetLocal(local.IsOn); };
-            pair.Click += (_, _) =>
-            {
-                if (!inviteTracker.Begin(controller.Status, Now)) return;
-                RenderInvitation(controller.Status);
-                controller.Invite();
-            };
-            copy.Click += (_, _) => CopyInvitation();
-            revoke.Click += (_, _) => controller.Revoke();
+            copyAddress.Click += (_, _) => CopyAddress();
         }
 
         public void ClosePopups()
@@ -92,7 +95,7 @@ internal static partial class EnvironmentsDialog
             try { local.IsOn = status.Local; }
             finally { rendering = false; }
             localStats.Text = Stats(status.LocalRate, status.LocalTested, status.LocalMatches);
-            RenderInvitation(status);
+            RenderBroadcast(status);
 
             // Keep controls stable so polling never closes an editor or steals focus.
             foreach (var id in cards.Keys.Except(status.Peers.Select(p => p.Id)).ToArray())
@@ -112,44 +115,50 @@ internal static partial class EnvironmentsDialog
             }
         }
 
-        private static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-
-        private void RenderInvitation(ControllerSnapshot status)
+        private void RenderBroadcast(ControllerSnapshot status)
         {
-            var display = inviteTracker.Evaluate(status, Now);
-            pair.Visibility = Shown(display.ShowPair);
-            pair.IsEnabled = display.EnablePair;
-            copy.Visibility = revoke.Visibility = Shown(display.ShowActions);
-            if (display.ActiveInvite is not { } invite)
+            if (string.IsNullOrEmpty(status.Origin))
             {
-                copiedExpiry = null;
+                lastOrigin = null;
+                copiedOrigin = null;
                 copyFailed = false;
-                invitation.Text = display.Pending
-                    ? "Creating a one-time helper link…"
-                    : "Invite only trusted helpers. They receive the query and seed ranges.";
+                broadcastCard.Visibility = Visibility.Collapsed;
                 return;
             }
-            var expiry = DateTimeOffset.FromUnixTimeMilliseconds(invite.ExpiresAt).ToLocalTime();
-            var feedback = copyFailed ? "Couldn’t copy. Try again. " : copiedExpiry == invite.ExpiresAt ? "Copied. " : "";
-            invitation.Text = $"{feedback}One-time helper link expires at {expiry:T}.";
+            if (lastOrigin != status.Origin)
+            {
+                lastOrigin = status.Origin;
+                copiedOrigin = null;
+                copyFailed = false;
+            }
+            broadcastCard.Visibility = Visibility.Visible;
+            broadcastHeading.Text = status.Hosting ? "Broadcasting on LAN & Tailnet" : "Cluster host";
+            broadcastOrigin.Text = status.Origin;
+            var feedback = copyFailed ? "Couldn’t copy. Try again. " : copiedOrigin == status.Origin ? "Address copied. " : "";
+            var guidance = status.Hosting
+                ? "Helpers on your LAN or Tailnet can discover this PC automatically or join using this address."
+                : "Helpers on your private network can join using this address.";
+            broadcastNote.Text = $"{feedback}{guidance}";
         }
 
-        private void CopyInvitation()
+        private void CopyAddress()
         {
-            controller.Poll();
-            if (controller.Status.InvitationAt(Now) is not { } invite) return;
+            var address = controller.Status.Origin;
+            if (string.IsNullOrEmpty(address)) return;
             try
             {
                 var data = new DataPackage();
-                data.SetText(invite.Link);
-                copyFailed = !Clipboard.SetContentWithOptions(data, new ClipboardContentOptions
-                {
-                    IsAllowedInHistory = false, IsRoamable = false,
-                });
+                data.SetText(address);
+                Clipboard.SetContent(data);
+                copyFailed = false;
+                copiedOrigin = address;
             }
-            catch (Exception) { copyFailed = true; }
-            copiedExpiry = copyFailed ? null : invite.ExpiresAt;
-            RenderInvitation(controller.Status);
+            catch (Exception)
+            {
+                copyFailed = true;
+                copiedOrigin = null;
+            }
+            RenderBroadcast(controller.Status);
         }
     }
 

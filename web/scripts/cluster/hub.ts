@@ -38,7 +38,7 @@ const sameSecret = (a: Buffer | undefined, b: Buffer | undefined) =>
   !!a && !!b && a.length === b.length && timingSafeEqual(a, b)
 
 const deny = (socket: Socket) =>
-  socket.close(4003, 'Pairing expired or revoked')
+  socket.close(4003, 'Cluster unavailable or disconnected')
 
 /** One controller and its helpers. No query, results or credentials on disk. */
 export class Hub {
@@ -47,12 +47,21 @@ export class Hub {
   private host?: Socket
   private generation?: Buffer
   private members = new Map<string, Member>()
-  private invite?: { credential: Buffer; expiresAt: number }
 
   constructor(
     private readonly engine: string,
     private readonly nativeEngine?: string
   ) {}
+
+  get hostOnline() {
+    return Boolean(this.host)
+  }
+
+  get onlinePeerCount() {
+    let count = 0
+    for (const member of this.members.values()) if (member.peer.online) count++
+    return count
+  }
 
   private drop(socket: Socket, code: number, reason: string) {
     this.leave(socket)
@@ -90,11 +99,6 @@ export class Hub {
     this.send(this.host, this.rosterPayload())
   }
 
-  private revoke() {
-    this.invite = undefined
-    this.send(this.host, { type: 'invitation', invite: null })
-  }
-
   private findMember(token: string) {
     const key = digest(token)
     let found: Member | undefined
@@ -104,9 +108,10 @@ export class Hub {
   }
 
   private hello(socket: Socket, message: Hello) {
-    if (typeof message.token !== 'string') return deny(socket)
     const resumed =
-      message.role === 'resume' ? this.findMember(message.token) : undefined
+      message.role === 'resume' && typeof message.token === 'string'
+        ? this.findMember(message.token)
+        : undefined
     if (message.role === 'resume' && !resumed) return deny(socket)
     const kind =
       message.role === 'join' ? message.device?.kind : resumed?.peer.kind
@@ -117,8 +122,9 @@ export class Hub {
     if (message.version !== VERSION || !expected || message.engine !== expected)
       return socket.close(4004, 'Engine or protocol mismatch')
     if (message.role === 'host') {
+      if (typeof message.token !== 'string') return deny(socket)
       // Keep the generation across disconnects, even if the replacement is
-      // itself offline. A stale retry must not stop its work or revoke links.
+      // itself offline. A stale retry must not stop its work.
       if ('resume' in message) {
         if (
           message.resume !== true ||
@@ -143,14 +149,11 @@ export class Hub {
       this.roster()
       return
     }
-    let token = message.token
+    let token = message.role === 'resume' ? message.token : ''
     let member = resumed
     if (message.role === 'join') {
       const device = message.device
       if (
-        !this.invite ||
-        this.invite.expiresAt <= Date.now() ||
-        !sameSecret(this.invite.credential, digest(token)) ||
         !this.host ||
         !device ||
         !validCount(device.capacity) ||
@@ -170,7 +173,6 @@ export class Hub {
       }
       if (Buffer.byteLength(this.rosterPayload(peer), 'utf8') > MAX_FRAME_BYTES)
         return deny(socket)
-      this.revoke()
       member = { peer, credential: digest(token) }
       this.members.set(peer.id, member)
     }
@@ -184,17 +186,6 @@ export class Hub {
   }
 
   private control(message: HostRequest) {
-    if (message.type === 'invite') {
-      const token = secret()
-      const expiresAt = Date.now() + 5 * 60_000
-      this.invite = { credential: digest(token), expiresAt }
-      this.send(this.host, {
-        type: 'invitation',
-        invite: { token, expiresAt },
-      })
-      return
-    }
-    if (message.type === 'revoke') return this.revoke()
     if (!('id' in message)) return
     const member = this.members.get(message.id)
     if (!member) return
@@ -265,7 +256,7 @@ export class Hub {
       if (!report) return this.drop(socket, 4001, 'Invalid message')
       if (!member.peer.enabled) return true
       // Only the server supplies the sender's identity. Helpers cannot
-      // configure peers, request invitations or send each other commands.
+      // configure peers or send each other commands.
       const payload = JSON.stringify({
         type: 'report',
         id: member.peer.id,
@@ -283,7 +274,6 @@ export class Hub {
   leave(socket: Socket) {
     if (socket === this.host) {
       this.host = undefined
-      this.revoke()
       for (const member of this.members.values())
         this.send(member.socket, { type: 'stop' })
       return

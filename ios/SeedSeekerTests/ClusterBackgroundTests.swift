@@ -70,7 +70,7 @@ final class ClusterBackgroundTests: XCTestCase {
         let commands = ClusterCommands()
         let cluster = ClusterSession(deviceName: "iPad", command: commands.send)
         cluster.select(.help)
-        cluster.helper.paste(commands.link)
+        cluster.helper.address = commands.address
         cluster.helper.join()
         let gpu = GpuController(engine: SpyGpuEngine(), defaults: try scratchDefaults())
         let background = BackgroundSearch(controller: SearchController(engine: GpuScriptEngine([])),
@@ -78,7 +78,7 @@ final class ClusterBackgroundTests: XCTestCase {
         background.didEnterBackground()
         XCTAssertEqual(commands.types, ["join", "leave"])
         XCTAssertNil(cluster.helper.status)
-        XCTAssertFalse(cluster.helper.canJoin)
+        XCTAssertNil(cluster.helper.host)
     }
 
     func testDistributedSearchSkipsContinuedProcessingSubmission() async throws {

@@ -30,7 +30,7 @@ fn fixture() -> Value {
     json!({
         "state":"idle", "origin":"http://127.0.0.1:46003", "error":null, "local":true,
         "searching":false, "waiting":false, "tested":1500, "matches":3, "rate":420.5,
-        "localTested":500, "localMatches":1, "localRate":120.5, "invite":null,
+        "localTested":500, "localMatches":1, "localRate":120.5,
         "peers":[{"id":"opaque", "kind":"native","name":"R&D <Desk>",
             "workers":1,"capacity":2,"enabled":true,"online":true,"active":1,
             "tested":1000,"matches":2,"rate":300.0,"error":null}]
@@ -49,13 +49,13 @@ fn fake_monitor(
             let mut data = view.borrow_mut();
             match request {
                 Request::Control { .. } => data["state"] = json!("connecting"),
-                Request::Host { host, port } => {
+                Request::Host { host, port, .. } => {
                     data["state"] = json!("connecting");
                     data["hosting"] = json!(true);
-                    data["origin"] = json!(format!("http://{host}:{port}"));
+                    let display = if host == "0.0.0.0" { "127.0.0.1" } else { host };
+                    data["origin"] = json!(format!("http://{display}:{port}"));
                 }
                 Request::Local { enabled } => data["local"] = json!(enabled),
-                Request::Revoke => data["invite"] = Value::Null,
                 Request::Disconnect => {
                     data["state"] = json!("idle");
                     data["hosting"] = json!(false);
@@ -75,7 +75,7 @@ fn fake_monitor(
 #[ignore = "requires a GTK display"]
 fn control_and_help() {
     adw::init().unwrap();
-    help::exercise_joining();
+    help::tests::exercise_joining();
     let view = Rc::new(RefCell::new(fixture()));
     let commands = Rc::new(RefCell::new(Vec::new()));
     let results = ResultsPane::new(&adw::ToastOverlay::new());
@@ -99,12 +99,10 @@ fn control_and_help() {
     assert!(!connect.is_sensitive());
     role.set_active(1);
     assert!(link.text().is_empty());
-    let join =
-        find::<adw::PasswordEntryRow>(root, &|w| w.title() == "One-use helper link").unwrap();
-    join.set_text("http://127.0.0.1:46003/join#join=test");
-    assert!(button(root, "Join as Helper").is_sensitive());
+    let address = find::<adw::EntryRow>(root, &|w| w.title() == "Host address").unwrap();
+    address.set_text("192.168.1.20:46003");
+    assert!(button(root, "Join cluster").is_sensitive());
     role.set_active(0);
-    assert!(join.text().is_empty());
     link.set_text(" http://127.0.0.1:46003/#host=private ");
     assert!(
         find::<gtk::Label>(root, &|l| l.label() == "Connect to http://127.0.0.1:46003").is_some()
@@ -114,7 +112,7 @@ fn control_and_help() {
     assert!(link.text().is_empty());
     assert!(!role.is_sensitive());
     assert!(monitor.banner.is_revealed());
-    assert!(!button(root, "Pair Device").is_sensitive());
+    assert!(!button(root, "Copy Address").is_sensitive());
     dialog.force_close();
     assert!(monitor.panel.borrow().upgrade().is_none());
     assert!(monitor.banner.is_revealed());
@@ -142,7 +140,7 @@ fn control_and_help() {
         *commands.borrow().last().unwrap(),
         json!({"type":"local","enabled":false})
     );
-    exercise_invite(root, &monitor, &view, &commands);
+    exercise_broadcast(root);
     exercise_peer(root, &monitor, &view, &commands);
 
     view.borrow_mut()["waiting"] = json!(true);
@@ -189,38 +187,14 @@ fn confirm_action(window: &adw::ApplicationWindow, action: &str) {
     button(alert.upcast_ref(), action).emit_clicked();
 }
 
-fn exercise_invite(
-    root: &gtk::Widget,
-    monitor: &Rc<Monitor>,
-    view: &RefCell<Value>,
-    commands: &RefCell<Vec<Value>>,
-) {
-    let pair = button(root, "Pair Device");
-    pair.emit_clicked();
-    assert_eq!(commands.borrow().last().unwrap()["type"], "invite");
-    assert!(!pair.is_sensitive());
-    monitor.send(Request::Controller);
-    assert!(!pair.is_sensitive());
-    view.borrow_mut()["state"] = json!("reconnecting");
-    monitor.send(Request::Controller);
-    view.borrow_mut()["state"] = json!("online");
-    monitor.send(Request::Controller);
-    assert!(pair.is_sensitive());
-    pair.emit_clicked();
-    assert!(!pair.is_sensitive());
-    let link = "http://127.0.0.1:46003/join#join=test";
-    view.borrow_mut()["invite"] = json!({"link":link,"expiresAt":u64::MAX});
-    monitor.send(Request::Controller);
-    assert!(!pair.get_visible());
-    button(root, "Copy Link").emit_clicked();
+fn exercise_broadcast(root: &gtk::Widget) {
+    let copy = button(root, "Copy Address");
+    assert!(copy.is_sensitive());
+    copy.emit_clicked();
     let clipboard = glib::MainContext::default()
         .block_on(root.clipboard().read_text_future())
         .unwrap();
-    assert_eq!(clipboard.as_deref(), Some(link));
-    button(root, "Revoke").emit_clicked();
-    assert_eq!(commands.borrow().last().unwrap()["type"], "revoke");
-    assert!(pair.get_visible());
-    assert!(pair.is_sensitive());
+    assert_eq!(clipboard.as_deref(), Some("http://127.0.0.1:46003"));
 }
 
 fn exercise_peer(

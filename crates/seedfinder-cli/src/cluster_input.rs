@@ -13,7 +13,6 @@ pub(super) enum Event {
 #[derive(Clone, Copy)]
 pub(super) enum Role {
     Controller,
-    Helper,
 }
 
 // Allow a CRLF after a maximum-length link. Read one extra byte to detect truncation.
@@ -107,10 +106,6 @@ pub(super) fn prompt(role: Role) -> Result<Option<(String, Input)>, String> {
     let input = Input::for_hosted()?;
     let (label, expected) = match role {
         Role::Controller => ("Private controller link", "controller link"),
-        Role::Helper => (
-            "Pairing link from Environments",
-            "one-time helper link from Environments",
-        ),
     };
     let terminal = io::stdin().is_terminal();
     #[cfg(unix)]
@@ -134,6 +129,21 @@ pub(super) fn prompt(role: Role) -> Result<Option<(String, Input)>, String> {
         eprintln!();
     }
     let line = classify_prompt_event(event, input.stopped(), expected)?;
+    Ok(line.map(|line| (line, input)))
+}
+
+pub(super) fn prompt_address(label: &str) -> Result<Option<(String, Input)>, String> {
+    let input = Input::for_hosted()?;
+    let terminal = io::stdin().is_terminal();
+    if terminal {
+        eprint!("{label}: ");
+    }
+    let send = input.sender.clone();
+    thread::spawn(move || {
+        let _ = send.send(Event::Line(read_line()));
+    });
+    let event = input.events.recv();
+    let line = classify_prompt_event(event, input.stopped(), "host address")?;
     Ok(line.map(|line| (line, input)))
 }
 

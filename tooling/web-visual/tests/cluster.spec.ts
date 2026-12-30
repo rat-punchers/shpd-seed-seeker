@@ -69,15 +69,12 @@ test.use({ trace: 'off', screenshot: 'off' })
 
 async function pairPhone(page: Page, phone: Page) {
   await environments(page).click()
-  await dialog(page).getByRole('button', { name: 'Pair device' }).click()
-  const invitation = await dialog(page).getByLabel('Pairing link').inputValue()
-  await openPrivateLink(phone, invitation)
+  const joinUrl = await dialog(page).getByLabel('Helper join URL').inputValue()
+  await phone.goto(joinUrl)
   await phone.getByLabel('Device name').fill('Pocket')
-  expect(new URL(phone.url()).hash.length).toBe(0)
   await phone.getByRole('button', { name: 'Join cluster' }).click()
   await expect(phone.getByRole('status')).toContainText('Ready for searches')
   await expect(dialog(page)).toContainText('2 ready')
-  await expect(dialog(page).getByLabel('Pairing link')).toHaveCount(0)
 }
 
 test('a phone joins, supplies real matches to Find and can be disabled and removed', async ({
@@ -220,14 +217,16 @@ test('a native CLI contributes real matches and unpairs on Ctrl+C', async ({
     await openHost(page, link)
     await environments(page).click()
     const panel = dialog(page)
-    await panel.getByRole('button', { name: 'Pair device' }).click()
-    const invite = await panel.getByLabel('Pairing link').inputValue()
-    const worker = spawn(cli ?? '', ['--cluster-worker', '--name', 'Native'], {
-      stdio: ['pipe', 'ignore', 'ignore'],
-    })
+    const joinUrl = await panel.getByLabel('Helper join URL').inputValue()
+    const worker = spawn(
+      cli ?? '',
+      ['--cluster-worker', '--host', joinUrl, '--name', 'Native'],
+      {
+        stdio: ['ignore', 'ignore', 'ignore'],
+      }
+    )
     const ended = once(worker, 'exit')
     try {
-      worker.stdin.end(`${invite}\n`)
       const native = panel.getByRole('region', { name: 'Native' })
       await expect(native).toContainText('Ready')
       await panel.getByRole('button', { name: 'Close' }).click()

@@ -29,7 +29,7 @@ public sealed class NativeClusterSearchTests
             Assert.Equal(origin, controller.Status.Origin);
             using (var helper = new ClusterHelper())
             {
-                helper.Join($"{origin}/join#join={new string('b', 32)}", "Desk", 1);
+                helper.Join(origin, "Desk", 1);
                 Assert.Equal("error", helper.Status.State);
             }
 

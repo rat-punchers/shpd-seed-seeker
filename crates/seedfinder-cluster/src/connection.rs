@@ -1,11 +1,11 @@
-//! An ordered WebSocket session with one-use enrollment and bounded retries.
+//! An ordered WebSocket session with open enrollment and bounded retries.
 //! The controller alone owns checkpoints. No work survives a broken socket.
 
 use crate::transport::{Fault, INTERRUPTED, INVALID, Socket, TIMEOUT, connect, read, send};
 use crate::{
     Control,
     scan::Pool,
-    wire::{Event, Invitation, Peer},
+    wire::{Event, JoinTarget, Peer},
 };
 use std::time::{Duration, Instant};
 
@@ -20,14 +20,12 @@ impl Session {
     fn event(
         &mut self,
         event: Event,
-        invitation: &mut Invitation,
+        target: &mut JoinTarget,
         socket: &mut Socket,
     ) -> Result<(), Fault> {
         match event {
-            Event::Paired { peer, token }
-                if self.peer.is_none() && peer.valid(invitation.capacity) =>
-            {
-                invitation.paired(token).map_err(|()| Fault::End(INVALID))?;
+            Event::Paired { peer, token } if self.peer.is_none() && peer.valid(target.capacity) => {
+                target.paired(token).map_err(|()| Fault::End(INVALID))?;
                 self.peer = Some(peer);
             }
             Event::Settings { peer }
@@ -35,13 +33,13 @@ impl Session {
                     .peer
                     .as_ref()
                     .is_some_and(|current| current.id == peer.id)
-                    && peer.valid(invitation.capacity) =>
+                    && peer.valid(target.capacity) =>
             {
                 self.pool.limit(if peer.enabled { peer.workers } else { 0 });
                 self.peer = Some(peer);
             }
             Event::Stop { slot }
-                if self.peer.is_some() && slot.is_none_or(|index| index < invitation.capacity) =>
+                if self.peer.is_some() && slot.is_none_or(|index| index < target.capacity) =>
             {
                 self.pool.stop(slot);
             }
@@ -90,14 +88,14 @@ impl Session {
     }
 }
 
-fn serve(control: &Control, invitation: &mut Invitation) -> Result<(), Fault> {
-    let mut socket = connect(&invitation.url, Duration::from_millis(50))?;
+fn serve(control: &Control, target: &mut JoinTarget) -> Result<(), Fault> {
+    let mut socket = connect(&target.url, Duration::from_millis(50))?;
     if control.stopped() {
         return Ok(());
     }
-    send(&mut socket, invitation.hello())?;
+    send(&mut socket, target.hello())?;
     let mut session = Session {
-        pool: Pool::new(invitation.capacity),
+        pool: Pool::new(target.capacity),
         peer: None,
         sampled: Instant::now(),
         count: control.view().tested,
@@ -108,7 +106,7 @@ fn serve(control: &Control, invitation: &mut Invitation) -> Result<(), Fault> {
             return Err(Fault::Offline);
         }
         // A busy scan cannot starve incoming stops or settings.
-        for _ in 0..2 * invitation.capacity {
+        for _ in 0..2 * target.capacity {
             let Some(update) = session.pool.next() else {
                 break;
             };
@@ -122,7 +120,7 @@ fn serve(control: &Control, invitation: &mut Invitation) -> Result<(), Fault> {
             Ok(event) => {
                 last = Instant::now();
                 if let Some(event) = event {
-                    session.event(event, invitation, &mut socket)?;
+                    session.event(event, target, &mut socket)?;
                 }
             }
             Err(Fault::Timeout) => {}
@@ -135,15 +133,15 @@ fn serve(control: &Control, invitation: &mut Invitation) -> Result<(), Fault> {
     Ok(())
 }
 
-pub(crate) fn run(control: &Control, mut invitation: Invitation) -> &'static str {
+pub(crate) fn run(control: &Control, mut target: JoinTarget) -> &'static str {
     let mut delay = Duration::from_millis(500);
     let started = Instant::now();
     while !control.stopped() {
         let connected = Instant::now();
-        match serve(control, &mut invitation) {
+        match serve(control, &mut target) {
             Ok(()) => break,
             Err(Fault::End(message)) => return message,
-            Err(Fault::Offline) if !invitation.paired && started.elapsed() > TIMEOUT => {
+            Err(Fault::Offline) if !target.is_paired() && started.elapsed() > TIMEOUT => {
                 return INTERRUPTED;
             }
             Err(Fault::Offline | Fault::Timeout) => {

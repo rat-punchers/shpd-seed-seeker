@@ -1,4 +1,4 @@
-import { expect, it, setSystemTime } from 'bun:test'
+import { expect, it } from 'bun:test'
 import { Hub, type Socket } from '../../../scripts/cluster/hub'
 import {
   type Assignment,
@@ -77,26 +77,16 @@ function cluster() {
   const host = controller()
   expect(host.next('roster').peers).toEqual([])
 
-  function invite() {
-    host.post({ type: 'invite' })
-    const { invite } = host.next('invitation')
-    if (!invite) throw new Error('Expected a pairing link')
-    return invite
-  }
-  const join = (token: string, info = device) =>
-    connect({ role: 'join', token, device: info })
+  const join = (info = device) => connect({ role: 'join', device: info })
   const resume = (token: string) => connect({ role: 'resume', token })
 
   function pair(info = device) {
-    const link = invite()
-    const helper = join(link.token, info)
+    const helper = join(info)
     const { peer, token } = helper.next('paired')
-    expect(token).not.toBe(link.token)
-    expect(host.next('invitation').invite).toBeNull()
     expect(host.next('roster').peers).toContainEqual(peer)
     return { helper, peer, token, id: peer.id }
   }
-  return { hub, host, controller, connect, invite, join, resume, pair }
+  return { hub, host, controller, connect, join, resume, pair }
 }
 
 it('only lets the controller assign work and attributes reports to their socket', () => {
@@ -112,7 +102,6 @@ it('only lets the controller assign work and attributes reports to their socket'
   })
   const send = { type: 'send', id, command: scan }
   first.helper.post(send)
-  first.helper.post({ type: 'invite' })
   first.helper.post({ type: 'forget', id })
   expect(first.helper.events).toEqual([])
   expect(helper.closed).toBeUndefined()
@@ -126,53 +115,33 @@ it('only lets the controller assign work and attributes reports to their socket'
   expect(first.helper.events).toEqual([])
 })
 
-it('rejects incompatible clients and keeps the link valid only for joining once', () => {
-  const { hub, connect, invite, join, resume } = cluster()
-  const { token } = invite()
-  const hello = { role: 'join', token, device } as const
+it('rejects incompatible clients and requires an online host for open joins', () => {
+  const { hub, host, connect, join, resume } = cluster()
+  const hello = { role: 'join', device } as const
   expect(connect(hello, VERSION + 1).closed).toBe(4004)
   expect(connect(hello, VERSION, 'other-engine').closed).toBe(4004)
-  expect(connect(claimHost(token)).closed).toBe(4003)
-  expect(resume(token).closed).toBe(4003)
-  expect(join(hub.hostToken).closed).toBe(4003)
-  const paired = join(token).next('paired')
-  expect(join(token).closed).toBe(4003)
+  expect(resume('x'.repeat(32)).closed).toBe(4003)
+  expect(resume(hub.hostToken).closed).toBe(4003)
+  const paired = join().next('paired')
   expect(connect(claimHost(paired.token)).closed).toBe(4003)
-  const host = claimHost(hub.hostToken)
-  expect(connect({ ...host, generation: hub.hostToken }).closed).toBe(4003)
+  const hostClaim = claimHost(hub.hostToken)
+  expect(connect({ ...hostClaim, generation: hub.hostToken }).closed).toBe(4003)
   expect(
     connect({ role: 'host', token: hub.hostToken, resume: true }).closed
   ).toBe(4002)
-  expect(connect(host, VERSION, 'native/other').closed).toBe(4004)
-  const native = connect(host, VERSION, 'native/build')
+  expect(connect(hostClaim, VERSION, 'native/other').closed).toBe(4004)
+  const native = connect(hostClaim, VERSION, 'native/build')
   expect(native.next('roster').peers).toHaveLength(1)
+  hub.leave(host)
+  hub.leave(native)
+  expect(join().closed).toBe(4003)
 })
 
-it('rejects replaced, revoked and expired invitations', () => {
-  const { host, invite, join } = cluster()
-  const replaced = invite()
-  const revoked = invite()
-  expect(join(replaced.token).closed).toBe(4003)
-  host.post({ type: 'revoke' })
-  expect(host.next('invitation').invite).toBeNull()
-  expect(join(revoked.token).closed).toBe(4003)
-  try {
-    setSystemTime(new Date('2026-01-01T00:00:00Z'))
-    const link = invite()
-    expect(link.expiresAt).toBe(Date.now() + 5 * 60_000)
-    setSystemTime(link.expiresAt)
-    expect(join(link.token).closed).toBe(4003)
-  } finally {
-    setSystemTime()
-  }
-})
-
-it('limits advertised capacity and allows pairing beyond 16 helpers', () => {
-  const { host, hub, invite, join, pair } = cluster()
-  const { token } = invite()
+it('limits advertised capacity and allows joining beyond 16 helpers', () => {
+  const { host, hub, join, pair } = cluster()
   for (const capacity of [0, 1.5, MAX_WORKERS + 1])
-    expect(join(token, { ...device, capacity }).closed).toBe(4003)
-  expect(join(token, { ...device, name: '   ' }).closed).toBe(4003)
+    expect(join({ ...device, capacity }).closed).toBe(4003)
+  expect(join({ ...device, name: '   ' }).closed).toBe(4003)
   const first = pair({ ...device, capacity: MAX_WORKERS })
   hub.leave(first.helper)
   host.next('roster')
@@ -241,15 +210,13 @@ it('resumes the same peer without replaying work or accepting late events from a
   expect(host.events).toEqual([{ type: 'report', id, report: progress }])
 })
 
-it('stops all helpers on host loss, invalidates links and ignores a late host close', () => {
-  const { host, hub, pair, invite, join, controller } = cluster()
+it('stops all helpers on host loss and ignores a late host close', () => {
+  const { host, hub, pair, controller } = cluster()
   const a = pair()
   const b = pair()
-  const link = invite()
   const next = controller()
   expect(host.closed).toBe(4002)
   expect(next.next('roster').peers).toEqual([a.peer, b.peer])
-  expect(join(link.token).closed).toBe(4003)
   host.post({ type: 'forget', id: a.id })
   hub.leave(host)
   for (const { helper, id } of [a, b]) {

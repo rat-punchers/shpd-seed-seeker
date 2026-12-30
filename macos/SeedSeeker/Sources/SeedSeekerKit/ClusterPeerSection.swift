@@ -111,7 +111,7 @@ struct ClusterPeerSection: View {
             .confirmationDialog("Forget \(peer.name)?", isPresented: $confirmForget, titleVisibility: .visible) {
                 Button("Forget helper", role: .destructive) { session.forget(id: peer.id) }
             } message: {
-                Text("This device will need a new invitation to help again.")
+                Text("This removes the helper from this session. It can join again later.")
             }
     }
 }

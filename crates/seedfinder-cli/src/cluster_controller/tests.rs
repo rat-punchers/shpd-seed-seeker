@@ -1,14 +1,14 @@
-use super::{Event, Input, SeedRecipe, Snapshot, next_event, status::INVITE_TIMEOUT, write_recipe};
+use super::{Event, Input, SeedRecipe, Snapshot, next_event, write_recipe};
 use serde_json::json;
 use shpd_seedfinder_core::{catalog::ItemId, seed::DungeonSeed};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[test]
-fn helper_controls_keep_other_settings_and_status_omits_links() {
+fn helper_controls_keep_other_settings_and_format_status() {
     let view: Snapshot = serde_json::from_value(json!({
         "state":"online", "hosting":true, "origin":"http://127.0.0.1:46003", "local":true,
         "waiting":false, "tested":0, "matches":0, "rate":0.0, "localRate":0.0, "peers":[]
@@ -22,13 +22,11 @@ fn helper_controls_keep_other_settings_and_status_omits_links() {
     let view: Snapshot = serde_json::from_value(json!({
         "state":"online", "origin":"http://localhost", "local":false, "waiting":true,
         "tested":10,"matches":1,"rate":3.5,"localRate":0,
-        "invite":{"link":"http://localhost/join#join=private"},
         "peers":[{"id":"ab","name":"Desk","workers":2,"enabled":false,"capacity":3,
             "active":0,"online":false,"rate":0,"tested":10,"matches":1}]
     }))
     .unwrap();
     let status = view.summary();
-    assert!(!status.contains("private"));
     assert!(status.contains("waiting for workers"));
     assert!(status.contains("3.5 seeds/s"));
     assert!(status.contains("Helper ab · Desk · offline · disabled"));
@@ -57,7 +55,7 @@ fn helper_controls_keep_other_settings_and_status_omits_links() {
         "workers ab 4",
         "enable missing",
         "forget",
-        "invite extra",
+        "invite",
     ] {
         assert!(view.action(cmd).is_err());
     }
@@ -111,7 +109,7 @@ fn stop_flag_preempts_early_and_buffered_commands() {
     let stopped = Arc::new(AtomicBool::new(false));
     for _ in 0..8 {
         sender
-            .try_send(Event::Line(Ok("invite\n".to_owned())))
+            .try_send(Event::Line(Ok("list\n".to_owned())))
             .unwrap();
     }
     let input = Input::for_test(events, sender, Arc::clone(&stopped));
@@ -128,48 +126,4 @@ fn stop_flag_preempts_early_and_buffered_commands() {
         next_event(&input, true, &mut empty, None, Duration::from_secs(10)),
         Ok(Some(Event::Stop))
     ));
-}
-
-#[test]
-fn invite_pending_clears_on_timeout_and_peer_limit() {
-    let base = json!({
-        "state":"online", "local":true, "waiting":false,
-        "tested":0,"matches":0,"rate":0.0,"localRate":0.0,
-        "peers":[]
-    });
-    let view: Snapshot = serde_json::from_value(base.clone()).unwrap();
-    let start = Instant::now();
-    let mut requested = Some(start);
-    assert_eq!(
-        view.poll_invite(
-            &mut requested,
-            start + (INVITE_TIMEOUT.saturating_sub(Duration::from_millis(1)))
-        ),
-        None
-    );
-    assert!(requested.is_some());
-    assert_eq!(
-        view.poll_invite(&mut requested, start + INVITE_TIMEOUT),
-        Some("Invitation request timed out.".to_owned())
-    );
-    assert!(requested.is_none());
-
-    let peers: Vec<_> = (0..20)
-        .map(|i| {
-            json!({
-                "id": format!("p{i}"), "name": "Desk", "workers": 1, "enabled": true,
-                "capacity": 1, "active": 0, "online": true, "rate": 0.0, "tested": 0, "matches": 0
-            })
-        })
-        .collect();
-    let mut many = base;
-    many["peers"] = json!(peers);
-    let many_view: Snapshot = serde_json::from_value(many).unwrap();
-    assert_eq!(many_view.action("invite"), Ok(json!({"type": "invite"})));
-    let mut requested = Some(start);
-    assert_eq!(
-        many_view.poll_invite(&mut requested, start + Duration::from_millis(100)),
-        None
-    );
-    assert!(requested.is_some());
 }

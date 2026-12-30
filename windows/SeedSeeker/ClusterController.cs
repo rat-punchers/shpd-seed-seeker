@@ -5,28 +5,22 @@ namespace SeedSeeker;
 
 internal sealed record HostSuggestion(string Host, int Port)
 {
+    public const string DefaultHost = "0.0.0.0";
     public const int DefaultPort = 46003;
-    public static readonly HostSuggestion Fallback = new("127.0.0.1", DefaultPort);
+    public static readonly HostSuggestion Fallback = new(DefaultHost, DefaultPort);
 }
 
 internal sealed record ClusterPeer(
     string Id, string Kind, string Name, int Workers, int Capacity, bool Enabled, bool Online,
     int Active, ulong Tested, ulong Matches, double Rate, string? Error);
 
-// A class keeps the private URL out of generated record descriptions.
-internal sealed class ClusterInvitation
-{
-    public required string Link { get; init; }
-    public required long ExpiresAt { get; init; }
-}
-
 internal sealed record ControllerSnapshot(
     string State, string? Origin, string? Error, bool Local, bool Searching, bool Waiting,
     ulong Tested, ulong Matches, double Rate, ulong LocalTested, ulong LocalMatches, double LocalRate,
-    ClusterInvitation? Invite, ClusterPeer[] Peers, bool Hosting = false)
+    ClusterPeer[] Peers, bool Hosting = false)
 {
     public static readonly ControllerSnapshot Idle = new("idle", null, null, true, false, false,
-        0, 0, 0, 0, 0, 0, null, []);
+        0, 0, 0, 0, 0, 0, []);
 
     public bool Active => State is "connecting" or "online" or "reconnecting";
     public bool Online => State == "online";
@@ -52,17 +46,14 @@ internal sealed record ControllerSnapshot(
             return $"{prefix} · {count} {(count == 1 ? "helper" : "helpers")}";
         }
     }
-
-    public ClusterInvitation? InvitationAt(long now) =>
-        Online && Invite is { Link: not null } && Invite.ExpiresAt > now &&
-        Invite.ExpiresAt <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds() &&
-        Origin is not null && ClusterHelper.Destination(Invite.Link) == Origin ? Invite : null;
 }
 
 /// <summary>Window-owned controller. Native start and resume route through the
 /// connected controller automatically. Polls also update Find with the panel closed.</summary>
 internal sealed class ClusterController
 {
+    public const string DefaultHostAddress = HostSuggestion.DefaultHost;
+
     private readonly ClusterCommand command;
     public ControllerSnapshot Status { get; private set; } = ControllerSnapshot.Idle;
     public FindRun? Find { get; private set; }
@@ -72,10 +63,16 @@ internal sealed class ClusterController
     public ClusterController() : this(ClusterCommand.NativeCommand) { }
     internal ClusterController(Func<byte[], byte[]?> send) => command = new(send);
 
-    public static string? Destination(string link) => ClusterCommand.Destination(link, "/#host=");
+    public static string? Destination(string link) => ClusterCommand.HostLink(link);
     public static bool ValidPort(int port) => port is >= 1 and <= 65535;
     public static bool TryParsePort(string? text, out int port) =>
         int.TryParse(text?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out port) && ValidPort(port);
+
+    public static string DefaultDeviceName()
+    {
+        var machine = Environment.MachineName?.Trim();
+        return !string.IsNullOrEmpty(machine) && ClusterHelper.ValidName(machine) ? machine : "Windows PC";
+    }
 
     public HostSuggestion SuggestHost()
     {
@@ -105,12 +102,16 @@ internal sealed class ClusterController
     }
 
     // Worker-side preflight. Only UI-thread Poll publishes a new snapshot.
-    internal ControllerSnapshot? ReadStatus() => Read(new { type = "controller" });
+    internal ControllerSnapshot? ReadStatus() => Validate(command.Read<ControllerSnapshot>(new { type = "controller" }));
 
-    public void Host(string host, int port)
+    public void Host(string? host = null, int port = HostSuggestion.DefaultPort, string? name = null)
     {
-        if (!CanConnect || string.IsNullOrWhiteSpace(host) || !ValidPort(port)) return;
-        Send(new { type = "host", host = host.Trim(), port });
+        if (!CanConnect || !ValidPort(port)) return;
+        var bind = string.IsNullOrWhiteSpace(host) ? DefaultHostAddress : host.Trim();
+        var hostName = !string.IsNullOrWhiteSpace(name) && ClusterHelper.ValidName(name)
+            ? name.Trim()
+            : DefaultDeviceName();
+        Apply(command.Host(bind, port, hostName));
     }
 
     public void Connect(string link)
@@ -123,16 +124,6 @@ internal sealed class ClusterController
     {
         if (Find is { Distributed: true } run) run.Cancel();
         if (Status.State != "idle") Send(new { type = "disconnect" });
-    }
-
-    public void Invite()
-    {
-        if (Status.Online) Send(new { type = "invite" });
-    }
-
-    public void Revoke()
-    {
-        if (Status.Online) Send(new { type = "revoke" });
     }
 
     public void SetLocal(bool enabled)
@@ -153,21 +144,22 @@ internal sealed class ClusterController
         if (Status.Online && Status.Peers.Any(p => p.Id == id)) Send(new { type = "forget", id });
     }
 
-    private ControllerSnapshot? Read(object request)
+    private static ControllerSnapshot? Validate(ControllerSnapshot? next)
     {
-        var next = command.Read<ControllerSnapshot>(request);
         if (next?.State is not ("idle" or "connecting" or "online" or "reconnecting" or "error") ||
             next.Peers is null || next.Peers.Any(p => p is null || string.IsNullOrEmpty(p.Id) ||
                 p.Capacity is < 1 or > 1024 || p.Workers < 1 || p.Workers > p.Capacity))
         {
             return null;
         }
-        return next with { Origin = ClusterCommand.Origin(next.Origin), Invite = next.Online ? next.Invite : null };
+        return next with { Origin = ClusterCommand.Origin(next.Origin) };
     }
 
-    private void Send(object request)
+    private void Send(object request) => Apply(command.Read<ControllerSnapshot>(request));
+
+    private void Apply(ControllerSnapshot? raw)
     {
-        var next = Read(request);
+        var next = Validate(raw);
         if (next is null)
         {
             // A control request may have succeeded even if we lost its reply.

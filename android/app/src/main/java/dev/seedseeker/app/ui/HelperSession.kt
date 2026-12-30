@@ -7,6 +7,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.seedseeker.app.engine.JniBindings
 import dev.seedseeker.app.engine.SearchWorkers
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal enum class HelperState { IDLE, CONNECTING, READY, SEARCHING, DISABLED, RECONNECTING, ERROR }
@@ -42,52 +45,76 @@ internal data class HelperStatus(
 }
 
 /**
- * One instance per open panel. The native commands return immediately, so all
- * calls, including teardown, run in order on the UI thread. No queued join can
- * outlive the panel, and disposing an already closed panel cannot stop its successor.
+ * One instance per open panel. Join, status, and teardown commands return immediately on
+ * the UI thread, while host discovery probes run on [ioDispatcher] (`Dispatchers.IO`).
  */
 internal class HelperSession(
     availableWorkers: Int = SearchWorkers.ceiling,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    initialName: String = defaultDeviceName(),
     private val command: (ByteArray) -> ByteArray = { JniBindings.cluster(it) },
 ) {
     val ceiling = availableWorkers.coerceIn(1, 1024)
     var capacity by mutableIntStateOf(1)
-    var name by mutableStateOf("Android")
+    var name by mutableStateOf(initialName)
     val validName get() = validDeviceName(name)
+    var address by mutableStateOf("")
+    val validAddress get() = address.trim().let { it.isNotEmpty() && it.length <= 4096 && it.none(Char::isISOControl) }
 
+    var discovered by mutableStateOf<List<DiscoveredHost>>(emptyList())
+        private set
+    var discovering by mutableStateOf(false)
+        private set
     var status by mutableStateOf(HelperStatus())
         private set
     var origin by mutableStateOf<String?>(null)
         private set
 
-    // Keep the credential out of text fields, saved state, logs and error messages.
-    private var invitation: String? = null
     private var closed = false
     private var stopping = false
-    val canJoin get() = !closed && !status.helping && origin != null && validName && capacity in 1..ceiling
+    private var discoveryGeneration = 0
 
-    /** Preview just the destination. Rust checks the token and network policy on join. */
-    fun paste(text: String?) {
-        if (closed || status.helping) return
-        val link = text.orEmpty().trim()
-        val destination = clusterOrigin(link, "join")
-        if (destination == null) {
-            invitation = null
-            origin = null
-            status = HelperStatus(HelperState.ERROR, error = "Copy a private helper link from Pair device and paste it here.")
-            return
+    val canJoin get() = !closed && !status.helping && validAddress && validName && capacity in 1..ceiling
+
+    fun canJoinHost(host: DiscoveredHost) =
+        !closed && !status.helping && host.compatible && validName && capacity in 1..ceiling
+
+    suspend fun refreshDiscovery() {
+        if (closed || status.helping || discovering) return
+        discovering = true
+        val generation = discoveryGeneration
+        try {
+            val found = withContext(ioDispatcher) {
+                runCatching {
+                    parseDiscoveredHosts(command("""{"type":"discover"}""".encodeToByteArray()).decodeToString())
+                }.getOrDefault(emptyList())
+            }
+            if (!closed && !status.helping && generation == discoveryGeneration) {
+                discovered = found
+            }
+        } finally {
+            if (generation == discoveryGeneration) {
+                discovering = false
+            }
         }
-        invitation = link
-        origin = destination
-        status = HelperStatus()
     }
 
-    fun join() {
-        if (!canJoin) return
-        val link = invitation ?: return
-        invitation = null
-        update(JSONObject().put("type", "join").put("link", link)
-            .put("name", name.trim()).put("capacity", capacity).toString())
+    fun join(addressOverride: String? = null) {
+        if (closed || status.helping || !validName || capacity !in 1..ceiling) return
+        val resolved = (addressOverride ?: address).trim()
+        if (resolved.isEmpty() || resolved.length > 4096 || resolved.any(Char::isISOControl)) return
+        if (addressOverride != null) address = resolved
+        origin = resolved
+        discoveryGeneration++
+        discovering = false
+        update(
+            JSONObject()
+                .put("type", "join")
+                .put("address", resolved)
+                .put("name", name.trim())
+                .put("capacity", capacity)
+                .toString(),
+        )
     }
 
     fun poll() {
@@ -97,7 +124,7 @@ internal class HelperSession(
 
     private fun update(request: String) {
         status = runCatching { HelperStatus.decode(command(request.encodeToByteArray())) }
-            .getOrElse { HelperStatus(HelperState.ERROR, error = "Could not read helper status. Try a new link.") }
+            .getOrElse { HelperStatus(HelperState.ERROR, error = "Could not read helper status. Try rejoining.") }
         if (!status.helping) {
             // A malformed response can follow a successful native join.
             leave()
@@ -114,7 +141,8 @@ internal class HelperSession(
             status = status.copy(error = "Could not confirm that helping stopped. Retrying…")
             return
         }
-        invitation = null
+        discoveryGeneration++
+        discovering = false
         origin = null
         status = HelperStatus()
     }

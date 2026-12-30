@@ -68,24 +68,23 @@ only alternatives conflicting with a matched choice are dimmed.
 
 ## Environments
 
-Host a private cluster directly on a trusted LAN or tailnet, or connect to an
-optional [Bun web host](../docs/cluster.md) when inviting browser helpers.
-In **Environments**, choose one role. The app never saves cluster links.
+Host an open cluster directly on a trusted LAN or Tailnet, or connect to an
+optional [Bun web host](../docs/cluster.md) when including browser helpers.
+In **Environments**, choose one role. The app never saves external controller
+links.
 
 ### Control
 
 1. Finish or stop any local search first, including checks of saved results.
    For native helpers (desktop apps, phones, or `seed-seeker --cluster-worker`),
-   check or edit the suggested LAN/tailnet IPv4 address and port (`46003`) and
-   click **Start hosting** — no Bun, WASM build, or `#host=` link copy-paste is
-   needed. The embedded Rust hub binds only private IPv4 addresses and keeps the
-   controller credential in memory. Alternatively, paste the private controller
-   link (`/#host=…`) from an external Bun web host and choose **Connect** (this
-   replaces any other controller on that host).
-2. Select **Pair Device** and, when the invitation arrives, **Copy Link**.
-   Share the one-time `http://<ip>:<port>/join#join=<token>` link only with the
-   intended helper. It works once, expires after five minutes and can be
-   cancelled with **Revoke**.
+   keep **Bind IPv4** as `0.0.0.0` (or blank) and port `46003` (with an optional
+   host name) and click **Start Hosting** — no Bun, WASM build, or `#host=` link
+   copy-paste is needed. The embedded Rust hub listens on private LAN/Tailnet
+   interfaces and broadcasts its presence for auto-discovery. Alternatively,
+   paste the private controller link (`/#host=…`) from an external Bun web host
+   and choose **Connect** (this replaces any other controller on that host).
+2. While hosting, **Helpers** shows **Broadcasting on LAN & Tailnet** with the
+   reachable address and a **Copy Address** button for manual fallback.
 3. Close the dialog and use **Start Search** as usual. When **Scan on this
    computer** is enabled, local scanning preserves local GPU Stage-A screening
    (using your **GPU acceleration** preference) alongside local CPU workers
@@ -97,8 +96,9 @@ In **Environments**, choose one role. The app never saves cluster links.
    helper to continue.
 5. Expand a helper, even an offline one, to change its name, worker count or
    availability. Select **Apply Changes** to send all three settings, or
-   **Forget…** to revoke its access. **Disconnect** releases control and stops
-   any embedded hub. Quitting the app also disconnects.
+   **Forget…** to disconnect and remove it from the roster. **Stop Hosting** /
+   **Disconnect** releases control and stops any embedded hub. Quitting the app
+   also disconnects.
 
 Disconnecting or losing control stops the distributed search, even while
 checking saved seeds. **Stop Search** keeps the matches already found and
@@ -107,12 +107,15 @@ new search explicitly to continue locally or with a different controller.
 
 ### Help
 
-Paste the one-use invitation (`http://<ip>:<port>/join#join=<token>`) from any
-native or web controller, verify the destination, choose a name and CPU limit
-(one worker by default), then select **Join as Helper**. Helpers run CPU
-workers within that limit and return matches to the controller. Keep the dialog
-open to follow active workers, tested seeds, matches and speed.
-**Stop Helping**, closing the dialog or quitting the app ends the pairing.
+Switching to **Help** automatically scans your LAN and Tailnet in the
+background and lists discovered controllers under **Nearby controllers** (use
+**Refresh** to scan again). Choose a device name and CPU limit (one worker by
+default), then click **Join** beside a compatible controller, or enter a host
+address (such as `192.168.1.20:46003` or a Tailnet IP) and click
+**Join cluster**. Helpers run CPU workers within that limit and return matches
+to the controller. Keep the dialog open to follow active workers, tested seeds,
+matches and speed. **Stop Helping**, closing the dialog or quitting the app
+disconnects the helper.
 
 ## Requirements
 

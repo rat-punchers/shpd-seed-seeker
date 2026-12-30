@@ -2,24 +2,38 @@
 import Foundation
 
 /// Response to `{"type":"suggestHost"}`.
-struct ClusterHostSuggestion: Decodable, Equatable {
+struct ClusterHostSuggestion: Decodable, Equatable, Sendable {
     let host: String
     let port: UInt16
+}
+
+/// One controller host discovered on the local LAN or tailnet.
+struct ClusterDiscoveredHost: Decodable, Equatable, Identifiable, Sendable {
+    var id: String { origin }
+    let name: String
+    let origin: String
+    let source: String
+    let peers: Int
+    let compatible: Bool
+
+    var sourceLabel: String {
+        switch source {
+        case "tailnet": "Tailnet"
+        case "lan": "LAN"
+        default: source.uppercased()
+        }
+    }
+}
+
+/// Response to `{"type":"discover"}`.
+struct ClusterDiscoveryResponse: Decodable, Equatable, Sendable {
+    let hosts: [ClusterDiscoveredHost]
 }
 
 /// The complete response to every controller command, including mutations.
 struct ClusterControllerStatus: Decodable {
     enum State: String, Decodable {
         case idle, connecting, online, reconnecting, error
-    }
-
-    struct Invitation: Decodable {
-        let link: String
-        let expiresAt: UInt64
-
-        var expiration: Date {
-            Date(timeIntervalSince1970: Double(expiresAt) / 1_000)
-        }
     }
 
     struct Peer: Decodable, Identifiable {
@@ -44,13 +58,12 @@ struct ClusterControllerStatus: Decodable {
     let local, searching, waiting: Bool
     let tested, matches, localTested, localMatches: UInt64
     let rate, localRate: Double
-    let invite: Invitation?
     let peers: [Peer]
 
     private enum CodingKeys: String, CodingKey {
         case state, hosting, origin, error, local, searching, waiting
         case tested, matches, localTested, localMatches
-        case rate, localRate, invite, peers
+        case rate, localRate, peers
     }
 
     init(from decoder: Decoder) throws {
@@ -68,7 +81,6 @@ struct ClusterControllerStatus: Decodable {
         localMatches = try c.decode(UInt64.self, forKey: .localMatches)
         rate = try c.decode(Double.self, forKey: .rate)
         localRate = try c.decode(Double.self, forKey: .localRate)
-        invite = try c.decodeIfPresent(Invitation.self, forKey: .invite)
         peers = try c.decode([Peer].self, forKey: .peers)
     }
 

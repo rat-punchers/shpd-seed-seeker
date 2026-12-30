@@ -76,7 +76,7 @@ private fun PeerEditor(controller: ControllerSession, peer: ClusterPeer, close: 
     Column(Modifier.bringIntoViewRequester(editor), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
         if (forget) {
-            Text("Forget ${peer.name}? This helper will need a new invitation to rejoin.")
+            Text("Forget ${peer.name}? It will be removed from the roster until it joins again.")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { forget = false }) { Text("Cancel") }
                 TextButton(enabled = online, onClick = {

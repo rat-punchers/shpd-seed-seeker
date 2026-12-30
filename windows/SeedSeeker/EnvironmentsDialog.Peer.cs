@@ -27,7 +27,7 @@ internal static partial class EnvironmentsDialog
             var editor = Editor();
             TrackFlyout(openFlyouts, editor);
             edit.Flyout = editor;
-            forget = Confirm("Forget", "Remove this helper? It will need a new link to join again.", () => controller.Forget(peer.Id), out var forgetFlyout);
+            forget = Confirm("Forget", "Remove this helper? It can join again from the Help tab.", () => controller.Forget(peer.Id), out var forgetFlyout);
             TrackFlyout(openFlyouts, forgetFlyout);
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { edit, forget } };
             error.Foreground = Palette.Danger;

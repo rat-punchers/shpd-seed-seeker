@@ -20,7 +20,6 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import dev.seedseeker.app.ui.FakeController.Companion.HOST
-import dev.seedseeker.app.ui.FakeController.Companion.INVITE
 import dev.seedseeker.app.ui.FakeController.Companion.ORIGIN
 import dev.seedseeker.app.ui.theme.SeedSeekerTheme
 import org.junit.Assert.*
@@ -68,14 +67,14 @@ class ControllerUiTest {
 
     private fun paste() {
         compose.runOnIdle {
-            panel.value = HelperSession(4, fake::command)
+            panel.value = HelperSession(4, command = fake::command)
             clipboard.setPrimaryClip(ClipData.newPlainText("Controller", HOST))
         }
         compose.onNodeWithText("Connect").assertIsNotEnabled()
         tap("Paste controller link")
         compose.onNodeWithText("#host=", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Host · $ORIGIN").performScrollTo().assertIsDisplayed()
-        compose.runOnIdle { assertEquals(listOf("suggestHost", "controller"), fake.types) }
+        compose.runOnIdle { assertEquals(listOf("controller"), fake.types) }
     }
 
     private fun connect() {
@@ -127,7 +126,8 @@ class ControllerUiTest {
         mount()
         paste()
         tap("Help")
-        compose.onNodeWithText("Paste helper link").assertExists()
+        compose.onNodeWithText("Nearby controllers").assertExists()
+        compose.onNodeWithText("Host address").assertExists()
         tap("Control")
         compose.onNodeWithText("Connect").assertIsNotEnabled()
         tap("Paste controller link")
@@ -155,26 +155,20 @@ class ControllerUiTest {
         }
     }
 
-    @Test fun inviteWaitsForTheHostAndCopiesOnlyOnTapWithSensitiveFlag() {
+    @Test fun controllerPanelShowsBroadcastInfoAndCopiesNonSecretOrigin() {
         mount()
         connect()
-        tap("Invite helper")
-        compose.onNodeWithText("Creating link…").assertIsNotEnabled()
-        fake.issue()
-        compose.mainClock.advanceTimeBy(1_100)
-        compose.runOnIdle { assertEquals(HOST, clipboard.primaryClip!!.getItemAt(0).text.toString()) }
-        compose.onNodeWithText("#join=", substring = true).assertDoesNotExist()
-        tap("Copy helper link")
-        compose.onNodeWithText("Helper link copied").assertExists()
+        compose.onNodeWithText("Invite helper").assertDoesNotExist()
+        compose.onNodeWithText("Helpers (1)").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Open for LAN and tailnet helpers").performScrollTo().assertIsDisplayed()
+        tap("Copy address")
+        compose.onNodeWithText("Address copied").performScrollTo().assertIsDisplayed()
         compose.runOnIdle {
-            assertEquals(INVITE, clipboard.primaryClip!!.getItemAt(0).text.toString())
-            assertTrue(clipboard.primaryClipDescription!!.extras.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE))
+            assertEquals(ORIGIN, clipboard.primaryClip!!.getItemAt(0).text.toString())
+            val sensitive = clipboard.primaryClipDescription?.extras
+                ?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) ?: false
+            assertFalse(sensitive)
         }
-        tap("Revoke link")
-        compose.onNodeWithText("Copy helper link").assertIsNotEnabled()
-        fake.invite = null
-        compose.mainClock.advanceTimeBy(1_100)
-        compose.onNodeWithText("Invite helper").assertIsEnabled()
     }
 
     @Test fun editsAndSwitchesSendFullSettingsWhilePollsUpdateRates() {
@@ -232,7 +226,7 @@ class ControllerUiTest {
         compose.runOnIdle {
             assertEquals(ControllerState.ERROR, session.status.state)
             commandOverride = null
-            panel.value = HelperSession(4, fake::command)
+            panel.value = HelperSession(4, command = fake::command)
         }
         compose.onNodeWithText("Could not read controller status. Reconnect to try again.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Close").performClick()
@@ -245,7 +239,7 @@ class ControllerUiTest {
         fake.error = "Host disconnected."
         compose.runOnIdle {
             session.poll()
-            panel.value = HelperSession(4, fake::command)
+            panel.value = HelperSession(4, command = fake::command)
         }
         compose.onNodeWithText("Host disconnected.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Close").performClick()

@@ -3,7 +3,7 @@
 use crate::wire::{MAX_WORKERS, valid_name};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 #[derive(Default, Serialize)]
 pub(super) struct Stats {
@@ -59,22 +59,6 @@ impl Peer {
     }
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Invite {
-    pub link: String,
-    pub expires_at: u64,
-}
-
-impl Invite {
-    pub fn expired(&self) -> bool {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            >= Duration::from_millis(self.expires_at)
-    }
-}
-
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -92,7 +76,6 @@ pub(super) struct View {
     pub local_tested: u64,
     pub local_matches: usize,
     pub local_rate: f64,
-    pub invite: Option<Invite>,
     pub peers: Vec<Peer>,
 }
 
@@ -112,7 +95,6 @@ impl View {
             local_tested: 0,
             local_matches: 0,
             local_rate: 0.0,
-            invite: None,
             peers: Vec::new(),
         }
     }
@@ -134,7 +116,6 @@ impl View {
 
     pub fn offline(&mut self) {
         self.state = "reconnecting";
-        self.invite = None;
         for peer in &mut self.peers {
             peer.online = false;
             peer.stats.active = 0;

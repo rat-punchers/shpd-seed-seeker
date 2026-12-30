@@ -10,6 +10,7 @@ import { startServer } from '../../../scripts/cluster/server'
 import {
   claimHost,
   type HostEvent,
+  INFO_PATH,
   JOIN_PATH,
   SOCKET_PATH,
   VERSION,
@@ -103,6 +104,21 @@ it.if(built)(
         fetch(origin + SOCKET_PATH, { headers: { origin: source } })
       expect((await socket('https://other.test')).status).toBe(403)
       expect((await socket(origin)).status).toBe(426)
+
+      const info = await fetch(origin + INFO_PATH)
+      expect(info.status).toBe(200)
+      const metadata = (await info.json()) as {
+        version: number
+        engine: string
+        nativeEngine: string
+        peers: number
+        online: boolean
+      }
+      expect(metadata.version).toBe(VERSION)
+      expect(metadata.engine).toMatch(/^[0-9a-f]{64}$/)
+      expect(metadata.nativeEngine).toMatch(/^native\//)
+      expect(metadata.peers).toBe(0)
+      expect(metadata.online).toBe(false)
     } finally {
       globalThis.Response = previous
       await server.stop()
@@ -193,10 +209,6 @@ it.if(built)(
       )
       expect((await ctrl.next()).type).toBe('roster')
       for (let i = 0; i < 16; i++) {
-        ctrl.ws.send(JSON.stringify({ type: 'invite' }))
-        const inv = await ctrl.next()
-        if (inv.type !== 'invitation' || !inv.invite)
-          throw new Error('Expected invitation')
         const helper = await openWs()
         helper.ws.send(
           JSON.stringify({
@@ -204,12 +216,10 @@ it.if(built)(
             version: VERSION,
             engine,
             role: 'join',
-            token: inv.invite.token,
             device: { name: `H${i}`, capacity: 1, kind: 'headless' },
           })
         )
         await helper.next()
-        await ctrl.next() // invitation null
         await ctrl.next() // roster
       }
 

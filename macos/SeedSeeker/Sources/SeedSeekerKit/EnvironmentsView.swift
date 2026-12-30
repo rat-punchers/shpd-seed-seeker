@@ -92,52 +92,129 @@ public struct EnvironmentsView: View {
     @ViewBuilder private var helperSections: some View {
         if let status = helper.status {
             progress(status)
-        } else {
-            pairing
-        }
-        Section {
-            if let error = helper.error {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if helper.status == nil {
-                if session.hasFinders {
-                    Label("Stop all running searches before helping.", systemImage: "info.circle")
-                        .foregroundStyle(.secondary)
+            Section {
+                if let error = helper.error {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Button(action: helper.join) {
-                    Label("Join as a helper", systemImage: "network")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!helper.canJoin)
-            } else {
                 Button(role: .destructive, action: helper.stop) {
                     Label("Stop helping", systemImage: "stop.fill")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
+            } footer: {
+                helperFooter
             }
-        } footer: {
-            #if os(iOS)
-            Text("The screen stays awake while you help. Closing this screen or switching apps stops the helper. Searching uses battery power.")
-            #else
-            Text("Keep this window open while helping. Closing it stops the helper. More workers use more power.")
-            #endif
+        } else {
+            nearbyControllers
+            manualConnect
+            deviceSettings
         }
     }
 
-    @ViewBuilder private var pairing: some View {
+    @ViewBuilder private var nearbyControllers: some View {
+        Section {
+            if helper.discovered.isEmpty {
+                if helper.discovering {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Scanning LAN and tailnet for controllers…")
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("No controllers found yet. Start hosting on another device, or enter its address below.")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                ForEach(helper.discovered) { discovered in
+                    discoveredRow(discovered)
+                }
+            }
+        } header: {
+            HStack {
+                Text("Nearby controllers")
+                Spacer()
+                if helper.discovering {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button("Refresh", systemImage: "arrow.clockwise", action: helper.refreshDiscovery)
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Refresh nearby controllers")
+                }
+            }
+            .textCase(nil)
+        }
+    }
+
+    private func discoveredRow(_ discovered: ClusterDiscoveredHost) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(verbatim: discovered.name)
+                        .font(.headline)
+                    Text(discovered.sourceLabel)
+                        .font(.caption2.weight(.medium))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.secondary.opacity(0.15), in: Capsule())
+                }
+                Text("\(discovered.origin) · \(discovered.peers) \(discovered.peers == 1 ? "helper" : "helpers")")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !discovered.compatible {
+                    Text("Incompatible version")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+            }
+            Spacer(minLength: 8)
+            Button("Join") { helper.join(address: discovered.origin) }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(!discovered.compatible || !helper.canQuickJoin)
+        }
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder private var manualConnect: some View {
         @Bindable var helper = helper
         Section {
-            Text("Ask the controller for a one-time helper link. Copy the original link and paste it here before opening it.")
-                .fixedSize(horizontal: false, vertical: true)
-            ClusterLinkPaste(title: "Private helper link", action: helper.paste)
-            host
+            TextField("192.168.1.20:46003", text: $helper.address)
+                .font(.callout.monospaced())
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.URL)
+                #endif
+                .onSubmit { helper.join() }
+            if let error = helper.error {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if session.hasFinders {
+                Label("Stop all running searches before helping.", systemImage: "info.circle")
+                    .foregroundStyle(.secondary)
+            }
+            Button(action: helper.join) {
+                Label("Join as a helper", systemImage: "network")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(!helper.canJoin)
+        } header: {
+            Text("Connect manually")
         } footer: {
-            Text("Only join a host you trust on a private network. It can run seed searches on this device and receive matches.")
+            Text("Enter a host’s IPv4 address (with optional port) or HTTPS URL. Only join a host you trust on a private network.")
         }
+    }
+
+    @ViewBuilder private var deviceSettings: some View {
+        @Bindable var helper = helper
         Section {
             LabeledContent("Device name") {
                 TextField("Device name", text: $helper.name)
@@ -152,12 +229,22 @@ public struct EnvironmentsView: View {
             Stepper(value: $helper.capacity, in: 1...helper.maxWorkers) {
                 LabeledContent("Worker limit", value: "\(helper.capacity) of \(helper.maxWorkers)")
             }
+        } footer: {
+            helperFooter
         }
+    }
+
+    @ViewBuilder private var helperFooter: some View {
+        #if os(iOS)
+        Text("The screen stays awake while you help. Closing this screen or switching apps stops the helper. Searching uses battery power.")
+        #else
+        Text("Keep this window open while helping. Closing it stops the helper. More workers use more power.")
+        #endif
     }
 
     @ViewBuilder private var host: some View {
         if let address = helper.host {
-            LabeledContent("Host") { Text(verbatim: address) }
+            LabeledContent("Host") { Text(verbatim: address).font(.callout.monospaced()) }
         }
     }
 

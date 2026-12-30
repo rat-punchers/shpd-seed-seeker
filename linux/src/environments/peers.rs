@@ -163,8 +163,13 @@ impl Row {
             #[weak] monitor,
             move |button| {
                 let id = id.clone();
-                confirm(button, "Forget this helper?", "This disconnects the helper and revokes its access. To join again it will need a new link.", "Forget",
-                    move || monitor.send(Request::Forget { id: &id }));
+                confirm(
+                    button,
+                    "Forget this helper?",
+                    "This disconnects and removes the helper from the roster. It can join again later.",
+                    "Forget",
+                    move || monitor.send(Request::Forget { id: &id }),
+                );
             }
         ));
         row

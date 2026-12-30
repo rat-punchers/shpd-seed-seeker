@@ -40,7 +40,7 @@ function EditPeer({ peer, close }: { peer: Environment; close: () => void }) {
           }}
         />
       </label>
-      {confirm ? <p>Disconnect this device and revoke its access?</p> : null}
+      {confirm ? <p>Disconnect and remove this device?</p> : null}
       <div className="flex flex-wrap gap-2">
         <Button
           size="sm"

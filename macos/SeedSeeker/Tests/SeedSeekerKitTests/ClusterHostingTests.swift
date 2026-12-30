@@ -31,7 +31,7 @@ final class ClusterHostingTests: XCTestCase {
         let base = """
         "origin":"http://192.168.1.20:46003","error":null,"local":true,"searching":false,
         "waiting":false,"tested":0,"matches":0,"rate":0,"localTested":0,"localMatches":0,
-        "localRate":0,"invite":null,"peers":[]
+        "localRate":0,"peers":[]
         """
         let hostingOnline = try JSONDecoder().decode(
             ClusterControllerStatus.self,
@@ -55,31 +55,28 @@ final class ClusterHostingTests: XCTestCase {
         XCTAssertEqual(omitted.title, "Connected")
     }
 
-    func testSuggestHostPrefillsOnceAndFallsBackToLoopback() {
-        let session = ClusterSession(deviceName: "Mac", command: commands.send)
-        XCTAssertEqual(session.hostAddress, "")
+    func testHostDefaultsToBroadcastAndBlankAddressBindsAllInterfaces() {
+        let session = ClusterSession(deviceName: "Desk Mac", command: commands.send)
+        XCTAssertEqual(session.hostAddress, "0.0.0.0")
         XCTAssertEqual(session.hostPortText, "46003")
+        XCTAssertTrue(session.canStartHosting)
 
         commands.suggestedHost = "100.64.12.34"
-        commands.suggestedPort = 46003
-        session.openPanel()
-        XCTAssertEqual(commands.types, ["controller", "suggestHost"])
-        XCTAssertEqual(session.hostAddress, "100.64.12.34")
-        XCTAssertEqual(session.hostPortText, "46003")
+        session.startHosting()
+        XCTAssertEqual(commands.requests.last as NSDictionary?, [
+            "type": "host", "host": "0.0.0.0", "port": 46003, "name": "Desk Mac",
+        ])
+        XCTAssertEqual(session.origin, "http://100.64.12.34:46003")
+        session.disconnect()
 
-        // User edit survives reopening the panel without overwriting.
-        session.hostAddress = "192.168.1.50"
-        session.closePanel()
-        session.openPanel()
-        XCTAssertEqual(session.hostAddress, "192.168.1.50")
-        XCTAssertEqual(commands.types.filter { $0 == "suggestHost" }.count, 1)
-
-        // Malformed suggestHost response falls back to 127.0.0.1.
-        let fallbackSession = ClusterSession(deviceName: "Mac", command: commands.send)
-        commands.suggestCorrupt = true
-        fallbackSession.openPanel()
-        XCTAssertEqual(fallbackSession.hostAddress, "127.0.0.1")
-        XCTAssertEqual(fallbackSession.hostPortText, "46003")
+        session.hostAddress = "   "
+        XCTAssertTrue(session.canStartHosting)
+        session.startHosting()
+        XCTAssertEqual(commands.requests.last as NSDictionary?, [
+            "type": "host", "port": 46003, "name": "Desk Mac",
+        ])
+        XCTAssertEqual(session.origin, "http://100.64.12.34:46003")
+        session.shutdown()
     }
 
     func testStartHostingSendsHostCommandAndPollsToOnlineHosting() async throws {
@@ -91,7 +88,7 @@ final class ClusterHostingTests: XCTestCase {
 
         session.startHosting()
         XCTAssertEqual(commands.requests.last as NSDictionary?, [
-            "type": "host", "host": "192.168.1.20", "port": 46010,
+            "type": "host", "host": "192.168.1.20", "port": 46010, "name": "Mac",
         ])
         XCTAssertEqual(session.status?.state, .connecting)
         XCTAssertEqual(session.status?.hosting, true)
@@ -131,13 +128,9 @@ final class ClusterHostingTests: XCTestCase {
             session.startHosting()
         }
         session.hostPortText = "46003"
-        session.hostAddress = "   "
-        XCTAssertFalse(session.canStartHosting)
-        session.startHosting()
         XCTAssertTrue(commands.types.isEmpty)
 
         // Active local finder blocks hosting.
-        session.hostAddress = "192.168.1.20"
         let finder = SearchController(engine: LocalSearchProbe(), cluster: session)
         let query = SavedQuery(requirements: [try ItemRequirement(key: 1, item: nil, upgrade: 2, kind: .wand)])
         finder.start(try query.searchRequest())
@@ -151,7 +144,7 @@ final class ClusterHostingTests: XCTestCase {
 
         // Helping blocks hosting.
         session.select(.help)
-        session.helper.paste(commands.link)
+        session.helper.address = commands.address
         session.helper.join()
         XCTAssertFalse(session.canStartHosting)
         session.startHosting()

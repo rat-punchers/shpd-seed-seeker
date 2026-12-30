@@ -37,7 +37,7 @@ fn send_raw_upgrade(addr: SocketAddr, request: &str) -> String {
 
 #[test]
 fn leave_followed_immediately_by_close_removes_peer_from_roster() {
-    let mut hub = EmbeddedHub::start(Some("127.0.0.1"), 0).unwrap();
+    let mut hub = EmbeddedHub::start(Some("127.0.0.1"), 0, None).unwrap();
     let origin = hub.origin().to_owned();
     let host_token = hub.host_link().split("#host=").nth(1).unwrap().to_owned();
     let socket_url = ws_url(&origin);
@@ -54,17 +54,12 @@ fn leave_followed_immediately_by_close_removes_peer_from_roster() {
     .unwrap();
     assert_eq!(read_json_skipping_pings(&mut host)["type"], "roster");
 
-    host.send(Message::text(json!({"type": "invite"}).to_string()))
-        .unwrap();
-    let inv = read_json_skipping_pings(&mut host);
-    let invite_token = inv["invite"]["token"].as_str().unwrap().to_owned();
-
     let (mut helper, _) = ws_connect(&socket_url).unwrap();
     helper
         .send(Message::text(
             json!({
                 "type": "hello", "version": 1, "engine": crate::wire::engine(),
-                "role": "join", "token": invite_token,
+                "role": "join",
                 "device": {"name": "LeavingHelper", "capacity": 1, "kind": "native"}
             })
             .to_string(),
@@ -72,7 +67,7 @@ fn leave_followed_immediately_by_close_removes_peer_from_roster() {
         .unwrap();
     assert_eq!(read_json_skipping_pings(&mut helper)["type"], "paired");
 
-    // Drain the revoke invitation update and the roster containing the helper.
+    // Drain the roster containing the helper.
     let mut saw_peer = false;
     while !saw_peer {
         let msg = read_json_skipping_pings(&mut host);
@@ -104,7 +99,7 @@ fn leave_followed_immediately_by_close_removes_peer_from_roster() {
 
 #[test]
 fn unauthenticated_pong_is_rejected_with_4001_and_queued_frames_preserve_close_code() {
-    let mut hub = EmbeddedHub::start(Some("127.0.0.1"), 0).unwrap();
+    let mut hub = EmbeddedHub::start(Some("127.0.0.1"), 0, None).unwrap();
     let socket_url = ws_url(hub.origin());
 
     let (mut client, _) = ws_connect(&socket_url).unwrap();
@@ -121,7 +116,7 @@ fn unauthenticated_pong_is_rejected_with_4001_and_queued_frames_preserve_close_c
 
 #[test]
 fn duplicate_host_or_origin_headers_are_rejected_with_403_and_stop_interrupts_stalled_upgrade() {
-    let mut hub = EmbeddedHub::start(Some("127.0.0.1"), 0).unwrap();
+    let mut hub = EmbeddedHub::start(Some("127.0.0.1"), 0, None).unwrap();
     let origin = hub.origin().to_owned();
     let host_hdr = origin.strip_prefix("http://").unwrap();
     let addr: SocketAddr = host_hdr.parse().unwrap();

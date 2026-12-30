@@ -106,7 +106,6 @@ afterEach(() => {
 
 it('preserves consecutive edits made against the same old roster', () => {
   open().onopen?.()
-  controller.send({ type: 'invite' })
   const helper = { send: () => 1, close: () => {} }
   hub.receive(
     helper,
@@ -115,7 +114,6 @@ it('preserves consecutive edits made against the same old roster', () => {
       role: 'join',
       version: 1,
       engine: 'web',
-      token: controller.state.invite?.token,
       device: { kind: 'browser', name: 'Desk', capacity: 2 },
     })
   )

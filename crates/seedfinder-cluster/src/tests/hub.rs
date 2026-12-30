@@ -5,7 +5,7 @@ use crate::{
     Control, Snapshot, command, connection,
     hub::{DEFAULT_PORT, EmbeddedHub, is_private_ipv4, parse_bind_host},
     join, shutdown, start_search,
-    wire::Invitation,
+    wire::JoinTarget,
 };
 use serde_json::{Value, json};
 use shpd_seedfinder_core::{
@@ -65,9 +65,10 @@ fn read_close_code(ws: &mut WebSocket<MaybeTlsStream<TcpStream>>) -> u16 {
 
 #[test]
 fn private_ipv4_and_bind_host_validation() {
-    assert_eq!(parse_bind_host(None), Ok(Ipv4Addr::LOCALHOST));
-    assert_eq!(parse_bind_host(Some("")), Ok(Ipv4Addr::LOCALHOST));
-    assert_eq!(parse_bind_host(Some("   ")), Ok(Ipv4Addr::LOCALHOST));
+    assert_eq!(parse_bind_host(None), Ok(Ipv4Addr::UNSPECIFIED));
+    assert_eq!(parse_bind_host(Some("")), Ok(Ipv4Addr::UNSPECIFIED));
+    assert_eq!(parse_bind_host(Some("   ")), Ok(Ipv4Addr::UNSPECIFIED));
+    assert_eq!(parse_bind_host(Some("0.0.0.0")), Ok(Ipv4Addr::UNSPECIFIED));
 
     for valid in [
         "127.0.0.1",
@@ -82,7 +83,6 @@ fn private_ipv4_and_bind_host_validation() {
         assert!(is_private_ipv4(ip));
     }
     for invalid in [
-        "0.0.0.0",
         "8.8.8.8",
         "100.63.0.1",
         "100.128.0.1",
@@ -109,9 +109,10 @@ fn suggest_host_returns_valid_private_ipv4_and_default_port() {
 }
 
 #[test]
-fn native_hosting_pairs_helper_scans_exact_matches_and_frees_port_on_disconnect() {
+fn native_hosting_accepts_open_helper_scans_exact_matches_and_frees_port_on_disconnect() {
     let _session = session();
-    let initial = request(&json!({"type": "host", "host": "127.0.0.1", "port": 0}));
+    let initial =
+        request(&json!({"type": "host", "host": "127.0.0.1", "port": 0, "name": "Studio"}));
     assert_eq!(initial["hosting"], true);
     let origin = initial["origin"].as_str().unwrap().to_owned();
     assert!(origin.starts_with("http://127.0.0.1:"));
@@ -122,28 +123,16 @@ fn native_hosting_pairs_helper_scans_exact_matches_and_frees_port_on_disconnect(
     assert!(!online.to_string().contains("#host="));
 
     // Process-wide single role still rejects joining while hosting.
-    assert_eq!(
-        join(
-            &format!("{origin}/join#join=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
-            "Self",
-            1
-        )
-        .state,
-        "error"
-    );
+    assert_eq!(join(&origin, "Self", 1).state, "error");
 
-    request(&json!({"type": "invite"}));
-    let with_invite = wait_controller(|v| !v["invite"].is_null());
-    let invite_link = with_invite["invite"]["link"].as_str().unwrap().to_owned();
-
-    // Run a real native helper against the embedded hub in a background thread.
+    // Run a real native helper against the embedded hub directly without any invite token.
     let helper_control = Arc::new(Control {
         stopped: AtomicBool::new(false),
         view: Mutex::new(Snapshot::idle()),
     });
     let helper_shared = Arc::clone(&helper_control);
-    let invitation = Invitation::new(&invite_link, "LanHelper", 1).unwrap();
-    let helper_thread = thread::spawn(move || connection::run(&helper_shared, invitation));
+    let target = JoinTarget::new(&origin, "LanHelper", 1).unwrap();
+    let helper_thread = thread::spawn(move || connection::run(&helper_shared, target));
 
     wait_controller(|v| {
         v["peers"]
@@ -191,8 +180,8 @@ fn native_hosting_pairs_helper_scans_exact_matches_and_frees_port_on_disconnect(
 }
 
 #[test]
-fn embedded_hub_enforces_origin_host_engine_single_use_invite_and_frame_limits() {
-    let mut hub = EmbeddedHub::start(Some("127.0.0.1"), 0).unwrap();
+fn embedded_hub_enforces_origin_host_engine_open_join_and_frame_limits() {
+    let mut hub = EmbeddedHub::start(Some("127.0.0.1"), 0, Some("Desk")).unwrap();
     let origin = hub.origin().to_owned();
     let host_token = hub.host_link().split("#host=").nth(1).unwrap().to_owned();
     let socket_url = ws_url(&origin);
@@ -231,7 +220,18 @@ fn embedded_hub_enforces_origin_host_engine_single_use_invite_and_frame_limits()
         .unwrap();
     assert_eq!(read_close_code(&mut bad_engine), 4004);
 
-    // 4. Authenticate host, issue invite, pair helper once, replay invite -> 4003.
+    // 4. Helper join before host is online -> close 4003.
+    let join_msg = json!({
+        "type": "hello", "version": 1, "engine": crate::wire::engine(),
+        "role": "join",
+        "device": {"name": "Worker", "capacity": 1, "kind": "native"}
+    })
+    .to_string();
+    let (mut early, _) = ws_connect(&socket_url).unwrap();
+    early.send(Message::text(join_msg.clone())).unwrap();
+    assert_eq!(read_close_code(&mut early), 4003);
+
+    // 5. Authenticate host, then multiple helpers join openly without invite tokens.
     let (mut host, _) = ws_connect(&socket_url).unwrap();
     host.send(Message::text(
         json!({
@@ -245,32 +245,22 @@ fn embedded_hub_enforces_origin_host_engine_single_use_invite_and_frame_limits()
     let roster: Value = serde_json::from_str(&host.read().unwrap().into_text().unwrap()).unwrap();
     assert_eq!(roster["type"], "roster");
 
-    host.send(Message::text(json!({"type": "invite"}).to_string()))
-        .unwrap();
-    let inv_msg: Value = serde_json::from_str(&host.read().unwrap().into_text().unwrap()).unwrap();
-    let invite_token = inv_msg["invite"]["token"].as_str().unwrap().to_owned();
-
-    let join_msg = json!({
-        "type": "hello", "version": 1, "engine": crate::wire::engine(),
-        "role": "join", "token": invite_token,
-        "device": {"name": "Worker", "capacity": 1, "kind": "native"}
-    })
-    .to_string();
     let (mut helper, _) = ws_connect(&socket_url).unwrap();
     helper.send(Message::text(join_msg.clone())).unwrap();
     let paired: Value = serde_json::from_str(&helper.read().unwrap().into_text().unwrap()).unwrap();
     assert_eq!(paired["type"], "paired");
 
-    let (mut replay, _) = ws_connect(&socket_url).unwrap();
-    replay.send(Message::text(join_msg)).unwrap();
-    assert_eq!(read_close_code(&mut replay), 4003);
+    let (mut second, _) = ws_connect(&socket_url).unwrap();
+    second.send(Message::text(join_msg)).unwrap();
+    let paired2: Value =
+        serde_json::from_str(&second.read().unwrap().into_text().unwrap()).unwrap();
+    assert_eq!(paired2["type"], "paired");
+    assert_ne!(paired["peer"]["id"], paired2["peer"]["id"]);
 
-    // 5. Oversized (> 512 KiB) wrapped report closes helper with 4001.
+    // 6. Oversized (> 512 KiB) wrapped report closes helper with 4001.
     let mut matches = Vec::new();
     let mut approx = 56_usize;
     let mut value = 0_u64;
-    // Keep the helper's raw frame just under 512 KiB so the wrapped host report
-    // (`{"type":"report","id":"<uuid>","report":...}`) crosses 512 KiB.
     while approx + 70 < 512 * 1024 {
         let entry = json!({
             "code": "AAA-AAA-AAA",

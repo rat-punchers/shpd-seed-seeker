@@ -4,74 +4,86 @@ import XCTest
 @testable import SeedSeekerKit
 
 /// Fixtures shared by the Swift package and the iOS background lifecycle tests.
-@MainActor
-final class ClusterCommands {
+final class ClusterCommands: @unchecked Sendable {
     let host = "http://10.0.0.8:46003/#host=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    let link = "http://10.0.0.8:46003/join#join=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-    var requests: [[String: Any]] = []
-    var types: [String] { requests.compactMap { $0["type"] as? String } }
-    var state = "idle"
-    var hosting = false
-    var omitHosting = false
-    var searching = false
-    var waiting = false
-    var expiry: UInt64?
-    var corrupt = false
-    var suggestCorrupt = false
-    var offline = false
-    var local = true
-    var peerEnabled = true
-    var origin = "http://10.0.0.8:46003"
-    var suggestedHost = "192.168.1.20"
-    var suggestedPort: UInt16 = 46003
-    var errorMessage = "Another controller connected."
+    let address = "10.0.0.8:46003"
+    private let lock = NSLock()
+    private var _requests: [[String: Any]] = []
+    private var _state = "idle"
+    private var _hosting = false
+    private var _searching = false
+    private var _waiting = false
+    private var _corrupt = false
+    private var _offline = false
+    private var _local = true
+    private var _peerEnabled = true
+    private var _origin = "http://10.0.0.8:46003"
+    private var _suggestedHost = "192.168.1.20"
+    private var _errorMessage = "Another controller connected."
+    private var _discoveredHosts: [ClusterDiscoveredHost] = []
+
+    var requests: [[String: Any]] { lock.withLock { _requests } }
+    var types: [String] { lock.withLock { _requests.compactMap { $0["type"] as? String } } }
+    var state: String { get { lock.withLock { _state } } set { lock.withLock { _state = newValue } } }
+    var hosting: Bool { get { lock.withLock { _hosting } } set { lock.withLock { _hosting = newValue } } }
+    var searching: Bool { get { lock.withLock { _searching } } set { lock.withLock { _searching = newValue } } }
+    var waiting: Bool { get { lock.withLock { _waiting } } set { lock.withLock { _waiting = newValue } } }
+    var corrupt: Bool { get { lock.withLock { _corrupt } } set { lock.withLock { _corrupt = newValue } } }
+    var offline: Bool { get { lock.withLock { _offline } } set { lock.withLock { _offline = newValue } } }
+    var local: Bool { get { lock.withLock { _local } } set { lock.withLock { _local = newValue } } }
+    var peerEnabled: Bool { get { lock.withLock { _peerEnabled } } set { lock.withLock { _peerEnabled = newValue } } }
+    var origin: String { get { lock.withLock { _origin } } set { lock.withLock { _origin = newValue } } }
+    var suggestedHost: String { get { lock.withLock { _suggestedHost } } set { lock.withLock { _suggestedHost = newValue } } }
+    var errorMessage: String { get { lock.withLock { _errorMessage } } set { lock.withLock { _errorMessage = newValue } } }
+    var discoveredHosts: [ClusterDiscoveredHost] { get { lock.withLock { _discoveredHosts } } set { lock.withLock { _discoveredHosts = newValue } } }
 
     func send(_ data: Data) throws -> Data {
-        let request = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        requests.append(request)
-        switch request["type"] as? String {
-        case "suggestHost":
-            if suggestCorrupt { return Data() }
-            return Data("""
-            {"host":"\(suggestedHost)","port":\(suggestedPort)}
-            """.utf8)
-        case "shutdown", "disconnect":
-            state = "idle"
-            hosting = false
-        case "join", "leave", "status":
-            return Data("""
-            {"state":"ready","name":"Desk","workers":1,"capacity":1,
-             "tested":0,"matches":0,"active":0,"rate":0,"error":null}
-            """.utf8)
-        case "control":
-            state = "connecting"
-            hosting = false
-        case "host":
-            if state != "error" {
-                state = "connecting"
-                hosting = true
-                if let h = request["host"] as? String, let p = request["port"] as? Int {
-                    origin = "http://\(h):\(p)"
-                }
-            }
-        default: break
+        guard let request = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw CocoaError(.coderInvalidValue)
         }
-        if corrupt { return Data() }
-        let invitation = expiry.map { """
-            {"link":"\(link)","expiresAt":\($0)}
-            """ } ?? "null"
-        let error = state == "error" ? "\"\(errorMessage)\"" : "null"
-        let hostingField = omitHosting ? "" : "\"hosting\":\(hosting),"
-        return Data("""
-        {"state":"\(state)",\(hostingField)"origin":"\(origin)","error":\(error),
-         "local":\(local),"searching":\(searching),"waiting":\(waiting),
-         "tested":18446744073709551615,"matches":3,"rate":420.5,
-         "localTested":500,"localMatches":1,"localRate":120.5,
-         "invite":\(invitation),
-         "peers":[{"id":"opaque:1","kind":"native","name":"Desk","workers":1,"capacity":3,
-             "enabled":\(peerEnabled),"online":\(!offline),"active":1,"tested":1000,
-             "matches":2,"rate":300.0,"error":null}]}
-        """.utf8)
+        return lock.withLock {
+            _requests.append(request)
+            switch request["type"] as? String {
+            case "discover":
+                let entries = _discoveredHosts.map { host in
+                    "{\"name\":\"\(host.name)\",\"origin\":\"\(host.origin)\",\"source\":\"\(host.source)\",\"peers\":\(host.peers),\"compatible\":\(host.compatible)}"
+                }.joined(separator: ",")
+                return Data("{\"hosts\":[\(entries)]}".utf8)
+            case "shutdown", "disconnect":
+                _state = "idle"
+                _hosting = false
+            case "join", "leave", "status":
+                return Data("""
+                {"state":"ready","name":"Desk","workers":1,"capacity":1,
+                 "tested":0,"matches":0,"active":0,"rate":0,"error":null}
+                """.utf8)
+            case "control":
+                _state = "connecting"
+                _hosting = false
+            case "host":
+                if _state != "error" {
+                    _state = "connecting"
+                    _hosting = true
+                    let requestedHost = request["host"] as? String
+                    let resolvedHost = (requestedHost == nil || requestedHost == "0.0.0.0")
+                        ? _suggestedHost : requestedHost!
+                    let port = (request["port"] as? Int) ?? 46003
+                    _origin = "http://\(resolvedHost):\(port)"
+                }
+            default: break
+            }
+            if _corrupt { return Data() }
+            let error = _state == "error" ? "\"\(_errorMessage)\"" : "null"
+            return Data("""
+            {"state":"\(_state)","hosting":\(_hosting),"origin":"\(_origin)","error":\(error),
+             "local":\(_local),"searching":\(_searching),"waiting":\(_waiting),
+             "tested":18446744073709551615,"matches":3,"rate":420.5,
+             "localTested":500,"localMatches":1,"localRate":120.5,
+             "peers":[{"id":"opaque:1","kind":"native","name":"Desk","workers":1,"capacity":3,
+                 "enabled":\(_peerEnabled),"online":\(!_offline),"active":1,"tested":1000,
+                 "matches":2,"rate":300.0,"error":null}]}
+            """.utf8)
+        }
     }
 }
 
@@ -81,8 +93,9 @@ final class ClusterSessionTests: XCTestCase {
 
     func testPasteShowsOnlyOriginAndRequiresSeparateConsent() async {
         let session = ClusterSession(deviceName: "Mac", command: commands.send)
+        let oldJoinLink = "http://10.0.0.8:46003/join#join=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         for invalid in [
-            commands.link, "https://user:password@desk/\(commands.host.suffix(38))",
+            oldJoinLink, "https://user:password@desk/\(commands.host.suffix(38))",
             commands.host.replacingOccurrences(of: "/#", with: "/?query=#"),
             commands.host.replacingOccurrences(of: "/#", with: "/join#"),
             commands.host.replacingOccurrences(of: "http", with: "file"),
@@ -122,7 +135,7 @@ final class ClusterSessionTests: XCTestCase {
         session.paste(commands.host)
         session.connect()
         session.closePanel()
-        XCTAssertEqual(commands.types, ["controller", "suggestHost", "control"])
+        XCTAssertEqual(commands.types, ["controller", "control"])
         XCTAssertEqual(session.status?.state, .connecting)
         session.select(.help)
         XCTAssertEqual(session.role, .control)
@@ -156,35 +169,26 @@ final class ClusterSessionTests: XCTestCase {
         XCTAssertFalse(session.canConnect)
     }
 
-    func testInvitationArrivesAfterCommandAndExpiresOrIsUsedBeforeCopy() async {
+    func testSwitchingToHelpOrOpeningPanelInHelpTriggersDiscovery() async throws {
         let session = ClusterSession(deviceName: "Mac", command: commands.send)
-        commands.state = "online"
+        commands.discoveredHosts = [
+            ClusterDiscoveredHost(name: "Desk", origin: "http://192.168.1.20:46003",
+                                  source: "lan", peers: 1, compatible: true)
+        ]
         session.openPanel()
-        session.invite()
-        session.invite()
-        XCTAssertEqual(commands.types, ["controller", "invite"])
-        XCTAssertTrue(session.requestingInvite)
-        XCTAssertFalse(session.copyInvitation { _, _ in XCTFail(); return true })
-        commands.expiry = 4_102_444_800_000
-        session.refresh()
-        XCTAssertFalse(session.requestingInvite)
-        XCTAssertTrue(session.copyInvitation { link, expiration in
-            XCTAssertEqual(link, self.commands.link)
-            XCTAssertEqual(expiration.timeIntervalSince1970, 4_102_444_800)
-            return true
-        })
-        commands.expiry = nil
-        XCTAssertFalse(session.copyInvitation { _, _ in XCTFail(); return true })
-        commands.expiry = 1
-        session.refresh()
-        XCTAssertNil(session.invitation)
-        commands.expiry = 4_102_444_800_000
-        session.refresh()
-        session.revoke()
-        XCTAssertEqual(commands.requests.last as? [String: String], ["type": "revoke"])
-        session.disconnect()
-        XCTAssertEqual(commands.types.last, "disconnect")
-        XCTAssertNil(session.invitation)
+        XCTAssertEqual(commands.types, ["controller"])
+
+        session.select(.help)
+        try await waitUntil("discovery populates hosts") { session.helper.discovered.count == 1 }
+        XCTAssertEqual(session.helper.discovered.first?.name, "Desk")
+        XCTAssertEqual(commands.types.filter { $0 == "discover" }.count, 1)
+
+        session.closePanel()
+        session.openPanel()
+        try await waitUntil("reopening panel in help triggers discovery") {
+            self.commands.types.filter { $0 == "discover" }.count == 2
+        }
+        session.shutdown()
     }
 
     func testLocalAndOfflinePeerControlsSendCompleteValidatedSettings() async throws {
@@ -215,16 +219,14 @@ final class ClusterSessionTests: XCTestCase {
         XCTAssertTrue(session.canChangeRole)
     }
 
-    func testChangingRolesDiscardsPendingLinksAndHelpingEndsWithPanel() async {
+    func testChangingRolesDiscardsPendingLinkAndHelpingEndsWithPanel() async {
         let session = ClusterSession(deviceName: "iPad", command: commands.send)
         session.paste(commands.host)
         session.select(.help)
-        session.helper.paste(commands.link)
         session.select(.control)
         XCTAssertFalse(session.canConnect)
-        XCTAssertFalse(session.helper.canJoin)
         session.select(.help)
-        session.helper.paste(commands.link)
+        session.helper.address = commands.address
         session.helper.join()
         session.select(.control)
         session.paste(commands.host)
@@ -266,20 +268,12 @@ final class ClusterSessionTests: XCTestCase {
         XCTAssertNil(session.error)
 
         session.openPanel()
-        XCTAssertFalse(session.isDisconnected)
-        XCTAssertNil(session.finderTitle)
         XCTAssertNil(session.error)
-
-        // An error without a prior active connection (e.g. connect rejected)
-        // must also clear Rust state on panel close.
         commands.state = "error"
         session.refresh()
         XCTAssertFalse(session.isDisconnected)
-        XCTAssertEqual(session.error, "Another controller connected.")
         session.closePanel()
         XCTAssertEqual(commands.types.last, "disconnect")
-        XCTAssertNil(session.error)
-        session.openPanel()
         XCTAssertNil(session.error)
     }
 

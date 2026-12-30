@@ -13,25 +13,21 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.retain.RetainedEffect
 import androidx.compose.runtime.retain.retain
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import java.text.NumberFormat
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -49,10 +45,7 @@ internal fun EnvironmentsSheet(
 ) {
     var control by retain(session) { mutableStateOf(true) }
     val hostLink = remember(session) { HostLink() }
-    val hostDraft = remember(session) {
-        val (host, port) = controller.suggestHost()
-        HostDraft(host, port)
-    }
+    val hostDraft = remember(session) { HostDraft() }
     fun dismiss() {
         hostLink.take()
         if (controller.status.state == ControllerState.ERROR) controller.disconnect()
@@ -77,6 +70,9 @@ internal fun EnvironmentsSheet(
     if (status.helping) KeepScreenAwake()
     LaunchedEffect(session) {
         if (!status.helping && controller.status.state != ControllerState.ERROR) controller.poll()
+    }
+    LaunchedEffect(session, control, status.helping) {
+        if (!control && !status.helping) session.refreshDiscovery()
     }
     LaunchedEffect(session, status.helping) {
         while (session.status.helping) {
@@ -132,7 +128,8 @@ internal fun EnvironmentsSheet(
                     Text(
                         "The screen stays awake while helping. Closing this panel or leaving the app stops helping. " +
                             "More workers use more battery.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -140,12 +137,15 @@ internal fun EnvironmentsSheet(
                 ControllerActions(controller, searching, ::dismiss)
             } else if (status.helping) {
                 FilledTonalButton(
-                    onClick = session::stop, shapes = ButtonDefaults.shapes(),
+                    onClick = session::stop,
+                    shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) { Text("Stop helping", style = MaterialTheme.typography.titleMedium) }
             } else {
                 Button(
-                    onClick = session::join, enabled = !searching && session.canJoin, shapes = ButtonDefaults.shapes(),
+                    onClick = { session.join() },
+                    enabled = !searching && session.canJoin,
+                    shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) { Text("Join as helper", style = MaterialTheme.typography.titleMedium) }
             }
@@ -153,40 +153,27 @@ internal fun EnvironmentsSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun PairHelper(session: HelperSession, searching: Boolean) {
-    Text("Ask the controller for a one-time helper link. Paste the original link here without opening it first.",
-        style = MaterialTheme.typography.bodyMedium)
-    Text("Only join a trusted host on your LAN or tailnet. Find controls the search and receives matches.",
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.tertiary)
-    PasteLinkButton("Paste helper link", session.origin == null, session::paste)
-    HelperDestination(session)
-    if (searching) Text("Stop the local search before joining.", style = MaterialTheme.typography.bodyMedium)
-    OutlinedTextField(
-        value = session.name, onValueChange = { session.name = it },
-        label = { Text("Device name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-        isError = !session.validName,
-        supportingText = if (session.validName) null else ({ Text("Use 1–40 characters on one line.") }),
-    )
-    WorkerSlider("Worker limit", session.capacity, session.ceiling) { session.capacity = it }
-}
-
 @Composable
 internal fun WorkerSlider(label: String, workers: Int, ceiling: Int, onChange: (Int) -> Unit) {
     Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Text("${workers} / ${ceiling}", style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold)
+            Text(
+                "$workers / $ceiling",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.tertiary,
+                fontWeight = FontWeight.Bold,
+            )
         }
         if (ceiling > 1) {
             Slider(
-                value = workers.toFloat(), onValueChange = { onChange(it.roundToInt()) },
-                valueRange = 1f..ceiling.toFloat(), steps = ceiling - 2,
+                value = workers.toFloat(),
+                onValueChange = { onChange(it.roundToInt()) },
+                valueRange = 1f..ceiling.toFloat(),
+                steps = ceiling - 2,
                 modifier = Modifier.semantics {
                     contentDescription = label
-                    stateDescription = "${workers} of ${ceiling} cores"
+                    stateDescription = "$workers of $ceiling cores"
                 },
             )
         }
@@ -212,61 +199,14 @@ internal fun PasteLinkButton(label: String, empty: Boolean, paste: (String?) -> 
     ) { Text(if (empty) label else "Paste a different link") }
 }
 
-@Composable
-private fun HelperDestination(session: HelperSession) {
-    session.origin?.let { host ->
-        Text("Host · $host", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
-    }
-    val status = session.status
-    if (status.error != null || status.state == HelperState.ERROR) {
-        Text(status.error ?: "Unable to join. Paste a new helper link.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-    }
-}
-
-@Composable
-private fun HelperProgress(status: HelperStatus) {
-    val label = when (status.state) {
-        HelperState.CONNECTING -> "Connecting…"
-        HelperState.READY -> "Ready for searches"
-        HelperState.SEARCHING -> "Searching"
-        HelperState.DISABLED -> "Disabled by controller"
-        HelperState.RECONNECTING -> "Reconnecting…"
-        HelperState.IDLE, HelperState.ERROR -> return
-    }
-    val numbers = remember { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 } }
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(status.name, style = MaterialTheme.typography.titleLarge)
-            Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            Text("Workers · ${status.active} active · ${status.workers} assigned · ${status.capacity} max",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            HorizontalDivider()
-            HelperMetric("Tested", numbers.format(status.tested))
-            HelperMetric("Matches", numbers.format(status.matches))
-            HelperMetric("Seeds/s", numbers.format(status.rate))
-        }
-    }
-}
-
-@Composable
-private fun HelperMetric(label: String, value: String) {
-    FlowRow(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
-        horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-    }
-}
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RolePicker(control: Boolean, onSelect: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         for (isController in listOf(true, false)) {
             ToggleButton(
-                checked = control == isController, onCheckedChange = { onSelect(isController) },
+                checked = control == isController,
+                onCheckedChange = { onSelect(isController) },
                 shapes = if (isController) ButtonGroupDefaults.connectedLeadingButtonShapes()
                     else ButtonGroupDefaults.connectedTrailingButtonShapes(),
                 colors = ToggleButtonDefaults.toggleButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),

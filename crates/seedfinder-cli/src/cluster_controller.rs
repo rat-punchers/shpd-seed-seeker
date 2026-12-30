@@ -55,7 +55,6 @@ fn monitor(
         view = request(&json!({"type":"local","enabled":false}))?;
     }
     let mut last = String::new();
-    let mut invite_requested_at: Option<Instant> = None;
     let mut ready = false;
     let mut early = VecDeque::new();
     input.read_commands();
@@ -72,13 +71,10 @@ fn monitor(
             eprintln!("{COMMANDS}");
             ready = true;
         }
-        if let Some(message) = view.poll_invite(&mut invite_requested_at, Instant::now()) {
-            eprintln!("{message}");
-        }
-        let wait = if invite_requested_at.is_some() || !ready {
-            Duration::from_millis(100)
-        } else {
+        let wait = if ready {
             Duration::from_secs(1)
+        } else {
+            Duration::from_millis(100)
         };
         let event = next_event(input, ready, &mut early, search.as_mut(), wait)?;
         if input.stopped() {
@@ -116,18 +112,9 @@ fn monitor(
             _ if view.state != "online" => eprintln!("Wait for the controller to reconnect."),
             "start" if search.is_none() => *search = Some(Run::start(options, query)?),
             "start" => eprintln!("Search already started."),
-            "invite" if invite_requested_at.is_some() => eprintln!("Invitation pending."),
             command => match view.action(command) {
                 Ok(action) => {
                     view = request(&action)?;
-                    match command {
-                        "invite" => invite_requested_at = Some(Instant::now()),
-                        "revoke" => {
-                            invite_requested_at = None;
-                            eprintln!("Revocation requested.");
-                        }
-                        _ => {}
-                    }
                 }
                 Err(message) => eprintln!("{message}"),
             },

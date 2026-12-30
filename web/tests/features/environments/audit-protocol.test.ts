@@ -59,8 +59,6 @@ describe('hub frame limits and auth return values', () => {
     expect(rogue.closed).toBe(4003)
 
     const pair = (name: string) => {
-      send(host, { type: 'invite' })
-      const inv = host.events.shift() as { invite: { token: string } }
       const sock = new MemorySocket()
       expect(
         send(sock, {
@@ -68,7 +66,6 @@ describe('hub frame limits and auth return values', () => {
           version: VERSION,
           engine: 'engine',
           role: 'join',
-          token: inv.invite.token,
           device: { name, capacity: 1, kind: 'headless' },
         })
       ).toBe(true)
@@ -175,17 +172,9 @@ describe('protocol validation parity', () => {
     Object.assign(globalThis, { WebSocket: MockWS })
     try {
       const cases: [unknown, boolean?][] = [
-        [{ type: 'invitation', invite: null }],
         [{ type: 'report', id: 'a', report: { type: 'failed', job: -1 } }],
         [{ type: 'roster', peers: [mkPeer('dup'), mkPeer('dup')] }],
         [{ type: 'roster', peers: [mkPeer('local')] }],
-        [
-          {
-            type: 'invitation',
-            invite: { token: 'b'.repeat(32), expiresAt: -1 },
-          },
-          true,
-        ],
         [{ type: 'report', id: 42, report: { type: 'failed', job: -1 } }, true],
       ]
       for (const [payload, online] of cases)
@@ -267,19 +256,25 @@ describe('protocol validation parity', () => {
     ).toEqual({ type: 'progress', job: -2, from: 5, to: 10, matches: [ok, m2] })
   })
 
-  it('treats empty #join= fragment as invalid invite instead of resuming grant', () => {
+  it('opens /join openly and preserves an existing helper resume grant', () => {
     const replace = spyOn(history, 'replaceState').mockImplementation(() => {})
     const marker = document.createElement('meta')
     marker.name = 'seed-cluster'
     marker.content = 'engine'
     document.head.append(marker)
-    saveToken('helper', JSON.stringify({ token: 'a'.repeat(32), capacity: 2 }))
     try {
-      const enrollment = openCluster(
-        new URL('http://127.0.0.1:46003/join#join=')
+      const fresh = openCluster(new URL('http://127.0.0.1:46003/join'))
+      expect(fresh?.endpoint).toEqual({
+        origin: 'http://127.0.0.1:46003',
+        engine: 'engine',
+      })
+      expect(fresh?.resume).toBeUndefined()
+      saveToken(
+        'helper',
+        JSON.stringify({ token: 'a'.repeat(32), capacity: 2 })
       )
-      expect(enrollment?.invitation).toBeUndefined()
-      expect(enrollment?.resume).toBeUndefined()
+      const resumed = openCluster(new URL('http://127.0.0.1:46003/join'))
+      expect(resumed?.resume).toEqual({ token: 'a'.repeat(32), capacity: 2 })
     } finally {
       saveToken('helper')
       marker.remove()

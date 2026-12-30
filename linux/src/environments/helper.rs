@@ -3,14 +3,14 @@
 //! The process-wide native helper owns the connection and worker threads.
 //! The dialog only sends commands and reads snapshots.
 
-use gtk::glib;
 use serde::{Deserialize, Serialize};
+pub(super) use shpd_seedfinder_cluster::DiscoveredHost;
 
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub(super) enum Request<'a> {
     Join {
-        link: &'a str,
+        address: &'a str,
         name: &'a str,
         capacity: u16,
     },
@@ -24,6 +24,21 @@ impl Request<'_> {
         let bytes = serde_json::to_vec(&self)?;
         serde_json::from_slice(&shpd_seedfinder_cluster::command(&bytes))
     }
+}
+
+pub(super) fn send(request: Request<'_>) -> serde_json::Result<Snapshot> {
+    request.send()
+}
+
+#[derive(Deserialize)]
+struct DiscoverResponse {
+    hosts: Vec<DiscoveredHost>,
+}
+
+pub(super) fn discover() -> serde_json::Result<Vec<DiscoveredHost>> {
+    let response: DiscoverResponse =
+        serde_json::from_slice(&shpd_seedfinder_cluster::command(br#"{"type":"discover"}"#))?;
+    Ok(response.hosts)
 }
 
 #[derive(Deserialize)]
@@ -74,28 +89,22 @@ pub(super) fn valid_name(name: &str) -> bool {
     (1..=40).contains(&name.encode_utf16().count()) && !name.chars().any(char::is_control)
 }
 
-/// Show where the masked link points before the user opts in. Only the
-/// native engine validates credentials and decides whether to connect.
-pub(super) fn preview_origin(link: &str, marker: &str) -> Option<String> {
-    let (origin, token) = link.trim().split_once(marker)?;
-    if token.is_empty()
-        || !origin
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b":/.-_[]".contains(&c))
-    {
-        return None;
+pub(super) fn source_label(source: &str) -> &str {
+    match source {
+        "lan" => "LAN",
+        "tailnet" => "Tailnet",
+        other => other,
     }
-    let uri = glib::Uri::parse(origin, glib::UriFlags::NONE).ok()?;
-    if !matches!(uri.scheme().as_str(), "http" | "https")
-        || uri.host()?.is_empty()
-        || uri.userinfo().is_some()
-        || !uri.path().is_empty()
-        || uri.query().is_some()
-        || uri.fragment().is_some()
-    {
-        return None;
-    }
-    Some(uri.to_string())
+}
+
+pub(super) fn discovered_subtitle(host: &DiscoveredHost) -> String {
+    let noun = if host.peers == 1 { "helper" } else { "helpers" };
+    format!(
+        "{} · {} · {} {noun}",
+        host.origin,
+        source_label(&host.source),
+        host.peers
+    )
 }
 
 #[cfg(test)]
@@ -109,34 +118,6 @@ mod tests {
         assert!(!valid_name(&format!("{}a", "🌱".repeat(20))));
         assert!(!valid_name("  "));
         assert!(!valid_name("Desk\nPC"));
-    }
-
-    #[test]
-    fn preview_shows_only_the_controller_origin() {
-        for marker in ["/#host=", "/join#join="] {
-            let preview = |host: &str| preview_origin(&format!(" {host}{marker}example "), marker);
-            assert_eq!(
-                preview("http://192.168.0.5:46003").as_deref(),
-                Some("http://192.168.0.5:46003")
-            );
-            assert_eq!(
-                preview("https://example.test").as_deref(),
-                Some("https://example.test")
-            );
-            for bad in [
-                "https://user@host",
-                "https://host/?key=private",
-                "https://host/path",
-                "https://host#other",
-                "file://host",
-                "https://host%23token",
-                r"https://host\other",
-            ] {
-                assert!(preview(bad).is_none());
-            }
-        }
-        assert!(preview_origin("https://host/join#join=example", "/#host=").is_none());
-        assert!(preview_origin("https://host/#host=example", "/join#join=").is_none());
     }
 
     #[test]
@@ -162,20 +143,52 @@ mod tests {
     }
 
     #[test]
-    fn invalid_invitation_cannot_start_the_native_helper() {
+    fn invalid_address_cannot_start_the_native_helper() {
         let request = Request::Join {
-            link: "invalid",
+            address: "invalid host",
             name: "Desk",
             capacity: 1,
         };
         assert_eq!(
             serde_json::to_value(&request).unwrap(),
-            serde_json::json!({"type":"join","link":"invalid","name":"Desk","capacity":1})
+            serde_json::json!({"type":"join","address":"invalid host","name":"Desk","capacity":1})
         );
         let view = request.send().unwrap();
         assert!(matches!(view.state, State::Error));
         assert!(view.error.is_some());
         assert!(matches!(Request::Status.send().unwrap().state, State::Idle));
         assert!(matches!(Request::Leave.send().unwrap().state, State::Idle));
+    }
+
+    #[test]
+    fn discover_response_formats_lan_and_tailnet_hosts() {
+        let response: DiscoverResponse = serde_json::from_value(serde_json::json!({
+            "hosts": [
+                {
+                    "name": "Desk",
+                    "origin": "http://192.168.1.20:46003",
+                    "source": "lan",
+                    "peers": 1,
+                    "compatible": true
+                },
+                {
+                    "name": "Remote",
+                    "origin": "http://100.64.0.5:46003",
+                    "source": "tailnet",
+                    "peers": 0,
+                    "compatible": false
+                }
+            ]
+        }))
+        .unwrap();
+        assert_eq!(response.hosts.len(), 2);
+        assert_eq!(
+            discovered_subtitle(&response.hosts[0]),
+            "http://192.168.1.20:46003 · LAN · 1 helper"
+        );
+        assert_eq!(
+            discovered_subtitle(&response.hosts[1]),
+            "http://100.64.0.5:46003 · Tailnet · 0 helpers"
+        );
     }
 }

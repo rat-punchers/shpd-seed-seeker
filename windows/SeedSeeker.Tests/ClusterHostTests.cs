@@ -27,7 +27,7 @@ public sealed class ClusterHostTests
                 state, hosting = value, origin, error, local = true, searching, waiting,
                 tested = 0UL, matches = 0UL, rate = 0.0,
                 localTested = 0UL, localMatches = 0UL, localRate = 0.0,
-                invite = (object?)null, peers,
+                peers,
             });
         }
 
@@ -36,7 +36,7 @@ public sealed class ClusterHostTests
             state, origin, error, local = true, searching, waiting,
             tested = 0UL, matches = 0UL, rate = 0.0,
             localTested = 0UL, localMatches = 0UL, localRate = 0.0,
-            invite = (object?)null, peers,
+            peers,
         });
     }
 
@@ -123,7 +123,7 @@ public sealed class ClusterHostTests
     {
         var controller = new ClusterController(_ => payload is null ? null : Encoding.UTF8.GetBytes(payload));
         Assert.Equal(HostSuggestion.Fallback, controller.SuggestHost());
-        Assert.Equal(new HostSuggestion("127.0.0.1", 46003), HostSuggestion.Fallback);
+        Assert.Equal(new HostSuggestion("0.0.0.0", 46003), HostSuggestion.Fallback);
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public sealed class ClusterHostTests
     }
 
     [Fact]
-    public void HostSendsExactJsonUpdatesStatusAndRejectsInvalidInputs()
+    public void HostDefaultsBlankAddressToAllInterfacesAndIncludesDeviceName()
     {
         var requests = new List<string>();
         var controller = new ClusterController(request =>
@@ -149,25 +149,24 @@ public sealed class ClusterHostTests
         controller.Host("192.168.1.20", 0);
         controller.Host("192.168.1.20", -1);
         controller.Host("192.168.1.20", 65536);
-        controller.Host("   ", 46003);
         Assert.Empty(requests);
         Assert.Equal(0, changes);
 
-        controller.Host("  192.168.1.20  ", 46003);
-        Assert.Equal(["""{"type":"host","host":"192.168.1.20","port":46003}"""], requests);
+        controller.Host("   ", 46003, "  Desk  ");
+        Assert.Equal(["""{"type":"host","host":"0.0.0.0","port":46003,"name":"Desk"}"""], requests);
         Assert.True(controller.Status.Online);
         Assert.True(controller.Status.Hosting);
         Assert.Equal(HostOrigin, controller.Status.Origin);
         Assert.Equal(1, changes);
 
         // Already active: further Host calls are ignored.
-        controller.Host("127.0.0.1", 46004);
+        controller.Host("127.0.0.1", 46004, "Other");
         Assert.Single(requests);
         Assert.Equal(1, changes);
     }
 
     [Fact]
-    public void HostIsBlockedWhileALocalFindIsRunning()
+    public void HostUsesDefaultDeviceNameWhenOmittedAndBlocksDuringLocalFind()
     {
         var requests = new List<string>();
         var controller = new ClusterController(request =>
@@ -182,9 +181,14 @@ public sealed class ClusterHostTests
             Assert.Equal(["""{"type":"controller"}"""], requests);
         }
 
-        controller.Host("192.168.1.20", 46003);
+        controller.Host("  192.168.1.20  ", 46003);
         Assert.Equal(2, requests.Count);
-        Assert.Equal("""{"type":"host","host":"192.168.1.20","port":46003}""", requests[1]);
+        using var doc = JsonDocument.Parse(requests[1]);
+        var root = doc.RootElement;
+        Assert.Equal("host", root.GetProperty("type").GetString());
+        Assert.Equal("192.168.1.20", root.GetProperty("host").GetString());
+        Assert.Equal(46003, root.GetProperty("port").GetInt32());
+        Assert.Equal(ClusterController.DefaultDeviceName(), root.GetProperty("name").GetString());
     }
 
     [Theory]

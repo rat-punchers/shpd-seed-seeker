@@ -94,22 +94,24 @@ Run `bun run build:wasm` again after engine changes. The preview server
 ## Private clusters
 
 For native-only clusters, all native apps (desktop and mobile) and
-`seed-seeker --cluster-controller [--host <IPv4> [--port <PORT>]] --items <FILE>`
+`seed-seeker --cluster-controller --host 0.0.0.0 [--port <PORT>] --items <FILE>`
 embed their own Rust hub and do not require Bun. Use the optional Bun web host
-when you want browser helpers (including the `/join` QR-code page), a browser
-controller, or a mixed browser + native cluster: after building the app,
-`bun run cluster -- --host <private-ipv4>` serves the production build on port
-46003 (or run `bun run cluster:pack` to build `dist/seed-seeker-host.tar.gz`).
-See the [setup guide](../docs/cluster.md) for native direct hosting, CLI
-helpers (`seed-seeker --cluster-worker`), portable web hosting and HTTPS.
+when you want browser helpers (opening `/join`), a browser controller, or a
+mixed browser + native cluster: after building the app, `bun run cluster`
+binds `0.0.0.0:46003` (private IPv4 peers only, broadcasting on LAN & Tailnet)
+and serves the production build (or run `bun run cluster:pack` to build
+`dist/seed-seeker-host.tar.gz`). See the [setup guide](../docs/cluster.md) for
+native direct hosting, CLI helpers (`seed-seeker --cluster-worker`), portable
+web hosting and HTTPS.
 
-The private host marks the entry page. `src/main.tsx` consumes a pairing
-fragment first, then opens either the helper page or the normal app via
-`src/start.tsx`. The public build opens no cluster connections.
-`scripts/cluster/` serves the static files and routes authenticated
-WebSocket messages. `src/features/environments/` owns pairing, worker
-limits, range assignment and progress. Find keeps the checkpoints in the
-ordinary results tabs. See the [wire format](../docs/cluster-protocol.md).
+The private host marks the entry page. `src/main.tsx` consumes any `#host=`
+controller fragment first, then opens either the open `/join` helper page or
+the normal app via `src/start.tsx`. The public build opens no cluster
+connections. `scripts/cluster/` serves the static files, LAN discovery beacon,
+`/cluster/info`, and WebSocket routing. `src/features/environments/` owns
+controller/helper sessions, worker limits, range assignment and progress. Find
+keeps the checkpoints in the ordinary results tabs. See the
+[wire format](../docs/cluster-protocol.md).
 
 ## Loading and search
 

@@ -1,4 +1,4 @@
-use super::{INVITE, RESUME, Socket, WAIT, connect, listen, receive, send, session};
+use super::{INVITE, Socket, WAIT, connect, listen, receive, send, session};
 use crate::{command, join, shutdown, start_search};
 use serde_json::{Value, json};
 use shpd_seedfinder_core::{
@@ -37,15 +37,15 @@ fn ring() -> SearchQuery {
 }
 
 fn claim() -> (TcpListener, Socket, String) {
-    let (listener, link) = listen();
-    let host = link.replace("/join#join=", "/#host=");
+    let (listener, origin) = listen();
+    let host = format!("{origin}/#host={INVITE}");
     let initial = request(&json!({"type":"control","link":host}));
     assert!(!initial.to_string().contains(INVITE));
     assert_eq!(
         initial["origin"],
         format!("http://{}", listener.local_addr().unwrap())
     );
-    assert_eq!(join(&link, "Self", 1).state, "error");
+    assert_eq!(join(&origin, "Self", 1).state, "error");
     let mut ws = connect(&listener);
     let mut hello = receive(&mut ws);
     let generation = hello.as_object_mut().unwrap().remove("generation").unwrap();
@@ -87,31 +87,14 @@ fn progress(ws: &mut Socket, job: &Value, from: u64, to: u64, matches: &Value) {
 }
 
 #[test]
-fn controller_grants_only_one_role_and_routes_pairing_controls() {
+fn controller_grants_only_one_role_and_routes_peer_controls() {
     let _session = session();
     let invalid =
         request(&json!({"type":"control","link":format!("http://1.1.1.1/#host={INVITE}")}));
     assert_eq!(invalid["state"], "error");
     assert!(!invalid.to_string().contains(INVITE));
     assert!(start_search(&ring(), 0, 512, 1).unwrap().is_none());
-    let (listener, mut ws) = open();
-    request(&json!({"type":"invite"}));
-    assert_eq!(receive(&mut ws), json!({"type":"invite"}));
-    send(
-        &mut ws,
-        &json!({"type":"invitation","invite":{"token":RESUME, "expiresAt":4_102_444_800_000_u64}}),
-    );
-    let view = wait_until(|v| !v["invite"].is_null());
-    assert_eq!(
-        view["invite"]["link"],
-        format!(
-            "http://{}/join#join={RESUME}",
-            listener.local_addr().unwrap()
-        )
-    );
-    let revoked = request(&json!({"type":"revoke"}));
-    assert!(revoked["invite"].is_null());
-    assert_eq!(receive(&mut ws), json!({"type":"revoke"}));
+    let (_listener, mut ws) = open();
     roster(&mut ws, true);
     let mut configure =
         json!({"type":"configure","id":"p","name":"Phone","workers":3,"enabled":false});

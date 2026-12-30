@@ -2,7 +2,7 @@
 
 use super::{WAIT, session};
 use crate::{
-    Control, Snapshot, command, connection, shutdown, start_search_with_screener, wire::Invitation,
+    Control, Snapshot, command, connection, shutdown, start_search_with_screener, wire::JoinTarget,
 };
 use serde_json::{Value, json};
 use shpd_seedfinder_core::{
@@ -42,9 +42,11 @@ fn wait_controller(ready: impl Fn(&Value) -> bool) -> Value {
     }
 }
 
-fn start_hosted_controller() {
-    request(&json!({"type": "host", "host": "127.0.0.1", "port": 0}));
+fn start_hosted_controller() -> String {
+    let view = request(&json!({"type": "host", "host": "127.0.0.1", "port": 0}));
+    let origin = view["origin"].as_str().unwrap().to_owned();
     wait_controller(|v| v["state"] == "online");
+    origin
 }
 
 fn standalone_recipes(query: &SearchQuery, start: u64, len: u64) -> Vec<SeedRecipe> {
@@ -194,20 +196,15 @@ fn local_gpu_screener_matches_standalone_cpu_including_auto_trinkets_and_ends_on
 #[test]
 fn remote_only_search_never_touches_screener_and_tracks_local_enabled_toggles() {
     let _session = session();
-    start_hosted_controller();
-    request(&json!({"type": "invite"}));
-    let invite_link = wait_controller(|v| !v["invite"].is_null())["invite"]["link"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let origin = start_hosted_controller();
 
     let helper_control = Arc::new(Control {
         stopped: AtomicBool::new(false),
         view: Mutex::new(Snapshot::idle()),
     });
     let helper_shared = Arc::clone(&helper_control);
-    let invitation = Invitation::new(&invite_link, "RemoteOnly", 1).unwrap();
-    let helper_thread = thread::spawn(move || connection::run(&helper_shared, invitation));
+    let target = JoinTarget::new(&origin, "RemoteOnly", 1).unwrap();
+    let helper_thread = thread::spawn(move || connection::run(&helper_shared, target));
 
     wait_controller(|v| {
         v["peers"]

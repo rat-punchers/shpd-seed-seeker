@@ -55,8 +55,9 @@ pub(super) fn exercise(
     let count = commands.borrow().len();
     monitor.send(Request::Control { link: "test" });
     monitor.send(Request::Host {
-        host: "127.0.0.1",
+        host: "0.0.0.0",
         port: 46003,
+        name: None,
     });
     assert_eq!(commands.borrow().len(), count);
     assert!(results.is_running());
@@ -67,33 +68,7 @@ pub(super) fn exercise(
     assert!(link.is_sensitive());
     assert!(button(root, "Start Hosting").is_sensitive());
 
-    // Direct native hosting validates host/port and uses Stop Hosting copy.
-    let bind_host = find::<adw::EntryRow>(root, &|row| row.title() == "Bind IPv4").unwrap();
-    let port = find::<adw::EntryRow>(root, &|row| row.title() == "Port").unwrap();
-    let start_hosting = button(root, "Start Hosting");
-    port.set_text("0");
-    assert!(!start_hosting.is_sensitive());
-    port.set_text("46003");
-    bind_host.set_text("   ");
-    assert!(!start_hosting.is_sensitive());
-    bind_host.set_text("127.0.0.1");
-    assert!(start_hosting.is_sensitive());
-    start_hosting.emit_clicked();
-    assert_eq!(
-        *commands.borrow().last().unwrap(),
-        json!({"type":"host","host":"127.0.0.1","port":46003})
-    );
-    view.borrow_mut()["state"] = json!("online");
-    view.borrow_mut()["searching"] = json!(true);
-    view.borrow_mut()["waiting"] = json!(false);
-    monitor.send(Request::Controller);
-    assert_eq!(
-        monitor.banner.title(),
-        "Hosting · Distributed search · 0 helpers"
-    );
-    button(root, "Stop Hosting").emit_clicked();
-    confirm_action(window, "Stop Hosting");
-    assert!(!monitor.banner.is_revealed());
+    exercise_direct_hosting(root, monitor, view, commands, window);
 
     view.borrow_mut()["state"] = json!("online");
     view.borrow_mut()["searching"] = json!(false);
@@ -140,4 +115,53 @@ pub(super) fn exercise(
     assert!(!results.is_running());
     assert!(results.displayed_query().is_none());
     monitor.send(Request::Disconnect);
+}
+
+fn exercise_direct_hosting(
+    root: &gtk::Widget,
+    monitor: &Rc<Monitor>,
+    view: &RefCell<Value>,
+    commands: &RefCell<Vec<Value>>,
+    window: &adw::ApplicationWindow,
+) {
+    // Direct native hosting defaults to 0.0.0.0 (blank allowed), validates port/name,
+    // and broadcasts on LAN & Tailnet with Stop Hosting copy.
+    let bind_host = find::<adw::EntryRow>(root, &|row| row.title() == "Bind IPv4").unwrap();
+    let port = find::<adw::EntryRow>(root, &|row| row.title() == "Port").unwrap();
+    let host_name =
+        find::<adw::EntryRow>(root, &|row| row.title() == "Host name (optional)").unwrap();
+    let start_hosting = button(root, "Start Hosting");
+    assert_eq!(bind_host.text(), "0.0.0.0");
+    assert_eq!(port.text(), "46003");
+    port.set_text("0");
+    assert!(!start_hosting.is_sensitive());
+    port.set_text("46003");
+    host_name.set_text(&"🌱".repeat(21));
+    assert!(!start_hosting.is_sensitive());
+    host_name.set_text(" Desk Host ");
+    bind_host.set_text("   ");
+    assert!(start_hosting.is_sensitive());
+    start_hosting.emit_clicked();
+    assert_eq!(
+        *commands.borrow().last().unwrap(),
+        json!({"type":"host","host":"0.0.0.0","port":46003,"name":"Desk Host"})
+    );
+    view.borrow_mut()["state"] = json!("online");
+    view.borrow_mut()["searching"] = json!(true);
+    view.borrow_mut()["waiting"] = json!(false);
+    monitor.send(Request::Controller);
+    assert_eq!(
+        monitor.banner.title(),
+        "Hosting · Distributed search · 0 helpers"
+    );
+    let broadcast =
+        find::<adw::ActionRow>(root, &|row| row.title() == "Broadcasting on LAN & Tailnet")
+            .unwrap();
+    assert_eq!(
+        broadcast.subtitle().as_deref(),
+        Some("http://127.0.0.1:46003")
+    );
+    button(root, "Stop Hosting").emit_clicked();
+    confirm_action(window, "Stop Hosting");
+    assert!(!monitor.banner.is_revealed());
 }

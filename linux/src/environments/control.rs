@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-mod invite;
 mod setup;
 
 use std::cell::{Cell, RefCell};
@@ -10,8 +9,7 @@ use adw::prelude::*;
 use gtk::glib;
 
 use super::controller::{Request, Snapshot, State};
-use super::{Monitor, confirm, metrics, note, peers};
-use invite::InviteGuard;
+use super::{Monitor, confirm, metrics, note, peers, toast};
 use setup::Setup;
 
 pub(super) struct Panel {
@@ -26,11 +24,11 @@ pub(super) struct Panel {
     updating: Cell<bool>,
     searching: Cell<bool>,
     hosting: Cell<bool>,
+    origin: RefCell<Option<String>>,
     issue: gtk::Label,
     helpers: adw::PreferencesGroup,
-    pair: gtk::Button,
-    requesting_invite: InviteGuard,
-    invite: adw::ActionRow,
+    broadcast: adw::ActionRow,
+    copy: gtk::Button,
     rows: RefCell<peers::Rows>,
 }
 
@@ -67,25 +65,17 @@ impl Panel {
         live.add(&issue);
         page.add(&live);
 
-        let pair = gtk::Button::builder().label("Pair Device").build();
-        let helpers = adw::PreferencesGroup::builder()
-            .title("Helpers")
-            .header_suffix(&pair)
+        let helpers = adw::PreferencesGroup::builder().title("Helpers").build();
+        let broadcast = adw::ActionRow::builder()
+            .title("Broadcasting on LAN & Tailnet")
+            .use_markup(false)
             .build();
-        let invite = adw::ActionRow::builder().title("One-use link").build();
         let copy = gtk::Button::builder()
-            .label("Copy Link")
+            .label("Copy Address")
             .valign(gtk::Align::Center)
-            .css_classes(["suggested-action"])
             .build();
-        let revoke = gtk::Button::builder()
-            .label("Revoke")
-            .valign(gtk::Align::Center)
-            .css_classes(["flat", "error"])
-            .build();
-        invite.add_suffix(&copy);
-        invite.add_suffix(&revoke);
-        helpers.add(&invite);
+        broadcast.add_suffix(&copy);
+        helpers.add(&broadcast);
         page.add(&helpers);
 
         let panel = Rc::new(Self {
@@ -100,18 +90,18 @@ impl Panel {
             updating: Cell::default(),
             searching: Cell::default(),
             hosting: Cell::default(),
+            origin: RefCell::default(),
             issue,
             helpers,
-            pair,
-            requesting_invite: InviteGuard::default(),
-            invite,
+            broadcast,
+            copy,
             rows: RefCell::default(),
         });
-        panel.connect_buttons(&copy, &revoke);
+        panel.connect_buttons();
         panel
     }
 
-    fn connect_buttons(self: &Rc<Self>, copy: &gtk::Button, revoke: &gtk::Button) {
+    fn connect_buttons(self: &Rc<Self>) {
         self.disconnect.connect_clicked(glib::clone!(
             #[weak(rename_to = panel)]
             self,
@@ -150,28 +140,15 @@ impl Panel {
                 }
             }
         ));
-        self.pair.connect_clicked(glib::clone!(
+        self.copy.connect_clicked(glib::clone!(
             #[weak(rename_to = panel)]
             self,
-            move |_| {
-                // The host replies asynchronously. Keep Pair Device insensitive
-                // across polls until an invitation arrives, offline, revoke, or timeout.
-                panel.requesting_invite.begin();
-                panel.monitor.send(Request::Invite);
+            move |button| {
+                if let Some(origin) = panel.origin.borrow().as_deref() {
+                    button.clipboard().set_text(origin);
+                    toast(button, "Cluster address copied");
+                }
             }
-        ));
-        revoke.connect_clicked(glib::clone!(
-            #[weak(rename_to = panel)]
-            self,
-            move |_| {
-                panel.requesting_invite.clear();
-                panel.monitor.send(Request::Revoke);
-            }
-        ));
-        copy.connect_clicked(glib::clone!(
-            #[weak(rename_to = panel)]
-            self,
-            move |button| invite::copy(&panel.monitor, button)
         ));
     }
 
@@ -193,7 +170,7 @@ impl Panel {
     }
 
     pub(super) fn show_form(&self, message: Option<&str>) {
-        self.requesting_invite.clear();
+        self.origin.replace(None);
         self.role.set_sensitive(true);
         self.live.set_visible(false);
         self.helpers.set_visible(false);
@@ -214,6 +191,7 @@ impl Panel {
         self.helpers.set_visible(true);
         self.searching.set(view.searching);
         self.hosting.set(view.hosting);
+        self.origin.replace(view.origin.clone());
         self.live.set_description(Some(if view.waiting {
             "Turn on scanning here or enable an online helper to keep searching."
         } else if view.searching {
@@ -249,20 +227,23 @@ impl Panel {
         self.issue.set_visible(view.error.is_some());
 
         let online = view.state == State::Online;
-        let requesting = self
-            .requesting_invite
-            .in_flight(online, view.invite.is_some());
         self.helpers.set_sensitive(online);
-        self.pair.set_sensitive(!requesting);
-        let invite = view.invitation();
-        self.pair.set_visible(invite.is_none());
-        self.invite.set_visible(invite.is_some());
-        if let Some((_, seconds)) = invite {
-            self.invite
-                .set_subtitle(&format!("Expires in {}:{:02}", seconds / 60, seconds % 60));
-        }
+        self.broadcast.set_title(if view.hosting {
+            "Broadcasting on LAN & Tailnet"
+        } else {
+            "Cluster address"
+        });
+        self.broadcast
+            .set_subtitle(view.origin.as_deref().unwrap_or_default());
+        self.broadcast.set_visible(view.origin.is_some());
+        self.copy.set_sensitive(online && view.origin.is_some());
         self.helpers.set_description(Some(if view.peers.is_empty() {
-            "Share a one-use link with a trusted helper. It expires in five minutes."
+            if view.hosting {
+                "Other Seed Seeker devices on your LAN or Tailnet discover this host \
+                 automatically, or can join by address."
+            } else {
+                "Helpers on your LAN or Tailnet can discover this cluster or join by address."
+            }
         } else {
             "Expand a helper to change its name, worker count or availability."
         }));

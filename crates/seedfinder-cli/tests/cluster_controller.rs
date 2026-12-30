@@ -5,14 +5,12 @@ use serde_json::{Value, json};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 use tungstenite::{Message, WebSocket, accept, protocol::CloseFrame};
 
 const WAIT: Duration = Duration::from_secs(10);
 const HOST: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-const INVITE: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
 fn controller() -> (tempfile::NamedTempFile, Child) {
     let mut query = tempfile::NamedTempFile::new().unwrap();
@@ -203,35 +201,21 @@ fn confirmed_recipes_survive_takeover_stop_eof_and_invalid_input() {
 }
 
 #[test]
-fn controller_invites_once_and_streams_remote_recipes_with_stdin_open() {
+fn controller_streams_remote_recipes_with_stdin_open() {
     let (_query, child) = controller();
     let mut process = Process(child);
     let child = &mut process.0;
-    let (origin, mut socket) = online(child, "invite");
-    assert_eq!(receive(&mut socket), json!({"type":"invite"}));
-    let response =
-        json!({"type":"invitation","invite":{"token":INVITE,"expiresAt":4_102_444_800_000_u64}});
-    socket.send(Message::text(response.to_string())).unwrap();
+    let (_origin, mut socket) = online(child, "list\nstart");
 
     let errors = child.stderr.take().unwrap();
-    let (send, received) = mpsc::channel();
     let reader = thread::spawn(move || {
         let mut text = String::new();
         for line in BufReader::new(errors).lines() {
-            let line = line.unwrap();
-            if line.starts_with("Invitation: ") {
-                send.send(line.clone()).unwrap();
-            }
-            text.push_str(&line);
+            text.push_str(&line.unwrap());
             text.push('\n');
         }
         text
     });
-    assert_eq!(
-        received.recv_timeout(WAIT).unwrap(),
-        format!("Invitation: {origin}/join#join={INVITE}")
-    );
-    writeln!(child.stdin.as_mut().unwrap(), "list\nstart").unwrap();
     let assignment = receive(&mut socket);
     assert_eq!(assignment["id"], "desk");
     let scan = &assignment["command"];
@@ -255,7 +239,6 @@ fn controller_invites_once_and_streams_remote_recipes_with_stdin_open() {
     assert_eq!(output, format!("AAA-AAA-AAA\t{trinket}\nAAA-AAA-AAB\n"));
     let stderr = reader.join().unwrap();
     assert!(!stderr.contains(HOST));
-    assert_eq!(stderr.matches(INVITE).count(), 1);
     assert!(stderr.contains("local off") && stderr.contains("seeds/s"));
     assert!(stderr.contains("Seeds searched: 2") && stderr.contains("Matches found: 2"));
 }

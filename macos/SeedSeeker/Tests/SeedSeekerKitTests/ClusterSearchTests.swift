@@ -224,7 +224,7 @@ final class ClusterSearchTests: XCTestCase {
 
         // Local search blocks joining as a helper.
         cluster.select(.help)
-        cluster.helper.paste(commands.link)
+        cluster.helper.address = commands.address
         XCTAssertTrue(cluster.helper.canJoin)
         finder.start(request)
         try await waitUntil("local search running") { finder.isRunning }

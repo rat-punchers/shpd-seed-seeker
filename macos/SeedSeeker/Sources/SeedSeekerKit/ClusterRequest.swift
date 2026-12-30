@@ -4,6 +4,7 @@ import Foundation
 
 struct ClusterRequest: Encodable {
     let type: String
+    var address: String?
     var link: String?
     var host: String?
     var port: UInt16?

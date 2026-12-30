@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.seedseeker.app.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -18,6 +16,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import dev.seedseeker.app.ui.theme.SeedSeekerTheme
+import kotlinx.coroutines.Dispatchers
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
@@ -32,18 +31,26 @@ import org.robolectric.annotation.GraphicsMode
 class EnvironmentsSheetTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val calls = mutableListOf<String>()
+    private val requests = mutableListOf<JSONObject>()
     private val controller = FakeController().session
     private lateinit var panel: MutableState<HelperSession?>
     private lateinit var view: View
     private var searching by mutableStateOf(false)
-    private val link = "http://192.168.0.2:46003/join#join=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    private val address = "192.168.0.2:46003"
     private var polledState = "searching"
-    private val helper = HelperSession(4) { request ->
-        val type = JSONObject(request.decodeToString()).getString("type")
+    private var discoveryJson = """{"hosts":[]}"""
+    private val helper = HelperSession(4, ioDispatcher = Dispatchers.Unconfined, initialName = "Android") { request ->
+        val json = JSONObject(request.decodeToString())
+        val type = json.getString("type")
         calls += type
-        val state = if (type == "join") "connecting" else polledState
-        """{"state":"$state","name":"Tablet","workers":1,"capacity":2,"active":1,
-            "tested":500,"matches":3,"rate":250.5,"error":null}""".encodeToByteArray()
+        requests += json
+        if (type == "discover") {
+            discoveryJson.encodeToByteArray()
+        } else {
+            val state = if (type == "join") "connecting" else polledState
+            """{"state":"$state","name":"Tablet","workers":1,"capacity":2,"active":1,
+                "tested":500,"matches":3,"rate":250.5,"error":null}""".encodeToByteArray()
+        }
     }
 
     private val content: @Composable () -> Unit = {
@@ -51,7 +58,10 @@ class EnvironmentsSheetTest {
             view = LocalView.current
             panel = retainHelperPanel()
             panel.value?.let { session ->
-                EnvironmentsSheet(session, controller, searching = searching, onDismiss = { if (panel.value === session) panel.value = null })
+                EnvironmentsSheet(
+                    session, controller, searching = searching,
+                    onDismiss = { if (panel.value === session) panel.value = null },
+                )
             }
         }
     }
@@ -72,14 +82,8 @@ class EnvironmentsSheetTest {
     }
 
     private fun join() {
-        compose.runOnIdle {
-            compose.activity.getSystemService(ClipboardManager::class.java)
-                .setPrimaryClip(ClipData.newPlainText("Invitation", link))
-        }
         compose.onNodeWithText("Join as helper").assertIsNotEnabled()
-        compose.onNodeWithText("Paste helper link").performScrollTo().performClick()
-        compose.onNodeWithText("#join=", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Host · http://192.168.0.2:46003").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Host address").performScrollTo().performTextReplacement(address)
         compose.onNodeWithContentDescription("Worker limit").performScrollTo()
             .performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
         compose.onNodeWithText("Join as helper").assertIsEnabled().performClick()
@@ -87,19 +91,45 @@ class EnvironmentsSheetTest {
         compose.runOnIdle { assertTrue(view.keepScreenOn) }
     }
 
-    @Test fun statusPollsShowLiveCountsAndStopForgetsTheLink() {
+    @Test fun discoveryListsNearbyControllersAndSupportsOneTapJoinAndRefresh() {
+        discoveryJson = """{"hosts":[
+            {"name":"Desk","origin":"http://192.168.1.20:46003","source":"lan","peers":1,"compatible":true},
+            {"name":"OldBox","origin":"http://100.64.0.9:46003","source":"tailnet","peers":0,"compatible":false}
+        ]}"""
         show()
-        compose.onNode(hasSetTextAction()).performTextReplacement("   ")
+        compose.onNodeWithText("Nearby controllers").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Desk").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("LAN · 1 helper").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("http://192.168.1.20:46003").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("OldBox").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Incompatible version").performScrollTo().assertIsDisplayed()
+        val joinButtons = compose.onAllNodesWithText("Join")
+        joinButtons[0].assertIsEnabled()
+        joinButtons[1].assertIsNotEnabled()
+
+        compose.onNodeWithText("Refresh").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(2, calls.count { it == "discover" }) }
+
+        joinButtons[0].performScrollTo().performClick()
+        compose.onNodeWithText("Stop helping").assertIsDisplayed()
+        compose.runOnIdle {
+            val joinCall = requests.last { it.getString("type") == "join" }
+            assertEquals("http://192.168.1.20:46003", joinCall.getString("address"))
+        }
+    }
+
+    @Test fun statusPollsShowLiveCountsAndStopReturnsToHelperForm() {
+        show()
+        compose.onNodeWithText("Device name").performScrollTo().performTextReplacement("   ")
         compose.onNodeWithText("Use 1–40 characters on one line.").performScrollTo().assertIsDisplayed()
-        compose.onNode(hasSetTextAction()).performTextReplacement("Kitchen")
+        compose.onNodeWithText("Device name").performScrollTo().performTextReplacement("Kitchen")
         join()
         compose.mainClock.advanceTimeBy(1_100)
         for (text in listOf("Tablet", "Searching", "Workers · 1 active · 1 assigned · 2 max", "500", "3", "250.5")) {
             compose.onNodeWithText(text, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         }
         compose.onNodeWithText("Stop helping").performClick()
-        compose.onNodeWithText("Join as helper").assertIsNotEnabled()
-        compose.onNodeWithText("Paste helper link").assertExists()
+        compose.onNodeWithText("Nearby controllers").performScrollTo().assertIsDisplayed()
         compose.mainClock.advanceTimeBy(2_000)
         compose.runOnIdle {
             assertFalse(view.keepScreenOn)
@@ -107,7 +137,7 @@ class EnvironmentsSheetTest {
             assertEquals(2, helper.capacity)
             assertEquals(1, calls.count { it == "join" })
             assertTrue("status" in calls)
-            assertEquals("leave", calls.last())
+            assertEquals("leave", calls.last { it != "discover" })
         }
     }
 
@@ -173,10 +203,10 @@ class EnvironmentsSheetTest {
         assertFalse(view.keepScreenOn)
     }
 
-    @Test fun recreationForgetsAnUnsubmittedInvitation() {
+    @Test fun recreationClosesAnIdleHelperPanel() {
         show()
         compose.runOnIdle {
-            helper.paste(link)
+            helper.address = address
             assertTrue(helper.canJoin)
             assertFalse(view.keepScreenOn)
         }
@@ -186,7 +216,7 @@ class EnvironmentsSheetTest {
             assertNull(panel.value)
             assertNull(helper.origin)
             assertFalse(helper.canJoin)
-            assertTrue(calls.isEmpty())
+            assertFalse("join" in calls)
         }
     }
 
@@ -212,10 +242,10 @@ class EnvironmentsSheetTest {
         join()
         polledState = "error"
         compose.mainClock.advanceTimeBy(1_100)
-        compose.onNodeWithText("Join as helper").assertIsNotEnabled()
+        compose.onNodeWithText("Join as helper").assertIsEnabled()
         compose.runOnIdle {
             assertFalse(view.keepScreenOn)
-            assertEquals("leave", calls.last())
+            assertEquals("leave", calls.last { it != "discover" })
         }
     }
 
@@ -230,11 +260,7 @@ class EnvironmentsSheetTest {
     @Test fun joiningAsHelperIsBlockedWhileLocalSearchIsRunning() {
         searching = true
         show()
-        compose.runOnIdle {
-            compose.activity.getSystemService(ClipboardManager::class.java)
-                .setPrimaryClip(ClipData.newPlainText("Invitation", link))
-        }
-        compose.onNodeWithText("Paste helper link").performScrollTo().performClick()
+        compose.onNodeWithText("Host address").performScrollTo().performTextReplacement(address)
         compose.onNodeWithText("Stop the local search before joining.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Join as helper").assertIsNotEnabled()
         compose.runOnIdle { searching = false }

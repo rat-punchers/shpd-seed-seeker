@@ -42,18 +42,21 @@ export async function packHost(output: string, workerEngine?: Uint8Array) {
 Install Bun (built with ${Bun.version}). Keep this directory together.
 From the directory where you extracted the archive, run
 
-  bun ${hostFolder}/host.js --host PRIVATE_IP
+  bun ${hostFolder}/host.js
 
-Replace PRIVATE_IP with this machine's LAN or tailnet IPv4 address.
+By default the host binds 0.0.0.0 and broadcasts on your LAN and tailnet
+(only private IPv4 peers are accepted). Pass --host 127.0.0.1 for loopback
+only, or --host PRIVATE_IP for one interface. Use --help for port and HTTPS
+proxy options.
 HTTP is unencrypted. Use only a trusted LAN or an encrypted tailnet.
-Omit --host for loopback only. Use --help for port and HTTPS proxy options.
 
 Open the private controller link in a browser or paste it into Environments
 to control from a native Seed Seeker app. Keep the controller link secret.
-Share only one-time pairing links from Environments. Press Ctrl+C to stop.
+Helpers on your LAN or tailnet discover this host automatically, or can open
+the printed /join URL in a browser. Press Ctrl+C to stop.
 For native-only clusters without browsers, you do not need Bun or this archive:
 host directly from any native app (desktop or mobile) or with
-seed-seeker --cluster-controller --host <IPv4> [--port <PORT>] --items <FILE>.
+seed-seeker --cluster-controller --items <FILE>.
 `,
   }
   for (const path of assets) {
@@ -83,7 +86,5 @@ if (import.meta.main) {
     process.exit(1)
   }
   console.log(`Created ${host}. On the host machine, run`)
-  console.log(
-    `  tar -xzf ${hostFolder}.tar.gz\n  bun ${hostFolder}/host.js --host PRIVATE_IP`
-  )
+  console.log(`  tar -xzf ${hostFolder}.tar.gz\n  bun ${hostFolder}/host.js`)
 }

@@ -3,12 +3,11 @@ package dev.seedseeker.app.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.os.Build
-import android.os.PersistableBundle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -20,25 +19,38 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.seedseeker.app.BuildConfig
 import java.text.NumberFormat
-import kotlin.math.ceil
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ConnectPanel(controller: ControllerSession, hostDraft: HostDraft, draft: HostLink, searching: Boolean) {
     val status = controller.status
-    Text("Use a trusted LAN or tailnet. Hosting or connecting replaces any other controller.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+    Text(
+        "Use a trusted LAN or tailnet. Hosting or connecting replaces any other controller.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.tertiary,
+    )
     DeviceCard {
         Text("Host on this device", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Defaults to 0.0.0.0 so helpers on your LAN and tailnet can discover this host automatically.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
-                value = hostDraft.host, onValueChange = { hostDraft.host = it },
-                label = { Text("Bind IPv4") }, singleLine = true,
-                isError = !hostDraft.validHost, modifier = Modifier.weight(1f),
+                value = hostDraft.host,
+                onValueChange = { hostDraft.host = it },
+                label = { Text("Bind IPv4") },
+                placeholder = { Text(ControllerSession.DEFAULT_HOST) },
+                singleLine = true,
+                isError = !hostDraft.validHost,
+                modifier = Modifier.weight(1f),
             )
             OutlinedTextField(
-                value = hostDraft.portText, onValueChange = { hostDraft.portText = it },
-                label = { Text("Port") }, singleLine = true,
+                value = hostDraft.portText,
+                onValueChange = { hostDraft.portText = it },
+                label = { Text("Port") },
+                singleLine = true,
                 isError = !hostDraft.validPort,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.width(108.dp),
@@ -52,20 +64,26 @@ internal fun ConnectPanel(controller: ControllerSession, hostDraft: HostDraft, d
                 }
             },
             enabled = !searching && hostDraft.canHost,
-            shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) { Text("Start hosting", style = MaterialTheme.typography.titleMedium) }
     }
     DeviceCard {
         Text("Or connect to an external host", style = MaterialTheme.typography.titleMedium)
-        Text("Paste the private controller link printed by your host. Keep this link private.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "Paste the private controller link printed by an external host. Keep this link private.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         PasteLinkButton("Paste controller link", draft.origin == null, draft::paste)
         draft.origin?.let {
             Text("Host · $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
         }
         Button(
-            onClick = { controller.connect(draft) }, enabled = !searching && draft.origin != null,
-            shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            onClick = { controller.connect(draft) },
+            enabled = !searching && draft.origin != null,
+            shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) { Text("Connect", style = MaterialTheme.typography.titleMedium) }
     }
     val error = when {
@@ -77,8 +95,10 @@ internal fun ConnectPanel(controller: ControllerSession, hostDraft: HostDraft, d
     error?.let { ClusterError(it) }
     if (searching) Text("Stop the local search before hosting or connecting.", style = MaterialTheme.typography.bodyMedium)
     if (BuildConfig.USE_DEMO_ENGINE) {
-        Text("Demo searches stay local. Use Canary or release to search with helpers.",
-            style = MaterialTheme.typography.bodyMedium)
+        Text(
+            "Demo searches stay local. Use Canary or release to search with helpers.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
@@ -113,7 +133,8 @@ internal fun ControllerActions(controller: ControllerSession, searching: Boolean
             modifier = Modifier.heightIn(min = 52.dp),
         ) { Text(if (hosting) "Stop hosting" else "Disconnect", color = MaterialTheme.colorScheme.error) }
         Button(
-            onClick = onDismiss, shapes = ButtonDefaults.shapes(),
+            onClick = onDismiss,
+            shapes = ButtonDefaults.shapes(),
             modifier = Modifier.heightIn(min = 52.dp),
         ) { Text("Back to Finder", style = MaterialTheme.typography.titleMedium) }
     }
@@ -125,87 +146,101 @@ internal fun ControllerPanel(controller: ControllerSession) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.secondaryContainer) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(status.summary, style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            Text(
+                status.summary,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
             status.origin?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             if (status.waiting) Text("Enable this device or an online helper to continue.")
             ScanCounts(status.total)
         }
     }
     status.error?.let { ClusterError(it) }
-    Text("The screen stays awake. Keep the app visible to stay connected. Leaving the app stops distributed searches.",
-        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-    InvitationActions(controller)
+    Text(
+        "The screen stays awake. Keep the app visible to stay connected. Leaving the app stops distributed searches.",
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant,
+    )
     DeviceCard {
         DeviceSwitch("This device", status.local, enabled = true, onChange = controller::setLocal)
-        Text(if (status.local) "Workers and GPU from Search settings" else "Only helpers scan new seeds",
-            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        Text(
+            if (status.local) "Workers and GPU from Search settings" else "Only helpers scan new seeds",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+        )
         ScanCounts(status.device)
     }
     val peers = status.peers
-    Text("Helpers · ${peers.count { it.online }} of ${peers.size} online", style = MaterialTheme.typography.titleMedium)
-    if (peers.isEmpty()) {
-        Text("Invite a device to share the next search.", style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant)
-    }
+    Text("Helpers (${peers.size})", style = MaterialTheme.typography.titleMedium)
+    BroadcastInfoCard(status.origin, status.hosting)
     peers.forEach { peer -> key(peer.id) { PeerCard(controller, peer) } }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun InvitationActions(controller: ControllerSession) {
+private fun BroadcastInfoCard(origin: String?, hosting: Boolean) {
     val context = LocalContext.current
-    val invite = controller.status.invite
-    var message by remember(invite?.expiresAt) { mutableStateOf<String?>(null) }
-    val pending = controller.invitationPending
-    if (invite == null) {
-        FilledTonalButton(
-            onClick = controller::invite, enabled = controller.status.online && !pending,
-            modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes(),
-        ) { Text(if (pending) "Creating link…" else "Invite helper") }
-        return
-    }
-    Column {
-        val seconds = ceil((invite.expiresAt - System.currentTimeMillis()) / 1000.0).toLong().coerceAtLeast(0)
-        Text("One use · expires in ${seconds / 60}m ${seconds % 60}s", style = MaterialTheme.typography.bodyMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(
-                enabled = !pending && seconds > 0, shapes = ButtonDefaults.shapes(),
-                onClick = {
-                    val link = controller.invitationToCopy()
-                    message = if (link == null) "Link expired." else runCatching {
-                        val clip = ClipData.newPlainText("Helper invitation", link)
-                        if (Build.VERSION.SDK_INT >= 24) {
-                            clip.description.extras = PersistableBundle().apply {
-                                // ClipDescription.EXTRA_IS_SENSITIVE is named only on API 33+.
-                                putBoolean("android.content.extra.IS_SENSITIVE", true)
-                            }
-                        }
-                        checkNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
-                        "Helper link copied"
-                    }.getOrDefault("Could not copy the link.")
-                },
-            ) { Text("Copy helper link") }
-            TextButton(onClick = controller::revoke, enabled = !pending) {
-                Text(if (pending) "Revoking…" else "Revoke link")
+    var copied by remember(origin) { mutableStateOf(false) }
+    DeviceCard {
+        Text(
+            if (hosting) "Broadcasting on LAN and tailnet" else "Open for LAN and tailnet helpers",
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Text(
+            if (origin != null) {
+                "Helpers on your LAN or tailnet can discover this host automatically or connect to $origin."
+            } else {
+                "Helpers on your LAN or tailnet can discover this host automatically once ready."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        origin?.let { address ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(
+                    onClick = {
+                        copied = runCatching {
+                            val clip = ClipData.newPlainText("Cluster address", address)
+                            checkNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
+                            true
+                        }.getOrDefault(false)
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                ) { Text("Copy address") }
+                if (copied) {
+                    Text(
+                        "Address copied",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
             }
         }
-        message?.let { Text(it, style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
     }
 }
 
 @Composable
 internal fun ScanCounts(metrics: ScanMetrics) {
     val numbers = remember { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 } }
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        for ((label, count) in listOf("Seeds/s" to numbers.format(metrics.rate),
-            "Tested" to numbers.format(metrics.tested), "Matches" to numbers.format(metrics.matches))) {
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for ((label, count) in listOf(
+            "Seeds/s" to numbers.format(metrics.rate),
+            "Tested" to numbers.format(metrics.tested),
+            "Matches" to numbers.format(metrics.matches),
+        )) {
             Column(Modifier.semantics(mergeDescendants = true) {}) {
                 Text(label, style = MaterialTheme.typography.labelSmall)
-                Text(count, style = MaterialTheme.typography.titleSmall,
-                    fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                Text(
+                    count,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
     }
@@ -213,6 +248,10 @@ internal fun ScanCounts(metrics: ScanMetrics) {
 
 @Composable
 internal fun ClusterError(message: String) {
-    Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    Text(
+        message,
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
 }

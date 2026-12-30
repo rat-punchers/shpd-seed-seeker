@@ -21,7 +21,7 @@ use gtk::{gio, glib};
 
 use crate::results_pane::ResultsPane;
 use controller::{Request, Snapshot, State};
-use ui::{button, confirm, metrics, note, preview, speed};
+use ui::{button, confirm, metrics, note, preview, speed, toast};
 
 /// Check at session boundaries instead of relying on a one-second-old banner.
 pub fn controller_active() -> Option<bool> {
