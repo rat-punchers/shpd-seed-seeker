@@ -17,6 +17,7 @@ mod transport;
 pub use controller::{ClusterSearch, start_search, start_search_with_screener};
 mod scan;
 mod wire;
+pub use wire::MAX_WORKERS;
 
 use wire::Invitation;
 
@@ -127,8 +128,9 @@ pub fn join(link: &str, name: &str, capacity: usize) -> Snapshot {
             return view.clone();
         }
     }
-    let Ok(invitation) = Invitation::new(link, name, capacity) else {
-        return Snapshot::error("Check the helper link, device name and CPU limit.");
+    let invitation = match Invitation::new(link, name, capacity) {
+        Ok(invitation) => invitation,
+        Err(message) => return Snapshot::error(message),
     };
     let view = Snapshot {
         state: "connecting",

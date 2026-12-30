@@ -41,7 +41,6 @@ internal readonly record struct InvitationDisplay(
 internal sealed class InviteRequestTracker
 {
     public const long RequestTimeoutMs = 10_000;
-    public const int MaxHelpers = 16;
 
     private bool requesting;
     private long deadlineMs;
@@ -50,8 +49,7 @@ internal sealed class InviteRequestTracker
 
     public bool Begin(ControllerSnapshot status, long nowMs)
     {
-        if (requesting || !status.Online || status.Peers.Length >= MaxHelpers ||
-            status.InvitationAt(nowMs) is not null)
+        if (requesting || !status.Online || status.InvitationAt(nowMs) is not null)
         {
             return false;
         }
@@ -63,13 +61,13 @@ internal sealed class InviteRequestTracker
     public InvitationDisplay Evaluate(ControllerSnapshot status, long nowMs)
     {
         var invite = status.InvitationAt(nowMs);
-        if (invite is not null || !status.Online || status.Peers.Length >= MaxHelpers || nowMs >= deadlineMs)
+        if (invite is not null || !status.Online || nowMs >= deadlineMs)
             requesting = false;
 
         if (invite is not null)
             return new(ShowPair: false, EnablePair: false, ShowActions: true, ActiveInvite: invite, Pending: false);
 
-        var canPair = status.Online && status.Peers.Length < MaxHelpers && !requesting;
+        var canPair = status.Online && !requesting;
         return new(ShowPair: true, EnablePair: canPair, ShowActions: false, ActiveInvite: null, Pending: requesting);
     }
 

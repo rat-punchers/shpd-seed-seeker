@@ -126,8 +126,6 @@ internal static partial class EnvironmentsDialog
                 copyFailed = false;
                 invitation.Text = display.Pending
                     ? "Creating a one-time helper link…"
-                    : status.Peers.Length >= InviteRequestTracker.MaxHelpers
-                    ? "The cluster is full. Forget a helper to pair a new device."
                     : "Invite only trusted helpers. They receive the query and seed ranges.";
                 return;
             }

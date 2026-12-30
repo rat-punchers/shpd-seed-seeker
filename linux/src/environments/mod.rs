@@ -200,7 +200,7 @@ impl Monitor {
             if let Some(results) = results {
                 results.controller_update(view.state.active().then(|| view.live_rate()));
             }
-            self.banner.set_title(view.status());
+            self.banner.set_title(&view.banner_title());
             self.banner.set_revealed(
                 view.state.active() || (view.state == State::Error && panel.is_none()),
             );

@@ -167,7 +167,7 @@ it('rejects replaced, revoked and expired invitations', () => {
   }
 })
 
-it('limits advertised capacity and counts offline peers until forgotten', () => {
+it('limits advertised capacity and allows pairing beyond 16 helpers', () => {
   const { host, hub, invite, join, pair } = cluster()
   const { token } = invite()
   for (const capacity of [0, 1.5, MAX_WORKERS + 1])
@@ -176,11 +176,9 @@ it('limits advertised capacity and counts offline peers until forgotten', () => 
   const first = pair({ ...device, capacity: MAX_WORKERS })
   hub.leave(first.helper)
   host.next('roster')
-  for (let i = 1; i < 16; i++) pair()
-  const last = invite()
-  expect(join(last.token).closed).toBe(4003)
+  for (let i = 1; i < 20; i++) pair()
   host.post({ type: 'forget', id: first.id })
-  expect(host.next('roster').peers).toHaveLength(15)
+  expect(host.next('roster').peers).toHaveLength(19)
   pair()
 })
 

@@ -253,8 +253,7 @@ impl Panel {
             .requesting_invite
             .in_flight(online, view.invite.is_some());
         self.helpers.set_sensitive(online);
-        self.pair
-            .set_sensitive(view.peers.len() < 16 && !requesting);
+        self.pair.set_sensitive(!requesting);
         let invite = view.invitation();
         self.pair.set_visible(invite.is_none());
         self.invite.set_visible(invite.is_some());

@@ -114,7 +114,7 @@ public sealed class EnvironmentsDialogStateTests
     }
 
     [Fact]
-    public void InviteTrackerClearsOnOfflineFullOrTimeout()
+    public void InviteTrackerClearsOnOfflineOrTimeoutAndAllowsManyHelpers()
     {
         var tracker = new InviteRequestTracker();
         const long start = 200_000;
@@ -125,14 +125,13 @@ public sealed class EnvironmentsDialogStateTests
         Assert.False(offline.Pending);
         Assert.False(offline.EnablePair);
 
-        Assert.True(tracker.Begin(Snapshot("online"), start + 2_000));
-        var full = tracker.Evaluate(Snapshot("online", peerCount: InviteRequestTracker.MaxHelpers), start + 3_000);
-        Assert.False(tracker.IsRequesting);
-        Assert.False(full.Pending);
-        Assert.False(full.EnablePair);
+        Assert.True(tracker.Begin(Snapshot("online", peerCount: 20), start + 2_000));
+        var many = tracker.Evaluate(Snapshot("online", peerCount: 20), start + 3_000);
+        Assert.True(tracker.IsRequesting);
+        Assert.True(many.Pending);
+        Assert.False(many.EnablePair);
 
-        Assert.True(tracker.Begin(Snapshot("online"), start + 4_000));
-        var expired = tracker.Evaluate(Snapshot("online"), start + 4_000 + InviteRequestTracker.RequestTimeoutMs);
+        var expired = tracker.Evaluate(Snapshot("online", peerCount: 20), start + 2_000 + InviteRequestTracker.RequestTimeoutMs);
         Assert.False(tracker.IsRequesting);
         Assert.False(expired.Pending);
         Assert.True(expired.EnablePair);
@@ -145,8 +144,8 @@ public sealed class EnvironmentsDialogStateTests
         const long now = 50_000;
 
         Assert.False(tracker.Begin(Snapshot("reconnecting"), now));
-        Assert.False(tracker.Begin(Snapshot("online", peerCount: InviteRequestTracker.MaxHelpers), now));
         Assert.False(tracker.Begin(Snapshot("online", new ClusterInvitation { Link = InvitationLink, ExpiresAt = now + 60_000 }), now));
         Assert.False(tracker.IsRequesting);
+        Assert.True(tracker.Begin(Snapshot("online", peerCount: 20), now));
     }
 }

@@ -1,6 +1,6 @@
 //! User-facing controller snapshot. The controller credential never enters it.
 
-use crate::wire::valid_name;
+use crate::wire::{MAX_WORKERS, valid_name};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -54,7 +54,7 @@ impl Peer {
             && self.id != super::LOCAL
             && valid_name(&self.name)
             && matches!(self.kind.as_str(), "native" | "browser" | "headless")
-            && (1..=32).contains(&self.capacity)
+            && (1..=MAX_WORKERS).contains(&self.capacity)
             && (1..=self.capacity).contains(&self.workers)
     }
 }

@@ -51,7 +51,7 @@ impl Rows {
 struct Settings {
     name: String,
     enabled: bool,
-    workers: u8,
+    workers: u16,
 }
 
 impl From<&Peer> for Settings {
@@ -171,9 +171,9 @@ impl Row {
     }
 
     fn settings(&self) -> Settings {
-        // The spin row is bounded by the approved capacity (at most 32).
+        // The spin row is bounded by the approved capacity (at most 1024).
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let workers = self.workers.value().round() as u8;
+        let workers = self.workers.value().round() as u16;
         Settings {
             name: self.name.text().trim().to_owned(),
             enabled: self.enabled.is_active(),
@@ -238,12 +238,12 @@ impl Row {
     }
 }
 
-fn workers_text_edited(text: &str, committed: u8) -> bool {
-    text.parse::<u8>().is_ok_and(|n| n != committed)
+fn workers_text_edited(text: &str, committed: u16) -> bool {
+    text.parse::<u16>().is_ok_and(|n| n != committed)
 }
 
-fn workers_text_uncommitted(text: &str, committed: u8) -> bool {
-    text.trim().parse::<u8>().ok() != Some(committed)
+fn workers_text_uncommitted(text: &str, committed: u16) -> bool {
+    text.trim().parse::<u16>().ok() != Some(committed)
 }
 
 #[cfg(test)]

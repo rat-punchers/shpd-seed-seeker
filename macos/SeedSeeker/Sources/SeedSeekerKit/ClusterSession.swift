@@ -90,7 +90,7 @@ public final class ClusterSession {
     public var finderTitle: String? {
         if connectionLost { return "Environments · Disconnected" }
         guard let status else { return nil }
-        return "Environments · \(status.title)"
+        return "Environments · \(status.finderSummary)"
     }
 
     func select(_ role: Role) {

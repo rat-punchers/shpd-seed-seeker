@@ -205,14 +205,12 @@ private struct ClusterInvitationView: View {
                 }
             } else {
                 Button("Invite helper", systemImage: "person.badge.plus", action: session.invite)
-                    .disabled(!session.online || count >= 16)
+                    .disabled(!session.online)
             }
         } header: {
-            Text("Helpers (\(count) of 16)")
+            Text("Helpers (\(count))")
         } footer: {
-            if count >= 16 {
-                Text("Forget a helper to make room for another device.")
-            } else if count == 0 || session.invitation != nil {
+            if count == 0 || session.invitation != nil {
                 Text("Each link works once and expires after five minutes. Helpers receive the search query and send matches back.")
             }
         }

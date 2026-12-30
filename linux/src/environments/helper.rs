@@ -12,7 +12,7 @@ pub(super) enum Request<'a> {
     Join {
         link: &'a str,
         name: &'a str,
-        capacity: u8,
+        capacity: u16,
     },
     Status,
     Leave,
@@ -30,9 +30,9 @@ impl Request<'_> {
 pub(super) struct Snapshot {
     pub state: State,
     pub name: String,
-    pub workers: u8,
-    pub capacity: u8,
-    pub active: u8,
+    pub workers: u16,
+    pub capacity: u16,
+    pub active: u16,
     pub tested: u64,
     pub matches: u64,
     pub rate: f64,

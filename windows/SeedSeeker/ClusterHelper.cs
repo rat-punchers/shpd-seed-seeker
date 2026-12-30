@@ -36,7 +36,7 @@ internal sealed class ClusterHelper : IDisposable
     internal ClusterHelper(int availableWorkers, Func<byte[], byte[]?> command)
     {
         this.command = new(command);
-        WorkerLimit = Math.Clamp(availableWorkers, 1, 32);
+        WorkerLimit = Math.Clamp(availableWorkers, 1, 1024);
         Status = ReadStatus();
     }
 

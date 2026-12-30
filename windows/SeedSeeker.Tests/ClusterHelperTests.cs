@@ -29,7 +29,8 @@ public sealed class ClusterHelperTests
     [Theory]
     [InlineData(1, 1)]
     [InlineData(8, 8)]
-    [InlineData(64, 32)]
+    [InlineData(64, 64)]
+    [InlineData(2048, 1024)]
     public void RejectsInvalidNamesAndLimitsBeforeSending(int processors, int limit)
     {
         using var helper = new ClusterHelper(processors, request =>

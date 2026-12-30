@@ -3,6 +3,8 @@ use serde_json::json;
 use shpd_seedfinder_core::{SHPD_VERSION, seed::TOTAL_SEEDS};
 use url::{Host, Url};
 
+pub const MAX_WORKERS: usize = 1024;
+
 pub(crate) struct Invitation {
     pub url: Url,
     pub name: String,
@@ -65,15 +67,16 @@ pub(crate) fn engine() -> String {
 }
 
 impl Invitation {
-    pub fn new(link: &str, name: &str, capacity: usize) -> Result<Self, ()> {
+    pub fn new(link: &str, name: &str, capacity: usize) -> Result<Self, &'static str> {
         let name = name.trim();
-        let max = std::thread::available_parallelism()
-            .map_or(1, std::num::NonZeroUsize::get)
-            .min(32);
-        if !(1..=max).contains(&capacity) || !valid_name(name) {
-            return Err(());
+        if !(1..=MAX_WORKERS).contains(&capacity) {
+            return Err("Choose a CPU limit between 1 and 1024.");
         }
-        let (url, token) = endpoint(link, "/join", "join=")?;
+        if !valid_name(name) {
+            return Err("Choose a device name of 1–40 characters on one line.");
+        }
+        let (url, token) = endpoint(link, "/join", "join=")
+            .map_err(|()| "Check the helper link. Paste the original link from Pair device.")?;
         Ok(Self {
             url,
             token,

@@ -26,7 +26,8 @@ class HelperSessionTest {
 
     @Test fun joinValidatesTrimmedUtf16NameAndCapsWorkersWithoutChangingLocalSearchSettings() {
         assertEquals(1, session(0).ceiling)
-        assertEquals(32, session(100).ceiling)
+        assertEquals(64, session(64).ceiling)
+        assertEquals(1024, session(2000).ceiling)
         val helper = session(3)
         assertEquals(1, helper.capacity)
         assertEquals(3, helper.ceiling)

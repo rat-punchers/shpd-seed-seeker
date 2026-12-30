@@ -8,12 +8,13 @@ final class ClusterHelperTests: XCTestCase {
     private let invitation = "http://10.0.0.8:46003/join#join=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
     func testJoiningRequiresConsentAndValidInputs() async {
-        let helper = ClusterHelper(name: "Mac", availableWorkers: 64) { _ in
+        let helper = ClusterHelper(name: "Mac", availableWorkers: 2048) { _ in
             XCTFail("No command expected")
             return Data()
         }
         XCTAssertEqual(helper.capacity, 1)
-        XCTAssertEqual(helper.maxWorkers, 32)
+        XCTAssertEqual(helper.maxWorkers, 1024)
+        XCTAssertEqual(ClusterHelper(name: "Server", availableWorkers: 64) { _ in Data() }.maxWorkers, 64)
         XCTAssertFalse(helper.canJoin)
         helper.paste(invitation)
         XCTAssertEqual(helper.host, "http://10.0.0.8:46003")
@@ -29,7 +30,7 @@ final class ClusterHelperTests: XCTestCase {
         helper.name = "Desk\nMac"
         XCTAssertFalse(helper.canJoin)
         helper.name = "Mac"
-        helper.capacity = 33
+        helper.capacity = 1025
         XCTAssertFalse(helper.canJoin)
         helper.capacity = 0
         XCTAssertFalse(helper.canJoin)

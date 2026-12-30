@@ -129,7 +129,7 @@ final class ClusterSessionTests: XCTestCase {
         commands.state = "online"
         commands.searching = true
         try await waitUntil("controller poll while panel is closed") { session.online }
-        XCTAssertEqual(session.finderTitle, "Environments · Searching together")
+        XCTAssertEqual(session.finderTitle, "Environments · Searching together · 1 helper")
         let status = try XCTUnwrap(session.status)
         XCTAssertEqual(status.tested, .max)
         XCTAssertEqual(status.matches, 3)

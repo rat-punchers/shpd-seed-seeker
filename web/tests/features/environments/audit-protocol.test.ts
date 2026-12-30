@@ -9,7 +9,6 @@ import {
   claimHost,
   type Environment,
   MAX_FRAME_BYTES,
-  MAX_PEERS,
   parseReport,
   VERSION,
   validName,
@@ -178,14 +177,6 @@ describe('protocol validation parity', () => {
       const cases: [unknown, boolean?][] = [
         [{ type: 'invitation', invite: null }],
         [{ type: 'report', id: 'a', report: { type: 'failed', job: -1 } }],
-        [
-          {
-            type: 'roster',
-            peers: Array.from({ length: MAX_PEERS + 1 }, (_, i) =>
-              mkPeer(`p${i}`)
-            ),
-          },
-        ],
         [{ type: 'roster', peers: [mkPeer('dup'), mkPeer('dup')] }],
         [{ type: 'roster', peers: [mkPeer('local')] }],
         [
@@ -199,6 +190,12 @@ describe('protocol validation parity', () => {
       ]
       for (const [payload, online] of cases)
         expect(feed(payload, online)).toBe('closed')
+      expect(
+        feed({
+          type: 'roster',
+          peers: Array.from({ length: 20 }, (_, i) => mkPeer(`p${i}`)),
+        })
+      ).toBe('online')
     } finally {
       controller.set(original.state)
       Object.assign(globalThis, { WebSocket: original.WebSocket })

@@ -159,10 +159,6 @@ private fun InvitationActions(controller: ControllerSession) {
     var message by remember(invite?.expiresAt) { mutableStateOf<String?>(null) }
     val pending = controller.invitationPending
     if (invite == null) {
-        if (controller.status.peers.size >= 16) {
-            Text("All 16 helper slots are in use. Forget a helper to invite another.", style = MaterialTheme.typography.bodyMedium)
-            return
-        }
         FilledTonalButton(
             onClick = controller::invite, enabled = controller.status.online && !pending,
             modifier = Modifier.fillMaxWidth(), shapes = ButtonDefaults.shapes(),

@@ -6,7 +6,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import { useEffect, useRef, useState } from 'react'
 import { formatDuration } from '../../shared/format'
 import { controller } from './controller'
-import { type Invitation, JOIN_PATH, MAX_PEERS } from './protocol'
+import { type Invitation, JOIN_PATH } from './protocol'
 
 function PairingLink({ invite }: { invite: Invitation }) {
   const field = useRef<HTMLInputElement>(null)
@@ -118,7 +118,7 @@ function PairingLink({ invite }: { invite: Invitation }) {
 }
 
 export function PairDevice() {
-  const { status, invite, peers, error } = useStore(controller)
+  const { status, invite, error } = useStore(controller)
   if (status !== 'online')
     return (
       <p role="status" className="text-warning">
@@ -126,8 +126,6 @@ export function PairDevice() {
       </p>
     )
   if (invite) return <PairingLink key={invite.token} invite={invite} />
-  if (peers.length >= MAX_PEERS)
-    return <p>Forget an environment before pairing another device.</p>
   return (
     <Button
       type="button"

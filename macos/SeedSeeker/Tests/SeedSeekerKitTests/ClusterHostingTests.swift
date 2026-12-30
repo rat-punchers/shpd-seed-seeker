@@ -102,7 +102,16 @@ final class ClusterHostingTests: XCTestCase {
         commands.state = "online"
         try await waitUntil("hosting polls to online") { session.online }
         XCTAssertEqual(session.status?.hosting, true)
-        XCTAssertEqual(session.finderTitle, "Environments · Hosting")
+        XCTAssertEqual(session.finderTitle, "Environments · Hosting · 1 helper")
+
+        commands.offline = true
+        session.refresh()
+        XCTAssertEqual(session.finderTitle, "Environments · Hosting · 0 helpers")
+        commands.offline = false
+        commands.peerEnabled = false
+        session.refresh()
+        XCTAssertEqual(session.finderTitle, "Environments · Hosting · 1 helper")
+        commands.peerEnabled = true
 
         session.disconnect()
         XCTAssertEqual(commands.types.last, "disconnect")

@@ -50,7 +50,7 @@ internal class HelperSession(
     availableWorkers: Int = SearchWorkers.ceiling,
     private val command: (ByteArray) -> ByteArray = { JniBindings.cluster(it) },
 ) {
-    val ceiling = availableWorkers.coerceIn(1, 32)
+    val ceiling = availableWorkers.coerceIn(1, 1024)
     var capacity by mutableIntStateOf(1)
     var name by mutableStateOf("Android")
     val validName get() = validDeviceName(name)

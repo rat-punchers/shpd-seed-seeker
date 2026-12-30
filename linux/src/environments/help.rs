@@ -40,7 +40,7 @@ impl Panel {
             .title("Device name")
             .text("Linux PC")
             .build();
-        let max = u8::try_from(available_workers().min(32)).unwrap();
+        let max = u16::try_from(available_workers().min(1024)).unwrap();
         let cpu = adw::SpinRow::with_range(1.0, f64::from(max), 1.0);
         cpu.set_title("CPU limit");
         cpu.set_subtitle("Maximum number of workers");
@@ -142,9 +142,9 @@ impl Panel {
         let link = self.link.text();
         self.link.set_text("");
         self.cpu.update();
-        // SpinRow bounds the value to the machine's limit, at most 32.
+        // SpinRow bounds the value to the machine's limit, at most 1024.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let capacity = self.cpu.value().round() as u8;
+        let capacity = self.cpu.value().round() as u16;
         self.refresh(Request::Join {
             link: link.trim(),
             name: name.trim(),

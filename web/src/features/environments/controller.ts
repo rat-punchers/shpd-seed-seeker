@@ -9,7 +9,7 @@ import type {
   Invitation,
   Report,
 } from './protocol'
-import { MAX_PEERS, parseReport, validPeer, validToken } from './protocol'
+import { parseReport, validPeer, validToken } from './protocol'
 
 interface HostState {
   status: 'standalone' | 'connecting' | 'online' | 'reconnecting' | 'closed'
@@ -93,7 +93,6 @@ export class Controller extends AppStore<HostState> {
     if (
       message.type !== 'roster' ||
       !Array.isArray(message.peers) ||
-      message.peers.length > MAX_PEERS ||
       !message.peers.every(validPeer) ||
       new Set(message.peers.map((peer) => peer.id)).size !==
         message.peers.length

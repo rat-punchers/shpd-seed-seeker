@@ -59,6 +59,14 @@ internal val ControllerStatus.summary: String
         else -> "Connected"
     }
 
+internal val ControllerStatus.entrySummary: String
+    get() {
+        if (!online || waiting) return summary
+        val connected = peers.count { it.online }
+        val noun = if (connected == 1) "helper" else "helpers"
+        return "$summary · $connected $noun"
+    }
+
 @Composable
 internal fun ControllerEntry(controller: ControllerSession, onOpen: () -> Unit) {
     val status = controller.status
@@ -81,7 +89,7 @@ internal fun ControllerEntry(controller: ControllerSession, onOpen: () -> Unit) 
         ) {
             Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
             Text("Environments", style = MaterialTheme.typography.labelLarge)
-            Text(status.summary, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+            Text(status.entrySummary, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }

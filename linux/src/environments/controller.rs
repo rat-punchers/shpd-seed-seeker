@@ -25,7 +25,7 @@ pub(super) enum Request<'a> {
     Configure {
         id: &'a str,
         name: &'a str,
-        workers: u8,
+        workers: u16,
         enabled: bool,
     },
     Forget {
@@ -138,6 +138,15 @@ impl Snapshot {
         }
     }
 
+    pub fn banner_title(&self) -> String {
+        if self.state != State::Online || self.waiting {
+            return self.status().to_owned();
+        }
+        let connected = self.peers.iter().filter(|peer| peer.online).count();
+        let noun = if connected == 1 { "helper" } else { "helpers" };
+        format!("{} · {connected} {noun}", self.status())
+    }
+
     pub fn invitation(&self) -> Option<(&str, u64)> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
         let millis = u64::try_from(now.as_millis()).ok()?;
@@ -166,9 +175,9 @@ pub(super) struct Peer {
     pub kind: String,
     pub enabled: bool,
     pub online: bool,
-    pub capacity: u8,
-    pub workers: u8,
-    pub active: u8,
+    pub capacity: u16,
+    pub workers: u16,
+    pub active: u16,
     pub tested: u64,
     pub matches: u64,
     pub rate: f64,

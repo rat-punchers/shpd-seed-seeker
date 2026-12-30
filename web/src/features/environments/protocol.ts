@@ -2,8 +2,7 @@ import type { ParsedSeed } from '../../engine/types'
 import { type SeedRange, TOTAL_SEEDS } from '../search/traversal'
 
 export const VERSION = 1
-export const MAX_WORKERS = 32
-export const MAX_PEERS = 16
+export const MAX_WORKERS = 1024
 export const MAX_NAME = 40
 export const MAX_FRAME_BYTES = 512 * 1024
 export const HEARTBEAT_MS = 5_000

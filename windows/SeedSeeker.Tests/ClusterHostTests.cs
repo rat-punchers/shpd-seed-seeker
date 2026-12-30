@@ -78,6 +78,19 @@ public sealed class ClusterHostTests
         controller.Poll();
         Assert.Equal("Hosting · Waiting for workers", controller.Status.Description);
         Assert.Equal("Hosting · Waiting for workers", controller.Status.FinderLabel);
+
+        var mixedPeers = controller.Status with
+        {
+            Waiting = false,
+            Searching = false,
+            Peers =
+            [
+                new ClusterPeer("a", "native", "Desk", 2, 4, false, true, 0, 0, 0, 0, null),
+                new ClusterPeer("b", "native", "Phone", 2, 4, true, true, 0, 0, 0, 0, null),
+                new ClusterPeer("c", "native", "Offline", 2, 4, true, false, 0, 0, 0, 0, null),
+            ],
+        };
+        Assert.Equal("Hosting cluster · 2 helpers", mixedPeers.FinderLabel);
     }
 
     [Fact]

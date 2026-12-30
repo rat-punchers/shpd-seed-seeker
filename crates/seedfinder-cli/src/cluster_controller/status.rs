@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 
 pub(super) const COMMANDS: &str = "Commands: invite, revoke, list, enable ID|local, disable ID|local, workers ID N, forget ID, start, stop (or Ctrl+C)";
 pub(super) const INVITE_TIMEOUT: Duration = Duration::from_secs(10);
-const MAX_PEERS: usize = 16;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -102,10 +101,6 @@ impl Snapshot {
         text
     }
 
-    pub fn at_peer_limit(&self) -> bool {
-        self.peers.len() >= MAX_PEERS
-    }
-
     pub fn poll_invite(&self, requested_at: &mut Option<Instant>, now: Instant) -> Option<String> {
         let since = (*requested_at)?;
         if let Some(invite) = &self.invite {
@@ -115,10 +110,6 @@ impl Snapshot {
         if self.state != "online" {
             *requested_at = None;
             return None;
-        }
-        if self.at_peer_limit() {
-            *requested_at = None;
-            return Some("Forget a helper before inviting another.".to_owned());
         }
         if now.saturating_duration_since(since) >= INVITE_TIMEOUT {
             *requested_at = None;
@@ -130,9 +121,6 @@ impl Snapshot {
     pub fn action(&self, command: &str) -> Result<Value, &'static str> {
         let args: Vec<_> = command.split_whitespace().collect();
         let id = match args.as_slice() {
-            ["invite"] if self.at_peer_limit() => {
-                return Err("Forget a helper before inviting another.");
-            }
             [action @ ("invite" | "revoke")] => return Ok(json!({"type":action})),
             [action @ ("enable" | "disable"), "local"] => {
                 return Ok(json!({"type":"local","enabled":*action == "enable"}));

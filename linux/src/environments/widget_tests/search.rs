@@ -87,7 +87,10 @@ pub(super) fn exercise(
     view.borrow_mut()["searching"] = json!(true);
     view.borrow_mut()["waiting"] = json!(false);
     monitor.send(Request::Controller);
-    assert_eq!(monitor.banner.title(), "Hosting · Distributed search");
+    assert_eq!(
+        monitor.banner.title(),
+        "Hosting · Distributed search · 0 helpers"
+    );
     button(root, "Stop Hosting").emit_clicked();
     confirm_action(window, "Stop Hosting");
     assert!(!monitor.banner.is_revealed());

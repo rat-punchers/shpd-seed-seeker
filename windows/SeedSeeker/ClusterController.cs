@@ -47,7 +47,7 @@ internal sealed record ControllerSnapshot(
         get
         {
             if (!Online || Waiting) return Description;
-            var count = Peers.Count(p => p.Online && p.Enabled);
+            var count = Peers.Count(p => p.Online);
             var prefix = Searching ? "Distributed search" : Hosting ? "Hosting cluster" : "Cluster ready";
             return $"{prefix} · {count} {(count == 1 ? "helper" : "helpers")}";
         }
@@ -158,7 +158,7 @@ internal sealed class ClusterController
         var next = command.Read<ControllerSnapshot>(request);
         if (next?.State is not ("idle" or "connecting" or "online" or "reconnecting" or "error") ||
             next.Peers is null || next.Peers.Any(p => p is null || string.IsNullOrEmpty(p.Id) ||
-                p.Capacity is < 1 or > 32 || p.Workers < 1 || p.Workers > p.Capacity))
+                p.Capacity is < 1 or > 1024 || p.Workers < 1 || p.Workers > p.Capacity))
         {
             return null;
         }

@@ -111,4 +111,19 @@ class ControllerHostUiTest {
         compose.runOnIdle { searching = false }
         compose.onNodeWithText("Start hosting").performScrollTo().assertIsEnabled()
     }
+
+    @Test fun entrySummaryShowsConnectedHelperCount() {
+        fun peer(id: String, online: Boolean, enabled: Boolean = true) = ClusterPeer(
+            id = id, kind = "native", name = id, workers = 2, capacity = 4,
+            enabled = enabled, online = online, active = 0, metrics = ScanMetrics(), error = null,
+        )
+        val base = ControllerStatus(state = ControllerState.ONLINE, hosting = true)
+        assertEquals("Hosting cluster · 0 helpers", base.entrySummary)
+        assertEquals("Hosting cluster · 1 helper", base.copy(peers = listOf(peer("a", true), peer("b", false))).entrySummary)
+        assertEquals(
+            "Distributed search · 2 helpers",
+            base.copy(searching = true, peers = listOf(peer("a", true), peer("b", true, enabled = false))).entrySummary,
+        )
+        assertEquals("Waiting for workers", base.copy(waiting = true, peers = listOf(peer("a", true))).entrySummary)
+    }
 }

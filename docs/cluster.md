@@ -5,7 +5,8 @@ native CLI, or run the optional Bun web host when you want browser controllers
 or browser helpers. Pair trusted devices and start a normal search to see
 combined seeds/s and one match list. Only the host needs an open port.
 
-This prototype supports **one controller** and up to **16 helpers**.
+This prototype supports **one controller** and any number of helpers
+(bounded only by the 512 KiB roster frame).
 macOS, Linux, Windows, Android, iPhone, iPad, the native CLI and the web
 browser can each control a search or help another device.
 The public web app stays local. Its **Find → Advanced → More options →
@@ -145,7 +146,7 @@ For headless or VPS helpers, download a CLI binary from GitHub Releases or
 build it with
 `cargo build --release --locked -p shpd-seedfinder-cli --no-default-features`
 (`target/release/seed-seeker`). Helpers run CPU workers, starting at one worker
-by default (up to 32, capped by available CPUs). Use matching Seed Seeker
+by default (up to 1,024 per helper). Use matching Seed Seeker
 versions on both ends.
 
 ## 4. Start, change or pause a search

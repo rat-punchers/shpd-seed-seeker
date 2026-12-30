@@ -198,7 +198,10 @@ pub fn start_search_with_screener(
         plan,
         start,
         len,
-        workers: workers.min(std::thread::available_parallelism().map_or(1, usize::from)),
+        workers: workers.min(
+            crate::wire::MAX_WORKERS
+                .max(std::thread::available_parallelism().map_or(1, usize::from)),
+        ),
         screener,
         local_enabled: AtomicBool::new(true),
         screener_ended: AtomicBool::new(false),

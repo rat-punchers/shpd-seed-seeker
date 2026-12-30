@@ -4,7 +4,6 @@
 use std::time::{Duration, Instant};
 
 use shpd_seedfinder_cluster::{self as cluster, Snapshot};
-use shpd_seedfinder_core::search::SearchOptions;
 
 use super::cluster_input::{self, Event, Input, Role};
 
@@ -38,7 +37,7 @@ pub(super) fn parse(arguments: &[String]) -> Result<Options, String> {
     let mut worker = false;
     let mut name = None;
     let mut workers = None;
-    let max = SearchOptions::available_parallelism().get().min(32);
+    let max = cluster::MAX_WORKERS;
     while let Some(arg) = args.next() {
         match arg {
             "--cluster-worker" => super::parse_flag(&mut worker, arg)?,
@@ -53,9 +52,7 @@ pub(super) fn parse(arguments: &[String]) -> Result<Options, String> {
                 let value = args.next().unwrap_or_default();
                 let count = super::parse_worker_count(value)?.get();
                 if count > max || !value.bytes().all(|b| b.is_ascii_digit()) {
-                    return Err(format!(
-                        "--workers must be between 1 and {max} on this machine"
-                    ));
+                    return Err(format!("--workers must be between 1 and {max}"));
                 }
                 workers = Some(count);
             }
@@ -152,7 +149,7 @@ fn totals(view: &Snapshot, tested: u64, elapsed: Duration) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Duration, Options, SearchOptions, Snapshot, totals, valid_name};
+    use super::{Duration, Options, Snapshot, cluster, totals, valid_name};
     use crate::{Command, help, parse_args};
 
     fn parse(args: &[&str]) -> Result<Command, String> {
@@ -190,7 +187,7 @@ mod tests {
         };
         assert_eq!(default.capacity, 1);
         assert!(valid_name(&default.name));
-        let capacity = SearchOptions::available_parallelism().get().min(32);
+        let capacity = cluster::MAX_WORKERS;
         let label = "🌱".repeat(20);
         assert_eq!(
             parse(&[
@@ -223,7 +220,7 @@ mod tests {
             &["--workers", "0"],
             &["--workers", "+1"],
             &["--workers", "1.5"],
-            &["--workers", "33"],
+            &["--workers", "1025"],
             &["--workers", "1", "--workers", "2"],
             &["--daily"],
             &["--scout", "ABC-DEF-GHI"],

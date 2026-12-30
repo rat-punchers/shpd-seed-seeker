@@ -41,9 +41,6 @@ impl App {
         let view = &mut self.view;
         match event {
             Event::Roster { mut peers } => {
-                if peers.len() > 16 {
-                    return Err(Fault::End(INVALID));
-                }
                 for (i, peer) in peers.iter().enumerate() {
                     if !peer.valid() || peers[..i].iter().any(|p| p.id == peer.id) {
                         return Err(Fault::End(INVALID));

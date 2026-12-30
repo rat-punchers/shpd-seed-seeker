@@ -121,9 +121,6 @@ fn monitor(
                 Ok(action) => {
                     view = request(&action)?;
                     match command {
-                        "invite" if view.at_peer_limit() => {
-                            eprintln!("Forget a helper before inviting another.");
-                        }
                         "invite" => invite_requested_at = Some(Instant::now()),
                         "revoke" => {
                             invite_requested_at = None;

@@ -12,7 +12,6 @@ import {
   type HostEvent,
   type HostRequest,
   MAX_FRAME_BYTES,
-  MAX_PEERS,
   parseReport,
   VERSION,
   validAssignment,
@@ -58,6 +57,7 @@ export class Hub {
   private drop(socket: Socket, code: number, reason: string) {
     this.leave(socket)
     socket.close(code, reason)
+    return false
   }
 
   private send(
@@ -69,8 +69,7 @@ export class Hub {
     const payload =
       typeof message === 'string' ? message : JSON.stringify(message)
     if (socket.send(payload) !== 0) return true
-    this.drop(socket, 4000, 'Connection overloaded')
-    return false
+    return this.drop(socket, 4000, 'Connection overloaded')
   }
 
   private memberOf(socket: Socket) {
@@ -81,11 +80,14 @@ export class Hub {
     return socket === this.host || Boolean(this.memberOf(socket))
   }
 
+  private rosterPayload(extra?: Environment) {
+    const peers = [...this.members.values()].map(({ peer }) => peer)
+    if (extra) peers.push(extra)
+    return JSON.stringify({ type: 'roster', peers } satisfies HostEvent)
+  }
+
   private roster() {
-    this.send(this.host, {
-      type: 'roster',
-      peers: [...this.members.values()].map(({ peer }) => peer),
-    })
+    this.send(this.host, this.rosterPayload())
   }
 
   private revoke() {
@@ -153,11 +155,9 @@ export class Hub {
         !device ||
         !validCount(device.capacity) ||
         !validName(device.name) ||
-        !['browser', 'headless', 'native'].includes(device.kind) ||
-        this.members.size >= MAX_PEERS
+        !['browser', 'headless', 'native'].includes(device.kind)
       )
         return deny(socket)
-      this.revoke()
       token = secret()
       const peer = {
         id: randomUUID(),
@@ -168,6 +168,9 @@ export class Hub {
         enabled: true,
         online: true,
       }
+      if (Buffer.byteLength(this.rosterPayload(peer), 'utf8') > MAX_FRAME_BYTES)
+        return deny(socket)
+      this.revoke()
       member = { peer, credential: digest(token) }
       this.members.set(peer.id, member)
     }
@@ -259,10 +262,7 @@ export class Hub {
       if (message?.type !== 'progress' && message?.type !== 'failed')
         return true
       const report = parseReport(message)
-      if (!report) {
-        this.drop(socket, 4001, 'Invalid message')
-        return false
-      }
+      if (!report) return this.drop(socket, 4001, 'Invalid message')
       if (!member.peer.enabled) return true
       // Only the server supplies the sender's identity. Helpers cannot
       // configure peers, request invitations or send each other commands.
@@ -271,15 +271,12 @@ export class Hub {
         id: member.peer.id,
         report,
       } satisfies HostEvent)
-      if (Buffer.byteLength(payload, 'utf8') > MAX_FRAME_BYTES) {
-        this.drop(socket, 4001, 'Invalid message')
-        return false
-      }
+      if (Buffer.byteLength(payload, 'utf8') > MAX_FRAME_BYTES)
+        return this.drop(socket, 4001, 'Invalid message')
       this.send(this.host, payload)
       return true
     } catch {
-      this.drop(socket, 4001, 'Invalid message')
-      return false
+      return this.drop(socket, 4001, 'Invalid message')
     }
   }
 

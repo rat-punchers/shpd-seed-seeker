@@ -97,13 +97,52 @@ fn snapshot_hosting_defaults_false_and_formats_hosting_statuses() {
     let mut view: Snapshot = serde_json::from_value(hosted).unwrap();
     assert!(view.hosting);
     assert_eq!(view.status(), "Hosting cluster");
+    assert_eq!(view.banner_title(), "Hosting cluster · 0 helpers");
+    view.peers = vec![
+        Peer {
+            id: "a".to_owned(),
+            name: "Desk".to_owned(),
+            kind: "native".to_owned(),
+            enabled: false,
+            online: true,
+            capacity: 4,
+            workers: 2,
+            active: 0,
+            tested: 0,
+            matches: 0,
+            rate: 0.0,
+            error: None,
+        },
+        Peer {
+            id: "b".to_owned(),
+            name: "Phone".to_owned(),
+            kind: "native".to_owned(),
+            enabled: true,
+            online: false,
+            capacity: 4,
+            workers: 2,
+            active: 0,
+            tested: 0,
+            matches: 0,
+            rate: 0.0,
+            error: None,
+        },
+    ];
+    assert_eq!(view.banner_title(), "Hosting cluster · 1 helper");
+    view.peers[1].online = true;
     view.state = State::Connecting;
     assert_eq!(view.status(), "Starting host…");
+    assert_eq!(view.banner_title(), "Starting host…");
     view.state = State::Online;
     view.searching = true;
     assert_eq!(view.status(), "Hosting · Distributed search");
+    assert_eq!(
+        view.banner_title(),
+        "Hosting · Distributed search · 2 helpers"
+    );
     view.waiting = true;
     assert_eq!(view.status(), "Hosting · Waiting for workers");
+    assert_eq!(view.banner_title(), "Hosting · Waiting for workers");
 }
 
 #[test]

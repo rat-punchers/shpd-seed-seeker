@@ -2,7 +2,7 @@
 
 use super::{
     state::{Action, ConnId, HubState, Member, Peer, deny, push_close, push_json},
-    validate::{MAX_PEERS, VERSION, ct_eq, parse_device, random_peer_id, random_token},
+    validate::{MAX_FRAME_BYTES, VERSION, ct_eq, parse_device, random_peer_id, random_token},
 };
 use crate::wire::valid_token;
 use serde_json::{Value, json};
@@ -86,7 +86,7 @@ impl HubState {
             deny(conn, actions);
             return;
         };
-        if self.host.is_none() || !valid_invite || self.members.len() >= MAX_PEERS {
+        if self.host.is_none() || !valid_invite {
             deny(conn, actions);
             return;
         }
@@ -94,7 +94,6 @@ impl HubState {
             deny(conn, actions);
             return;
         };
-        self.revoke(actions);
         let peer = Peer {
             id,
             name: device.name,
@@ -104,6 +103,13 @@ impl HubState {
             enabled: true,
             online: true,
         };
+        let mut peers: Vec<&Peer> = self.members.iter().map(|m| &m.peer).collect();
+        peers.push(&peer);
+        if json!({"type": "roster", "peers": peers}).to_string().len() > MAX_FRAME_BYTES {
+            deny(conn, actions);
+            return;
+        }
+        self.revoke(actions);
         push_json(
             conn,
             &json!({"type": "paired", "peer": &peer, "token": &paired_token}),

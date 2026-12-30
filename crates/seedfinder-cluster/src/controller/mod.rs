@@ -74,7 +74,7 @@ impl App {
             return view.bytes();
         }
         self.outbox.push(match request {
-            Request::Invite if view.peers.len() < 16 => {
+            Request::Invite => {
                 view.invite = None;
                 json!({"type":"invite"})
             }

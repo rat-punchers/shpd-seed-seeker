@@ -79,6 +79,10 @@ struct ClusterControllerStatus: Decodable {
         return rate
     }
 
+    var onlineHelperCount: Int {
+        peers.reduce(0) { $0 + ($1.online ? 1 : 0) }
+    }
+
     var title: String {
         switch state {
         case .idle: "Disconnected"
@@ -89,5 +93,11 @@ struct ClusterControllerStatus: Decodable {
         case .online: hosting ? "Hosting" : "Connected"
         case .error: "Disconnected"
         }
+    }
+
+    var finderSummary: String {
+        guard state == .online, !waiting else { return title }
+        let count = onlineHelperCount
+        return "\(title) · \(count) \(count == 1 ? "helper" : "helpers")"
     }
 }

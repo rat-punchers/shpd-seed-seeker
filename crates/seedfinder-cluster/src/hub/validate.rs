@@ -1,13 +1,11 @@
 //! Validation and cryptographic helpers for the embedded cluster hub.
 
-use crate::wire::valid_name;
+use crate::wire::{MAX_WORKERS, valid_name};
 use serde_json::{Value, json};
 use shpd_seedfinder_core::seed::TOTAL_SEEDS;
 use std::fmt::Write as _;
 
 pub(super) const VERSION: u64 = 1;
-pub(super) const MAX_PEERS: usize = 16;
-pub(super) const MAX_WORKERS: usize = 32;
 pub(super) const MAX_FRAME_BYTES: usize = 512 * 1024;
 pub(super) const INVITE_TTL_MS: u64 = 5 * 60_000;
 const MIN_SAFE_JOB: i64 = -9_007_199_254_740_991;

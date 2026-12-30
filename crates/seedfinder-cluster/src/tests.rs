@@ -36,7 +36,15 @@ fn validates_one_time_links_and_never_puts_the_token_in_the_socket_url() {
         );
         assert!(Invitation::new(&link, "", 1).is_err());
         assert!(Invitation::new(&link, "Phone", 0).is_err());
-        assert!(Invitation::new(&link, "Phone", 33).is_err());
+        // Accepting up to MAX_WORKERS even when above transient available_parallelism()
+        // prevents Android cpuset transitions (/top-app -> /foreground) from rejecting full-core joins.
+        assert_eq!(
+            Invitation::new(&link, "Phone", crate::wire::MAX_WORKERS)
+                .unwrap()
+                .capacity,
+            crate::wire::MAX_WORKERS
+        );
+        assert!(Invitation::new(&link, "Phone", crate::wire::MAX_WORKERS + 1).is_err());
     }
     for link in [
         "http://8.8.8.8/join#join=",

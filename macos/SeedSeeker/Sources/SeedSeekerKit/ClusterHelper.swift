@@ -32,7 +32,7 @@ final class ClusterHelper {
     init(name: String, availableWorkers: Int = EngineInfo.availableWorkers,
          command: @escaping (Data) throws -> Data = ClusterRequest.engineCommand) {
         self.name = name
-        self.maxWorkers = min(32, max(1, availableWorkers))
+        self.maxWorkers = min(1024, max(1, availableWorkers))
         self.command = command
     }
 

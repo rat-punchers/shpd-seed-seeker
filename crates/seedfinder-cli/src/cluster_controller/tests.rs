@@ -154,7 +154,7 @@ fn invite_pending_clears_on_timeout_and_peer_limit() {
     );
     assert!(requested.is_none());
 
-    let peers: Vec<_> = (0..16)
+    let peers: Vec<_> = (0..20)
         .map(|i| {
             json!({
                 "id": format!("p{i}"), "name": "Desk", "workers": 1, "enabled": true,
@@ -162,14 +162,14 @@ fn invite_pending_clears_on_timeout_and_peer_limit() {
             })
         })
         .collect();
-    let mut full = base;
-    full["peers"] = json!(peers);
-    let full_view: Snapshot = serde_json::from_value(full).unwrap();
-    assert!(full_view.action("invite").is_err());
+    let mut many = base;
+    many["peers"] = json!(peers);
+    let many_view: Snapshot = serde_json::from_value(many).unwrap();
+    assert_eq!(many_view.action("invite"), Ok(json!({"type": "invite"})));
     let mut requested = Some(start);
     assert_eq!(
-        full_view.poll_invite(&mut requested, start + Duration::from_millis(100)),
-        Some("Forget a helper before inviting another.".to_owned())
+        many_view.poll_invite(&mut requested, start + Duration::from_millis(100)),
+        None
     );
-    assert!(requested.is_none());
+    assert!(requested.is_some());
 }
