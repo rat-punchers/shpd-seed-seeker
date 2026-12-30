@@ -38,7 +38,12 @@ pub(super) struct Panel {
 
 impl Panel {
     pub(super) fn new(page: &adw::PreferencesPage, role: &adw::ToggleGroup) -> Rc<Self> {
-        Self::with_backend(page, role, Request::send, Arc::new(helper::discover))
+        Self::with_backend(
+            page,
+            role,
+            |request| request.send(),
+            Arc::new(helper::discover),
+        )
     }
 
     fn with_backend(
