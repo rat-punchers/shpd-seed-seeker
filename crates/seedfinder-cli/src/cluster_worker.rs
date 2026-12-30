@@ -1,13 +1,12 @@
 //! Headless native helper. Pairing and all network/engine work belong to the
 //! shared helper. The CLI only owns its lifetime and displays its snapshots.
 
-use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use shpd_seedfinder_cluster::{self as cluster, Snapshot};
 use shpd_seedfinder_core::search::SearchOptions;
 
-use super::cluster_input::{self, Event, Role};
+use super::cluster_input::{self, Event, Input, Role};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct Options {
@@ -82,16 +81,30 @@ pub(super) fn run(options: &Options) -> Result<(), String> {
         return Err(error);
     }
     eprintln!("Press Ctrl+C to stop and unpair.");
-    let result = monitor(first, &input.events);
+    let result = monitor(first, &input);
     let _ = cluster::shutdown();
     result
 }
 
-fn monitor(mut view: Snapshot, events: &Receiver<Event>) -> Result<(), String> {
+fn wait_for_stop(input: &Input, wait: Duration) -> bool {
+    if input.stopped() {
+        return true;
+    }
+    matches!(input.events.recv_timeout(wait), Ok(Event::Stop)) || input.stopped()
+}
+
+fn monitor(mut view: Snapshot, input: &Input) -> Result<(), String> {
     let mut last = String::new();
     let mut tested = 0;
     let mut printed = Instant::now();
     loop {
+        if input.stopped() {
+            eprintln!(
+                "Stopped · {}",
+                totals(&cluster::status(), tested, printed.elapsed())
+            );
+            return Ok(());
+        }
         let label = format!(
             "{} · {} · {}/{} workers ({} active)",
             view.name, view.state, view.workers, view.capacity, view.active
@@ -108,7 +121,7 @@ fn monitor(mut view: Snapshot, events: &Receiver<Event>) -> Result<(), String> {
         if view.state == "idle" {
             return Ok(());
         }
-        if let Ok(Event::Stop) = events.recv_timeout(Duration::from_secs(1)) {
+        if wait_for_stop(input, Duration::from_secs(1)) {
             eprintln!(
                 "Stopped · {}",
                 totals(&cluster::status(), tested, printed.elapsed())
@@ -245,5 +258,18 @@ mod tests {
             let error = parse(&args).unwrap_err();
             assert!(!error.contains("private"));
         }
+    }
+
+    #[test]
+    fn stop_flag_preempts_worker_wait() {
+        use std::sync::{Arc, atomic::AtomicBool, mpsc};
+        let (sender, events) = mpsc::sync_channel(1);
+        sender
+            .try_send(super::Event::Line(Ok("ignored\n".to_owned())))
+            .unwrap();
+        let stopped = Arc::new(AtomicBool::new(true));
+        let input = super::Input::for_test(events, sender, stopped);
+        assert!(super::wait_for_stop(&input, Duration::from_secs(10)));
+        assert!(input.stopped());
     }
 }

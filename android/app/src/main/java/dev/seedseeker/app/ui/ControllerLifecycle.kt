@@ -50,11 +50,12 @@ internal fun KeepScreenAwake() {
 
 internal val ControllerStatus.summary: String
     get() = when {
-        state == ControllerState.CONNECTING -> "Connecting…"
+        state == ControllerState.CONNECTING -> if (hosting) "Starting host…" else "Connecting…"
         state == ControllerState.RECONNECTING -> "Reconnecting…"
         state == ControllerState.ERROR -> "Disconnected"
         waiting -> "Waiting for workers"
         searching -> "Distributed search"
+        hosting && online -> "Hosting cluster"
         else -> "Connected"
     }
 

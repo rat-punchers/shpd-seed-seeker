@@ -9,6 +9,10 @@ internal class FakeController {
     val calls = mutableListOf<JSONObject>()
     val types get() = calls.map { it.getString("type") }
     var state = "idle"
+    var hosting = false
+    var origin = ORIGIN
+    var suggestedHost = "192.168.0.2"
+    var suggestedPort = 46003
     var searching = false
     var waiting = false
     var local = true
@@ -32,10 +36,22 @@ internal class FakeController {
         val request = JSONObject(bytes.decodeToString())
         calls += request
         when (request.getString("type")) {
+            "suggestHost" -> return JSONObject()
+                .put("host", suggestedHost).put("port", suggestedPort).toString().encodeToByteArray()
             "controller", "invite", "revoke" -> Unit // Simulate the asynchronous host response in the test.
-            "control" -> state = "connecting"
+            "control" -> {
+                state = "connecting"
+                hosting = false
+                origin = ORIGIN
+            }
+            "host" -> {
+                state = "online"
+                hosting = true
+                origin = "http://${request.getString("host")}:${request.getInt("port")}"
+            }
             "disconnect" -> {
                 state = "idle"
+                hosting = false
                 invite = null
             }
             "local" -> local = request.getBoolean("enabled")
@@ -44,7 +60,8 @@ internal class FakeController {
             else -> error("Unexpected command")
         }
         return JSONObject().put("state", state)
-            .put("origin", if (state == "idle") JSONObject.NULL else ORIGIN)
+            .put("hosting", hosting)
+            .put("origin", if (state == "idle") JSONObject.NULL else origin)
             .put("error", error ?: JSONObject.NULL)
             .put("local", local).put("searching", searching).put("waiting", waiting)
             .put("tested", 5429503679476L).put("matches", 4000000001L).put("rate", 442.75)

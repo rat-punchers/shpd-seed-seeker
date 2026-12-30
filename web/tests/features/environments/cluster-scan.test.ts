@@ -226,6 +226,7 @@ it('reuses confirmed recipes on a remote-only resume without local workers', asy
 
 it('zeros the total rate together with a stalled helper before timing it out', async () => {
   await start()
+  const realNow = performance.now.bind(performance)
   const clock = spyOn(performance, 'now')
   try {
     const task = assignment(0)
@@ -237,13 +238,17 @@ it('zeros the total rate together with a stalled helper before timing it out', a
     expect(searchStore.state.rate).toBe(8)
     expect($contributions.get()?.byId.a?.rate).toBe(8)
     clock.mockReturnValue(8_000)
-    await waitFor(() => expect(searchStore.state.rate).toBe(0))
+    await waitFor(() => expect(searchStore.state.rate).toBe(0), 1_000, realNow)
     expect($contributions.get()?.byId.a).toMatchObject({
       active: true,
       rate: 0,
     })
     clock.mockReturnValue(23_000)
-    await waitFor(() => expect($contributions.get()?.waiting).toBe(true))
+    await waitFor(
+      () => expect($contributions.get()?.waiting).toBe(true),
+      1_000,
+      realNow
+    )
     expect(searchStore.state.tested).toBe(16)
     controller.setState((state) => ({ ...state, local: true }))
     expect(StubWorker.posted.at(-1)?.segments?.[0]?.startSeed).toBe(16)

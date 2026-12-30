@@ -481,7 +481,10 @@ fn parse_args(arguments: impl IntoIterator<Item = String>) -> Result<Command, St
         });
     }
     if workers.is_some() && !random_start && gpu == GpuOptions::default() {
-        return Err("--workers requires --benchmark, --items or --cluster-worker".to_owned());
+        return Err(
+            "--workers requires --benchmark, --items, --cluster-controller or --cluster-worker"
+                .to_owned(),
+        );
     }
     Err("--random-start and --gpu options require --benchmark or --items".to_owned())
 }
@@ -519,6 +522,7 @@ fn help() -> &'static str {
         "  seed-seeker --daily [YYYY-MM-DD] [--items FILE] [--output FILE]\n",
         "  seed-seeker --scout CODE [--items FILE] [--output FILE]\n",
         "  seed-seeker --cluster-controller --items FILE [--workers WORKERS] [--seeds N] [--remote-only]\n",
+        "  seed-seeker --cluster-controller --host <IPv4> [--port <PORT>] --items <FILE> [--workers WORKERS] [--seeds N] [--remote-only]\n",
         "  seed-seeker --cluster-worker [--name LABEL] [--workers WORKERS]\n",
         "  seed-seeker --gpu-info\n\n",
         "Options:\n",
@@ -526,6 +530,8 @@ fn help() -> &'static str {
         "                            Type invite to pair a helper and start to search\n",
         "                            Prints seed codes and optional tab-separated trinket IDs\n",
         "                            Stops at 1024 matches, Ctrl+C or stdin EOF\n",
+        "      --host <IPv4>         Host a cluster directly in controller mode (no pasted link)\n",
+        "      --port <PORT>         Port for --host [default: 46003; 0 chooses an available port]\n",
         "      --seeds N             Controller scan length from AAA-AAA-AAA [default: all]\n",
         "      --remote-only         Disable local scanning in controller mode\n",
         "      --cluster-worker      Help a search until Ctrl+C stops and unpairs\n",
@@ -1203,7 +1209,13 @@ mod tests {
                 parse_args(["-b".to_owned(), "--workers".to_owned(), value.to_owned(),]).is_err()
             );
         }
-        assert!(parse_args(["--workers".to_owned(), "4".to_owned()]).is_err());
+        assert_eq!(
+            parse_args(["--workers".to_owned(), "4".to_owned()]),
+            Err(
+                "--workers requires --benchmark, --items, --cluster-controller or --cluster-worker"
+                    .to_owned()
+            )
+        );
     }
 
     #[test]

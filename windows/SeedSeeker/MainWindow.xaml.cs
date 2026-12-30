@@ -210,7 +210,7 @@ public sealed partial class MainWindow : Window
             CloseButtonText = "Not now",
             DefaultButton = ContentDialogButton.Primary,
         };
-        var result = await dialog.ShowAsync();
+        if (await TryShowDialogAsync(dialog) is not { } result) return;
         if (result == ContentDialogResult.Primary)
             Process.Start(new ProcessStartInfo(update.Url) { UseShellExecute = true });
         else if (result == ContentDialogResult.Secondary)
@@ -288,6 +288,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void RenderGpu()
     {
+        if (windowClosed) return;
         static Visibility Shown(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
         var view = gpu.Presentation;
         var hasWorkers = WorkerPreference.Ceiling > 1;
@@ -361,7 +362,7 @@ public sealed partial class MainWindow : Window
     {
         var name = new TextBox { Header = "Preset name", PlaceholderText = "My preset", Width = 360 };
         var dialog = new ContentDialog { XamlRoot = Content.XamlRoot, Title = "Save Preset", PrimaryButtonText = "Save", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, Content = name };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(name.Text)) return;
+        if (await TryShowDialogAsync(dialog) != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(name.Text)) return;
         var cleanName = name.Text.Trim(); var existing = userPresets.FindIndex(x => string.Equals(x.Name, cleanName, StringComparison.OrdinalIgnoreCase));
         var preset = new QueryPreset { Name = cleanName, Query = query.Clone() };
         if (existing >= 0) { preset.Id = userPresets[existing].Id; userPresets[existing] = preset; } else userPresets.Add(preset);
@@ -1434,7 +1435,7 @@ public sealed partial class MainWindow : Window
             catch (RequirementEditorException error) { errors.Text = error.Message; errors.Visibility = Visibility.Visible; args.Cancel = true; return; }
             if (saved is null) { Bind(sheet.Form); args.Cancel = true; }
         };
-        var result = await dialog.ShowAsync();
+        var result = await TryShowDialogAsync(dialog);
         if (result == ContentDialogResult.Secondary) { RemoveArcaneResin(); return; }
         if (result != ContentDialogResult.Primary || saved is null) return;
         if (saved.ApplyTo(query)) { RefreshQuery(); SaveSettings(); }
@@ -1473,7 +1474,8 @@ public sealed partial class MainWindow : Window
             Grid.SetColumn(toggle, 1); row.Children.Add(text); row.Children.Add(toggle); panel.Children.Add(row); toggles.Add((entry.Mask, toggle));
         }
         var dialog = new ContentDialog { XamlRoot = Content.XamlRoot, Title = "Challenges", PrimaryButtonText = "Done", DefaultButton = ContentDialogButton.Primary, Content = VerticalScrollView(panel, 520) };
-        await dialog.ShowAsync(); query.Challenges = toggles.Where(x => x.Item2.IsOn).Aggregate(0, (mask, x) => mask | x.Item1); RefreshQuery(); SaveSettings();
+        if (await TryShowDialogAsync(dialog) is null) return;
+        query.Challenges = toggles.Where(x => x.Item2.IsOn).Aggregate(0, (mask, x) => mask | x.Item1); RefreshQuery(); SaveSettings();
     }
 
     /// <summary>
@@ -1565,7 +1567,7 @@ public sealed partial class MainWindow : Window
             DefaultButton = ContentDialogButton.Close,
             Content = VerticalScrollView(panel, 520, 500),
         };
-        await dialog.ShowAsync();
+        await TryShowDialogAsync(dialog);
     }
 
     /// <summary>
@@ -1690,11 +1692,11 @@ public sealed partial class MainWindow : Window
     private async Task SearchPool()
     {
         var run = controller.BeginFind();
+        string? summary = null;
         try
         {
             if (run.Cancelled) return;
-            // Distributed Find uses CPU workers. Keep the standalone GPU preference intact.
-            if (run.Distributed) gpu.Reset();
+            if (run.Distributed && !controller.Status.Local) gpu.Reset();
             else _ = gpu.SearchStarted();
             var snapshot = query.Clone();
             var previous = baseRun?.ForQuery(snapshot);
@@ -1720,33 +1722,47 @@ public sealed partial class MainWindow : Window
                     }
                 return matches;
             });
+            if (windowClosed) return;
             if (run.Distributed) controller.Poll();
             if (run.Cancelled) return;
             results.Clear(); collected.Clear(); collectedSet.Clear(); collectedRecipes = [];
             searchedQuery = snapshot;
             Collect(kept);
-            var summary = $"Refined: kept {kept.Count} of {pool?.Seeds.Count ?? 0} previous seeds";
+            summary = $"Refined: kept {kept.Count} of {pool?.Seeds.Count ?? 0} previous seeds";
             if (previous is { Remaining: 0 }) { SearchStatus.Text = "Completed"; SetStatusBar(summary); return; }
             SetStatusBar($"{summary} — searching for more…");
             var session = await run.OpenAsync(snapshot, workers, previous is null ? null : (previous.ResumeFrom, previous.Remaining));
+            if (windowClosed) return;
             if (session is not null) await RunSearch(run, session, snapshot, summary);
         }
         catch (Exception ex)
         {
-            if (run.Cancelled) SearchStatus.Text = "Cancelled";
-            else { SearchStatus.Text = $"Search failed: {ex.Message}"; baseRun = null; }
+            if (!windowClosed)
+            {
+                if (run.Cancelled) SearchStatus.Text = "Cancelled";
+                else
+                {
+                    SearchStatus.Text = $"Search failed: {ex.Message}";
+                    baseRun = null;
+                    if (run.Session is null) SetStatusBar(summary is not null && results.Count >= ResultCap ? WithCapNotice(summary) : summary);
+                }
+            }
         }
         finally
         {
-            if (run.Cancelled && run.Session is null)
-            {
-                SearchStatus.Text = "Cancelled";
-                SetStatusBar(null);
-            }
+            var cancelledBeforeSession = run.Cancelled && run.Session is null;
             run.Dispose();
-            gpu.ScanEnded();
-            SetStartButton(running: false);
-            StartButton.IsEnabled = query.HasRequirements;
+            if (!windowClosed)
+            {
+                if (cancelledBeforeSession)
+                {
+                    SearchStatus.Text = "Cancelled";
+                    SetStatusBar(summary is not null && results.Count >= ResultCap ? WithCapNotice(summary) : summary);
+                }
+                gpu.ScanEnded();
+                SetStartButton(running: false);
+                StartButton.IsEnabled = query.HasRequirements;
+            }
         }
     }
 
@@ -1993,7 +2009,7 @@ public sealed partial class MainWindow : Window
     private async Task ShowTransferMessage(string message)
     {
         var dialog = new ContentDialog { XamlRoot = Content.XamlRoot, Title = "Seed Seeker", Content = message, CloseButtonText = "OK" };
-        await dialog.ShowAsync();
+        await TryShowDialogAsync(dialog);
     }
 
     /// <summary>
@@ -2008,8 +2024,13 @@ public sealed partial class MainWindow : Window
         gpu.ScanStarted();
         while (true)
         {
-            await Task.Delay(150); var batch = await Task.Run(() => active.PollRecipes(128)); Collect(batch);
+            await Task.Delay(150);
+            if (windowClosed) return;
+            var batch = await Task.Run(() => active.PollRecipes(128));
+            if (windowClosed) return;
+            Collect(batch);
             var (status, gpuStatus) = await Task.Run(() => (active.Status(), active.ReadGpuStatus()));
+            if (windowClosed) return;
             var elapsed = timer.Elapsed; var seconds = elapsed.TotalSeconds; rate.Observe(status.Scanned, seconds);
             gpu.Observe(gpuStatus, elapsed, windowActive);
             if (!run.Cancelled && status.State == SearchState.Cancelled && collected.Count >= goal) status = status with { State = SearchState.Completed };
@@ -2032,16 +2053,20 @@ public sealed partial class MainWindow : Window
             if (status.State != SearchState.Running)
             {
                 var window = await Task.Run(active.ResumeHint);
+                if (windowClosed) return;
                 // Record this checkpoint before attempting a successor. A cancel,
                 // disconnect or failed preflight can leave this as the last session.
                 baseRun = status.State == SearchState.Failed ? null : new(ranQuery, window.ResumeFrom, window.Remaining, collectedRecipes);
                 if (run.NeedsMore(status, window.Remaining, collected.Count, goal) &&
                     await run.OpenAsync(ranQuery, workers, window) is { } next)
                 {
+                    if (windowClosed) return;
                     active = next;
-                    rate.Reopen(timer.Elapsed.TotalSeconds); gpu.ScanReopened();
+                    rate.Reopen(timer.Elapsed.TotalSeconds);
+                    gpu.ScanReopened();
                     continue;
                 }
+                if (windowClosed) return;
                 if (run.Cancelled) SearchStatus.Text = $"Cancelled{searched}";
                 break;
             }
@@ -2415,7 +2440,7 @@ public sealed partial class MainWindow : Window
     private async void SeedInfo_Click(object sender, RoutedEventArgs e)
     {
         if (renderedSeed is string seed && itemMappings is { } mappings)
-            await SeedInfoDialog.ShowAsync(((FrameworkElement)Content).XamlRoot, seed, mappings);
+            await dialogs.TryRunAsync(() => SeedInfoDialog.ShowAsync(((FrameworkElement)Content).XamlRoot, seed, mappings));
     }
 
     private void CopySeed_Click(object sender, RoutedEventArgs e) { if (SeedCode.IsScoutable(SeedInput.Text)) Copy(SeedInput.Text); }

@@ -18,9 +18,17 @@ export class Meter {
   }
 
   read(active: boolean, now = performance.now()): Activity {
+    if (!active) {
+      this.samples = []
+      return { tested: this.tested, matches: this.matches, rate: 0 }
+    }
     const first = this.samples.findIndex(({ at }) => now - at <= 5_000)
-    if (!active || first === -1) this.samples = []
-    else if (first > 0) this.samples.splice(0, first)
+    if (first === -1) {
+      this.samples = this.samples.slice(-1)
+    } else if (first > 0) {
+      const keep = this.samples.length - first < 2 ? first - 1 : first
+      this.samples.splice(0, keep)
+    }
     return {
       tested: this.tested,
       matches: this.matches,

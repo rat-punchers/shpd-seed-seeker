@@ -2,6 +2,7 @@
 
 use crate::wire::valid_name;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Default, Serialize)]
@@ -74,10 +75,12 @@ impl Invite {
     }
 }
 
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct View {
     pub state: &'static str,
+    pub hosting: bool,
     pub origin: Option<String>,
     pub error: Option<&'static str>,
     pub local: bool,
@@ -97,6 +100,7 @@ impl View {
     pub fn idle() -> Self {
         Self {
             state: "idle",
+            hosting: false,
             origin: None,
             error: None,
             local: true,
@@ -144,10 +148,93 @@ impl View {
         self.waiting = false;
         self.rate = 0.0;
         self.local_rate = 0.0;
+        if self.state != "error" {
+            self.error = None;
+        }
         for peer in &mut self.peers {
             peer.stats.active = 0;
+            peer.stats.error = None;
             peer.stats.sample(Instant::now());
         }
+    }
+
+    pub fn has_healthy_peer(&self) -> bool {
+        self.peers
+            .iter()
+            .any(|p| p.online && p.enabled && p.stats.error.is_none())
+    }
+
+    pub fn peer_stats_mut(&mut self, id: &str) -> Option<&mut Stats> {
+        self.peers
+            .iter_mut()
+            .find(|p| p.id == id)
+            .map(|p| &mut p.stats)
+    }
+
+    pub fn stop_peers(&self, out: &mut Vec<serde_json::Value>) {
+        for peer in self.peers.iter().filter(|p| p.online) {
+            out.push(serde_json::json!({"type":"send","id":peer.id,"command":{"type":"stop"}}));
+        }
+    }
+
+    pub fn ready_slots(&mut self, local: &mut Stats, workers: usize) -> Vec<(String, usize)> {
+        let mut slots = Vec::new();
+        if !self.local {
+            local.error = None;
+        } else if local.error.is_none() {
+            slots.push((super::LOCAL.to_owned(), workers));
+        }
+        for peer in &mut self.peers {
+            if !peer.online || !peer.enabled {
+                peer.stats.error = None;
+            } else if peer.stats.error.is_none() {
+                slots.push((peer.id.clone(), peer.workers));
+            }
+        }
+        slots
+    }
+
+    pub fn publish(&mut self, active: &HashMap<&str, usize>, local: &mut Stats, now: Instant) {
+        self.waiting = active.is_empty();
+        local.active = active.get(super::LOCAL).copied().unwrap_or(0);
+        local.sample(now);
+        self.local_rate = local.rate;
+        self.error = local.error;
+        self.rate = local.rate;
+        for peer in &mut self.peers {
+            peer.stats.active = active.get(peer.id.as_str()).copied().unwrap_or(0);
+            peer.stats.sample(now);
+            self.rate += peer.stats.rate;
+        }
+    }
+
+    pub fn configure_command(
+        &self,
+        id: &str,
+        name: Option<String>,
+        workers: Option<usize>,
+        enabled: Option<bool>,
+    ) -> Option<serde_json::Value> {
+        let peer = self.peers.iter().find(|p| p.id == id)?;
+        // Forward only the fields edited. Other changes may still be
+        // waiting for a roster update from the same connection.
+        let mut edit = serde_json::json!({"type":"configure", "id":id});
+        if let Some(name) = name {
+            if !valid_name(name.trim()) {
+                return None;
+            }
+            edit["name"] = serde_json::json!(name.trim());
+        }
+        if let Some(workers) = workers {
+            if !(1..=peer.capacity).contains(&workers) {
+                return None;
+            }
+            edit["workers"] = serde_json::json!(workers);
+        }
+        if let Some(enabled) = enabled {
+            edit["enabled"] = serde_json::json!(enabled);
+        }
+        Some(edit)
     }
 
     pub fn bytes(&self) -> Vec<u8> {

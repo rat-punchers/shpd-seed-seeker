@@ -49,9 +49,18 @@ fn fake_monitor(
             let mut data = view.borrow_mut();
             match request {
                 Request::Control { .. } => data["state"] = json!("connecting"),
+                Request::Host { host, port } => {
+                    data["state"] = json!("connecting");
+                    data["hosting"] = json!(true);
+                    data["origin"] = json!(format!("http://{host}:{port}"));
+                }
                 Request::Local { enabled } => data["local"] = json!(enabled),
                 Request::Revoke => data["invite"] = Value::Null,
-                Request::Disconnect => data["state"] = json!("idle"),
+                Request::Disconnect => {
+                    data["state"] = json!("idle");
+                    data["hosting"] = json!(false);
+                    data["error"] = Value::Null;
+                }
                 _ => {}
             }
             commands.borrow_mut().push(serde_json::to_value(request)?);
@@ -190,6 +199,15 @@ fn exercise_invite(
     pair.emit_clicked();
     assert_eq!(commands.borrow().last().unwrap()["type"], "invite");
     assert!(!pair.is_sensitive());
+    monitor.send(Request::Controller);
+    assert!(!pair.is_sensitive());
+    view.borrow_mut()["state"] = json!("reconnecting");
+    monitor.send(Request::Controller);
+    view.borrow_mut()["state"] = json!("online");
+    monitor.send(Request::Controller);
+    assert!(pair.is_sensitive());
+    pair.emit_clicked();
+    assert!(!pair.is_sensitive());
     let link = "http://127.0.0.1:46003/join#join=test";
     view.borrow_mut()["invite"] = json!({"link":link,"expiresAt":u64::MAX});
     monitor.send(Request::Controller);
@@ -202,6 +220,7 @@ fn exercise_invite(
     button(root, "Revoke").emit_clicked();
     assert_eq!(commands.borrow().last().unwrap()["type"], "revoke");
     assert!(pair.get_visible());
+    assert!(pair.is_sensitive());
 }
 
 fn exercise_peer(
@@ -223,6 +242,12 @@ fn exercise_peer(
     assert!(!apply.is_sensitive());
     workers.set_text("2");
     assert!(apply.is_sensitive());
+    view.borrow_mut()["peers"][0]["name"] = json!("Desk poll");
+    monitor.send(Request::Controller);
+    assert_eq!(workers.text(), "2");
+    assert!(apply.is_sensitive());
+    view.borrow_mut()["peers"][0]["name"] = json!("R&D <Desk>");
+    monitor.send(Request::Controller);
     workers.update();
     workers.set_value(1.0);
     assert!(!apply.is_sensitive());

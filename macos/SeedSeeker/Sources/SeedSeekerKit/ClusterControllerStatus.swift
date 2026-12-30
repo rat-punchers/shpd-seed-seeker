@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 
+/// Response to `{"type":"suggestHost"}`.
+struct ClusterHostSuggestion: Decodable, Equatable {
+    let host: String
+    let port: UInt16
+}
+
 /// The complete response to every controller command, including mutations.
 struct ClusterControllerStatus: Decodable {
     enum State: String, Decodable {
@@ -33,12 +39,38 @@ struct ClusterControllerStatus: Decodable {
     }
 
     let state: State
+    let hosting: Bool
     let origin, error: String?
     let local, searching, waiting: Bool
     let tested, matches, localTested, localMatches: UInt64
     let rate, localRate: Double
     let invite: Invitation?
     let peers: [Peer]
+
+    private enum CodingKeys: String, CodingKey {
+        case state, hosting, origin, error, local, searching, waiting
+        case tested, matches, localTested, localMatches
+        case rate, localRate, invite, peers
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        state = try c.decode(State.self, forKey: .state)
+        hosting = try c.decodeIfPresent(Bool.self, forKey: .hosting) ?? false
+        origin = try c.decodeIfPresent(String.self, forKey: .origin)
+        error = try c.decodeIfPresent(String.self, forKey: .error)
+        local = try c.decode(Bool.self, forKey: .local)
+        searching = try c.decode(Bool.self, forKey: .searching)
+        waiting = try c.decode(Bool.self, forKey: .waiting)
+        tested = try c.decode(UInt64.self, forKey: .tested)
+        matches = try c.decode(UInt64.self, forKey: .matches)
+        localTested = try c.decode(UInt64.self, forKey: .localTested)
+        localMatches = try c.decode(UInt64.self, forKey: .localMatches)
+        rate = try c.decode(Double.self, forKey: .rate)
+        localRate = try c.decode(Double.self, forKey: .localRate)
+        invite = try c.decodeIfPresent(Invitation.self, forKey: .invite)
+        peers = try c.decode([Peer].self, forKey: .peers)
+    }
 
     var isActive: Bool { state != .idle && state != .error }
 
@@ -50,11 +82,11 @@ struct ClusterControllerStatus: Decodable {
     var title: String {
         switch state {
         case .idle: "Disconnected"
-        case .connecting: "Connecting…"
+        case .connecting: hosting ? "Starting host…" : "Connecting…"
         case .reconnecting: "Reconnecting…"
         case .online where waiting: "Waiting for workers"
         case .online where searching: "Searching together"
-        case .online: "Connected"
+        case .online: hosting ? "Hosting" : "Connected"
         case .error: "Disconnected"
         }
     }

@@ -40,9 +40,7 @@ import { verifyRetained } from './verify'
 
 export { clearResults, loadImportedResults, searchStore } from './store'
 
-/** How long a cancel waits for every worker's acknowledgment before the
- * coordinator force-finalizes the stop. Workers acknowledge within one chunk
- * normally; the timeout only covers a worker that died or never started. */
+/** Cancel watchdog timeout for workers that die or never acknowledge a stop. */
 const STOP_ACK_TIMEOUT_MS = 2_000
 
 type FilterRestore = {
@@ -92,7 +90,8 @@ export class SearchCoordinator {
       return
     this.runTab = activeResultsTabId()
     const previous = this.search()
-    const sessionId = ++this.sessionId
+    this.sessionId = Math.max(this.sessionId, latestSessionId()) + 1
+    const sessionId = this.sessionId
     const pooled = previous.target?.matches.length ?? 0
     const queryJson = JSON.stringify(query)
     const sameQuery =

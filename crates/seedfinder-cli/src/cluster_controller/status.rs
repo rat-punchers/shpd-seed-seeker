@@ -3,13 +3,18 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::fmt::Write as _;
+use std::time::{Duration, Instant};
 
 pub(super) const COMMANDS: &str = "Commands: invite, revoke, list, enable ID|local, disable ID|local, workers ID N, forget ID, start, stop (or Ctrl+C)";
+pub(super) const INVITE_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_PEERS: usize = 16;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Snapshot {
     pub state: String,
+    #[serde(default)]
+    pub hosting: bool,
     origin: Option<String>,
     error: Option<String>,
     local: bool,
@@ -60,10 +65,14 @@ impl Snapshot {
     }
 
     pub fn summary(&self) -> String {
+        let origin = self.origin.as_deref().unwrap_or_default();
+        let header = if self.hosting && self.state == "online" {
+            format!("Hosting on {origin}")
+        } else {
+            format!("Controller {} · {origin}", self.state)
+        };
         let mut text = format!(
-            "Controller {} · {} · local {} ({:.1} seeds/s) · {:.1} seeds/s total · {} tested · {} matches · helpers: {}",
-            self.state,
-            self.origin.as_deref().unwrap_or_default(),
+            "{header} · local {} ({:.1} seeds/s) · {:.1} seeds/s total · {} tested · {} matches · helpers: {}",
             if self.local { "on" } else { "off" },
             self.local_rate,
             self.rate,
@@ -93,10 +102,35 @@ impl Snapshot {
         text
     }
 
+    pub fn at_peer_limit(&self) -> bool {
+        self.peers.len() >= MAX_PEERS
+    }
+
+    pub fn poll_invite(&self, requested_at: &mut Option<Instant>, now: Instant) -> Option<String> {
+        let since = (*requested_at)?;
+        if let Some(invite) = &self.invite {
+            *requested_at = None;
+            return Some(format!("Invitation: {}", invite.link));
+        }
+        if self.state != "online" {
+            *requested_at = None;
+            return None;
+        }
+        if self.at_peer_limit() {
+            *requested_at = None;
+            return Some("Forget a helper before inviting another.".to_owned());
+        }
+        if now.saturating_duration_since(since) >= INVITE_TIMEOUT {
+            *requested_at = None;
+            return Some("Invitation request timed out.".to_owned());
+        }
+        None
+    }
+
     pub fn action(&self, command: &str) -> Result<Value, &'static str> {
         let args: Vec<_> = command.split_whitespace().collect();
         let id = match args.as_slice() {
-            ["invite"] if self.peers.len() >= 16 => {
+            ["invite"] if self.at_peer_limit() => {
                 return Err("Forget a helper before inviting another.");
             }
             [action @ ("invite" | "revoke")] => return Ok(json!({"type":action})),

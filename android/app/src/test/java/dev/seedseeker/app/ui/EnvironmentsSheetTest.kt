@@ -8,6 +8,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -32,6 +35,7 @@ class EnvironmentsSheetTest {
     private val controller = FakeController().session
     private lateinit var panel: MutableState<HelperSession?>
     private lateinit var view: View
+    private var searching by mutableStateOf(false)
     private val link = "http://192.168.0.2:46003/join#join=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     private var polledState = "searching"
     private val helper = HelperSession(4) { request ->
@@ -47,7 +51,7 @@ class EnvironmentsSheetTest {
             view = LocalView.current
             panel = retainHelperPanel()
             panel.value?.let { session ->
-                EnvironmentsSheet(session, controller, searching = false, onDismiss = { if (panel.value === session) panel.value = null })
+                EnvironmentsSheet(session, controller, searching = searching, onDismiss = { if (panel.value === session) panel.value = null })
             }
         }
     }
@@ -221,5 +225,20 @@ class EnvironmentsSheetTest {
         join()
         compose.onNodeWithText("Stop helping").performClick()
         compose.runOnIdle { assertTrue(view.keepScreenOn) }
+    }
+
+    @Test fun joiningAsHelperIsBlockedWhileLocalSearchIsRunning() {
+        searching = true
+        show()
+        compose.runOnIdle {
+            compose.activity.getSystemService(ClipboardManager::class.java)
+                .setPrimaryClip(ClipData.newPlainText("Invitation", link))
+        }
+        compose.onNodeWithText("Paste helper link").performScrollTo().performClick()
+        compose.onNodeWithText("Stop the local search before joining.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Join as helper").assertIsNotEnabled()
+        compose.runOnIdle { searching = false }
+        compose.onNodeWithText("Join as helper").assertIsEnabled().performClick()
+        compose.onNodeWithText("Stop helping").assertIsDisplayed()
     }
 }

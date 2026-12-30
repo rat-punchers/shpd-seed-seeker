@@ -16,6 +16,7 @@ internal static partial class EnvironmentsDialog
         private readonly TextBlock error = Caption("");
         private readonly Button edit = new() { Content = "Edit" };
         private readonly Button forget;
+        private readonly HashSet<Flyout> openFlyouts = [];
         private readonly ClusterController controller;
         private ClusterPeer peer;
 
@@ -23,16 +24,22 @@ internal static partial class EnvironmentsDialog
         {
             this.controller = controller;
             this.peer = peer;
-            edit.Flyout = Editor();
-            forget = Confirm("Forget", "Remove this helper? It will need a new link to join again.", () => controller.Forget(peer.Id));
+            var editor = Editor();
+            TrackFlyout(openFlyouts, editor);
+            edit.Flyout = editor;
+            forget = Confirm("Forget", "Remove this helper? It will need a new link to join again.", () => controller.Forget(peer.Id), out var forgetFlyout);
+            TrackFlyout(openFlyouts, forgetFlyout);
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { edit, forget } };
             error.Foreground = Palette.Danger;
             Root = Card(new StackPanel { Spacing = 6, Children = { Row(name, actions), details, stats, error } });
         }
 
+        public void ClosePopups() => HideTrackedFlyouts(openFlyouts);
+
         public void Render(ClusterPeer current, bool connected)
         {
             peer = current;
+            if (!connected) ClosePopups();
             name.Text = peer.Name;
             var connection = peer.Online ? "Online" : "Offline";
             var enabled = peer.Enabled ? "Enabled" : "Disabled";

@@ -44,6 +44,7 @@ internal class HelperInvite(val link: String, val expiresAt: Long)
 
 internal data class ControllerStatus(
     val state: ControllerState = ControllerState.IDLE,
+    val hosting: Boolean = false,
     val origin: String? = null,
     val error: String? = null,
     val local: Boolean = true,
@@ -63,6 +64,7 @@ internal data class ControllerStatus(
             val peers = getJSONArray("peers")
             ControllerStatus(
                 state = ControllerState.valueOf(getString("state").uppercase()),
+                hosting = optBoolean("hosting", false),
                 origin = origin,
                 error = clusterError(),
                 local = getBoolean("local"),

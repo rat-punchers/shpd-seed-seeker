@@ -108,15 +108,22 @@ impl Invitation {
 
 #[derive(Deserialize)]
 pub(crate) struct Peer {
+    pub id: String,
     pub name: String,
+    pub kind: String,
     pub workers: usize,
     pub enabled: bool,
+    #[allow(dead_code)] // Deserialized to validate boolean wire type.
+    pub online: bool,
     capacity: usize,
 }
 
 impl Peer {
     pub fn valid(&self, capacity: usize) -> bool {
-        self.capacity == capacity
+        !self.id.is_empty()
+            && self.id.len() <= 128
+            && self.kind == "native"
+            && self.capacity == capacity
             && (1..=capacity).contains(&self.workers)
             && valid_name(&self.name)
     }
@@ -148,11 +155,26 @@ impl Task {
     }
 }
 
+fn deserialize_present_slot<'de, D>(deserializer: D) -> Result<Option<usize>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    usize::deserialize(deserializer).map(Some)
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub(crate) enum Event {
-    Paired { peer: Peer, token: String },
-    Settings { peer: Peer },
-    Stop { slot: Option<usize> },
+    Paired {
+        peer: Peer,
+        token: String,
+    },
+    Settings {
+        peer: Peer,
+    },
+    Stop {
+        #[serde(default, deserialize_with = "deserialize_present_slot")]
+        slot: Option<usize>,
+    },
     Scan(Task),
 }

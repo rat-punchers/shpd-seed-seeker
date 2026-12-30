@@ -16,6 +16,9 @@ final class BackgroundSearch {
     private let cluster: ClusterSession?
     private let isInBackground: @MainActor () -> Bool
     private let notifications: NotificationCenter
+    private let customSubmit: (@Sendable (String, String, String) async -> Bool)?
+    private let pollInterval: Duration
+    private let onFinish: (@MainActor (Bool) -> Void)?
     private var backgroundObserver: (any NSObjectProtocol)?
     private let identifierPrefix: String
     private var requestIdentifier: String?
@@ -27,19 +30,24 @@ final class BackgroundSearch {
 
     init(controller: SearchController, gpu: GpuController, cluster: ClusterSession? = nil,
          notifications: NotificationCenter = .default,
-         isInBackground: @escaping @MainActor () -> Bool = { UIApplication.shared.applicationState == .background }) {
+         isInBackground: @escaping @MainActor () -> Bool = { UIApplication.shared.applicationState == .background },
+         submitContinuedTask: (@Sendable (String, String, String) async -> Bool)? = nil,
+         pollInterval: Duration = .seconds(1),
+         onFinish: (@MainActor (Bool) -> Void)? = nil) {
         self.controller = controller
         self.gpu = gpu
         self.cluster = cluster
         self.notifications = notifications
         self.isInBackground = isInBackground
+        self.customSubmit = submitContinuedTask
+        self.pollInterval = pollInterval
+        self.onFinish = onFinish
         identifierPrefix = (Bundle.main.bundleIdentifier ?? "dev.seedseeker.ios") + ".search."
         register()
         // Metal refuses work from a background app, and iOS may kill the app
         // for it. SwiftUI reports the scene phase from its next view update,
         // which can be after iOS has started counting, so the GPU also stops on
         // UIKit's own notification. Nil queue: it runs before the post returns.
-        // didEnterBackground() still stops the GPU itself; twice is harmless.
         backgroundObserver = notifications.addObserver(
             forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil
         ) { [weak self] _ in
@@ -53,27 +61,28 @@ final class BackgroundSearch {
 
     /// Call after SearchController.start(), while the user is in the app.
     func start() {
-        guard controller.isRunning, requestIdentifier == nil, isForeground else { return }
-
-        // BackgroundTasks is unsupported on Simulator. Its lifecycle still
-        // exercises the same durable interruption and foreground recovery.
-        #if targetEnvironment(simulator)
-        return
-        #else
-        guard Self.registrationSucceeded == true else { return }
+        guard controller.isRunning, requestIdentifier == nil, isForeground,
+              cluster?.isDistributed != true else { return }
+        let submitter: @Sendable (String, String, String) async -> Bool
+        if let customSubmit {
+            submitter = customSubmit
+        } else {
+            // BackgroundTasks is unsupported on Simulator.
+            #if targetEnvironment(simulator)
+            return
+            #else
+            guard Self.registrationSucceeded == true else { return }
+            submitter = Self.submit
+            #endif
+        }
         let identifier = identifierPrefix + UUID().uuidString
         requestIdentifier = identifier
-        let title = progressTitle
-        let subtitle = progressSubtitle
+        let title = progressTitle, subtitle = progressSubtitle
+        let usesScheduler = customSubmit == nil
         submission = Task { [weak self] in
-            let submitted = await Self.submit(identifier: identifier, title: title, subtitle: subtitle)
-            guard let self else {
-                BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
-                return
-            }
-            guard self.requestIdentifier == identifier else {
-                // Submission can return after Stop or a background transition.
-                BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+            let submitted = await submitter(identifier, title, subtitle)
+            guard let self, self.requestIdentifier == identifier else {
+                if usesScheduler { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier) }
                 return
             }
             self.submission = nil
@@ -83,7 +92,6 @@ final class BackgroundSearch {
             }
         }
         observeSearch(identifier: identifier)
-        #endif
     }
 
     /// Both the app's Stop button and the system activity's stop control use
@@ -91,9 +99,7 @@ final class BackgroundSearch {
     func stop() {
         controller.cancel()
         guard let identifier = requestIdentifier else { return }
-        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
-        // Leave the execution assertion alive until the native workers drain.
-        // The observation loop then completes the activity and releases it.
+        if customSubmit == nil { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier) }
     }
 
     private func suspendForegroundWork() {
@@ -185,11 +191,11 @@ final class BackgroundSearch {
             while !Task.isCancelled {
                 guard let self, self.requestIdentifier == identifier else { return }
                 guard self.controller.isRunning else {
-                    self.finish(success: !self.controller.hasPendingSearch && self.controller.state != .failed)
+                    self.finish(success: self.controller.state == .completed)
                     return
                 }
                 if let task = self.continuedTask { self.updateProgress(task) }
-                do { try await Task.sleep(for: .seconds(1)) }
+                do { try await Task.sleep(for: self.pollInterval) }
                 catch { return }
             }
         }
@@ -267,9 +273,10 @@ final class BackgroundSearch {
     }
 
     private func finish(success: Bool) {
+        let hadRequest = requestIdentifier != nil || continuedTask != nil
         submission?.cancel(); submission = nil
         monitoring?.cancel(); monitoring = nil
-        if let identifier = requestIdentifier {
+        if let identifier = requestIdentifier, customSubmit == nil {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
         }
         requestIdentifier = nil
@@ -280,6 +287,7 @@ final class BackgroundSearch {
             task.setTaskCompleted(success: success)
             continuedTask = nil
         }
+        if hadRequest { onFinish?(success) }
     }
 
     private func endGraceTask() {

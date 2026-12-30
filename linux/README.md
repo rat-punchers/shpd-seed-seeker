@@ -68,31 +68,37 @@ only alternatives conflicting with a matched choice are dimmed.
 
 ## Environments
 
-Use a [private cluster host](../docs/cluster.md) on a trusted network.
-In **Environments**, choose one role and check the destination before connecting.
-Paste the original link, including its fragment. The app never saves these links.
+Host a private cluster directly on a trusted LAN or tailnet, or connect to an
+optional [Bun web host](../docs/cluster.md) when inviting browser helpers.
+In **Environments**, choose one role. The app never saves cluster links.
 
 ### Control
 
 1. Finish or stop any local search first, including checks of saved results.
-   Paste the private controller link (`/#host=…`) printed by the host and
-   choose **Connect**. This replaces any other controller on the host.
+   For native helpers (desktop apps, phones, or `seed-seeker --cluster-worker`),
+   check or edit the suggested LAN/tailnet IPv4 address and port (`46003`) and
+   click **Start hosting** — no Bun, WASM build, or `#host=` link copy-paste is
+   needed. The embedded Rust hub binds only private IPv4 addresses and keeps the
+   controller credential in memory. Alternatively, paste the private controller
+   link (`/#host=…`) from an external Bun web host and choose **Connect** (this
+   replaces any other controller on that host).
 2. Select **Pair Device** and, when the invitation arrives, **Copy Link**.
-   Share it only with the intended helper. It works once, expires after five
-   minutes and can be cancelled with **Revoke**.
-3. Close the dialog and use **Start Search** as usual.
-   New and resumed distributed searches use CPU workers
-   and keep the normal progress, results and stop controls. Local parallelism
-   follows the **Workers** setting. The standalone GPU preference is unchanged.
+   Share the one-time `http://<ip>:<port>/join#join=<token>` link only with the
+   intended helper. It works once, expires after five minutes and can be
+   cancelled with **Revoke**.
+3. Close the dialog and use **Start Search** as usual. When **Scan on this
+   computer** is enabled, local scanning preserves local GPU Stage-A screening
+   (using your **GPU acceleration** preference) alongside local CPU workers
+   from **Workers**; turning off **Scan on this computer** keeps the local GPU
+   completely idle and leaves scanning to helpers' CPU workers.
 4. Use **Environments** on the window banner to return during a search. Check
-   the combined and individual rates, tested seeds and matches. Turn off
-   **Scan on this computer** to leave new scans to helpers. The live rate
-   drops to zero while waiting for workers. Enable local scanning or an
-   online helper to continue.
+   the combined and individual rates, tested seeds and matches. The live rate
+   drops to zero while waiting for workers; enable local scanning or an online
+   helper to continue.
 5. Expand a helper, even an offline one, to change its name, worker count or
    availability. Select **Apply Changes** to send all three settings, or
-   **Forget…** to revoke its access. **Disconnect** releases control.
-   Quitting the app also disconnects.
+   **Forget…** to revoke its access. **Disconnect** releases control and stops
+   any embedded hub. Quitting the app also disconnects.
 
 Disconnecting or losing control stops the distributed search, even while
 checking saved seeds. **Stop Search** keeps the matches already found and
@@ -101,10 +107,11 @@ new search explicitly to continue locally or with a different controller.
 
 ### Help
 
-Paste the one-use invitation (`/join#join=…`), choose a name and a CPU limit,
-then select **Join as Helper**. The default is one worker. The controller can
-assign work within that limit and receives the matches. Keep the dialog open
-to follow active and assigned workers, tested seeds, matches and speed.
+Paste the one-use invitation (`http://<ip>:<port>/join#join=<token>`) from any
+native or web controller, verify the destination, choose a name and CPU limit
+(one worker by default), then select **Join as Helper**. Helpers run CPU
+workers within that limit and return matches to the controller. Keep the dialog
+open to follow active workers, tested seeds, matches and speed.
 **Stop Helping**, closing the dialog or quitting the app ends the pairing.
 
 ## Requirements

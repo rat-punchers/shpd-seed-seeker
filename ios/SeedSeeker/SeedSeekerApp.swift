@@ -113,10 +113,10 @@ final class AppModel {
     var canSearch: Bool { request != nil && validationMessage == nil }
 
     func search() {
-        guard canSearch, let request else { return }
+        guard canSearch, controller.canStart, let request else { return }
         importNotice = nil
         controller.start(request, workers: defaults.integer(forKey: WorkerPersistence.defaultsKey))
-        backgroundSearch.start()
+        if !cluster.isDistributed { backgroundSearch.start() }
         showResults = true
     }
 

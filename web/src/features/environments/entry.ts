@@ -61,12 +61,13 @@ export function openCluster(url: URL): Enrollment | undefined {
     history.replaceState(history.state, '', url)
   }
   if (url.pathname === JOIN_PATH) {
-    const invitation = params.get('join') ?? undefined
-    if (invitation) saveToken('helper')
+    const hasJoin = params.has('join')
+    const invitation = params.get('join') || undefined
+    if (hasJoin) saveToken('helper')
     return {
       endpoint,
       invitation,
-      resume: invitation ? undefined : readGrant(),
+      resume: hasJoin ? undefined : readGrant(),
     }
   }
   const token = params.get('host')

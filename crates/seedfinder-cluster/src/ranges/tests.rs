@@ -16,7 +16,7 @@ fn advance(ranges: &mut Ranges, lease: &Lease, to: u64) -> Lease {
         lease: updated,
         tested,
         matches,
-    } = ranges.commit(&lease.id, &report, now, 1)
+    } = ranges.commit(&lease.id, &report, now, 1, |_| true)
     else {
         panic!("expected progress");
     };
@@ -92,23 +92,23 @@ fn stale_owners_jobs_and_replays_never_move_the_cursor() {
     assert!((-9_007_199_254_740_991..0).contains(&original.job));
     let report = progress(original.job, 10, 13, json!([]));
     assert!(matches!(
-        ranges.commit("b", &report, now, 1),
+        ranges.commit("b", &report, now, 1, |_| true),
         Outcome::Stale
     ));
     let failed = json!({"type":"failed", "job":original.job});
     assert!(matches!(
-        ranges.commit("b", &failed, now, 1),
+        ranges.commit("b", &failed, now, 1, |_| true),
         Outcome::Stale
     ));
     assert!(matches!(
-        ranges.commit("a", &failed, now, 1),
+        ranges.commit("a", &failed, now, 1, |_| true),
         Outcome::Failed
     ));
     assert_eq!(ranges.prefix(), 0);
     advance(&mut ranges, &original, 13);
     assert_eq!(original.cursor, 10);
     assert!(matches!(
-        ranges.commit("a", &report, now, 1),
+        ranges.commit("a", &report, now, 1, |_| true),
         Outcome::Invalid
     ));
     ranges.release(original.job);
@@ -117,11 +117,17 @@ fn stale_owners_jobs_and_replays_never_move_the_cursor() {
     assert_ne!(retry.job, original.job);
     assert_eq!((retry.start, retry.end), (13, 20));
     let old = progress(original.job, 13, 20, json!([]));
-    assert!(matches!(ranges.commit("a", &old, now, 1), Outcome::Stale));
+    assert!(matches!(
+        ranges.commit("a", &old, now, 1, |_| true),
+        Outcome::Stale
+    ));
     assert_eq!(ranges.prefix(), 3);
     advance(&mut ranges, &retry, 20);
     let done = progress(retry.job, 13, 20, json!([]));
-    assert!(matches!(ranges.commit("a", &done, now, 1), Outcome::Stale));
+    assert!(matches!(
+        ranges.commit("a", &done, now, 1, |_| true),
+        Outcome::Stale
+    ));
     ranges.release(retry.job);
     assert!(ranges.take("a", 2, 10, now).is_none());
 
@@ -129,7 +135,7 @@ fn stale_owners_jobs_and_replays_never_move_the_cursor() {
     let fresh = restarted.take("a", 2, 7, now).unwrap();
     assert_ne!(fresh.job, retry.job);
     assert!(matches!(
-        restarted.commit("a", &done, now, 1),
+        restarted.commit("a", &done, now, 1, |_| true),
         Outcome::Stale
     ));
 }
@@ -189,7 +195,7 @@ fn malformed_reports_leave_both_the_checkpoint_and_timeout_unchanged() {
     ] {
         let mut report = progress(job, 5, 10, json!([seven]));
         report[key] = value;
-        let outcome = ranges.commit("a", &report, now + Duration::from_secs(1), 1);
+        let outcome = ranges.commit("a", &report, now + Duration::from_secs(1), 1, |_| true);
         assert!(matches!(outcome, Outcome::Invalid), "{report}");
         let lease = ranges.active().next().unwrap();
         assert_eq!((lease.cursor, lease.updated), (5, now));
@@ -211,7 +217,7 @@ fn selected_and_null_recipes_survive_and_an_exact_fit_credits_the_whole_report()
         lease,
         tested,
         matches,
-    } = ranges.commit("a", &report, now, 2)
+    } = ranges.commit("a", &report, now, 2, |_| true)
     else {
         panic!("expected both recipes");
     };
@@ -248,7 +254,7 @@ fn exceeding_the_limit_only_credits_through_the_last_retained_seed() {
             lease,
             tested,
             matches,
-        } = ranges.commit("a", &report, partial.updated, limit)
+        } = ranges.commit("a", &report, partial.updated, limit, |_| true)
         else {
             panic!("expected capped progress");
         };

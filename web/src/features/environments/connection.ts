@@ -22,6 +22,7 @@ export class Connection<Event extends HostEvent | HelperEvent> {
   private socket?: WebSocket
   private timer?: ReturnType<typeof setTimeout>
   private delay = 500
+  private leaving = false
 
   constructor(
     private readonly endpoint: Endpoint,
@@ -46,6 +47,25 @@ export class Connection<Event extends HostEvent | HelperEvent> {
     }
   }
 
+  leave(timeoutMs = 2_000) {
+    if (this.leaving) return
+    this.leaving = true
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      this.send({ type: 'leave' })
+      this.close()
+      return
+    }
+    if (this.credentials.role !== 'resume') {
+      this.close()
+      return
+    }
+    clearTimeout(this.timer)
+    if (!this.socket || this.socket.readyState !== WebSocket.CONNECTING)
+      this.connect()
+    clearTimeout(this.timer)
+    this.timer = setTimeout(() => this.close(), timeoutMs)
+  }
+
   close() {
     clearTimeout(this.timer)
     const previous = this.socket
@@ -56,6 +76,7 @@ export class Connection<Event extends HostEvent | HelperEvent> {
   private lost(socket: WebSocket, reason?: string) {
     if (socket !== this.socket) return
     this.close()
+    if (this.leaving) return
     if (!reason) {
       this.timer = setTimeout(
         () => this.connect(),
@@ -88,20 +109,28 @@ export class Connection<Event extends HostEvent | HelperEvent> {
           token: credentials.generation,
           resume: true,
         }
-      socket.send(
-        JSON.stringify({
-          type: 'hello',
-          version: VERSION,
-          engine,
-          ...credentials,
-        } satisfies Hello)
-      )
+      try {
+        socket.send(
+          JSON.stringify({
+            type: 'hello',
+            version: VERSION,
+            engine,
+            ...credentials,
+          } satisfies Hello)
+        )
+      } catch {
+        this.lost(socket)
+      }
     }
     socket.onmessage = ({ data }) => {
       if (socket !== this.socket) return
-      arm()
+      if (!this.leaving) arm()
       if (data === 'ping') {
-        socket.send('pong')
+        try {
+          socket.send('pong')
+        } catch {
+          this.lost(socket)
+        }
         return
       }
       let event: Event
@@ -116,6 +145,11 @@ export class Connection<Event extends HostEvent | HelperEvent> {
         }
       } catch {
         return this.lost(socket, 'Invalid cluster response')
+      }
+      if (this.leaving) {
+        if (event.type === 'paired') this.send({ type: 'leave' })
+        this.close()
+        return
       }
       this.delay = 500
       if (this.receive(event) === false)

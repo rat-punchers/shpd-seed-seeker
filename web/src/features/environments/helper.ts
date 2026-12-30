@@ -1,3 +1,5 @@
+import type { ParsedSeed } from '../../engine/types'
+import { RESULT_CAP } from '../search/coordinator-state'
 import type {
   SearchWorkerRequest,
   SearchWorkerResponse,
@@ -13,6 +15,10 @@ import {
   validPeer,
   validSlot,
 } from './protocol'
+
+const MAX_REPORT_BYTES = 400 * 1024
+const REPORT_OVERHEAD_BYTES = 160
+const utf8 = new TextEncoder()
 
 type HelperCredentials =
   | Extract<Credentials, { role: 'join' }>
@@ -147,17 +153,56 @@ export class Helper {
       const to = task.range.startSeed + (data.scanned[0] ?? 0)
       if (to <= from) return
       this.meter.add(to - from, data.matches.length)
-      this.connection.send({
-        type: 'progress',
-        job: task.job,
-        from,
-        to,
-        matches: data.matches,
-      })
+      this.sendProgress(task.job, from, to, data.matches)
       slot.cursor = to
       if (to === task.range.endSeedExclusive) slot.assignment = undefined
     }
     return slot
+  }
+
+  private sendProgress(
+    job: number,
+    from: number,
+    to: number,
+    matches: ParsedSeed[]
+  ) {
+    if (!matches.length) {
+      this.connection.send({ type: 'progress', job, from, to, matches })
+      return
+    }
+    let cursor = from
+    let index = 0
+    while (index < matches.length) {
+      const chunk: ParsedSeed[] = []
+      let bytes = REPORT_OVERHEAD_BYTES
+      while (index < matches.length && chunk.length < RESULT_CAP) {
+        const entry = matches[index]
+        if (!entry) break
+        const size = utf8.encode(JSON.stringify(entry)).byteLength + 1
+        if (chunk.length > 0 && bytes + size > MAX_REPORT_BYTES) break
+        chunk.push(entry)
+        bytes += size
+        index++
+      }
+      const last = chunk[chunk.length - 1]
+      const next = matches[index]
+      const canSplit =
+        index < matches.length &&
+        last !== undefined &&
+        next !== undefined &&
+        last.value + 1 > cursor &&
+        last.value + 1 <= next.value &&
+        last.value + 1 < to
+      const chunkEnd = canSplit ? last.value + 1 : to
+      this.connection.send({
+        type: 'progress',
+        job,
+        from: cursor,
+        to: chunkEnd,
+        matches: chunk,
+      })
+      cursor = chunkEnd
+    }
   }
 
   private failed(task: Assignment) {
@@ -177,8 +222,9 @@ export class Helper {
 
   close(forget = false) {
     clearInterval(this.timer)
+    this.peer = undefined
     this.stop()
-    if (forget) this.connection.send({ type: 'leave' })
-    this.connection.close()
+    if (forget) this.connection.leave()
+    else this.connection.close()
   }
 }

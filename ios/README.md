@@ -11,23 +11,23 @@ Finder, requirement editors, search results, and Scout workflows.
 
 ## Distributed searches
 
-Open **Finder → More options → Environments** and choose one role. Use a
-[private host](../docs/cluster.md), check the destination before connecting
-and grant local network access if prompted. Seed Seeker never saves links.
+Open **Finder → More options → Environments** to host directly via the embedded
+Rust hub or pair with another native app, CLI host, or the optional
+[Bun web host](../docs/cluster.md). Grant local network access if prompted; links are never saved.
 
-- **Control** — Finish any local search, paste the private controller link and
-  tap **Connect as controller**. This replaces any other controller. Choose **Invite helper**
-  and **Copy helper link** for each trusted device. Links work once for five
-  minutes and can be revoked. Close the sheet and search normally in Finder.
-  New searches use CPU workers. Tap the Environments status in Finder to
-  see rates, tested seeds and matches, toggle local scans, or edit a helper’s
-  name, worker count and availability. You can also forget offline helpers.
-  Disconnecting or backgrounding the app cancels a distributed search.
-  The app keeps confirmed results and never resumes that search locally on its own.
-- **Help** — Paste a one-time helper link, choose a name and worker limit
-  (one by default), then tap **Join as a helper**. The screen stays awake.
-  **Stop helping**, dismissing the sheet or backgrounding the app ends the
-  pairing. Request a fresh invitation to rejoin.
+- **Control** — Finish any local search, then under **Host on this device** check
+  the suggested IPv4 address and port (`46003`) and tap **Start hosting**, or paste
+  a Bun web host controller link and tap **Connect as controller**. Use
+  **Invite helper → Copy helper link** for each trusted device (one-time, 5-minute
+  expiry, revocable). Close the sheet and search in Finder: local scanning keeps
+  GPU Stage-A screening alongside CPU workers when **Scan on this device** is on
+  (idle when off); helpers run CPU workers. Tap Environments to view rates, toggle
+  local scans, or edit/forget helpers. Disconnecting or backgrounding cancels the
+  search while keeping confirmed results.
+- **Help** — Paste a one-time `http://<ip>:<port>/join#join=<token>` link from
+  any native app, CLI or web controller, set a name and CPU limit (default 1), and
+  tap **Join as a helper**. The screen stays awake; **Stop helping**, closing
+  the sheet or backgrounding ends the pairing.
 
 ## Scout Analyze beta and screenshots
 

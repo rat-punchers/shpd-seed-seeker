@@ -1,5 +1,7 @@
 use std::io::{self, BufRead as _, IsTerminal as _, Read as _};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread;
 
@@ -16,13 +18,48 @@ pub(super) enum Role {
 
 // Allow a CRLF after a maximum-length link. Read one extra byte to detect truncation.
 const MAX_LINE_BYTES: usize = 4096 + 2;
+const HIDDEN_INPUT_ERROR: &str = "could not hide input. Pipe the link on stdin instead";
 
 pub(super) struct Input {
     pub events: Receiver<Event>,
     sender: SyncSender<Event>,
+    stopped: Arc<AtomicBool>,
 }
 
 impl Input {
+    pub(super) fn for_hosted() -> Result<Self, String> {
+        let (sender, events) = mpsc::sync_channel(8);
+        let stopped = Arc::new(AtomicBool::new(false));
+        let stop = sender.clone();
+        let stop_flag = Arc::clone(&stopped);
+        ctrlc::set_handler(move || {
+            signal_stop(&stop_flag, &stop);
+        })
+        .map_err(|error| format!("could not install shutdown handler: {error}"))?;
+        Ok(Self {
+            events,
+            sender,
+            stopped,
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) fn for_test(
+        events: Receiver<Event>,
+        sender: SyncSender<Event>,
+        stopped: Arc<AtomicBool>,
+    ) -> Self {
+        Self {
+            events,
+            sender,
+            stopped,
+        }
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.stopped.load(Ordering::Acquire)
+    }
+
     pub fn read_commands(&self) {
         let sender = self.sender.clone();
         thread::spawn(move || {
@@ -41,13 +78,33 @@ impl Input {
     }
 }
 
+fn signal_stop(stopped: &AtomicBool, sender: &SyncSender<Event>) {
+    stopped.store(true, Ordering::Release);
+    let _ = sender.try_send(Event::Stop);
+}
+
+fn classify_prompt_event(
+    event: Result<Event, mpsc::RecvError>,
+    stopped: bool,
+    expected: &str,
+) -> Result<Option<String>, String> {
+    if stopped {
+        return Ok(None);
+    }
+    match event {
+        Ok(Event::Stop) => Ok(None),
+        Ok(Event::Line(Ok(line))) if !line.trim().is_empty() && line.len() <= MAX_LINE_BYTES => {
+            Ok(Some(line))
+        }
+        Ok(Event::Line(Err(error))) if error.kind() == io::ErrorKind::Unsupported => {
+            Err(HIDDEN_INPUT_ERROR.to_owned())
+        }
+        _ => Err(format!("expected a {expected} on stdin")),
+    }
+}
+
 pub(super) fn prompt(role: Role) -> Result<Option<(String, Input)>, String> {
-    let (sender, events) = mpsc::sync_channel(8);
-    let stop = sender.clone();
-    ctrlc::set_handler(move || {
-        let _ = stop.send(Event::Stop);
-    })
-    .map_err(|error| format!("could not install shutdown handler: {error}"))?;
+    let input = Input::for_hosted()?;
     let (label, expected) = match role {
         Role::Controller => ("Private controller link", "controller link"),
         Role::Helper => (
@@ -58,10 +115,7 @@ pub(super) fn prompt(role: Role) -> Result<Option<(String, Input)>, String> {
     let terminal = io::stdin().is_terminal();
     #[cfg(unix)]
     let _echo = if terminal {
-        Some(
-            HiddenInput::start()
-                .map_err(|_| "could not hide input. Pipe the link on stdin instead")?,
-        )
+        Some(HiddenInput::start().map_err(|_| HIDDEN_INPUT_ERROR)?)
     } else {
         None
     };
@@ -71,21 +125,16 @@ pub(super) fn prompt(role: Role) -> Result<Option<(String, Input)>, String> {
 
     // A blocking read may be restarted on Ctrl+C. Keep the terminal guard on
     // the main thread so it is restored even if no line ever arrives.
-    let send = sender.clone();
+    let send = input.sender.clone();
     thread::spawn(move || {
         let _ = send.send(Event::Line(read_link()));
     });
-    let event = events.recv();
+    let event = input.events.recv();
     if terminal {
         eprintln!();
     }
-    match event {
-        Ok(Event::Stop) => Ok(None),
-        Ok(Event::Line(Ok(line))) if !line.trim().is_empty() && line.len() <= MAX_LINE_BYTES => {
-            Ok(Some((line, Input { events, sender })))
-        }
-        _ => Err(format!("expected a {expected} on stdin")),
-    }
+    let line = classify_prompt_event(event, input.stopped(), expected)?;
+    Ok(line.map(|line| (line, input)))
 }
 
 fn read_link() -> io::Result<String> {
@@ -106,6 +155,11 @@ fn read_line() -> io::Result<String> {
         return Err(io::Error::other("input line too long"));
     }
     Ok(line)
+}
+
+#[cfg(any(windows, test))]
+fn hidden_input_error() -> io::Error {
+    io::Error::new(io::ErrorKind::Unsupported, HIDDEN_INPUT_ERROR)
 }
 
 #[cfg(unix)]
@@ -157,9 +211,54 @@ fn read_console() -> io::Result<String> {
         ",
         ])
         .stdin(Stdio::inherit())
-        .output()?;
+        .output()
+        .map_err(|_| hidden_input_error())?;
     if !output.status.success() {
-        return Err(io::Error::other("cannot read console"));
+        return Err(hidden_input_error());
     }
-    String::from_utf8(output.stdout).map_err(io::Error::other)
+    String::from_utf8(output.stdout).map_err(|_| hidden_input_error())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hidden_console_failure_preserves_pipe_guidance() {
+        assert_eq!(
+            classify_prompt_event(
+                Ok(Event::Line(Err(hidden_input_error()))),
+                false,
+                "controller link"
+            ),
+            Err(HIDDEN_INPUT_ERROR.to_owned())
+        );
+        assert_eq!(
+            classify_prompt_event(
+                Ok(Event::Line(Ok("   \n".to_owned()))),
+                false,
+                "controller link"
+            ),
+            Err("expected a controller link on stdin".to_owned())
+        );
+        assert_eq!(
+            classify_prompt_event(
+                Ok(Event::Line(Err(hidden_input_error()))),
+                true,
+                "controller link"
+            ),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn signal_stop_sets_flag_without_blocking_full_channel() {
+        let (sender, _events) = mpsc::sync_channel(1);
+        sender
+            .try_send(Event::Line(Ok("list\n".to_owned())))
+            .unwrap();
+        let stopped = AtomicBool::new(false);
+        signal_stop(&stopped, &sender);
+        assert!(stopped.load(Ordering::Acquire));
+    }
 }

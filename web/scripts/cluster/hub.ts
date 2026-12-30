@@ -1,4 +1,9 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import {
+  createHash,
+  randomBytes,
+  randomUUID,
+  timingSafeEqual,
+} from 'node:crypto'
 import {
   type Command,
   type Environment,
@@ -6,7 +11,9 @@ import {
   type HelperEvent,
   type HostEvent,
   type HostRequest,
-  type Report,
+  MAX_FRAME_BYTES,
+  MAX_PEERS,
+  parseReport,
   VERSION,
   validAssignment,
   validCount,
@@ -22,40 +29,60 @@ export interface Socket {
 
 interface Member {
   peer: Environment
-  credential: string
+  credential: Buffer
   socket?: Socket
 }
 
 const secret = () => randomBytes(24).toString('base64url')
-const digest = (token: string) =>
-  createHash('sha256').update(token).digest('hex')
-
-function send(socket: Socket | undefined, message: HelperEvent | HostEvent) {
-  // Never continue across a dropped prefix. Reconnecting starts a fresh job.
-  if (socket && socket.send(JSON.stringify(message)) === 0)
-    socket.close(4000, 'Connection overloaded')
-}
+const digest = (token: string) => createHash('sha256').update(token).digest()
+const sameSecret = (a: Buffer | undefined, b: Buffer | undefined) =>
+  !!a && !!b && a.length === b.length && timingSafeEqual(a, b)
 
 const deny = (socket: Socket) =>
   socket.close(4003, 'Pairing expired or revoked')
-const displaced = (socket: Socket) =>
-  socket.close(4002, 'Controller opened in another tab or app')
 
 /** One controller and its helpers. No query, results or credentials on disk. */
 export class Hub {
   readonly hostToken = secret()
+  private readonly hostDigest = digest(this.hostToken)
   private host?: Socket
-  private generation?: string
+  private generation?: Buffer
   private members = new Map<string, Member>()
-  private invite?: { credential: string; expiresAt: number }
+  private invite?: { credential: Buffer; expiresAt: number }
 
   constructor(
     private readonly engine: string,
     private readonly nativeEngine?: string
   ) {}
 
+  private drop(socket: Socket, code: number, reason: string) {
+    this.leave(socket)
+    socket.close(code, reason)
+  }
+
+  private send(
+    socket: Socket | undefined,
+    message: HelperEvent | HostEvent | string
+  ) {
+    // Never continue across a dropped prefix. Reconnecting starts a fresh job.
+    if (!socket) return false
+    const payload =
+      typeof message === 'string' ? message : JSON.stringify(message)
+    if (socket.send(payload) !== 0) return true
+    this.drop(socket, 4000, 'Connection overloaded')
+    return false
+  }
+
+  private memberOf(socket: Socket) {
+    for (const m of this.members.values()) if (m.socket === socket) return m
+  }
+
+  authenticated(socket: Socket): boolean {
+    return socket === this.host || Boolean(this.memberOf(socket))
+  }
+
   private roster() {
-    send(this.host, {
+    this.send(this.host, {
       type: 'roster',
       peers: [...this.members.values()].map(({ peer }) => peer),
     })
@@ -63,12 +90,15 @@ export class Hub {
 
   private revoke() {
     this.invite = undefined
-    send(this.host, { type: 'invitation', invite: null })
+    this.send(this.host, { type: 'invitation', invite: null })
   }
 
   private findMember(token: string) {
     const key = digest(token)
-    return [...this.members.values()].find((m) => m.credential === key)
+    let found: Member | undefined
+    for (const m of this.members.values())
+      if (sameSecret(m.credential, key)) found = m
+    return found
   }
 
   private hello(socket: Socket, message: Hello) {
@@ -90,23 +120,23 @@ export class Hub {
       if ('resume' in message) {
         if (
           message.resume !== true ||
-          digest(message.token) !== this.generation
+          !sameSecret(digest(message.token), this.generation)
         )
-          return displaced(socket)
+          return socket.close(4002, 'Controller opened in another tab or app')
       } else {
+        const generation = validToken(message.generation)
+          ? digest(message.generation)
+          : undefined
         if (
-          message.token !== this.hostToken ||
-          !validToken(message.generation) ||
-          message.generation === this.hostToken
+          !sameSecret(digest(message.token), this.hostDigest) ||
+          !generation ||
+          sameSecret(generation, this.hostDigest)
         )
           return deny(socket)
-        this.generation = digest(message.generation)
+        this.generation = generation
       }
-      if (this.host) {
-        const previous = this.host
-        this.leave(previous)
-        displaced(previous)
-      }
+      if (this.host)
+        this.drop(this.host, 4002, 'Controller opened in another tab or app')
       this.host = socket
       this.roster()
       return
@@ -118,13 +148,13 @@ export class Hub {
       if (
         !this.invite ||
         this.invite.expiresAt <= Date.now() ||
-        this.invite.credential !== digest(token) ||
+        !sameSecret(this.invite.credential, digest(token)) ||
         !this.host ||
         !device ||
         !validCount(device.capacity) ||
         !validName(device.name) ||
         !['browser', 'headless', 'native'].includes(device.kind) ||
-        this.members.size >= 16
+        this.members.size >= MAX_PEERS
       )
         return deny(socket)
       this.revoke()
@@ -142,15 +172,12 @@ export class Hub {
       this.members.set(peer.id, member)
     }
     if (!member) return deny(socket)
-    if (member.socket) {
-      const previous = member.socket
-      this.leave(previous)
-      previous.close(4002, 'Environment opened in another tab')
-    }
+    if (member.socket)
+      this.drop(member.socket, 4002, 'Environment opened in another tab')
     member.socket = socket
     member.peer.online = true
-    send(socket, { type: 'paired', peer: member.peer, token })
-    this.roster()
+    if (this.send(socket, { type: 'paired', peer: member.peer, token }))
+      this.roster()
   }
 
   private control(message: HostRequest) {
@@ -158,7 +185,10 @@ export class Hub {
       const token = secret()
       const expiresAt = Date.now() + 5 * 60_000
       this.invite = { credential: digest(token), expiresAt }
-      send(this.host, { type: 'invitation', invite: { token, expiresAt } })
+      this.send(this.host, {
+        type: 'invitation',
+        invite: { token, expiresAt },
+      })
       return
     }
     if (message.type === 'revoke') return this.revoke()
@@ -186,10 +216,10 @@ export class Hub {
       peer.enabled = enabled
       peer.workers = workers
       peer.name = name.trim()
-      send(socket, { type: 'settings', peer })
+      this.send(socket, { type: 'settings', peer })
     } else if (message.type === 'send') {
       if (socket && this.allowed(peer, message.command))
-        send(socket, message.command)
+        this.send(socket, message.command)
       return
     } else return
     this.roster()
@@ -207,31 +237,49 @@ export class Hub {
     )
   }
 
-  receive(socket: Socket, text: string) {
+  receive(socket: Socket, text: string): boolean {
     try {
       const message = JSON.parse(text)
-      if (socket === this.host) return this.control(message)
-      const member = [...this.members.values()].find((m) => m.socket === socket)
+      if (socket === this.host) {
+        this.control(message)
+        return this.authenticated(socket)
+      }
+      const member = this.memberOf(socket)
       if (!member) {
-        if (message?.type === 'hello') return this.hello(socket, message)
-        return deny(socket)
+        if (message?.type === 'hello') this.hello(socket, message)
+        else deny(socket)
+        return this.authenticated(socket)
       }
       if (message?.type === 'leave') {
         this.members.delete(member.peer.id)
         socket.close(4003, 'Disconnected')
         this.roster()
-        return
+        return false
       }
+      if (message?.type !== 'progress' && message?.type !== 'failed')
+        return true
+      const report = parseReport(message)
+      if (!report) {
+        this.drop(socket, 4001, 'Invalid message')
+        return false
+      }
+      if (!member.peer.enabled) return true
       // Only the server supplies the sender's identity. Helpers cannot
       // configure peers, request invitations or send each other commands.
-      const report = message as Report
-      if (
-        member.peer.enabled &&
-        (report?.type === 'progress' || report?.type === 'failed')
-      )
-        send(this.host, { type: 'report', id: member.peer.id, report })
+      const payload = JSON.stringify({
+        type: 'report',
+        id: member.peer.id,
+        report,
+      } satisfies HostEvent)
+      if (Buffer.byteLength(payload, 'utf8') > MAX_FRAME_BYTES) {
+        this.drop(socket, 4001, 'Invalid message')
+        return false
+      }
+      this.send(this.host, payload)
+      return true
     } catch {
-      socket.close(4001, 'Invalid message')
+      this.drop(socket, 4001, 'Invalid message')
+      return false
     }
   }
 
@@ -240,15 +288,13 @@ export class Hub {
       this.host = undefined
       this.revoke()
       for (const member of this.members.values())
-        send(member.socket, { type: 'stop' })
+        this.send(member.socket, { type: 'stop' })
       return
     }
-    for (const member of this.members.values()) {
-      if (member.socket !== socket) continue
-      member.socket = undefined
-      member.peer.online = false
-      this.roster()
-      return
-    }
+    const member = this.memberOf(socket)
+    if (!member) return
+    member.socket = undefined
+    member.peer.online = false
+    this.roster()
   }
 }

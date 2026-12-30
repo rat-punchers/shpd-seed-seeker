@@ -121,7 +121,15 @@ public final class SearchController {
     private let gpu: GpuController?
     private let cluster: ClusterSession?
     private var distributed: Bool { cluster?.distributedFinder === self }
-    public var canStart: Bool { !isRunning && cluster?.distributedFinder == nil }
+    public var canStart: Bool {
+        !isRunning && cluster?.distributedFinder == nil && cluster?.helper.status == nil
+    }
+    public var startBlockedMessage: String? {
+        guard !isRunning else { return nil }
+        if cluster?.helper.status != nil { return "Stop helping in Environments before starting a search." }
+        if cluster?.distributedFinder != nil { return "Another window is using the controller." }
+        return nil
+    }
     /// The open session's last answer, nil before its first. `gpuStatus` can
     /// differ from it: see `observeGpu` and `retryGpu`.
     @ObservationIgnored private var polledGpuStatus: GpuStatus?
@@ -347,6 +355,7 @@ public final class SearchController {
         if isRunning {
             if interruptionRequested { resumeWhenSettled = true }
         } else {
+            guard canStart else { return }
             let previousScanned = scannedSeeds, previousElapsed = elapsed, previousTotal = totalSeeds
             let previousGpu = gpuStatus, previousIntro = showsGpuIntro
             start(pendingSearch.request, workers: pendingSearch.workers)

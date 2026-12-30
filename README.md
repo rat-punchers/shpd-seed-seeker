@@ -48,20 +48,19 @@ Run searches directly at
 
 ### Search together on a LAN or tailnet
 
-Use **Environments** to share a search across a laptop, phone and VPS.
-The browser, native apps and CLI can each control or help. See individual
-and combined seeds/s and one list of matches. Follow the [portable host
-guide](docs/cluster.md) or run these commands with the [build tools](#development).
+Use **Environments** to share a search across desktops, phones, and VPSes with combined
+seeds/s and one match list. All native apps (macOS, Linux, Windows, Android, iOS) host
+directly via **Environments → Control → Host on this device → Start hosting**, or from CLI:
 
 ```sh
-bun install --frozen-lockfile
-bun run build:wasm && bun run build
-bun run cluster --host 192.168.1.20
+seed-seeker --cluster-controller --host 192.168.1.20 --items query.json
+seed-seeker --cluster-worker --name VPS --workers 2   # on each headless/VPS helper
 ```
 
-Substitute your computer’s private IPv4 address. Open the printed link in
-one browser or paste it into **Environments → Control** in one native app.
-Keep that link private. Share only one-time helper invitations.
+Native app controllers keep local GPU Stage-A screening when local scanning is on (idle
+when off); CLI `--cluster-controller` and all helpers run CPU workers only. For browser
+helpers or controllers, run the optional Bun web host (`bun run cluster -- --host 192.168.1.20`
+or `seed-seeker-host.tar.gz`). See [docs/cluster.md](docs/cluster.md) for setup details.
 
 ### Download a release
 

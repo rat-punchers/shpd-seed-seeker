@@ -44,13 +44,13 @@ The app targets API 36, supports API 23+, opts into edge-to-edge drawing, and us
 
 ## Environments
 
-Start a [private host](../docs/cluster.md) on a trusted LAN or tailnet. In **Finder → More options → Environments**, choose one role. Transfer original links privately without opening them first. The app reads the clipboard only on a tap, previews just the destination and never saves cluster credentials.
+Host directly via the embedded Rust hub or pair with another native app, CLI host, or the optional [Bun web host](../docs/cluster.md) on a trusted LAN or tailnet. In **Finder → More options → Environments**, choose one role. Transfer original links privately without opening them first. The app reads the clipboard only on a tap, previews just the destination and never saves cluster credentials.
 
-**Control** — Stop any local search first. Choose **Paste controller link**, verify the host and tap **Connect**. Use the `/#host=` link printed in the host terminal. Anyone with this link can replace the current controller. Choose **Invite helper → Copy helper link** for each device. The one-time link expires after five minutes. **Revoke link** cancels it sooner.
+**Control** — Stop any local search first. Under **Host on this device**, check the LAN or tailnet IPv4 address and port (`46003`) and tap **Start hosting** to host directly, or choose **Paste controller link** (from an external Bun web host), verify the host and tap **Connect** (anyone with that `/#host=` link can replace the controller). Choose **Invite helper → Copy helper link** for each device. The one-time link expires after five minutes; **Revoke link** cancels it sooner.
 
-Choose **Back to Finder** and start or resume **Search** as usual. Canary and release distribute CPU work automatically. The debug demo keeps its sample searches local. Tap **Environments** above the search controls at any time to see rates, tested seeds and matches. Switch off **This device** to leave new scans to helpers. Toggle a helper to pause its work or tap its pencil to rename it, change workers within its limit or forget it. Offline helpers can be edited too.
+Choose **Back to Finder** and start or resume **Search** as usual. Canary and release preserve local GPU Stage-A screening alongside CPU workers when **This device** is enabled (leaving the local GPU idle when **This device** is off), while helpers run CPU workers. The debug demo keeps sample searches local. Tap **Environments** above the search controls to see rates, tested seeds and matches, switch off **This device**, pause a helper, or edit/forget helpers (including offline ones).
 
-**Help** — Ask the controller for a one-time `/join#join=` link. Choose **Paste helper link**, verify the host, choose a name and worker limit, and tap **Join as helper**. Keep the panel open. Closing it or choosing **Stop helping** ends the pairing. Use a new invitation to rejoin.
+**Help** — Ask a native app, CLI or web controller for a one-time `http://<ip>:<port>/join#join=<token>` link. Choose **Paste helper link**, verify the host, choose a name and CPU worker limit, and tap **Join as helper**. Keep the panel open; closing it or choosing **Stop helping** ends the pairing. Use a new invitation to rejoin.
 
 Both roles keep the screen awake and survive rotation. Locking the phone, backgrounding the app or exiting ends either connection. **Disconnect** or leaving the app stops a distributed search. Finder keeps the results and can resume later. Standalone searches continue in the background.
 
@@ -115,8 +115,8 @@ To verify local searches, use the real-engine Canary build.
 
 ## GPU acceleration
 
-Connecting to a host leaves your saved GPU preference unchanged. For standalone searches, **Search settings → Performance → GPU acceleration** lets the engine rule out
-seeds on the GPU; CPU workers still check every seed it keeps, so results never
+**Search settings → Performance → GPU acceleration** lets the engine rule out
+seeds on the GPU for standalone searches and for local scanning as a cluster controller (staying idle when **This device** is off in Environments); CPU workers still check every seed it keeps, so results never
 depend on it. The switch is on by default, applies at once even during a
 search, and is stored on the device beside the worker count. Neither it nor any
 GPU state enters queries, presets, share links, results files or checkpoints.

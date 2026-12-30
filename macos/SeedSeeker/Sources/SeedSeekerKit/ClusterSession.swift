@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 import Observation
+import os
 
 /// One session for the app, shared by every Finder window and Environments.
 /// The engine attaches an active controller to ordinary search sessions.
@@ -14,9 +15,13 @@ public final class ClusterSession {
     private(set) var role: Role = .control
     private(set) var status: ClusterControllerStatus?
     private(set) var error: String?
+    private(set) var errorIsExternal = false
+    var hostAddress = ""
+    var hostPortText = "46003"
+    private var isPanelOpen = false
     private var requestedAt: ContinuousClock.Instant?
     private var connectionLost = false
-    @ObservationIgnored private var polling: Task<Void, Never>?
+    @ObservationIgnored private let polling = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
 
     // Rust chooses the backend at each native open. Keep the same role for
     // the whole Finder operation, including verification and session changes.
@@ -48,12 +53,37 @@ public final class ClusterSession {
     init(deviceName: String, command: @escaping (Data) throws -> Data) {
         helper = ClusterHelper(name: deviceName, command: command)
         self.command = command
+        helper.isBlocked = { [weak self] in
+            guard let self else { return false }
+            return self.hasFinders || self.status != nil
+        }
+    }
+
+    deinit {
+        polling.withLock {
+            $0?.cancel()
+            $0 = nil
+        }
     }
 
     var canChangeRole: Bool { status == nil && helper.status == nil && distributedFinder == nil }
     var canConnect: Bool { role == .control && canChangeRole && !hasFinders && pending != nil }
+    var validHostAddress: Bool { !trimmedHostAddress.isEmpty }
+    var parsedHostPort: UInt16? {
+        let trimmed = hostPortText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.allSatisfy({ $0 >= "0" && $0 <= "9" }),
+              let port = UInt16(trimmed), port > 0 else { return nil }
+        return port
+    }
+    var validHostPort: Bool { parsedHostPort != nil }
+    var canStartHosting: Bool {
+        role == .control && canChangeRole && !hasFinders && validHostAddress && validHostPort
+    }
+    private var trimmedHostAddress: String { hostAddress.trimmingCharacters(in: .whitespacesAndNewlines) }
     var origin: String? { pending?.origin ?? ClusterLink.sanitizedOrigin(status?.origin) }
     var online: Bool { status?.state == .online }
+    public var isDistributed: Bool { distributedFinder != nil || status != nil }
+    public var isDisconnected: Bool { connectionLost }
 
     var requestingInvite: Bool { requestedAt != nil }
 
@@ -67,23 +97,55 @@ public final class ClusterSession {
         guard canChangeRole, role != self.role else { return }
         pending = nil
         error = nil
+        errorIsExternal = false
         helper.stop()
         connectionLost = false
         self.role = role
+        if isPanelOpen && role == .control { suggestHostIfNeeded() }
     }
 
     func openPanel() {
+        isPanelOpen = true
         guard helper.status == nil else { return }
         refresh()
+        suggestHostIfNeeded()
     }
 
     func closePanel() {
+        isPanelOpen = false
         pending = nil
         helper.stop()
         if status == nil {
+            if connectionLost || error != nil {
+                _ = try? command(JSONEncoder().encode(ClusterRequest(type: "disconnect")))
+            }
             connectionLost = false
             error = nil
+            errorIsExternal = false
         }
+    }
+
+    func suggestHostIfNeeded() {
+        guard status == nil, helper.status == nil, role == .control, trimmedHostAddress.isEmpty else { return }
+        if let data = try? command(JSONEncoder().encode(ClusterRequest(type: "suggestHost"))),
+           let suggestion = try? JSONDecoder().decode(ClusterHostSuggestion.self, from: data) {
+            let suggested = suggestion.host.trimmingCharacters(in: .whitespacesAndNewlines)
+            hostAddress = suggested.isEmpty ? "127.0.0.1" : suggested
+            if suggestion.port > 0,
+               hostPortText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hostPortText == "46003" {
+                hostPortText = String(suggestion.port)
+            }
+        } else {
+            hostAddress = "127.0.0.1"
+        }
+    }
+
+    func startHosting() {
+        guard canStartHosting, let port = parsedHostPort else { return }
+        pending = nil
+        connectionLost = false
+        errorIsExternal = false
+        update(ClusterRequest(type: "host", host: trimmedHostAddress, port: port))
     }
 
     func paste(_ text: String) {
@@ -91,11 +153,13 @@ public final class ClusterSession {
         connectionLost = false
         pending = ClusterLink(text, kind: .host)
         error = pending == nil ? "Paste the private controller link printed by your host." : nil
+        errorIsExternal = pending == nil
     }
 
     func connect() {
         guard canConnect, let pending else { return }
         self.pending = nil
+        errorIsExternal = true
         update(ClusterRequest(type: "control", link: pending.value))
     }
 
@@ -173,8 +237,10 @@ public final class ClusterSession {
         // Keep ownership until the cancelled operation has drained. A new
         // connection must never inherit a session still opening on a worker.
         distributedFinder?.cancel()
-        polling?.cancel()
-        polling = nil
+        polling.withLock {
+            $0?.cancel()
+            $0 = nil
+        }
         status = nil
         requestedAt = nil
     }
@@ -186,6 +252,9 @@ public final class ClusterSession {
             let next = try JSONDecoder().decode(ClusterControllerStatus.self, from: data)
             error = next.error
             guard next.isActive else {
+                if next.state == .error, let previous = status {
+                    errorIsExternal = !previous.hosting
+                }
                 connectionLost = next.state == .error && (status != nil || connectionLost)
                 reset()
                 if next.state == .error && error == nil { error = "The controller disconnected." }
@@ -193,25 +262,27 @@ public final class ClusterSession {
             }
 
             connectionLost = false
+            errorIsExternal = false
             role = .control
             status = next
             if !online || invitation != nil || error != nil
                 || requestedAt.map({ $0.duration(to: .now) > .seconds(10) }) == true {
                 requestedAt = nil
             }
-            if polling == nil {
-                polling = Task { [weak self] in
+            if polling.withLock({ $0 == nil }) {
+                let task = Task { [weak self] in
                     while !Task.isCancelled {
                         do { try await Task.sleep(for: .seconds(1)) } catch { return }
                         guard let self else { return }
                         self.refresh()
                     }
                 }
+                polling.withLock { $0 = task }
             }
             return true
         } catch {
             // Even a malformed first reply can follow a successful connection.
-            if request.type == "control" {
+            if request.type == "control" || request.type == "host" {
                 _ = try? command(JSONEncoder().encode(ClusterRequest(type: "disconnect")))
             }
             requestedAt = nil

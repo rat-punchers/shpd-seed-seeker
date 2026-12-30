@@ -215,4 +215,38 @@ final class ClusterSearchTests: XCTestCase {
             XCTAssertFalse(cluster.hasFinders)
         }
     }
+
+    func testHelperAndLocalFinderSearchAreMutuallyExclusive() async throws {
+        let cluster = ClusterSession(deviceName: "Mac", command: commands.send)
+        let engine = FinderProbe()
+        let finder = SearchController(engine: engine, cluster: cluster)
+        let request = try query().searchRequest()
+
+        // Local search blocks joining as a helper.
+        cluster.select(.help)
+        cluster.helper.paste(commands.link)
+        XCTAssertTrue(cluster.helper.canJoin)
+        finder.start(request)
+        try await waitUntil("local search running") { finder.isRunning }
+        XCTAssertFalse(cluster.helper.canJoin)
+        cluster.helper.join()
+        XCTAssertTrue(commands.types.isEmpty)
+        finder.cancel()
+        await finder.waitUntilSettled()
+        XCTAssertTrue(cluster.helper.canJoin)
+
+        // Active helper blocks starting a Finder search.
+        cluster.helper.join()
+        XCTAssertNotNil(cluster.helper.status)
+        XCTAssertFalse(finder.canStart)
+        XCTAssertEqual(finder.startBlockedMessage, "Stop helping in Environments before starting a search.")
+        finder.start(request)
+        XCTAssertFalse(finder.isRunning)
+
+        cluster.helper.stop()
+        XCTAssertNil(cluster.helper.status)
+        XCTAssertTrue(finder.canStart)
+        XCTAssertNil(finder.startBlockedMessage)
+        cluster.shutdown()
+    }
 }

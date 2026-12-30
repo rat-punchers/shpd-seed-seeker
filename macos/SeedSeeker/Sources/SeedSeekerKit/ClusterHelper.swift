@@ -27,6 +27,7 @@ final class ClusterHelper {
     var name: String
     var capacity = 1
     let maxWorkers: Int
+    var isBlocked: @MainActor () -> Bool = { false }
 
     init(name: String, availableWorkers: Int = EngineInfo.availableWorkers,
          command: @escaping (Data) throws -> Data = ClusterRequest.engineCommand) {
@@ -37,7 +38,7 @@ final class ClusterHelper {
 
     var validName: Bool { ClusterDeviceName.validated(name) != nil }
     var canJoin: Bool {
-        status == nil && link != nil && validName && (1...maxWorkers).contains(capacity)
+        status == nil && !isBlocked() && link != nil && validName && (1...maxWorkers).contains(capacity)
     }
 
     func paste(_ text: String) {

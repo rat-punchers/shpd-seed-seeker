@@ -12,6 +12,10 @@ pub(super) enum Request<'a> {
     Control {
         link: &'a str,
     },
+    Host {
+        host: &'a str,
+        port: u16,
+    },
     Controller,
     Invite,
     Revoke,
@@ -35,6 +39,41 @@ pub(super) fn send(request: Request<'_>) -> serde_json::Result<Snapshot> {
     serde_json::from_slice(&shpd_seedfinder_cluster::command(&bytes))
 }
 
+const DEFAULT_HOST: &str = "127.0.0.1";
+const DEFAULT_PORT: u16 = 46003;
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub(super) struct HostSuggestion {
+    pub host: String,
+    pub port: u16,
+}
+
+impl Default for HostSuggestion {
+    fn default() -> Self {
+        Self {
+            host: DEFAULT_HOST.to_owned(),
+            port: DEFAULT_PORT,
+        }
+    }
+}
+
+pub(super) fn suggest_host() -> HostSuggestion {
+    serde_json::from_slice::<HostSuggestion>(&shpd_seedfinder_cluster::command(
+        br#"{"type":"suggestHost"}"#,
+    ))
+    .ok()
+    .filter(|suggestion| !suggestion.host.trim().is_empty() && suggestion.port > 0)
+    .unwrap_or_default()
+}
+
+pub(super) fn parse_port(text: &str) -> Option<u16> {
+    let text = text.trim();
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse::<u16>().ok().filter(|&port| port >= 1)
+}
+
 #[derive(Deserialize, PartialEq, Eq, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum State {
@@ -51,10 +90,13 @@ impl State {
     }
 }
 
+#[allow(clippy::struct_excessive_bools)] // Mirrors the native cluster snapshot JSON.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Snapshot {
     pub state: State,
+    #[serde(default)]
+    pub hosting: bool,
     pub origin: Option<String>,
     pub error: Option<String>,
     pub local: bool,
@@ -82,10 +124,15 @@ impl Snapshot {
 
     pub fn status(&self) -> &'static str {
         match self.state {
+            State::Connecting if self.hosting => "Starting host…",
             State::Connecting => "Connecting to cluster…",
+            State::Reconnecting if self.hosting => "Reconnecting host…",
             State::Reconnecting => "Reconnecting to cluster…",
+            State::Online if self.waiting && self.hosting => "Hosting · Waiting for workers",
             State::Online if self.waiting => "Cluster waiting for workers",
-            State::Online if self.searching => "Distributed CPU search in progress",
+            State::Online if self.searching && self.hosting => "Hosting · Distributed search",
+            State::Online if self.searching => "Distributed search in progress",
+            State::Online if self.hosting => "Hosting cluster",
             State::Online => "Cluster connected for the next search",
             State::Idle | State::Error => "Cluster disconnected",
         }
@@ -129,78 +176,5 @@ pub(super) struct Peer {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn controller_requests_use_the_native_contract() {
-        for (request, wire) in [
-            (
-                Request::Control { link: "private" },
-                json!({"type":"control","link":"private"}),
-            ),
-            (Request::Controller, json!({"type":"controller"})),
-            (Request::Invite, json!({"type":"invite"})),
-            (Request::Revoke, json!({"type":"revoke"})),
-            (
-                Request::Local { enabled: false },
-                json!({"type":"local","enabled":false}),
-            ),
-            (
-                Request::Configure {
-                    id: "opaque",
-                    name: "Desk",
-                    workers: 2,
-                    enabled: false,
-                },
-                json!({"type":"configure","id":"opaque","name":"Desk","workers":2,"enabled":false}),
-            ),
-            (
-                Request::Forget { id: "opaque" },
-                json!({"type":"forget","id":"opaque"}),
-            ),
-            (Request::Disconnect, json!({"type":"disconnect"})),
-        ] {
-            assert_eq!(serde_json::to_value(request).unwrap(), wire);
-        }
-    }
-
-    #[test]
-    fn only_terminal_states_allow_changing_roles() {
-        for state in ["idle", "connecting", "online", "reconnecting", "error"] {
-            let view: Snapshot = serde_json::from_value(json!({
-                "state":state, "origin":null, "error":null, "local":true,
-                "searching":true, "waiting":true, "tested":u64::MAX, "matches":3, "rate":0.0,
-                "localTested":500, "localMatches":1, "localRate":0.0,
-                "peers":[], "invite":null
-            }))
-            .unwrap();
-            assert_eq!(view.state.active(), !matches!(state, "idle" | "error"));
-            assert_eq!(view.tested, u64::MAX);
-            if state == "online" {
-                assert_eq!(view.status(), "Cluster waiting for workers");
-            }
-        }
-    }
-
-    #[test]
-    fn invalid_controller_link_never_starts_a_session() {
-        let view = send(Request::Control { link: "invalid" }).unwrap();
-        assert!(view.state == State::Error);
-        assert!(view.error.is_some());
-        assert!(send(Request::Controller).unwrap().state == State::Idle);
-    }
-
-    #[test]
-    fn invitations_are_unavailable_at_expiry() {
-        let invite: Invite = serde_json::from_value(json!({
-            "link":"one-use", "expiresAt":300_000
-        }))
-        .unwrap();
-        assert_eq!(invite.remaining(0), Some(("one-use", 300)));
-        assert_eq!(invite.remaining(299_999), Some(("one-use", 1)));
-        assert_eq!(invite.remaining(300_000), None);
-        assert_eq!(invite.remaining(u64::MAX), None);
-    }
-}
+#[path = "controller_tests.rs"]
+mod tests;

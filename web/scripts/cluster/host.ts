@@ -39,6 +39,10 @@ if (help) {
   console.log(usage)
   process.exit(0)
 }
+if (!/^\d+$/.test(port)) {
+  console.error('--port must be a whole number from 0 to 65535.')
+  process.exit(1)
+}
 const server = await startServer({ host, port: Number(port), origin }).catch(
   (error) => {
     console.error(error.message)

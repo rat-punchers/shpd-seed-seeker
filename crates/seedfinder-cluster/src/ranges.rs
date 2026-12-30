@@ -166,6 +166,7 @@ impl Ranges {
         report: &Value,
         now: Instant,
         limit: usize,
+        verify: impl Fn(SeedRecipe) -> bool,
     ) -> Outcome {
         let Some(lease) = report["job"]
             .as_i64()
@@ -179,7 +180,7 @@ impl Ranges {
             Some("progress") => {}
             _ => return Outcome::Invalid,
         }
-        let Some((mut to, mut matches)) = validate_progress(lease, report) else {
+        let Some((mut to, mut matches)) = validate_progress(lease, report, verify) else {
             return Outcome::Invalid;
         };
         // Validate even the discarded matches. Resume immediately after the
@@ -203,7 +204,11 @@ impl Ranges {
     }
 }
 
-fn validate_progress(lease: &Lease, report: &Value) -> Option<(u64, Vec<SeedRecipe>)> {
+fn validate_progress(
+    lease: &Lease,
+    report: &Value,
+    verify: impl Fn(SeedRecipe) -> bool,
+) -> Option<(u64, Vec<SeedRecipe>)> {
     let from = report["from"].as_u64()?;
     let to = report["to"].as_u64()?;
     let rows = report["matches"].as_array()?;
@@ -223,7 +228,11 @@ fn validate_progress(lease: &Lease, report: &Value) -> Option<(u64, Vec<SeedReci
         }
         // Indexing would turn a missing choice into an explicit null.
         let trinket = decode_trinket(seed, row.get("selectedTrinket")?).ok()?;
-        matches.push(SeedRecipe { seed, trinket });
+        let recipe = SeedRecipe { seed, trinket };
+        if !verify(recipe) {
+            return None;
+        }
+        matches.push(recipe);
         next = value + 1;
     }
     Some((to, matches))

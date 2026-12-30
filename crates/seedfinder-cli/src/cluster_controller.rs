@@ -1,11 +1,11 @@
 //! One controller connection and one explicitly started CPU search per invocation.
 
+mod options;
 mod status;
 
 use std::collections::VecDeque;
 use std::io::{self, Write as _};
-use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -14,75 +14,27 @@ use shpd_seedfinder_core::auto_trinkets::SeedRecipe;
 use shpd_seedfinder_core::catalog::item;
 use shpd_seedfinder_core::query::SearchQuery;
 use shpd_seedfinder_core::results_export::MAX_RESULTS;
-use shpd_seedfinder_core::search::{SearchOptions, StreamingSearchState as State};
-use shpd_seedfinder_core::seed::TOTAL_SEEDS;
+use shpd_seedfinder_core::search::StreamingSearchState as State;
 
+pub(super) use self::options::{Options, parse};
 use self::status::{COMMANDS, Snapshot, request};
 use super::cluster_input::{self, Event, Input, Role};
-use super::{SearchStatistics, load_query, parse_flag, parse_worker_count, stderr_supports_color};
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct Options {
-    items: PathBuf,
-    workers: usize,
-    seeds: u64,
-    remote_only: bool,
-}
-
-pub(super) fn parse(arguments: &[String]) -> Result<Options, String> {
-    let mut args = arguments.iter().map(String::as_str);
-    let mut controller = false;
-    let mut items = None;
-    let mut workers = None;
-    let mut seeds = None;
-    let mut remote_only = false;
-    while let Some(arg) = args.next() {
-        match arg {
-            "--cluster-controller" => parse_flag(&mut controller, arg)?,
-            "--remote-only" => parse_flag(&mut remote_only, arg)?,
-            "--items" | "-i" if items.is_none() => {
-                let path = args
-                    .next()
-                    .filter(|s| !s.is_empty() && !s.starts_with('-'))
-                    .ok_or("--items requires a JSON file path")?;
-                items = Some(PathBuf::from(path));
-            }
-            "--workers" if workers.is_none() => {
-                workers = Some(parse_worker_count(args.next().unwrap_or_default())?);
-            }
-            "--seeds" if seeds.is_none() => {
-                seeds = Some(
-                    args.next()
-                        .and_then(|s| s.parse().ok())
-                        .filter(|n| (1..=TOTAL_SEEDS).contains(n))
-                        .ok_or_else(|| format!("--seeds must be between 1 and {TOTAL_SEEDS}"))?,
-                );
-            }
-            _ => {
-                return Err(
-                    "--cluster-controller accepts --items, --workers, --seeds and --remote-only once each"
-                        .to_owned(),
-                );
-            }
-        }
-    }
-    Ok(Options {
-        items: items.ok_or("--cluster-controller requires --items FILE")?,
-        workers: workers
-            .unwrap_or_else(SearchOptions::available_parallelism)
-            .get(),
-        seeds: seeds.unwrap_or(TOTAL_SEEDS),
-        remote_only,
-    })
-}
+use super::{SearchStatistics, load_query, stderr_supports_color};
 
 pub(super) fn run(options: &Options) -> Result<(), String> {
     let query = load_query(&options.items)?;
-    let Some((link, input)) = cluster_input::prompt(Role::Controller)? else {
-        return Ok(());
+    let (first, input) = if let Some(host) = &options.host {
+        let input = Input::for_hosted()?;
+        let first = request(&json!({"type":"host","host":host,"port":options.port}));
+        (first, input)
+    } else {
+        let Some((link, input)) = cluster_input::prompt(Role::Controller)? else {
+            return Ok(());
+        };
+        let first = request(&json!({"type":"control","link":link.trim()}));
+        drop(link);
+        (first, input)
     };
-    let first = request(&json!({"type":"control","link":link.trim()}));
-    drop(link);
     let mut search = None;
     let result = first.and_then(|view| monitor(view, &input, options, &query, &mut search));
     // Always flush confirmed matches, including when a snapshot or stdin failed.
@@ -103,11 +55,14 @@ fn monitor(
         view = request(&json!({"type":"local","enabled":false}))?;
     }
     let mut last = String::new();
-    let mut invite_pending = false;
+    let mut invite_requested_at: Option<Instant> = None;
     let mut ready = false;
     let mut early = VecDeque::new();
     input.read_commands();
     loop {
+        if input.stopped() {
+            return Ok(());
+        }
         let status = view.summary();
         if status != last {
             eprintln!("{status}");
@@ -117,24 +72,18 @@ fn monitor(
             eprintln!("{COMMANDS}");
             ready = true;
         }
-        if invite_pending {
-            if let Some(invite) = &view.invite {
-                eprintln!("Invitation: {}", invite.link);
-                invite_pending = false;
-            } else if view.state != "online" {
-                invite_pending = false;
-            }
+        if let Some(message) = view.poll_invite(&mut invite_requested_at, Instant::now()) {
+            eprintln!("{message}");
         }
-        let wait = if invite_pending || !ready {
+        let wait = if invite_requested_at.is_some() || !ready {
             Duration::from_millis(100)
         } else {
             Duration::from_secs(1)
         };
-        let event = if ready && !early.is_empty() {
-            early.pop_front()
-        } else {
-            next_event(&input.events, search.as_mut(), wait)?
-        };
+        let event = next_event(input, ready, &mut early, search.as_mut(), wait)?;
+        if input.stopped() {
+            return Ok(());
+        }
         let line = match event {
             Some(Event::Line(line)) => line.map_err(|_| "could not read controller command")?,
             Some(Event::Stop) => "stop".to_owned(),
@@ -167,14 +116,17 @@ fn monitor(
             _ if view.state != "online" => eprintln!("Wait for the controller to reconnect."),
             "start" if search.is_none() => *search = Some(Run::start(options, query)?),
             "start" => eprintln!("Search already started."),
-            "invite" if invite_pending => eprintln!("Invitation pending."),
+            "invite" if invite_requested_at.is_some() => eprintln!("Invitation pending."),
             command => match view.action(command) {
                 Ok(action) => {
                     view = request(&action)?;
                     match command {
-                        "invite" => invite_pending = true,
+                        "invite" if view.at_peer_limit() => {
+                            eprintln!("Forget a helper before inviting another.");
+                        }
+                        "invite" => invite_requested_at = Some(Instant::now()),
                         "revoke" => {
-                            invite_pending = false;
+                            invite_requested_at = None;
                             eprintln!("Revocation requested.");
                         }
                         _ => {}
@@ -188,12 +140,23 @@ fn monitor(
 
 // Poll snapshots once a second, but drain results promptly even with idle stdin.
 fn next_event(
-    events: &Receiver<Event>,
+    input: &Input,
+    ready: bool,
+    early: &mut VecDeque<Event>,
     mut run: Option<&mut Run>,
     wait: Duration,
 ) -> Result<Option<Event>, String> {
+    if input.stopped() {
+        return Ok(Some(Event::Stop));
+    }
+    if ready && !early.is_empty() {
+        return Ok(early.pop_front());
+    }
     let deadline = Instant::now() + wait;
     loop {
+        if input.stopped() {
+            return Ok(Some(Event::Stop));
+        }
         let mut delay = deadline.saturating_duration_since(Instant::now());
         if let Some(run) = &mut run {
             let full = run.drain()?;
@@ -206,7 +169,10 @@ fn next_event(
                 delay.min(Duration::from_millis(50))
             };
         }
-        match events.recv_timeout(delay) {
+        match input.events.recv_timeout(delay) {
+            Ok(_) | Err(RecvTimeoutError::Timeout) if input.stopped() => {
+                return Ok(Some(Event::Stop));
+            }
             Ok(event) => return Ok(Some(event)),
             Err(RecvTimeoutError::Disconnected) => return Ok(Some(Event::Stop)),
             Err(RecvTimeoutError::Timeout) if Instant::now() >= deadline => return Ok(None),

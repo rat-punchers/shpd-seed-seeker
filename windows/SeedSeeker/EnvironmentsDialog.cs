@@ -19,9 +19,12 @@ internal static partial class EnvironmentsDialog
         };
         AutomationProperties.SetName(role, "Role");
         var control = new ControllerPanel(controller);
+        var controlSetup = new ControlSetupPanel(controller, () => helper.Status.CanJoin && controller.CanConnect);
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         var link = new PasswordBox
         {
+            Header = "Private helper URL",
+            PlaceholderText = "Paste the one-time link",
             PasswordRevealMode = PasswordRevealMode.Hidden,
         };
         var destination = Caption("");
@@ -39,9 +42,13 @@ internal static partial class EnvironmentsDialog
         options.Children.Add(name);
         options.Children.Add(limit);
 
-        var instructions = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        var warning = Caption("");
-        var setup = new StackPanel { Spacing = 12, Children = { instructions, link, destination, options, warning } };
+        var instructions = new TextBlock
+        {
+            Text = "On the controlling device, choose Environments → Pair device. Paste the original link below before opening it.",
+            TextWrapping = TextWrapping.Wrap,
+        };
+        var warning = Caption("Only join a host you trust on a private network. It can use this PC’s CPU up to your limit and receive matches. HTTP is unencrypted.");
+        var helpSetup = new StackPanel { Spacing = 12, Children = { instructions, link, destination, options, warning } };
 
         var device = new TextBlock { Style = ResourceStyle("BodyStrongTextBlockStyle"), TextWrapping = TextWrapping.Wrap };
         var state = new TextBlock { TextWrapping = TextWrapping.Wrap };
@@ -61,7 +68,7 @@ internal static partial class EnvironmentsDialog
 
         var notice = new InfoBar { IsClosable = false };
         var helpNote = Caption("Keep this panel open to help. Closing it disconnects this PC and stops its work.");
-        var panel = new StackPanel { Spacing = 12, Children = { role, notice, setup, live, helpNote, control.Root } };
+        var panel = new StackPanel { Spacing = 12, Children = { role, notice, controlSetup.Root, helpSetup, live, helpNote, control.Root } };
         var dialog = new ContentDialog
         {
             Title = "Environments", XamlRoot = owner.Content.XamlRoot, CloseButtonText = "Close",
@@ -74,15 +81,14 @@ internal static partial class EnvironmentsDialog
         };
 
         bool Controlling() => role.SelectedIndex != 1;
-        void Validate()
+        void ValidateHelp()
         {
-            if (!role.IsEnabled) return;
+            if (Controlling() || !helper.Status.CanJoin) return;
             var text = link.Password.Trim();
-            var host = Controlling() ? ClusterController.Destination(text) : ClusterHelper.Destination(text);
-            destination.Text = host is not null ? $"Connect to {host}" : Controlling()
-                ? "Paste the full controller link from the host terminal." : "Paste the full link from Pair device.";
+            var host = ClusterHelper.Destination(text);
+            destination.Text = host is not null ? $"Connect to {host}" : "Paste the full link from Pair device.";
             destination.Visibility = Shown(text.Length != 0);
-            dialog.IsPrimaryButtonEnabled = host is not null && (Controlling() ? controller.CanConnect : ClusterHelper.ValidName(name.Text));
+            dialog.IsPrimaryButtonEnabled = host is not null && ClusterHelper.ValidName(name.Text);
         }
 
         void Render(bool stopped = false)
@@ -91,47 +97,40 @@ internal static partial class EnvironmentsDialog
             var host = controller.Status;
             var controlling = Controlling();
             role.IsEnabled = status.CanJoin && !host.Active;
-            setup.Visibility = Shown(role.IsEnabled);
-            link.IsEnabled = !controlling || controller.CanConnect;
-            control.Root.Visibility = Shown(controlling && host.Active);
+            var showControl = controlling && host.Active;
+            if (!showControl) control.ClosePopups();
+            controlSetup.Root.Visibility = Shown(controlling && role.IsEnabled);
+            control.Root.Visibility = Shown(showControl);
+            helpSetup.Visibility = Shown(!controlling && status.CanJoin);
             live.Visibility = Shown(!controlling && !status.CanJoin);
-            options.Visibility = helpNote.Visibility = Shown(!controlling);
-            dialog.CloseButtonText = controlling && host.Active ? "Back to search" : "Close";
-            dialog.DefaultButton = role.IsEnabled ? ContentDialogButton.Primary : ContentDialogButton.None;
+            helpNote.Visibility = Shown(!controlling);
+            dialog.CloseButtonText = showControl ? "Back to search" : "Close";
             if (controlling)
             {
-                link.Header = "Private controller URL";
-                link.PlaceholderText = "Paste the link containing #host=";
-                instructions.Text = controller.CanConnect
-                    ? "Use this PC to run searches with other devices. Paste the controller link printed by your private host."
-                    : "Finish or cancel the current search before connecting to a host.";
-                warning.Text = "Connecting replaces any other controller. Only use a trusted private network. HTTP is unencrypted.";
                 notice.Severity = InfoBarSeverity.Error;
                 notice.Title = host.Description;
                 notice.Message = host.Error ?? "Check the host and try again.";
                 notice.IsOpen = host.State == "error" || !string.IsNullOrEmpty(host.Error);
                 notice.Visibility = Shown(notice.IsOpen);
-                dialog.PrimaryButtonText = host.Active ? "" : "Connect";
+                dialog.PrimaryButtonText = "";
+                dialog.DefaultButton = ContentDialogButton.None;
+                controlSetup.Render(status.CanJoin && controller.CanConnect, controller.CanConnect);
                 control.Render(host);
-                Validate();
                 return;
             }
 
-            link.Header = "Private helper URL";
-            link.PlaceholderText = "Paste the one-time link";
-            instructions.Text = "On the controlling device, choose Environments → Pair device. Paste the original link below before opening it.";
-            warning.Text = "Only join a host you trust on a private network. It can use this PC’s CPU up to your limit and receive matches. HTTP is unencrypted.";
             var failed = status.State == "error" || !string.IsNullOrEmpty(status.Error);
             notice.Severity = failed ? InfoBarSeverity.Error : InfoBarSeverity.Informational;
             notice.Title = status.Description;
             notice.Message = status.Error ?? "Use a new pairing link to join again.";
             notice.IsOpen = failed || (stopped && status.State == "idle");
-            notice.Visibility = notice.IsOpen ? Visibility.Visible : Visibility.Collapsed;
+            notice.Visibility = Shown(notice.IsOpen);
             dialog.PrimaryButtonText = status.CanJoin ? "Join as helper" : "Stop helping";
+            dialog.DefaultButton = status.CanJoin ? ContentDialogButton.Primary : ContentDialogButton.None;
             if (status.CanJoin)
             {
                 timer.Stop();
-                Validate();
+                ValidateHelp();
                 return;
             }
 
@@ -146,19 +145,13 @@ internal static partial class EnvironmentsDialog
             if (!timer.IsEnabled) timer.Start();
         }
 
-        role.SelectionChanged += (_, _) => { link.Password = ""; Render(); };
-        link.PasswordChanged += (_, _) => Validate();
-        name.TextChanged += (_, _) => Validate();
+        role.SelectionChanged += (_, _) => { link.Password = ""; controlSetup.ClearSecrets(); Render(); };
+        link.PasswordChanged += (_, _) => ValidateHelp();
+        name.TextChanged += (_, _) => ValidateHelp();
         dialog.PrimaryButtonClick += (_, args) =>
         {
             args.Cancel = true;
-            if (Controlling())
-            {
-                if (helper.Status.CanJoin) controller.Connect(link.Password);
-                link.Password = "";
-                return;
-            }
-            if (controller.Status.Active) return;
+            if (Controlling() || controller.Status.Active) return;
             var joining = helper.Status.CanJoin;
             if (joining)
             {
@@ -173,15 +166,18 @@ internal static partial class EnvironmentsDialog
         void ControllerChanged() => Render();
         controller.Changed += ControllerChanged;
 
+        var closed = false;
         void Dismiss()
         {
             controller.Changed -= ControllerChanged;
             timer.Stop();
+            control.ClosePopups();
             helper.Dispose();
             link.Password = "";
+            controlSetup.ClearSecrets();
         }
 
-        void WindowClosed(object sender, WindowEventArgs args) => Dismiss();
+        void WindowClosed(object sender, WindowEventArgs args) { closed = true; Dismiss(); }
         dialog.Closing += (_, _) => Dismiss();
         owner.Closed += WindowClosed;
         try
@@ -193,7 +189,7 @@ internal static partial class EnvironmentsDialog
         {
             owner.Closed -= WindowClosed;
             Dismiss();
-            if (controller.Status.State == "error") controller.Disconnect();
+            if (!closed && controller.Status.State == "error") controller.Disconnect();
         }
     }
 

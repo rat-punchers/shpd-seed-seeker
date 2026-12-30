@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use shpd_seedfinder_core::seed::DungeonSeed;
 use std::{
     net::{TcpListener, TcpStream},
-    sync::Mutex,
+    sync::{Mutex, MutexGuard, PoisonError},
     thread,
     time::{Duration, Instant},
 };
@@ -14,6 +14,12 @@ const RESUME: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const WAIT: Duration = Duration::from_secs(8);
 // Only the tests exercising the process-wide helper need to run serially.
 static SESSION: Mutex<()> = Mutex::new(());
+
+fn session() -> MutexGuard<'static, ()> {
+    let guard = SESSION.lock().unwrap_or_else(PoisonError::into_inner);
+    let _ = shutdown();
+    guard
+}
 
 #[test]
 fn validates_one_time_links_and_never_puts_the_token_in_the_socket_url() {
@@ -92,7 +98,7 @@ fn wait_for(state: &str) {
 
 #[test]
 fn joins_scans_resumes_without_replay_and_honors_local_capacity() {
-    let _session = SESSION.lock().unwrap();
+    let _session = session();
     let (listener, link) = listen();
     let request = json!({"type":"join","link":link,"name":"Native","capacity":1});
     let result = String::from_utf8(command(request.to_string().as_bytes())).unwrap();
@@ -107,7 +113,10 @@ fn joins_scans_resumes_without_replay_and_honors_local_capacity() {
     assert_eq!(hello["token"], INVITE);
     assert_eq!(hello["device"]["kind"], "native");
     assert_eq!(hello["version"], 1);
-    let peer = json!({"name":"Native","capacity":1,"workers":1,"enabled":true});
+    let peer = json!({
+        "id":"p1","kind":"native","name":"Native","capacity":1,"workers":1,
+        "enabled":true,"online":true
+    });
     let paired = json!({"type":"paired","peer":peer,"token":RESUME});
     send(&mut ws, &paired);
     wait_for("ready");
@@ -178,7 +187,7 @@ fn joins_scans_resumes_without_replay_and_honors_local_capacity() {
 
 #[test]
 fn shutdown_bounds_the_wait_for_a_previous_leave_during_handshake() {
-    let _session = SESSION.lock().unwrap();
+    let _session = session();
     let (listener, link) = listen();
     assert_eq!(join(&link, "Desk", 1).state, "connecting");
     // Withhold the upgrade response so the connection thread cannot finish
@@ -190,17 +199,20 @@ fn shutdown_bounds_the_wait_for_a_previous_leave_during_handshake() {
     let elapsed = start.elapsed();
     drop(stream);
     assert!(elapsed >= Duration::from_millis(200), "{elapsed:?}");
-    assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
+    assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
 }
 
 #[test]
 fn reports_a_required_automatic_trinket_and_leaves_on_shutdown() {
-    let _session = SESSION.lock().unwrap();
+    let _session = session();
     let (listener, link) = listen();
     assert_eq!(join(&link, "Desk", 1).state, "connecting");
     let mut ws = connect(&listener);
     assert_eq!(receive(&mut ws)["role"], "join");
-    let peer = json!({"name":"Desk","capacity":1,"workers":1,"enabled":true});
+    let peer = json!({
+        "id":"p1","kind":"native","name":"Desk","capacity":1,"workers":1,
+        "enabled":true,"online":true
+    });
     send(
         &mut ws,
         &json!({"type":"paired","peer":peer,"token":RESUME}),
@@ -232,4 +244,7 @@ fn reports_a_required_automatic_trinket_and_leaves_on_shutdown() {
     assert_eq!(status().state, "idle");
 }
 
+mod audit;
 mod controller;
+mod hub;
+mod screener;

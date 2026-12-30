@@ -11,6 +11,9 @@ use shpd_seedfinder_session::{NativeSession, STATE_CANCELLED, STATE_COMPLETED, S
 use super::ResultsPane;
 use crate::environments;
 
+pub(super) const ROUTE_CHANGED_TOAST: &str =
+    "Search stopped because the cluster connection changed";
+
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
 pub(super) enum Run {
     #[default]
@@ -48,6 +51,11 @@ impl ResultsPane {
         self.run.get() != Run::Idle
     }
 
+    #[must_use]
+    pub fn is_local_run(&self) -> bool {
+        self.run.get() == Run::Local
+    }
+
     /// Only a live controller supplies a rate. Losing it while checking the
     /// saved pool must stop the Find even though no native session exists.
     pub fn controller_update(&self, rate: Option<f64>) {
@@ -81,6 +89,11 @@ impl ResultsPane {
         self.stats_line
             .set_label("Refine stopped · previous results unchanged");
         self.finish();
+    }
+
+    pub(super) fn refine_route_changed(&self) {
+        self.toasts.add_toast(adw::Toast::new(ROUTE_CHANGED_TOAST));
+        self.refine_stopped();
     }
 
     // GTK blocks all control requests until Find finishes. If the controller

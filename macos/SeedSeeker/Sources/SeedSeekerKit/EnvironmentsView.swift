@@ -38,7 +38,7 @@ public struct EnvironmentsView: View {
         Form {
             if session.canChangeRole {
                 Section {
-                    Picker("Role", selection: Binding(get: { session.role }, set: session.select)) {
+                    Picker("Role", selection: Binding(get: { session.role }, set: { session.select($0) })) {
                         Text("Control").tag(ClusterSession.Role.control)
                         Text("Help").tag(ClusterSession.Role.help)
                     }
@@ -102,6 +102,10 @@ public struct EnvironmentsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if helper.status == nil {
+                if session.hasFinders {
+                    Label("Stop all running searches before helping.", systemImage: "info.circle")
+                        .foregroundStyle(.secondary)
+                }
                 Button(action: helper.join) {
                     Label("Join as a helper", systemImage: "network")
                         .frame(maxWidth: .infinity)

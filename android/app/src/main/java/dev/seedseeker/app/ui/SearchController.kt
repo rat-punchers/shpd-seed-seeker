@@ -44,6 +44,7 @@ internal class SearchController(
 ) {
     val cluster = ControllerSession(
         onDisconnect = { if (engine !is DemoNativeSeedFinder && (isSearching || snapshot.pending != null)) stop() },
+        distributesSearches = engine !is DemoNativeSeedFinder,
         command = clusterCommand,
     )
     var snapshot by mutableStateOf(SearchSnapshot())
@@ -199,11 +200,17 @@ internal class SearchController(
         scope.launch {
             loading.join()
             // Commit the user's intent before waiting for native workers to finish draining.
-            saveSafely(durable.copy(pending = null, status = durable.status?.copy(state = SearchState.CANCELLED)))
+            saveSafely {
+                if (durable.pending != null || durable.status?.state == SearchState.RUNNING) {
+                    durable.copy(pending = null, status = durable.status?.copy(state = SearchState.CANCELLED))
+                } else null
+            }
             if (job?.isActive != true) {
-                snapshot = snapshot.copy(pending = null, status = snapshot.status?.copy(state = SearchState.CANCELLED))
+                if (snapshot.pending != null || snapshot.status?.state == SearchState.RUNNING) {
+                    snapshot = snapshot.copy(pending = null, status = snapshot.status?.copy(state = SearchState.CANCELLED))
+                    saveSafely()
+                }
                 if (preparation?.isActive != true) isSearching = false
-                saveSafely()
             }
         }
     }
@@ -429,19 +436,20 @@ internal class SearchController(
         save()
     }
 
-    private suspend fun save(value: SearchSnapshot = snapshot) {
+    private suspend fun save(value: () -> SearchSnapshot? = { snapshot }) {
         writes.withLock {
+            val current = value() ?: return
             val saved = when {
-                distributed && value.pending != null -> value.clusterCheckpoint()
-                stopRequested -> value.copy(pending = null)
-                else -> value
+                distributed && current.pending != null -> current.clusterCheckpoint()
+                stopRequested -> current.copy(pending = null)
+                else -> current
             }
             withContext(ioDispatcher) { store.save(saved) }
             durable = saved
         }
     }
 
-    private suspend fun saveSafely(value: SearchSnapshot = snapshot) {
+    private suspend fun saveSafely(value: () -> SearchSnapshot? = { snapshot }) {
         try {
             save(value)
         } catch (failure: Exception) {

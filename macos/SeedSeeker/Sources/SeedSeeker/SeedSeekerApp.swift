@@ -683,8 +683,8 @@ private struct QueryView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal).padding(.top, 8)
             }
-            if !controller.isRunning && !controller.canStart {
-                Label("Another window is using the controller.", systemImage: "network")
+            if let blocked = controller.startBlockedMessage {
+                Label(blocked, systemImage: "network")
                     .font(.caption).foregroundStyle(.secondary)
                     .padding(.top, 8)
             }

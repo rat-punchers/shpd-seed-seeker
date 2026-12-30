@@ -70,17 +70,18 @@ struct FinderView: View {
     var body: some View {
         VStack(spacing: 0) {
             if let title = model.cluster.finderTitle {
+                let disconnected = model.cluster.isDisconnected
                 Button { model.sheet = .environments } label: {
                     HStack {
-                        Label(title, systemImage: "network")
+                        Label(title, systemImage: disconnected ? "exclamationmark.triangle" : "network")
                         Spacer()
                         Image(systemName: "chevron.right").font(.caption)
                     }
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(AppTheme.softGreen)
+                    .foregroundStyle(disconnected ? Color.orange : AppTheme.softGreen)
                     .padding(.horizontal, 20)
                     .frame(minHeight: 44)
-                    .background(AppTheme.accent.opacity(0.08))
+                    .background((disconnected ? Color.orange : AppTheme.accent).opacity(disconnected ? 0.12 : 0.08))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

@@ -1,22 +1,61 @@
 import { createHash } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { file, Glob, type ServerWebSocket, serve } from 'bun'
-import manifest from '../../../Cargo.toml'
 import { SHPD_VERSION } from '../../src/engine/constants'
 import {
   HEARTBEAT_MS,
   JOIN_PATH,
+  MAX_FRAME_BYTES,
   SOCKET_PATH,
   TIMEOUT_MS,
 } from '../../src/features/environments/protocol'
 import { privateAddress } from './address'
 import { Hub } from './hub'
 
+declare const __CLUSTER_WORKSPACE_VERSION__: string | undefined
+
+const MAX_PENDING = 16
+const HANDSHAKE_MS = 5_000
+const CLOSE_GRACE_MS = 250
+
+interface ClientData {
+  last: number
+  hello: boolean
+  failedAt?: number
+}
+
 export interface HostOptions {
   host: string
   port: number
   origin?: string
+}
+
+/** Reads the workspace version injected by pack.ts, or Cargo.toml in dev. */
+export function workspaceVersion() {
+  if (typeof __CLUSTER_WORKSPACE_VERSION__ === 'string')
+    return __CLUSTER_WORKSPACE_VERSION__
+  const manifest = readFileSync(
+    join(import.meta.dir, '../../../Cargo.toml'),
+    'utf8'
+  )
+  const section = manifest.match(
+    /\[workspace\.package\]([\s\S]*?)(?:\r?\n\[|$)/
+  )?.[1]
+  const version = section?.match(/^\s*version\s*=\s*"([^"]+)"/m)?.[1]
+  if (!version) throw new Error('Missing workspace version in Cargo.toml.')
+  return version
+}
+
+function matchesHost(header: string | null, address: URL) {
+  if (!header) return false
+  const normalized = header.toLowerCase()
+  const defaultPort = address.protocol === 'https:' ? ':443' : ':80'
+  const stripped =
+    !address.port && normalized.endsWith(defaultPort)
+      ? normalized.slice(0, -defaultPort.length)
+      : normalized
+  return stripped === address.host.toLowerCase()
 }
 
 /** Archive entries and HTTP paths use relative names with forward slashes. */
@@ -52,7 +91,7 @@ export async function webBuild() {
   if (!wasm || !assets.has('index.html') || !assets.has('_headers'))
     throw new Error(missing)
   const headers = await file(join(dist, '_headers')).text()
-  const csp = headers.match(/Content-Security-Policy: (.+)/)?.[1]
+  const csp = headers.match(/Content-Security-Policy: (.+)/)?.[1]?.trim()
   if (!csp) throw new Error(`Missing web build CSP. ${missing}`)
   return { dist, assets, wasm, csp }
 }
@@ -68,7 +107,7 @@ export async function startServer({ host, port, origin }: HostOptions) {
       'Choose a LAN, loopback or tailnet IPv4 address and a valid port.'
     )
   if (
-    origin &&
+    origin !== undefined &&
     (host !== '127.0.0.1' ||
       !origin.startsWith('https://') ||
       !URL.canParse(origin) ||
@@ -81,12 +120,16 @@ export async function startServer({ host, port, origin }: HostOptions) {
   const engine = createHash('sha256')
     .update(await file(join(dist, wasm)).bytes())
     .digest('hex')
-  // Bun bundles the static TOML import, so no checkout is needed at runtime.
-  const hub = new Hub(
-    engine,
-    `native/${manifest.workspace.package.version}/${SHPD_VERSION}`
-  )
-  const clients = new Set<ServerWebSocket<{ last: number; hello: boolean }>>()
+  const hub = new Hub(engine, `native/${workspaceVersion()}/${SHPD_VERSION}`)
+  const pending = new Set<ServerWebSocket<ClientData>>()
+  const active = new Set<ServerWebSocket<ClientData>>()
+  const evict = (ws: ServerWebSocket<ClientData>) => {
+    hub.leave(ws)
+    active.delete(ws)
+    ws.data.hello = false
+    ws.data.failedAt = Date.now()
+    pending.add(ws)
+  }
   const server = serve({
     hostname: host,
     port,
@@ -94,13 +137,16 @@ export async function startServer({ host, port, origin }: HostOptions) {
     async fetch(req, server) {
       const address = new URL(origin ?? server.url.origin)
       const path = new URL(req.url).pathname
-      if (req.headers.get('host') !== address.host || req.method !== 'GET')
+      if (
+        !matchesHost(req.headers.get('host'), address) ||
+        req.method !== 'GET'
+      )
         return new Response('Forbidden', { status: 403 })
       if (path === SOCKET_PATH) {
         const source = req.headers.get('origin')
         if (
           (source !== null && source !== address.origin) ||
-          clients.size >= 64
+          pending.size >= MAX_PENDING
         )
           return new Response('Forbidden', { status: 403 })
         if (server.upgrade(req, { data: { last: Date.now(), hello: false } }))
@@ -116,7 +162,13 @@ export async function startServer({ host, port, origin }: HostOptions) {
       if (!assets.has(asset) || asset.startsWith('_'))
         return new Response('Not found', { status: 404 })
       const body = file(join(dist, asset))
-      if (!asset.endsWith('.html')) return new Response(body)
+      if (!asset.endsWith('.html'))
+        return new Response(body, {
+          headers: {
+            ...(body.type ? { 'Content-Type': body.type } : {}),
+            'X-Content-Type-Options': 'nosniff',
+          },
+        })
       // The public, static build has no cluster marker and opens no sockets.
       const html = (await body.text()).replace(
         '<head>',
@@ -128,42 +180,81 @@ export async function startServer({ host, port, origin }: HostOptions) {
           'Cache-Control': 'no-store',
           'Referrer-Policy': 'no-referrer',
           'X-Content-Type-Options': 'nosniff',
-          'Content-Security-Policy': csp.replace(
-            /connect-src [^;]+/,
-            `connect-src 'self' ${address.origin.replace(/^http/, 'ws')}`
-          ),
+          'Content-Security-Policy': csp
+            .replace(/\s+https:\/\/static\.cloudflareinsights\.com\b/g, '')
+            .replace(
+              /connect-src [^;]+/,
+              `connect-src 'self' ${address.origin.replace(/^http/, 'ws')}`
+            ),
         },
       })
     },
     websocket: {
-      data: {} as { last: number; hello: boolean },
-      maxPayloadLength: 512 * 1024,
+      data: {} as ClientData,
+      maxPayloadLength: MAX_FRAME_BYTES,
       backpressureLimit: 2 * 1024 * 1024,
       closeOnBackpressureLimit: true,
       open(ws) {
-        clients.add(ws)
-      },
-      message(ws, text) {
-        if (typeof text !== 'string') return ws.close(4001, 'Text required')
-        if (ws.data.hello && text === 'pong') {
-          ws.data.last = Date.now()
+        if (pending.size >= MAX_PENDING) {
+          ws.close(4000, 'Too many pending connections')
+          ws.terminate()
           return
         }
-        hub.receive(ws, text)
-        ws.data.hello = true
+        pending.add(ws)
+      },
+      message(ws, text) {
+        if (ws.data.failedAt !== undefined) {
+          pending.delete(ws)
+          ws.terminate()
+          return
+        }
+        if (typeof text !== 'string') {
+          if (ws.data.hello) evict(ws)
+          else ws.data.failedAt = Date.now()
+          ws.close(4001, 'Text required')
+          return
+        }
+        if (ws.data.hello) {
+          if (text === 'pong') {
+            ws.data.last = Date.now()
+            return
+          }
+          if (!hub.receive(ws, text)) evict(ws)
+          return
+        }
+        if (hub.receive(ws, text)) {
+          ws.data.hello = true
+          ws.data.last = Date.now()
+          pending.delete(ws)
+          active.add(ws)
+        } else {
+          ws.data.failedAt = Date.now()
+        }
       },
       close(ws) {
-        clients.delete(ws)
+        pending.delete(ws)
+        active.delete(ws)
         hub.leave(ws)
       },
     },
   })
+  const pendingTimer = setInterval(() => {
+    const now = Date.now()
+    for (const ws of pending) {
+      const failed =
+        ws.data.failedAt !== undefined &&
+        now - ws.data.failedAt >= CLOSE_GRACE_MS
+      if (failed || now - ws.data.last >= HANDSHAKE_MS) {
+        pending.delete(ws)
+        ws.terminate()
+      }
+    }
+  }, 500)
   const timer = setInterval(() => {
-    for (const ws of clients) {
-      const age = Date.now() - ws.data.last
-      // Allow a full interval for hello, even just before a heartbeat.
-      if (!ws.data.hello && age < HEARTBEAT_MS) continue
-      if (!ws.data.hello || age > TIMEOUT_MS) {
+    const now = Date.now()
+    for (const ws of active) {
+      if (!hub.authenticated(ws) || now - ws.data.last > TIMEOUT_MS) {
+        active.delete(ws)
         hub.leave(ws)
         ws.terminate()
       } else ws.send('ping')
@@ -172,6 +263,7 @@ export async function startServer({ host, port, origin }: HostOptions) {
   return {
     url: `${origin ?? server.url.origin}/#host=${hub.hostToken}`,
     async stop() {
+      clearInterval(pendingTimer)
       clearInterval(timer)
       await server.stop(true)
     },

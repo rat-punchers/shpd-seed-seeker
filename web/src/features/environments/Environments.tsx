@@ -113,12 +113,16 @@ function Setup() {
   return (
     <div className="grid min-w-0 gap-3">
       <p>
-        Start the cluster host from a built copy of Seed Seeker on a computer
-        you trust.
+        Start the cluster host from the portable host archive or a repository
+        checkout on a computer you trust.
       </p>
       <code className="wrap-anywhere border bg-card p-3">
-        bun run cluster --host &lt;private IP&gt;
+        bun seed-seeker-host/host.js --host &lt;private IP&gt;
       </code>
+      <p className="text-xs text-muted-foreground">
+        From a built checkout, run{' '}
+        <code>bun run cluster --host &lt;private IP&gt;</code>.
+      </p>
       <p>
         Open the private link it prints, then choose{' '}
         <strong>Environments</strong> and <strong>Pair device</strong>. Your

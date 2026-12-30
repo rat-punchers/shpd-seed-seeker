@@ -110,6 +110,10 @@ pub struct ResultsPane {
     /// Target, refine filters, export, and scout navigation; `list` holds
     /// rows for its first `DISPLAY_CAP` entries only.
     seeds: RefCell<Vec<String>>,
+    /// The query that produced the currently listed seeds, updated only when
+    /// the displayed list is replaced so an aborted refine never pairs old
+    /// seeds with an unverified query.
+    displayed_query: RefCell<Option<SearchQuery>>,
     run: Cell<Run>,
     controller_rate: Cell<Option<f64>>,
     active: RefCell<Option<ActiveSearch>>,
@@ -235,6 +239,7 @@ impl ResultsPane {
             progress_line,
             list,
             seeds: RefCell::new(Vec::new()),
+            displayed_query: RefCell::new(None),
             recipes: RefCell::new(HashMap::new()),
             run: Cell::default(),
             controller_rate: Cell::default(),
@@ -316,6 +321,7 @@ impl ResultsPane {
         self.gpu.reset();
         self.base.replace(None);
         self.target.replace(None);
+        self.displayed_query.replace(None);
         self.seeds.borrow_mut().clear();
         self.recipes.borrow_mut().clear();
         self.list.remove_all();
@@ -354,6 +360,12 @@ impl ResultsPane {
         true
     }
 
+    /// The query that produced the currently listed seeds, if any.
+    #[must_use]
+    pub fn displayed_query(&self) -> Option<SearchQuery> {
+        self.displayed_query.borrow().clone()
+    }
+
     /// The currently listed seed codes, in display order.
     #[must_use]
     pub fn recipe(&self, code: &str) -> Option<SeedRecipe> {
@@ -386,6 +398,7 @@ impl ResultsPane {
         // Imported results carry no traversal state, so the previous
         // search's refine base no longer describes the listed seeds.
         self.base.replace(None);
+        self.displayed_query.replace(Some(query.clone()));
         self.remember_pool(query, recipes.iter().copied());
         self.list.remove_all();
         {
@@ -451,9 +464,8 @@ impl ResultsPane {
         let session = match self.new_session(&query, None) {
             Ok(Some(session)) => Rc::new(session),
             Ok(None) => {
-                self.toasts.add_toast(adw::Toast::new(
-                    "Search stopped because the cluster connection changed",
-                ));
+                self.toasts
+                    .add_toast(adw::Toast::new(run::ROUTE_CHANGED_TOAST));
                 self.finish();
                 return;
             }
@@ -466,6 +478,7 @@ impl ResultsPane {
             }
         };
         self.base.replace(None);
+        self.displayed_query.replace(Some(query.clone()));
         self.seeds.borrow_mut().clear();
         self.recipes.borrow_mut().clear();
         self.list.remove_all();
@@ -585,7 +598,7 @@ impl ResultsPane {
         // Check the connection before replacing the previous results.
         let session = if pending.remaining == 0 && !pending.fresh_scan {
             if !self.same_route() {
-                self.refine_stopped();
+                self.refine_route_changed();
                 return glib::ControlFlow::Break;
             }
             None
@@ -594,7 +607,7 @@ impl ResultsPane {
             match self.new_session(&pending.query, window) {
                 Ok(Some(session)) => Some(Rc::new(session)),
                 Ok(None) => {
-                    self.refine_stopped();
+                    self.refine_route_changed();
                     return glib::ControlFlow::Break;
                 }
                 Err(error) => {
@@ -611,6 +624,7 @@ impl ResultsPane {
         };
 
         // Replace the list with the surviving subset, in their original order.
+        self.displayed_query.replace(Some(pending.query.clone()));
         self.seeds.borrow_mut().clear();
         self.recipes.borrow_mut().clear();
         self.list.remove_all();
@@ -629,6 +643,7 @@ impl ResultsPane {
                 seeds.push(code);
             }
         }
+        self.notify_results_changed();
         let kept = kept_worlds.len() as u64;
 
         let Some(session) = session else {

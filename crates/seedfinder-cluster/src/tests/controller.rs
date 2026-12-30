@@ -1,4 +1,4 @@
-use super::{INVITE, RESUME, SESSION, Socket, WAIT, connect, listen, receive, send};
+use super::{INVITE, RESUME, Socket, WAIT, connect, listen, receive, send, session};
 use crate::{command, join, shutdown, start_search};
 use serde_json::{Value, json};
 use shpd_seedfinder_core::{
@@ -88,7 +88,7 @@ fn progress(ws: &mut Socket, job: &Value, from: u64, to: u64, matches: &Value) {
 
 #[test]
 fn controller_grants_only_one_role_and_routes_pairing_controls() {
-    let _session = SESSION.lock().unwrap();
+    let _session = session();
     let invalid =
         request(&json!({"type":"control","link":format!("http://1.1.1.1/#host={INVITE}")}));
     assert_eq!(invalid["state"], "error");
@@ -133,7 +133,7 @@ fn controller_grants_only_one_role_and_routes_pairing_controls() {
 
 #[test]
 fn local_and_remote_results_drain_together_and_reconnect_only_replays_the_tail() {
-    let _session = SESSION.lock().unwrap();
+    let _session = session();
     let (listener, mut ws) = open();
     roster(&mut ws, true);
     let search = start_search(&ring(), 0, 512, 1).unwrap().unwrap();
@@ -197,7 +197,7 @@ fn local_and_remote_results_drain_together_and_reconnect_only_replays_the_tail()
 
 #[test]
 fn invalid_progress_is_reassigned_and_stopping_freezes_the_confirmed_prefix() {
-    let _session = SESSION.lock().unwrap();
+    let _session = session();
     let (_listener, mut ws) = open();
     roster(&mut ws, true);
     request(&json!({"type":"local","enabled":false}));
@@ -245,7 +245,7 @@ fn invalid_progress_is_reassigned_and_stopping_freezes_the_confirmed_prefix() {
 
 #[test]
 fn enabling_local_workers_completes_a_waiting_search_and_keeps_its_last_batch() {
-    let _session = SESSION.lock().unwrap();
+    let _session = session();
     let (_listener, _ws) = open();
     request(&json!({"type":"local","enabled":false}));
     let search = start_search(&ring(), 7, 1, 1).unwrap().unwrap();
@@ -262,4 +262,5 @@ fn enabling_local_workers_completes_a_waiting_search_and_keeps_its_last_batch() 
     assert_eq!(shutdown().state, "idle");
 }
 
+mod audit;
 mod capped;

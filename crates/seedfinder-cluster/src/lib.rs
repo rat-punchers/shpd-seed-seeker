@@ -11,9 +11,10 @@ use std::time::Duration;
 
 mod connection;
 mod controller;
+pub mod hub;
 mod ranges;
 mod transport;
-pub use controller::{ClusterSearch, start_search};
+pub use controller::{ClusterSearch, start_search, start_search_with_screener};
 mod scan;
 mod wire;
 
@@ -159,6 +160,7 @@ pub fn join(link: &str, name: &str, capacity: usize) -> Snapshot {
     let Ok(handle) = result else {
         return Snapshot::error("Could not start the helper thread.");
     };
+    current.controller = None;
     current.active = Some(Helper {
         control,
         thread: handle.thread().clone(),
@@ -212,6 +214,17 @@ enum Command {
     Status,
     Leave,
     Shutdown,
+    SuggestHost,
+}
+
+fn is_helper_command(request: &[u8]) -> bool {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(request) else {
+        return false;
+    };
+    matches!(
+        value.get("type").and_then(serde_json::Value::as_str),
+        Some("join" | "status" | "leave" | "shutdown")
+    )
 }
 
 /// JSON interface shared by all GUI frontends, documented in
@@ -227,6 +240,14 @@ pub fn command(request: &[u8]) -> Vec<u8> {
         Ok(Command::Status) => status(),
         Ok(Command::Leave) => leave(),
         Ok(Command::Shutdown) => shutdown(),
+        Ok(Command::SuggestHost) => {
+            return serde_json::to_vec(&serde_json::json!({
+                "host": hub::suggested_host(),
+                "port": hub::DEFAULT_PORT,
+            }))
+            .unwrap_or_default();
+        }
+        Err(_) if is_helper_command(request) => Snapshot::error("Invalid cluster request."),
         Err(_) => return controller::command(request),
     };
     serde_json::to_vec(&view).unwrap_or_default()

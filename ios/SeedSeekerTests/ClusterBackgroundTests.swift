@@ -80,4 +80,108 @@ final class ClusterBackgroundTests: XCTestCase {
         XCTAssertNil(cluster.helper.status)
         XCTAssertFalse(cluster.helper.canJoin)
     }
+
+    func testDistributedSearchSkipsContinuedProcessingSubmission() async throws {
+        let commands = ClusterCommands()
+        let cluster = ClusterSession(deviceName: "iPhone", command: commands.send)
+        commands.state = "online"
+        commands.searching = true
+        cluster.openPanel()
+        cluster.closePanel()
+        let submitted = SubmissionCounter()
+        var finished: [Bool] = []
+        let engine = GpuScriptEngine([GpuScriptSession([.off])])
+        let controller = SearchController(engine: engine, cluster: cluster)
+        let gpu = GpuController(engine: SpyGpuEngine(), defaults: try scratchDefaults())
+        let background = BackgroundSearch(
+            controller: controller, gpu: gpu, cluster: cluster,
+            notifications: NotificationCenter(), isInBackground: { false },
+            submitContinuedTask: { _, _, _ in await submitted.increment(); return true },
+            pollInterval: .milliseconds(20),
+            onFinish: { finished.append($0) }
+        )
+        controller.start(try SavedQuery(requirements: [
+            try ItemRequirement(key: 1, item: nil, upgrade: 2, kind: .wand)
+        ]).searchRequest())
+        background.start()
+        try await waitUntil("the distributed search starts") { controller.scannedSeeds > 0 }
+        let count = await submitted.value
+        XCTAssertEqual(count, 0, "distributed searches must not submit BGContinuedProcessingTask")
+        XCTAssertTrue(finished.isEmpty)
+        background.didEnterBackground()
+        await controller.waitUntilSettled()
+        XCTAssertEqual(controller.state, .cancelled)
+        XCTAssertFalse(controller.hasPendingSearch)
+    }
+
+    func testCancelledLocalSearchNeverReportsContinuedProcessingSuccess() async throws {
+        let submitted = SubmissionCounter()
+        var finished: [Bool] = []
+        let engine = GpuScriptEngine([GpuScriptSession([.off])])
+        let controller = SearchController(engine: engine)
+        let gpu = GpuController(engine: SpyGpuEngine(), defaults: try scratchDefaults())
+        let background = BackgroundSearch(
+            controller: controller, gpu: gpu,
+            notifications: NotificationCenter(), isInBackground: { false },
+            submitContinuedTask: { _, _, _ in await submitted.increment(); return true },
+            pollInterval: .milliseconds(20),
+            onFinish: { finished.append($0) }
+        )
+        controller.start(try SavedQuery(requirements: [
+            try ItemRequirement(key: 1, item: nil, upgrade: 2, kind: .wand)
+        ]).searchRequest())
+        background.start()
+        try await waitUntil("submission recorded") { await submitted.value == 1 }
+        try await waitUntil("local search running") { controller.scannedSeeds > 0 }
+        background.stop()
+        await controller.waitUntilSettled()
+        try await waitUntil("observer finishes") { !finished.isEmpty }
+        XCTAssertEqual(controller.state, .cancelled)
+        XCTAssertEqual(finished, [false])
+    }
+
+    func testCompletedLocalSearchReportsContinuedProcessingSuccess() async throws {
+        let submitted = SubmissionCounter()
+        var finished: [Bool] = []
+        let controller = SearchController(engine: ImmediateCompleteEngine())
+        let gpu = GpuController(engine: SpyGpuEngine(), defaults: try scratchDefaults())
+        let background = BackgroundSearch(
+            controller: controller, gpu: gpu,
+            notifications: NotificationCenter(), isInBackground: { false },
+            submitContinuedTask: { _, _, _ in await submitted.increment(); return true },
+            pollInterval: .milliseconds(20),
+            onFinish: { finished.append($0) }
+        )
+        controller.start(try SavedQuery(requirements: [
+            try ItemRequirement(key: 1, item: nil, upgrade: 2, kind: .wand)
+        ]).searchRequest())
+        background.start()
+        await controller.waitUntilSettled()
+        try await waitUntil("observer finishes") { !finished.isEmpty }
+        let count = await submitted.value
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(controller.state, .completed)
+        XCTAssertEqual(finished, [true])
+    }
+}
+
+private actor SubmissionCounter {
+    private(set) var value = 0
+    func increment() { value += 1 }
+}
+
+private actor ImmediateCompleteEngine: SeedFinderEngine, SeedFinderSearchSession {
+    func startSearch(_ request: SearchRequest, workers: Int) async throws -> any SeedFinderSearchSession { self }
+    func startResumedSearch(_ request: SearchRequest, resumeFrom: Int64, scanLen: Int64,
+                            workers: Int) async throws -> any SeedFinderSearchSession { self }
+    func filterSeeds(_ request: SearchRequest, seeds: [String]) async throws -> [String] { seeds }
+    func scoutSeed(_ seed: String, challenges: Int) async throws -> ScoutWorld { throw SeedFinderEngineError.invalidArgument }
+    func poll(_ maximum: Int) async throws -> [SeedResult] { [] }
+    func status() async throws -> SearchStatus {
+        SearchStatus(state: .completed, scannedSeeds: 100, totalSeeds: 100, errorCode: 0, matchProbability: 0.01)
+    }
+    func resumeHint() async throws -> ResumeHint { ResumeHint(position: 100, remaining: 0) }
+    func gpuStatus() async -> GpuStatus { .off }
+    func cancel() async {}
+    func close() async {}
 }

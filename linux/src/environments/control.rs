@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+mod invite;
+mod setup;
+
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -7,23 +10,26 @@ use adw::prelude::*;
 use gtk::glib;
 
 use super::controller::{Request, Snapshot, State};
-use super::{Monitor, button, confirm, metrics, note, peers, preview};
+use super::{Monitor, confirm, metrics, note, peers};
+use invite::InviteGuard;
+use setup::Setup;
 
 pub(super) struct Panel {
     monitor: Rc<Monitor>,
     role: adw::ToggleGroup,
-    form: adw::PreferencesGroup,
-    link: adw::PasswordEntryRow,
-    error: gtk::Label,
+    setup: Setup,
     live: adw::PreferencesGroup,
     host: adw::ActionRow,
+    disconnect: gtk::Button,
     summary: adw::ActionRow,
     local: adw::SwitchRow,
     updating: Cell<bool>,
     searching: Cell<bool>,
+    hosting: Cell<bool>,
     issue: gtk::Label,
     helpers: adw::PreferencesGroup,
     pair: gtk::Button,
+    requesting_invite: InviteGuard,
     invite: adw::ActionRow,
     rows: RefCell<peers::Rows>,
 }
@@ -34,24 +40,7 @@ impl Panel {
         role: &adw::ToggleGroup,
         monitor: &Rc<Monitor>,
     ) -> Rc<Self> {
-        let form = adw::PreferencesGroup::builder()
-            .title("Control searches")
-            .build();
-        let link = adw::PasswordEntryRow::builder()
-            .title("Private controller link")
-            .enable_undo(false)
-            .build();
-        form.add(&link);
-        let destination = note("");
-        form.add(&destination);
-        form.add(&note("Use a trusted private network. The host and helpers receive your search. Keep this link private and invite helpers separately."));
-        let error = note("");
-        error.add_css_class("error");
-        form.add(&error);
-        let connect = button("Connect", "suggested-action");
-        preview(&link, &destination, &connect, "/#host=");
-        form.add(&connect);
-        page.add(&form);
+        let setup = Setup::new(page, monitor);
 
         let live = adw::PreferencesGroup::builder()
             .title("Distributed search")
@@ -102,54 +91,49 @@ impl Panel {
         let panel = Rc::new(Self {
             monitor: Rc::clone(monitor),
             role: role.clone(),
-            form,
-            link,
-            error,
+            setup,
             live,
             host,
+            disconnect,
             summary,
             local,
             updating: Cell::default(),
             searching: Cell::default(),
+            hosting: Cell::default(),
             issue,
             helpers,
             pair,
+            requesting_invite: InviteGuard::default(),
             invite,
             rows: RefCell::default(),
         });
-        panel.connect_buttons(&connect, &disconnect, &copy, &revoke);
+        panel.connect_buttons(&copy, &revoke);
         panel
     }
 
-    fn connect_buttons(
-        self: &Rc<Self>,
-        connect: &gtk::Button,
-        disconnect: &gtk::Button,
-        copy: &gtk::Button,
-        revoke: &gtk::Button,
-    ) {
-        connect.connect_clicked(glib::clone!(
-            #[weak(rename_to = panel)]
-            self,
-            move |_| {
-                let link = panel.link.text();
-                panel.clear_link();
-                panel.monitor.send(Request::Control { link: link.trim() });
-            }
-        ));
-        disconnect.connect_clicked(glib::clone!(
+    fn connect_buttons(self: &Rc<Self>, copy: &gtk::Button, revoke: &gtk::Button) {
+        self.disconnect.connect_clicked(glib::clone!(
             #[weak(rename_to = panel)]
             self,
             move |button| {
                 let monitor = Rc::clone(&panel.monitor);
                 if panel.searching.get() || monitor.finding() {
-                    confirm(
-                        button,
-                        "Disconnect from the cluster?",
-                        "This will stop the distributed search.",
-                        "Disconnect",
-                        move || monitor.send(Request::Disconnect),
-                    );
+                    let (title, body, action) = if panel.hosting.get() {
+                        (
+                            "Stop hosting the cluster?",
+                            "This will stop the distributed search and disconnect all helpers.",
+                            "Stop Hosting",
+                        )
+                    } else {
+                        (
+                            "Disconnect from the cluster?",
+                            "This will stop the distributed search.",
+                            "Disconnect",
+                        )
+                    };
+                    confirm(button, title, body, action, move || {
+                        monitor.send(Request::Disconnect);
+                    });
                 } else {
                     monitor.send(Request::Disconnect);
                 }
@@ -169,46 +153,30 @@ impl Panel {
         self.pair.connect_clicked(glib::clone!(
             #[weak(rename_to = panel)]
             self,
-            move |button| {
+            move |_| {
+                // The host replies asynchronously. Keep Pair Device insensitive
+                // across polls until an invitation arrives, offline, revoke, or timeout.
+                panel.requesting_invite.begin();
                 panel.monitor.send(Request::Invite);
-                // The host replies asynchronously. Avoid issuing two links
-                // on a double click while waiting for the next poll.
-                button.set_sensitive(false);
             }
         ));
         revoke.connect_clicked(glib::clone!(
             #[weak(rename_to = panel)]
             self,
-            move |_| panel.monitor.send(Request::Revoke)
+            move |_| {
+                panel.requesting_invite.clear();
+                panel.monitor.send(Request::Revoke);
+            }
         ));
         copy.connect_clicked(glib::clone!(
             #[weak(rename_to = panel)]
             self,
-            move |button| panel.copy_invite(button)
+            move |button| invite::copy(&panel.monitor, button)
         ));
     }
 
-    fn copy_invite(&self, button: &gtk::Button) {
-        let copied = if let Ok(view) = (self.monitor.command)(Request::Controller)
-            && view.state == State::Online
-            && let Some((link, _)) = view.invitation()
-        {
-            button.clipboard().set_text(link);
-            "One-use helper link copied"
-        } else {
-            self.monitor.send(Request::Controller);
-            "Link unavailable. Pair a device to get a new link."
-        };
-        if let Some(dialog) = button
-            .ancestor(adw::PreferencesDialog::static_type())
-            .and_downcast::<adw::PreferencesDialog>()
-        {
-            dialog.add_toast(adw::Toast::new(copied));
-        }
-    }
-
     pub(super) fn clear_link(&self) {
-        self.link.set_text("");
+        self.setup.clear_link();
     }
 
     pub(super) fn select(&self, selected: bool) {
@@ -216,31 +184,23 @@ impl Panel {
         if selected {
             self.monitor.send(Request::Controller);
         } else {
-            self.form.set_visible(false);
+            self.setup.set_visible(false);
         }
     }
 
     pub(super) fn update_lock(&self) {
-        if self.form.get_visible() {
-            let running = self.monitor.finding();
-            self.form.set_sensitive(!running);
-            self.form.set_description(Some(if running {
-                "Stop the current search or wait for it to finish before connecting."
-            } else {
-                "Paste the private controller link printed by your cluster host. Connecting replaces any other controller."
-            }));
-        }
+        self.setup.update_lock(self.monitor.finding());
     }
 
     pub(super) fn show_form(&self, message: Option<&str>) {
+        self.requesting_invite.clear();
         self.role.set_sensitive(true);
         self.live.set_visible(false);
         self.helpers.set_visible(false);
         self.rows.borrow_mut().clear(&self.helpers);
-        self.form.set_visible(true);
+        self.setup.set_visible(true);
         self.update_lock();
-        self.error.set_label(message.unwrap_or_default());
-        self.error.set_visible(message.is_some());
+        self.setup.set_error(message);
     }
 
     pub(super) fn update(&self, view: &Snapshot) {
@@ -249,19 +209,30 @@ impl Panel {
             return;
         }
         self.role.set_sensitive(false);
-        self.form.set_visible(false);
+        self.setup.set_visible(false);
         self.live.set_visible(true);
         self.helpers.set_visible(true);
         self.searching.set(view.searching);
+        self.hosting.set(view.hosting);
         self.live.set_description(Some(if view.waiting {
             "Turn on scanning here or enable an online helper to keep searching."
         } else if view.searching {
             "Close this panel to see results or stop the search. You can return from the window banner."
         } else {
-            "Close this panel and start a search as usual. Distributed searches use CPU workers."
+            "Close this panel and start a search as usual. Local scans use this computer's worker count and GPU setting."
         }));
+        self.host.set_title(if view.hosting {
+            "Local cluster host"
+        } else {
+            "Cluster host"
+        });
         self.host
             .set_subtitle(view.origin.as_deref().unwrap_or_default());
+        self.disconnect.set_label(if view.hosting {
+            "Stop Hosting"
+        } else {
+            "Disconnect"
+        });
         self.summary.set_title(view.status());
         self.summary
             .set_subtitle(&metrics(view.live_rate(), view.tested, view.matches));
@@ -278,8 +249,12 @@ impl Panel {
         self.issue.set_visible(view.error.is_some());
 
         let online = view.state == State::Online;
+        let requesting = self
+            .requesting_invite
+            .in_flight(online, view.invite.is_some());
         self.helpers.set_sensitive(online);
-        self.pair.set_sensitive(view.peers.len() < 16);
+        self.pair
+            .set_sensitive(view.peers.len() < 16 && !requesting);
         let invite = view.invitation();
         self.pair.set_visible(invite.is_none());
         self.invite.set_visible(invite.is_some());

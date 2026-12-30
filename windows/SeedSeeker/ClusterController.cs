@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+using System.Globalization;
+
 namespace SeedSeeker;
+
+internal sealed record HostSuggestion(string Host, int Port)
+{
+    public const int DefaultPort = 46003;
+    public static readonly HostSuggestion Fallback = new("127.0.0.1", DefaultPort);
+}
 
 internal sealed record ClusterPeer(
     string Id, string Kind, string Name, int Workers, int Capacity, bool Enabled, bool Online,
@@ -15,7 +23,7 @@ internal sealed class ClusterInvitation
 internal sealed record ControllerSnapshot(
     string State, string? Origin, string? Error, bool Local, bool Searching, bool Waiting,
     ulong Tested, ulong Matches, double Rate, ulong LocalTested, ulong LocalMatches, double LocalRate,
-    ClusterInvitation? Invite, ClusterPeer[] Peers)
+    ClusterInvitation? Invite, ClusterPeer[] Peers, bool Hosting = false)
 {
     public static readonly ControllerSnapshot Idle = new("idle", null, null, true, false, false,
         0, 0, 0, 0, 0, 0, null, []);
@@ -25,12 +33,12 @@ internal sealed record ControllerSnapshot(
 
     public string Description => State switch
     {
-        "connecting" => "Connecting…",
+        "connecting" => Hosting ? "Starting host…" : "Connecting…",
         "reconnecting" => "Reconnecting…",
         "error" => "Controller disconnected",
-        "online" when Waiting => "Waiting for workers",
-        "online" when Searching => "Distributed search",
-        "online" => "Controller connected",
+        "online" when Waiting => Hosting ? "Hosting · Waiting for workers" : "Waiting for workers",
+        "online" when Searching => Hosting ? "Hosting · Distributed search" : "Distributed search",
+        "online" => Hosting ? "Hosting cluster" : "Controller connected",
         _ => "Disconnected",
     };
 
@@ -40,7 +48,8 @@ internal sealed record ControllerSnapshot(
         {
             if (!Online || Waiting) return Description;
             var count = Peers.Count(p => p.Online && p.Enabled);
-            return $"{(Searching ? "Distributed search" : "Cluster ready")} · {count} {(count == 1 ? "helper" : "helpers")}";
+            var prefix = Searching ? "Distributed search" : Hosting ? "Hosting cluster" : "Cluster ready";
+            return $"{prefix} · {count} {(count == 1 ? "helper" : "helpers")}";
         }
     }
 
@@ -64,6 +73,17 @@ internal sealed class ClusterController
     internal ClusterController(Func<byte[], byte[]?> send) => command = new(send);
 
     public static string? Destination(string link) => ClusterCommand.Destination(link, "/#host=");
+    public static bool ValidPort(int port) => port is >= 1 and <= 65535;
+    public static bool TryParsePort(string? text, out int port) =>
+        int.TryParse(text?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out port) && ValidPort(port);
+
+    public HostSuggestion SuggestHost()
+    {
+        var suggestion = command.Read<HostSuggestion>(new { type = "suggestHost" });
+        return suggestion is not null && !string.IsNullOrWhiteSpace(suggestion.Host) && ValidPort(suggestion.Port)
+            ? suggestion with { Host = suggestion.Host.Trim() }
+            : HostSuggestion.Fallback;
+    }
 
     public void Poll() => Send(new { type = "controller" });
 
@@ -86,6 +106,12 @@ internal sealed class ClusterController
 
     // Worker-side preflight. Only UI-thread Poll publishes a new snapshot.
     internal ControllerSnapshot? ReadStatus() => Read(new { type = "controller" });
+
+    public void Host(string host, int port)
+    {
+        if (!CanConnect || string.IsNullOrWhiteSpace(host) || !ValidPort(port)) return;
+        Send(new { type = "host", host = host.Trim(), port });
+    }
 
     public void Connect(string link)
     {

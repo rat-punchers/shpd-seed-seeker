@@ -4,7 +4,7 @@
 use super::PollError;
 use shpd_seedfinder_cluster::ClusterSearch;
 use shpd_seedfinder_core::{
-    auto_trinkets::{self, TrinketSearchMatch},
+    auto_trinkets::{self, SeedRecipe, TrinketSearchMatch},
     feasibility::QueryPlan,
     main_world::generate_main_world_with_trinket,
     model::GeneratedWorld,
@@ -16,13 +16,60 @@ use std::sync::{Arc, OnceLock};
 
 type FinishMatches = dyn Fn(Vec<GeneratedWorld>) -> Vec<TrinketSearchMatch> + Send + Sync;
 
+pub(super) trait ClusterSource: Send + Sync {
+    fn state(&self) -> StreamingSearchState;
+    fn local_enabled(&self) -> bool;
+    fn tested(&self) -> u64;
+    fn total(&self) -> u64;
+    fn resume_coverage(&self) -> ResumeCoverage;
+    fn drain_recipes(&self, maximum: usize) -> Vec<SeedRecipe>;
+    fn cancel(&self);
+    #[cfg(test)]
+    fn is_finished(&self) -> bool;
+}
+
+impl ClusterSource for ClusterSearch {
+    fn state(&self) -> StreamingSearchState {
+        Self::state(self)
+    }
+
+    fn local_enabled(&self) -> bool {
+        Self::local_enabled(self)
+    }
+
+    fn tested(&self) -> u64 {
+        Self::tested(self)
+    }
+
+    fn total(&self) -> u64 {
+        Self::total(self)
+    }
+
+    fn resume_coverage(&self) -> ResumeCoverage {
+        Self::resume_coverage(self)
+    }
+
+    fn drain_recipes(&self, maximum: usize) -> Vec<SeedRecipe> {
+        Self::drain_recipes(self, maximum)
+    }
+
+    fn cancel(&self) {
+        Self::cancel(self);
+    }
+
+    #[cfg(test)]
+    fn is_finished(&self) -> bool {
+        Self::is_finished(self)
+    }
+}
+
 pub(super) enum Backend {
     Local {
         search: StreamingSearchHandle,
         finish_matches: Box<FinishMatches>,
     },
     Cluster {
-        search: ClusterSearch,
+        search: Box<dyn ClusterSource>,
         query: SearchQuery,
         depth: OnceLock<u8>,
         replay_failed: AtomicBool,
@@ -47,11 +94,23 @@ impl Backend {
 
     pub fn cluster(search: ClusterSearch, query: SearchQuery) -> Self {
         Self::Cluster {
-            search,
+            search: Box::new(search),
             query,
             // GTK and packet callers need no second query plan.
             depth: OnceLock::new(),
             replay_failed: AtomicBool::new(false),
+        }
+    }
+
+    pub fn mark_replay_failed(&self) {
+        if let Self::Cluster {
+            search,
+            replay_failed,
+            ..
+        } = self
+        {
+            replay_failed.store(true, Ordering::Release);
+            search.cancel();
         }
     }
 
@@ -63,10 +122,11 @@ impl Backend {
                 replay_failed,
                 ..
             } => {
-                let mut state = search.state();
-                if state != StreamingSearchState::Running && replay_failed.load(Ordering::Acquire) {
-                    state = StreamingSearchState::Failed;
-                }
+                let state = if replay_failed.load(Ordering::Acquire) {
+                    StreamingSearchState::Failed
+                } else {
+                    search.state()
+                };
                 (state, search.tested(), search.total())
             }
         }
@@ -76,6 +136,13 @@ impl Backend {
         match self {
             Self::Local { search, .. } => search.resume_coverage(),
             Self::Cluster { search, .. } => search.resume_coverage(),
+        }
+    }
+
+    pub fn cluster_local_enabled(&self) -> Option<bool> {
+        match self {
+            Self::Local { .. } => None,
+            Self::Cluster { search, .. } => Some(search.local_enabled()),
         }
     }
 
@@ -96,21 +163,26 @@ impl Backend {
                 search,
                 query,
                 depth,
-                ..
-            } => search
-                .drain_recipes(maximum)
-                .into_iter()
-                .map(|recipe| {
-                    let world = generate_main_world_with_trinket(
-                        recipe.seed,
-                        *depth.get_or_init(|| QueryPlan::analyze(query).generation_depth()),
-                        query.challenges,
-                        recipe.trinket,
-                    )
-                    .map_err(|_| PollError::WorkerPanicked)?;
-                    Ok(TrinketSearchMatch { recipe, world })
-                })
-                .collect(),
+                replay_failed,
+            } => {
+                if replay_failed.load(Ordering::Acquire) {
+                    return Err(PollError::WorkerPanicked);
+                }
+                search
+                    .drain_recipes(maximum)
+                    .into_iter()
+                    .map(|recipe| {
+                        let world = generate_main_world_with_trinket(
+                            recipe.seed,
+                            *depth.get_or_init(|| QueryPlan::analyze(query).generation_depth()),
+                            query.challenges,
+                            recipe.trinket,
+                        )
+                        .map_err(|_| PollError::WorkerPanicked)?;
+                        Ok(TrinketSearchMatch { recipe, world })
+                    })
+                    .collect()
+            }
         }
     }
 
@@ -118,7 +190,15 @@ impl Backend {
     pub fn is_finished(&self) -> bool {
         match self {
             Self::Local { search, .. } => search.is_finished(),
-            Self::Cluster { search, .. } => search.is_finished(),
+            Self::Cluster {
+                search,
+                replay_failed,
+                ..
+            } => replay_failed.load(Ordering::Acquire) || search.is_finished(),
         }
     }
 }
+
+#[cfg(test)]
+#[path = "backend_tests.rs"]
+mod tests;

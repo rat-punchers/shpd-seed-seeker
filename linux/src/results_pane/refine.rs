@@ -109,14 +109,16 @@ mod tests {
         pane.cancel();
         assert!(!pane.is_running());
         assert_eq!(pane.seed_recipes(), [confirmed]);
+        assert_eq!(pane.displayed_query().as_ref(), Some(&ring));
 
-        pane.start_search(grim);
+        pane.start_search(grim.clone());
         let deadline = Instant::now() + Duration::from_secs(5);
         while pane.is_running() {
             assert!(Instant::now() < deadline);
             gtk::glib::MainContext::default().iteration(true);
         }
         assert_eq!(pane.seed_recipes(), [confirmed]);
+        assert_eq!(pane.displayed_query().as_ref(), Some(&grim));
         assert_eq!(
             pane.base.borrow().as_ref().unwrap().resume_from,
             seed.value() + 1

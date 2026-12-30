@@ -1,10 +1,10 @@
-use super::{INVITE, SESSION, claim, connect, receive, shutdown, wait_until};
+use super::{INVITE, claim, connect, receive, session, shutdown, wait_until};
 use serde_json::json;
 use tungstenite::protocol::{CloseFrame, frame::coding::CloseCode};
 
 #[test]
 fn losing_the_first_roster_never_replays_the_private_link() {
-    let _session = SESSION.lock().unwrap();
+    let _session = session();
     let (listener, first, generation) = claim();
     drop(first);
     let mut retry = connect(&listener);

@@ -578,14 +578,17 @@ impl NativeSession {
         workers: Option<NonZeroUsize>,
     ) -> Result<Self, SearchError> {
         let workers = effective_workers(workers);
-        if let Some(search) =
-            shpd_seedfinder_cluster::start_search(&query, resume_from, scan_len, workers.get())?
-        {
-            return Ok(Self::wrap(
-                query,
-                gpu::SessionGpuHandle::disabled(),
-                |query| Backend::cluster(search, query),
-            ));
+        let gpu = gpu::SessionGpuHandle::for_production(&query, workers.get());
+        if let Some(search) = shpd_seedfinder_cluster::start_search_with_screener(
+            &query,
+            resume_from,
+            scan_len,
+            workers.get(),
+            gpu.screener(),
+        )? {
+            return Ok(Self::wrap(query, gpu, |query| {
+                Backend::cluster(search, query)
+            }));
         }
         let options = SearchOptions {
             start_seed: 0,
@@ -595,7 +598,6 @@ impl NativeSession {
             max_results: NonZeroUsize::new(MAX_RESULTS).unwrap_or(NonZeroUsize::MIN),
         };
         let generator = canonical_generator(query.challenges);
-        let gpu = gpu::SessionGpuHandle::for_production(&query, options.workers.get());
         let search = spawn_partial_streaming_search_with_screener(
             &generator,
             query.clone(),
@@ -651,8 +653,8 @@ impl NativeSession {
         }
         match &self.search {
             Backend::Local { search, .. } => encode_results(&search.drain_results(maximum)),
-            Backend::Cluster { search, .. } => {
-                encode_seed_results(search.drain_recipes(maximum).into_iter().map(|r| r.seed))
+            Backend::Cluster { .. } => {
+                encode_seed_results(self.drain_recipes(maximum)?.into_iter().map(|r| r.seed))
             }
         }
         .map_err(PollError::Response)
@@ -665,7 +667,16 @@ impl NativeSession {
     /// Reports a panic during local trinket verification.
     pub fn drain_recipes(&self, maximum: usize) -> Result<Vec<SeedRecipe>, PollError> {
         match &self.search {
-            Backend::Cluster { search, .. } => Ok(search.drain_recipes(maximum)),
+            Backend::Cluster {
+                search,
+                replay_failed,
+                ..
+            } => {
+                if replay_failed.load(Ordering::Acquire) {
+                    return Err(PollError::WorkerPanicked);
+                }
+                Ok(search.drain_recipes(maximum))
+            }
             Backend::Local { .. } => Ok(self
                 .drain_matches(maximum)?
                 .into_iter()
@@ -678,8 +689,14 @@ impl NativeSession {
     /// # Errors
     /// Contains generation failures during verification or reconstruction.
     pub fn drain_matches(&self, maximum: usize) -> Result<Vec<TrinketSearchMatch>, PollError> {
-        catch_unwind(AssertUnwindSafe(|| self.search.drain_matches(maximum)))
-            .map_err(|_| PollError::WorkerPanicked)?
+        let result = match catch_unwind(AssertUnwindSafe(|| self.search.drain_matches(maximum))) {
+            Ok(result) => result,
+            Err(_) => Err(PollError::WorkerPanicked),
+        };
+        if result.is_err() {
+            self.search.mark_replay_failed();
+        }
+        result
     }
 
     /// Drains at most `maximum` matches as typed worlds. If reconstruction
@@ -688,14 +705,11 @@ impl NativeSession {
     pub fn drain_worlds(&self, maximum: usize) -> Vec<GeneratedWorld> {
         match &self.search {
             Backend::Local { search, .. } => search.drain_results(maximum),
-            Backend::Cluster {
-                search,
-                replay_failed,
-                ..
-            } => {
+            Backend::Cluster { replay_failed, .. } => {
+                if replay_failed.load(Ordering::Acquire) {
+                    return Vec::new();
+                }
                 let Ok(matches) = self.drain_matches(maximum) else {
-                    replay_failed.store(true, Ordering::Release);
-                    search.cancel();
                     return Vec::new();
                 };
                 matches.into_iter().map(|found| found.world).collect()
@@ -709,7 +723,21 @@ impl NativeSession {
 
     #[must_use]
     pub fn gpu_status(&self) -> gpu::GpuStatus {
-        self.gpu.status()
+        let status = self.gpu.status();
+        if self.search.cluster_local_enabled() == Some(false)
+            && matches!(
+                status.state,
+                gpu::GpuState::Starting | gpu::GpuState::Active
+            )
+        {
+            return gpu::GpuStatus {
+                state: gpu::GpuState::Idle,
+                reason: gpu::GpuReason::None,
+                screened: status.screened,
+                passed: status.passed,
+            };
+        }
+        status
     }
 
     #[must_use]

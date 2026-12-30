@@ -206,5 +206,41 @@ describe('results tabs', () => {
     expect(searchStore.state.state).toBe('idle')
     closeResultsTab(1)
     expect(tabSearch(1)?.state).toBe('running')
+    coordinator.cancel()
+  })
+
+  it('allocates a sessionId higher than tabs reloaded on takeover', () => {
+    const key = CONFIG.storageKeys.resultsTabs
+    const original = controller.state
+    const coordinator = new SearchCoordinator(TOTAL)
+    try {
+      controller.set({ ...original, status: 'connecting' })
+      localStorage.setItem(
+        key,
+        encodeTabs({
+          tabs: [
+            {
+              id: 1,
+              search: {
+                ...initialCoordinatorState(TOTAL),
+                state: 'cancelled',
+                sessionId: 42,
+              },
+            },
+          ],
+          activeId: 1,
+          nextId: 2,
+        })
+      )
+      controller.set({ ...original, status: 'online' })
+      expect(searchStore.state.sessionId).toBe(42)
+      controller.set({ ...original, status: 'standalone' })
+      coordinator.start(baseQuery, 1)
+      expect(searchStore.state.sessionId).toBe(43)
+    } finally {
+      coordinator.cancel()
+      controller.set(original)
+      localStorage.removeItem(key)
+    }
   })
 })

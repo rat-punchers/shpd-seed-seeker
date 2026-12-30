@@ -6,12 +6,15 @@ import {
 import { beginGpuSession, stopLocalGpu } from '../search/gpu-control'
 import type { ScanMessage, WorkerPool } from '../search/pool'
 import type { SearchWorkerRequest } from '../search/protocol'
-import { tabSearch, updateTabSearch } from '../search/tabs'
+import { flushDisplacedTabs, tabSearch, updateTabSearch } from '../search/tabs'
 import type { SeedRange } from '../search/traversal'
 import { Meter } from './activity'
 import { $contributions, controller, LOCAL } from './controller'
-import { type Report, TIMEOUT_MS } from './protocol'
+import { MAX_FRAME_BYTES, type Report, TIMEOUT_MS } from './protocol'
 import { type Lease, Ranges } from './ranges'
+
+const MAX_REMOTE_QUERY_BYTES = 510 * 1024
+const utf8 = new TextEncoder()
 
 /** A short first assignment measures this slot. Aim for two seconds of
  * work between requests; slow queries still report individual prefixes. */
@@ -37,6 +40,7 @@ export class ClusterScan {
   private readonly timer: ReturnType<typeof setInterval>
   private stopped = false
   private localWorkers: Worker[] = []
+  private readonly queryTooLarge: boolean
 
   constructor(
     private readonly tab: number,
@@ -46,10 +50,15 @@ export class ClusterScan {
     private readonly pool: WorkerPool,
     private readonly localCount: number
   ) {
+    this.queryTooLarge =
+      utf8.encode(queryJson).byteLength > MAX_REMOTE_QUERY_BYTES ||
+      utf8.encode(JSON.stringify(queryJson)).byteLength + 512 > MAX_FRAME_BYTES
     this.ranges = new Ranges(remainder)
     this.subscription = controller.subscribe(({ status }) => {
-      if (status === 'closed') this.finish()
-      else this.refresh()
+      if (status === 'closed') {
+        this.finish()
+        flushDisplacedTabs()
+      } else this.refresh()
     })
     controller.report = (id, report) => this.accept(id, report)
     this.timer = setInterval(() => this.tick(), 500)
@@ -111,6 +120,7 @@ export class ClusterScan {
   }
 
   private assign(id: string, slot: number) {
+    if (id !== LOCAL && this.queryTooLarge) return
     const size = this.sizes.get(`${id}/${slot}`) ?? 256
     const lease = this.ranges.take(id, slot, size, performance.now())
     if (!lease) return
@@ -175,7 +185,12 @@ export class ClusterScan {
       }
     }
     for (const peer of peers) {
-      if (peer.online && peer.enabled) slots.set(peer.id, peer.workers)
+      if (!peer.online || !peer.enabled) continue
+      slots.set(peer.id, peer.workers)
+      if (this.queryTooLarge) {
+        if (!this.meters.has(peer.id)) this.meters.set(peer.id, new Meter())
+        this.errors.set(peer.id, 'Query too large')
+      }
     }
     for (const id of this.errors.keys()) {
       if (!slots.has(id)) this.errors.delete(id)

@@ -8,6 +8,7 @@ mod controller;
 mod help;
 mod helper;
 mod peers;
+mod ui;
 #[cfg(test)]
 mod widget_tests;
 
@@ -20,12 +21,18 @@ use gtk::{gio, glib};
 
 use crate::results_pane::ResultsPane;
 use controller::{Request, Snapshot, State};
+use ui::{button, confirm, metrics, note, preview, speed};
 
 /// Check at session boundaries instead of relying on a one-second-old banner.
 pub fn controller_active() -> Option<bool> {
     controller::send(Request::Controller)
         .ok()
         .map(|view| view.state.active())
+}
+
+/// Whether an active controller is currently set to scan on this computer.
+pub fn controller_local() -> bool {
+    controller::send(Request::Controller).is_ok_and(|view| view.state.active() && view.local)
 }
 
 /// Keep the way back into Environments visible on all three panes, even
@@ -78,6 +85,7 @@ struct Monitor {
     command: Box<dyn Fn(Request<'_>) -> serde_json::Result<Snapshot>>,
     panel: RefCell<Weak<control::Panel>>,
     poll: RefCell<Option<glib::SourceId>>,
+    errored: Cell<bool>,
 }
 
 impl Monitor {
@@ -96,6 +104,7 @@ impl Monitor {
             command: Box::new(command),
             panel: RefCell::default(),
             poll: RefCell::default(),
+            errored: Cell::new(false),
         })
     }
 
@@ -135,15 +144,24 @@ impl Monitor {
                 help.select(helping);
             }
         ));
-        let poll = Cell::new(Some(glib::timeout_add_local(Duration::from_secs(1), {
-            let help = Rc::clone(&help);
-            let control = Rc::clone(&control);
+        let poll = Rc::new(Cell::new(None));
+        poll.set(Some(glib::timeout_add_local(Duration::from_secs(1), {
+            let help = Rc::downgrade(&help);
+            let control = Rc::downgrade(&control);
+            let poll = Rc::downgrade(&poll);
             move || {
+                let (Some(control), Some(help)) = (control.upgrade(), help.upgrade()) else {
+                    if let Some(poll) = poll.upgrade() {
+                        poll.set(None);
+                    }
+                    return glib::ControlFlow::Break;
+                };
                 control.update_lock();
                 help.poll();
                 glib::ControlFlow::Continue
             }
         })));
+        let destroy_poll = Rc::clone(&poll);
         dialog.connect_closed(glib::clone!(
             #[weak(rename_to = monitor)]
             self,
@@ -154,15 +172,23 @@ impl Monitor {
                 monitor.panel.take();
                 control.clear_link();
                 help.close();
+                if monitor.errored.replace(false) {
+                    monitor.send(Request::Disconnect);
+                }
             }
         ));
+        dialog.connect_destroy(move |_| {
+            if let Some(id) = destroy_poll.take() {
+                id.remove();
+            }
+        });
         dialog.present(Some(parent));
     }
 
     // Exactly one controller poll, whether the dialog is open or closed.
     fn send(self: &Rc<Self>, request: Request<'_>) {
         let panel = self.panel.borrow().upgrade();
-        if matches!(request, Request::Control { .. }) && self.finding() {
+        if matches!(request, Request::Control { .. } | Request::Host { .. }) && self.finding() {
             if let Some(panel) = panel {
                 panel.update_lock();
             }
@@ -170,6 +196,7 @@ impl Monitor {
         }
         let results = self.results.upgrade();
         let active = if let Ok(view) = (self.command)(request) {
+            self.errored.set(view.state == State::Error);
             if let Some(results) = results {
                 results.controller_update(view.state.active().then(|| view.live_rate()));
             }
@@ -182,6 +209,7 @@ impl Monitor {
             }
             view.state.active()
         } else {
+            self.errored.set(false);
             // An unreadable reply must not leave a controller running
             // without a working disconnect button.
             let _ = (self.command)(Request::Disconnect);
@@ -212,85 +240,4 @@ impl Monitor {
             )));
         }
     }
-}
-
-fn preview(
-    link: &adw::PasswordEntryRow,
-    label: &gtk::Label,
-    button: &gtk::Button,
-    marker: &'static str,
-) {
-    label.set_visible(false);
-    button.set_sensitive(false);
-    let label = label.clone();
-    let button = button.clone();
-    link.connect_changed(move |entry| {
-        let text = entry.text();
-        let origin = helper::preview_origin(&text, marker);
-        button.set_sensitive(origin.is_some());
-        label.set_visible(!text.trim().is_empty());
-        if let Some(origin) = origin {
-            label.remove_css_class("error");
-            label.set_label(&format!("Connect to {origin}"));
-        } else {
-            label.add_css_class("error");
-            label.set_label(
-                "Paste the original link for this role, including its private fragment.",
-            );
-        }
-    });
-}
-
-fn speed(rate: f64) -> String {
-    if rate < 1.0 {
-        format!("{rate:.1}")
-    } else {
-        crate::format::seed_rate(rate)
-    }
-}
-
-fn metrics(rate: f64, tested: u64, matches: u64) -> String {
-    use crate::format::group_digits;
-    let noun = if matches == 1 { "match" } else { "matches" };
-    format!(
-        "{} seeds/s · {} tested · {} {noun}",
-        speed(rate),
-        group_digits(tested),
-        group_digits(matches)
-    )
-}
-
-fn confirm(
-    parent: &impl IsA<gtk::Widget>,
-    title: &str,
-    body: &str,
-    action: &str,
-    accept: impl Fn() + 'static,
-) {
-    let dialog = adw::AlertDialog::new(Some(title), Some(body));
-    dialog.add_responses(&[("cancel", "Cancel"), ("confirm", action)]);
-    dialog.set_response_appearance("confirm", adw::ResponseAppearance::Destructive);
-    dialog.set_close_response("cancel");
-    dialog.set_default_response(Some("cancel"));
-    dialog.connect_response(Some("confirm"), move |_, _| accept());
-    dialog.present(Some(parent));
-}
-
-fn note(text: &str) -> gtk::Label {
-    gtk::Label::builder()
-        .label(text)
-        .wrap(true)
-        .wrap_mode(gtk::pango::WrapMode::WordChar)
-        .xalign(0.0)
-        .margin_top(12)
-        .build()
-}
-
-fn button(label: &str, style: &str) -> gtk::Button {
-    gtk::Button::builder()
-        .label(label)
-        .css_classes(["pill", style])
-        .halign(gtk::Align::Center)
-        .margin_top(18)
-        .build()
 }

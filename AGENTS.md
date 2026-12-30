@@ -58,7 +58,7 @@ lints only those workspaces and the root config files.
   relative import; share code through a workspace package.
 - Files stay at or under 300 lines.
 - Ports (block 46000+): web dev 46000, web preview 46001, design
-  preview 46002.
+  preview 46002, cluster host 46003.
 - `seed_report` contract: `docs/seed-report-format.md` defines the format.
   Fields not yet computed are optional, and the report lists filled sections
   in `sections`; the UI renders a section only when it is listed. Adding a

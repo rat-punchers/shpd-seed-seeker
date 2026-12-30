@@ -17,44 +17,51 @@ On first launch the app registers the `seedseeker://` link scheme for the curren
 ## Environments
 
 Open **Environments** beside **Query** and choose **Control** or **Help**.
-Use a [private host](../docs/cluster.md) on a trusted network. HTTP is
-unencrypted. The app masks pasted links, shows the destination and never
-saves credentials. Disconnect or stop helping before switching roles.
+Host directly on a trusted LAN or tailnet, or connect to an optional
+[Bun web host](../docs/cluster.md) for browser helpers. HTTP is unencrypted.
+The app masks pasted links, shows the destination and never saves credentials.
+Disconnect or stop helping before switching roles.
 
 ### Control searches
 
-1. Paste the private controller link printed by the host (it contains
-   `/#host=`). Check the origin and choose **Connect**. Connecting takes
-   control away from any previous controller.
-2. Choose **Pair device**, then **Copy link**. Share it with one trusted
-   helper, which will receive queries and seed ranges. The invitation works
-   once, expires after five minutes and can be cancelled with **Revoke link**.
-   Windows clipboard history and sync are disabled for this copy.
-3. Choose **Back to search** and use **Start Search** as usual. New and
-   resumed searches use CPU workers across the cluster. Finish or cancel a
-   local search before connecting. Each search keeps its original mode,
-   including while checking saved results and requesting more matches.
-   **Cancel Search** works throughout these steps. Results already queued
-   by the running session finish arriving before it stops.
+1. Finish or cancel any local search first. For native helpers (desktop apps,
+   phones, or `seed-seeker --cluster-worker`), check or edit the suggested
+   LAN/tailnet IPv4 address and port (`46003`) and click **Start hosting** —
+   no Bun, WASM build, or `#host=` link copy-paste is needed. The embedded
+   Rust hub binds only private IPv4 addresses and keeps the controller
+   credential in memory. Alternatively, paste the private controller link
+   (`/#host=`) printed by an external Bun web host, check the origin and
+   choose **Connect** (taking control from any previous controller).
+2. Choose **Pair device**, then **Copy link**. Share the one-time
+   `http://<ip>:<port>/join#join=<token>` link with one trusted helper, which
+   will receive queries and seed ranges. The invitation works once, expires
+   after five minutes and can be cancelled with **Revoke link**. Windows
+   clipboard history and sync are disabled for this copy.
+3. Choose **Back to search** and use **Start Search** as usual. When **Scan on
+   this PC** is enabled, local scanning preserves local GPU Stage-A screening
+   (using **Performance → GPU acceleration**) alongside local CPU workers from
+   **Performance → Workers**; helpers run CPU workers. Each search keeps its
+   original mode, including while checking saved results and requesting more
+   matches. **Cancel Search** works throughout these steps.
 4. Select the cluster status above the search button to reopen Environments.
    Check each device’s rate, seeds tested and matches. **Edit** lets you
    rename, enable or disable a helper and adjust workers up to its CPU limit,
    even when it is offline. **Forget** removes its pairing.
-5. Turn off **Scan on this PC** to leave scanning to helpers. Local scanning
-   uses **Performance → Workers**. If no workers are available the search
-   waits at zero seeds per second until you enable a device or pair another helper.
+5. Turn off **Scan on this PC** to leave scanning to helpers and keep the local
+   GPU completely idle. If no workers are available the search waits at zero
+   seeds per second until you enable a device or pair another helper.
 
 Closing the panel keeps the controller connected. **Disconnect**, a controller
-error or a takeover stops the distributed search, even during preparation.
-Start again to resume from confirmed progress. Standalone searches retain
-the GPU setting.
+error or a takeover stops the distributed search and any embedded hub, even
+during preparation. Start again to resume from confirmed progress.
 
 ### Help another device
 
-On the controlling device, open **Environments → Pair device**. In **Help**
-on Windows, paste the original one-time helper link, verify the host, set a
-device name and CPU limit, then choose **Join as helper**. The limit starts
-at one worker and is independent of local searches.
+On the controlling device (a native app, CLI host, or Bun web host), create a
+one-time helper link. In **Help** on Windows, paste the original
+`http://<ip>:<port>/join#join=<token>` link, verify the host, set a device name
+and CPU limit (one worker by default), then choose **Join as helper**. Helpers
+run CPU workers independently of local searches.
 
 Keep the panel open to see active workers, seeds tested, matches sent and
 seeds per second. **Stop helping**, closing the panel or quitting the app

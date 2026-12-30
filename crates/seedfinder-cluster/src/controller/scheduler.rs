@@ -3,14 +3,13 @@
 
 use super::{
     App, LOCAL,
+    local_gpu::LocalEngine,
     search::Run,
     view::{Stats, View},
 };
 use crate::{
     ranges::{INITIAL_SIZE, Lease, Outcome, Ranges},
-    scan::Pool,
     transport::TIMEOUT,
-    wire::{Range, Task},
 };
 use serde_json::{Value, json};
 use shpd_seedfinder_core::{results_export::MAX_RESULTS, search::StreamingSearchState as State};
@@ -22,16 +21,23 @@ use std::{
 
 pub(super) struct Scan {
     run: Arc<Run>,
-    pool: Pool,
+    pool: LocalEngine,
     local: Stats,
     ranges: Ranges,
     sizes: HashMap<(String, usize), u64>,
 }
 
+impl Drop for Scan {
+    fn drop(&mut self) {
+        self.pool.shutdown();
+        self.run.end_screener();
+    }
+}
+
 impl Scan {
     fn new(run: Arc<Run>) -> Self {
         Self {
-            pool: Pool::new(run.workers),
+            pool: LocalEngine::new(&run),
             ranges: Ranges::new(run.start, run.len),
             local: Stats::default(),
             sizes: HashMap::new(),
@@ -45,14 +51,15 @@ impl Scan {
         scan: &mut Option<Self>,
         app: &mut App,
         report: Option<(String, Value)>,
-    ) -> Vec<Value> {
+    ) -> (Vec<Value>, Vec<Self>) {
         let mut out = std::mem::take(&mut app.outbox);
+        let mut retired = Vec::new();
         let view = &mut app.view;
         if scan
             .as_ref()
             .is_some_and(|s| !app.run.as_ref().is_some_and(|r| Arc::ptr_eq(r, &s.run)))
         {
-            Self::stop(scan, view, &mut out);
+            retired.extend(Self::stop(scan, view, &mut out));
         }
         if let Some(run) = app.run.as_ref() {
             if run.running() {
@@ -64,32 +71,31 @@ impl Scan {
                 s.refresh(view, now, &mut out);
             }
             if !run.running() {
-                Self::stop(scan, view, &mut out);
+                if let Some(old) = Self::stop(scan, view, &mut out) {
+                    retired.push(old);
+                } else {
+                    run.end_screener();
+                }
                 view.finish();
                 if !run.draining() {
                     app.run = None;
                 }
             }
         }
-        out
+        (out, retired)
     }
 
-    fn stop(scan: &mut Option<Self>, view: &View, out: &mut Vec<Value>) {
-        if scan.take().is_some() {
-            for peer in view.peers.iter().filter(|p| p.online) {
-                out.push(json!({"type":"send","id":peer.id,"command":{"type":"stop"}}));
-            }
-        }
+    fn stop(scan: &mut Option<Self>, view: &View, out: &mut Vec<Value>) -> Option<Self> {
+        let old = scan.take()?;
+        view.stop_peers(out);
+        Some(old)
     }
 
     fn stats<'a>(&'a mut self, view: &'a mut View, id: &str) -> Option<&'a mut Stats> {
         if id == LOCAL {
             Some(&mut self.local)
         } else {
-            view.peers
-                .iter_mut()
-                .find(|p| p.id == id)
-                .map(|p| &mut p.stats)
+            view.peer_stats_mut(id)
         }
     }
 
@@ -105,7 +111,10 @@ impl Scan {
             return;
         }
         let limit = self.ranges.match_budget(report, MAX_RESULTS - view.matches);
-        match self.ranges.commit(id, report, now, limit) {
+        let outcome = self.ranges.commit(id, report, now, limit, |recipe| {
+            id == LOCAL || self.run.verify_match(recipe)
+        });
+        match outcome {
             Outcome::Stale => {}
             outcome @ (Outcome::Invalid | Outcome::Failed) => {
                 if let Some(stats) = self.stats(view, id) {
@@ -114,6 +123,9 @@ impl Scan {
                     } else {
                         "Scan failed"
                     });
+                }
+                if id == LOCAL && !view.has_healthy_peer() {
+                    self.run.finish(State::Failed);
                 }
             }
             Outcome::Progress {
@@ -155,10 +167,10 @@ impl Scan {
 
     fn refresh(&mut self, view: &mut View, now: Instant, out: &mut Vec<Value>) {
         for _ in 0..self.run.workers * 2 {
-            let Some(update) = self.pool.next() else {
+            let Some(message) = self.pool.next() else {
                 break;
             };
-            let Ok(report) = serde_json::from_str(&update.message) else {
+            let Ok(report) = serde_json::from_str(&message) else {
                 self.run.finish(State::Failed);
                 return;
             };
@@ -173,26 +185,22 @@ impl Scan {
             .filter(|l| now.duration_since(l.updated) > TIMEOUT)
             .map(|l| l.id.clone())
             .collect();
+        let mut local_expired = false;
         for id in expired {
+            local_expired |= id == LOCAL;
             if let Some(stats) = self.stats(view, &id) {
                 stats.error = Some("No progress");
             }
         }
-        let mut slots = Vec::new();
-        if !view.local {
-            self.local.error = None;
-        } else if self.local.error.is_none() {
-            slots.push((LOCAL.to_owned(), self.run.workers));
+        if local_expired && !view.has_healthy_peer() {
+            self.run.finish(State::Failed);
+            return;
         }
-        for peer in &mut view.peers {
-            if !peer.online || !peer.enabled {
-                peer.stats.error = None;
-            } else if peer.stats.error.is_none() {
-                slots.push((peer.id.clone(), peer.workers));
-            }
-        }
+        let slots = view.ready_slots(&mut self.local, self.pool.slot_count(self.run.workers));
         self.reconcile(&slots, now, out, MAX_RESULTS - view.matches);
-        self.publish(view, now);
+        if self.run.running() {
+            self.publish(view, now);
+        }
     }
 
     fn withdraw(&mut self, lease: &Lease, out: &mut Vec<Value>) {
@@ -244,28 +252,29 @@ impl Scan {
                 if !self.ranges.can_assign(available) {
                     return;
                 }
-                let size = self.sizes.get(&key).copied().unwrap_or(INITIAL_SIZE);
+                let size = self.sizes.get(&key).copied().unwrap_or_else(|| {
+                    if id == LOCAL {
+                        self.pool.initial_size()
+                    } else {
+                        INITIAL_SIZE
+                    }
+                });
                 let Some(lease) = self.ranges.take(id, slot, size, now) else {
                     return;
                 };
-                self.assign(&lease, out);
+                if !self.assign(&lease, out) {
+                    return;
+                }
             }
         }
     }
 
-    fn assign(&mut self, lease: &Lease, out: &mut Vec<Value>) {
+    fn assign(&mut self, lease: &Lease, out: &mut Vec<Value>) -> bool {
         if lease.id == LOCAL {
-            let task = Task {
-                query_json: self.run.query.clone(),
-                job: lease.job,
-                slot: lease.slot,
-                range: Range {
-                    start_seed: lease.start,
-                    end_seed_exclusive: lease.end,
-                },
-            };
-            if self.pool.start(task).is_err() {
+            if self.pool.start_lease(&self.run.query, lease).is_err() {
+                self.ranges.release(lease.job);
                 self.run.finish(State::Failed);
+                return false;
             }
         } else {
             out.push(json!({
@@ -275,6 +284,7 @@ impl Scan {
                     "range":{"startSeed":lease.start,"endSeedExclusive":lease.end}}
             }));
         }
+        true
     }
 
     fn publish(&mut self, view: &mut View, now: Instant) {
@@ -282,16 +292,9 @@ impl Scan {
         for lease in self.ranges.active() {
             *active.entry(lease.id.as_str()).or_insert(0) += 1;
         }
-        view.waiting = active.is_empty();
-        self.local.active = active.get(LOCAL).copied().unwrap_or(0);
-        self.local.sample(now);
-        view.local_rate = self.local.rate;
-        view.error = self.local.error;
-        view.rate = self.local.rate;
-        for peer in &mut view.peers {
-            peer.stats.active = active.get(peer.id.as_str()).copied().unwrap_or(0);
-            peer.stats.sample(now);
-            view.rate += peer.stats.rate;
-        }
+        view.publish(&active, &mut self.local, now);
     }
 }
+
+#[cfg(test)]
+mod tests;

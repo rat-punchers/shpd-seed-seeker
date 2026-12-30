@@ -32,11 +32,16 @@ final class ClusterViewTests: XCTestCase {
         let help = try image()
         session.select(.control)
         commands.state = "online"
+        commands.hosting = true
+        commands.origin = "http://192.168.1.20:46003"
+        session.refresh()
+        let hosting = try image()
+        commands.hosting = false
         commands.searching = true
         commands.expiry = UInt64(Date.now.addingTimeInterval(300).timeIntervalSince1970 * 1_000)
         session.refresh()
         let current = try image()
-        XCTAssertEqual(Set([welcome, help, current]).count, 3)
+        XCTAssertEqual(Set([welcome, help, hosting, current]).count, 4)
         XCTAssertTrue(session.online)
         session.shutdown()
     }

@@ -17,11 +17,11 @@ struct ClusterControlView: View {
                     }
                 }
                 Section {
-                    Toggle("Scan on this device", isOn: Binding(get: { status.local }, set: session.setLocal))
+                    Toggle("Scan on this device", isOn: Binding(get: { status.local }, set: { session.setLocal($0) }))
                     ClusterMetrics(rate: status.localRate, tested: status.localTested, matches: status.localMatches)
                 } footer: {
                     if !status.searching {
-                        Text("Local scans use the CPU worker count in search settings.")
+                        Text("Local scans use the worker count and GPU setting in search settings.")
                     }
                 }
                 ClusterInvitationView(session: session, count: status.peers.count)
@@ -34,31 +34,80 @@ struct ClusterControlView: View {
         }
     }
 
-    private var setup: some View {
+    @ViewBuilder private var setup: some View {
         Section {
-            Text("Start a private Seed Seeker host. Paste the controller link from its terminal to run searches across your devices.")
+            Text("Host a private cluster on this device so other native Seed Seeker apps or CLI workers on your LAN or tailnet can help.")
                 .fixedSize(horizontal: false, vertical: true)
-            ClusterLinkPaste(title: "Private controller link", action: session.paste)
-            destination
-            warning
+            LabeledContent("Bind IPv4") {
+                TextField("127.0.0.1", text: Binding(
+                    get: { session.hostAddress },
+                    set: { session.hostAddress = $0 }
+                ))
+                .labelsHidden()
+                .multilineTextAlignment(.trailing)
+                .font(.callout.monospaced())
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.numbersAndPunctuation)
+                #endif
+            }
+            LabeledContent("Port") {
+                TextField("46003", text: Binding(
+                    get: { session.hostPortText },
+                    set: { session.hostPortText = $0 }
+                ))
+                .labelsHidden()
+                .multilineTextAlignment(.trailing)
+                .font(.callout.monospaced())
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .keyboardType(.numberPad)
+                #endif
+            }
+            if !session.validHostPort && !session.hostPortText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text("Enter a port between 1 and 65535.")
+                    .foregroundStyle(.orange)
+            }
+            if !session.errorIsExternal { warning }
             if session.hasFinders {
-                Label("Stop all running searches before connecting.", systemImage: "info.circle")
+                Label("Stop all running searches before hosting or connecting.", systemImage: "info.circle")
                     .foregroundStyle(.secondary)
             }
-            Button(action: session.connect) {
-                Label("Connect as controller", systemImage: "network")
+            Button(action: { session.startHosting() }) {
+                Label("Start hosting", systemImage: "antenna.radiowaves.left.and.right")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
+            .disabled(!session.canStartHosting)
+        } header: {
+            Text("Host on this device")
+        } footer: {
+            Text("Use a private LAN, tailnet, or loopback IPv4 address. Invite only trusted helpers.")
+        }
+
+        Section {
+            Text("Connect to an external Seed Seeker host, such as a Bun web host or HTTPS proxy. Paste the controller link from its terminal.")
+                .fixedSize(horizontal: false, vertical: true)
+            ClusterLinkPaste(title: "Private controller link", action: { session.paste($0) })
+            destination(hosting: false)
+            if session.errorIsExternal { warning }
+            Button(action: { session.connect() }) {
+                Label("Connect as controller", systemImage: "network")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
             .disabled(!session.canConnect)
+        } header: {
+            Text("Or connect to an external host")
         } footer: {
             Text("Check the host before connecting. This replaces any other controller. Keep the controller link private and invite only trusted helpers.")
         }
     }
 
-    @ViewBuilder private var destination: some View {
+    @ViewBuilder private func destination(hosting: Bool) -> some View {
         if let origin = session.origin {
-            LabeledContent("Host") {
+            LabeledContent(hosting ? "Hosting on" : "Host") {
                 Text(verbatim: origin)
                     .font(.callout.monospaced())
                     .fixedSize(horizontal: false, vertical: true)
@@ -75,40 +124,48 @@ struct ClusterControlView: View {
     }
 
     private func connection(_ status: ClusterControllerStatus) -> some View {
-        Section {
+        let stopLabel = status.hosting ? "Stop hosting" : "Disconnect"
+        let confirmTitle = status.hosting
+            ? "Stop hosting and cancel the distributed search?"
+            : "Disconnect and cancel the distributed search?"
+        let confirmAction = status.hosting ? "Stop hosting and cancel search" : "Disconnect and cancel search"
+        return Section {
             HStack {
                 if !session.online {
                     ProgressView().controlSize(.small)
                 }
-                Label(status.title, systemImage: "network")
+                Label(status.title, systemImage: status.hosting ? "antenna.radiowaves.left.and.right" : "network")
                     .font(.headline)
                     .foregroundStyle(session.online ? Color.accentColor : .secondary)
                 Spacer()
-                Button("Disconnect", role: .destructive) {
+                Button(stopLabel, role: .destructive) {
                     session.refresh()
                     if session.controlsSearch { confirmDisconnect = true }
                     else { session.disconnect() }
                 }
                 .buttonStyle(.bordered)
-                .confirmationDialog("Disconnect and cancel the distributed search?",
-                                    isPresented: $confirmDisconnect, titleVisibility: .visible) {
-                    Button("Disconnect and cancel search", role: .destructive, action: session.disconnect)
+                .confirmationDialog(confirmTitle, isPresented: $confirmDisconnect, titleVisibility: .visible) {
+                    Button(confirmAction, role: .destructive, action: { session.disconnect() })
                 }
             }
-            destination
+            destination(hosting: status.hosting)
             warning
         } header: {
-            Text("Controller")
+            Text(status.hosting ? "Hosting" : "Controller")
         } footer: {
             #if os(iOS)
             if status.searching {
-                Text("Leaving the app disconnects and cancels this search.")
+                Text(status.hosting
+                     ? "Leaving the app stops hosting and cancels this search."
+                     : "Leaving the app disconnects and cancels this search.")
             } else {
-                Text("Close this sheet and search in Finder. New searches use CPU workers. Leaving the app disconnects the controller.")
+                Text(status.hosting
+                     ? "Close this sheet and search in Finder. Local scans use your search worker and GPU settings. Leaving the app stops hosting."
+                     : "Close this sheet and search in Finder. Local scans use your search worker and GPU settings. Leaving the app disconnects the controller.")
             }
             #else
             if !status.searching {
-                Text("You can close this window and start a search in the main window. New searches use CPU workers.")
+                Text("You can close this window and start a search in the main window. Local scans use your search worker and GPU settings.")
             }
             #endif
         }

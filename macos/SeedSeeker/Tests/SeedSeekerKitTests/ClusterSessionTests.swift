@@ -11,35 +11,59 @@ final class ClusterCommands {
     var requests: [[String: Any]] = []
     var types: [String] { requests.compactMap { $0["type"] as? String } }
     var state = "idle"
+    var hosting = false
+    var omitHosting = false
     var searching = false
     var waiting = false
     var expiry: UInt64?
     var corrupt = false
+    var suggestCorrupt = false
     var offline = false
     var local = true
     var peerEnabled = true
     var origin = "http://10.0.0.8:46003"
+    var suggestedHost = "192.168.1.20"
+    var suggestedPort: UInt16 = 46003
+    var errorMessage = "Another controller connected."
 
     func send(_ data: Data) throws -> Data {
         let request = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         requests.append(request)
         switch request["type"] as? String {
-        case "shutdown", "disconnect": state = "idle"
+        case "suggestHost":
+            if suggestCorrupt { return Data() }
+            return Data("""
+            {"host":"\(suggestedHost)","port":\(suggestedPort)}
+            """.utf8)
+        case "shutdown", "disconnect":
+            state = "idle"
+            hosting = false
         case "join", "leave", "status":
             return Data("""
             {"state":"ready","name":"Desk","workers":1,"capacity":1,
              "tested":0,"matches":0,"active":0,"rate":0,"error":null}
             """.utf8)
-        case "control": state = "connecting"
+        case "control":
+            state = "connecting"
+            hosting = false
+        case "host":
+            if state != "error" {
+                state = "connecting"
+                hosting = true
+                if let h = request["host"] as? String, let p = request["port"] as? Int {
+                    origin = "http://\(h):\(p)"
+                }
+            }
         default: break
         }
         if corrupt { return Data() }
         let invitation = expiry.map { """
             {"link":"\(link)","expiresAt":\($0)}
             """ } ?? "null"
-        let error = state == "error" ? "\"Another controller connected.\"" : "null"
+        let error = state == "error" ? "\"\(errorMessage)\"" : "null"
+        let hostingField = omitHosting ? "" : "\"hosting\":\(hosting),"
         return Data("""
-        {"state":"\(state)","origin":"\(origin)","error":\(error),
+        {"state":"\(state)",\(hostingField)"origin":"\(origin)","error":\(error),
          "local":\(local),"searching":\(searching),"waiting":\(waiting),
          "tested":18446744073709551615,"matches":3,"rate":420.5,
          "localTested":500,"localMatches":1,"localRate":120.5,
@@ -98,7 +122,7 @@ final class ClusterSessionTests: XCTestCase {
         session.paste(commands.host)
         session.connect()
         session.closePanel()
-        XCTAssertEqual(commands.types, ["controller", "control"])
+        XCTAssertEqual(commands.types, ["controller", "suggestHost", "control"])
         XCTAssertEqual(session.status?.state, .connecting)
         session.select(.help)
         XCTAssertEqual(session.role, .control)
@@ -223,5 +247,49 @@ final class ClusterSessionTests: XCTestCase {
         XCTAssertNil(session.origin)
         XCTAssertFalse(session.canConnect)
         XCTAssertNotNil(session.error)
+    }
+
+    func testClosingPanelAfterErrorClearsControllerErrorInEngine() async {
+        let session = ClusterSession(deviceName: "Mac", command: commands.send)
+        commands.state = "online"
+        session.openPanel()
+        commands.state = "error"
+        session.refresh()
+        XCTAssertTrue(session.isDisconnected)
+        XCTAssertEqual(session.finderTitle, "Environments · Disconnected")
+        XCTAssertEqual(session.error, "Another controller connected.")
+
+        session.closePanel()
+        XCTAssertEqual(commands.types.last, "disconnect")
+        XCTAssertFalse(session.isDisconnected)
+        XCTAssertNil(session.finderTitle)
+        XCTAssertNil(session.error)
+
+        session.openPanel()
+        XCTAssertFalse(session.isDisconnected)
+        XCTAssertNil(session.finderTitle)
+        XCTAssertNil(session.error)
+
+        // An error without a prior active connection (e.g. connect rejected)
+        // must also clear Rust state on panel close.
+        commands.state = "error"
+        session.refresh()
+        XCTAssertFalse(session.isDisconnected)
+        XCTAssertEqual(session.error, "Another controller connected.")
+        session.closePanel()
+        XCTAssertEqual(commands.types.last, "disconnect")
+        XCTAssertNil(session.error)
+        session.openPanel()
+        XCTAssertNil(session.error)
+    }
+
+    func testDeinitCancelsPollingTaskImmediately() async throws {
+        var session: ClusterSession? = ClusterSession(deviceName: "Mac", command: commands.send)
+        commands.state = "online"
+        session?.openPanel()
+        let countBeforeDeinit = commands.types.count
+        session = nil
+        try await Task.sleep(for: .milliseconds(1_250))
+        XCTAssertEqual(commands.types.count, countBeforeDeinit)
     }
 }

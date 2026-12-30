@@ -49,6 +49,10 @@ internal fun EnvironmentsSheet(
 ) {
     var control by retain(session) { mutableStateOf(true) }
     val hostLink = remember(session) { HostLink() }
+    val hostDraft = remember(session) {
+        val (host, port) = controller.suggestHost()
+        HostDraft(host, port)
+    }
     fun dismiss() {
         hostLink.take()
         if (controller.status.state == ControllerState.ERROR) controller.disconnect()
@@ -62,12 +66,17 @@ internal fun EnvironmentsSheet(
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         if (activity?.isChangingConfigurations != true || (!session.status.helping && !controller.status.active)) dismiss()
     }
-    RetainedEffect(session) { onRetire { session.close() } }
+    RetainedEffect(session) {
+        onRetire {
+            if (controller.status.state == ControllerState.ERROR) controller.disconnect()
+            session.close()
+        }
+    }
 
     val status = session.status
     if (status.helping) KeepScreenAwake()
     LaunchedEffect(session) {
-        if (!status.helping) controller.poll()
+        if (!status.helping && controller.status.state != ControllerState.ERROR) controller.poll()
     }
     LaunchedEffect(session, status.helping) {
         while (session.status.helping) {
@@ -112,13 +121,13 @@ internal fun EnvironmentsSheet(
                 }
                 if (control) {
                     if (controller.status.active) ControllerPanel(controller)
-                    else ConnectPanel(controller.status, hostLink, searching)
+                    else ConnectPanel(controller, hostDraft, hostLink, searching)
                 } else {
                     if (status.helping) {
                         HelperProgress(status)
                         HelperDestination(session)
                     } else {
-                        PairHelper(session)
+                        PairHelper(session, searching)
                     }
                     Text(
                         "The screen stays awake while helping. Closing this panel or leaving the app stops helping. " +
@@ -128,7 +137,7 @@ internal fun EnvironmentsSheet(
                 }
             }
             if (control) {
-                ControllerActions(controller, hostLink, searching, ::dismiss)
+                ControllerActions(controller, searching, ::dismiss)
             } else if (status.helping) {
                 FilledTonalButton(
                     onClick = session::stop, shapes = ButtonDefaults.shapes(),
@@ -136,7 +145,7 @@ internal fun EnvironmentsSheet(
                 ) { Text("Stop helping", style = MaterialTheme.typography.titleMedium) }
             } else {
                 Button(
-                    onClick = session::join, enabled = session.canJoin, shapes = ButtonDefaults.shapes(),
+                    onClick = session::join, enabled = !searching && session.canJoin, shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) { Text("Join as helper", style = MaterialTheme.typography.titleMedium) }
             }
@@ -146,13 +155,14 @@ internal fun EnvironmentsSheet(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun PairHelper(session: HelperSession) {
+private fun PairHelper(session: HelperSession, searching: Boolean) {
     Text("Ask the controller for a one-time helper link. Paste the original link here without opening it first.",
         style = MaterialTheme.typography.bodyMedium)
     Text("Only join a trusted host on your LAN or tailnet. Find controls the search and receives matches.",
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.tertiary)
     PasteLinkButton("Paste helper link", session.origin == null, session::paste)
     HelperDestination(session)
+    if (searching) Text("Stop the local search before joining.", style = MaterialTheme.typography.bodyMedium)
     OutlinedTextField(
         value = session.name, onValueChange = { session.name = it },
         label = { Text("Device name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),

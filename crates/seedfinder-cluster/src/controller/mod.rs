@@ -1,14 +1,19 @@
 //! One private controller per process. Only socket and scan threads do I/O or
 //! run the engine. UI requests only validate settings and queue short commands.
 
+mod local_gpu;
+mod local_gpu_runner;
 mod network;
 mod scheduler;
 mod search;
 mod view;
 
-use crate::wire::{endpoint, valid_name};
+use crate::{
+    hub::{self, EmbeddedHub},
+    wire::endpoint,
+};
 use search::Run;
-pub use search::{ClusterSearch, start_search};
+pub use search::{ClusterSearch, start_search, start_search_with_screener};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use shpd_seedfinder_core::search::StreamingSearchState;
@@ -25,6 +30,8 @@ struct App {
     run: Option<Arc<Run>>,
     outbox: Vec<Value>,
     stopped: bool,
+    error_observed: bool,
+    hub: Option<EmbeddedHub>,
 }
 
 impl App {
@@ -32,22 +39,35 @@ impl App {
         self.stopped = true;
         if let Some(run) = self.run.take() {
             run.finish(state);
+            run.end_screener();
         }
+        self.view.hosting = false;
         self.view.offline();
         self.view.finish();
         self.outbox.clear();
     }
 
     fn action(&mut self, request: Request) -> Vec<u8> {
+        if matches!(request, Request::Controller) && self.view.state == "error" {
+            self.error_observed = true;
+        }
         let view = &mut self.view;
         if view.invite.as_ref().is_some_and(view::Invite::expired) {
             view.invite = None;
         }
-        if self.stopped || matches!(request, Request::Controller | Request::Control { .. }) {
+        if self.stopped
+            || matches!(
+                request,
+                Request::Controller | Request::Control { .. } | Request::Host { .. }
+            )
+        {
             return view.bytes();
         }
         if let Request::Local { enabled } = request {
             view.local = enabled;
+            if let Some(run) = &self.run {
+                run.set_local_enabled(enabled);
+            }
             return view.bytes();
         }
         if view.state != "online" || self.outbox.len() >= 32 {
@@ -68,27 +88,9 @@ impl App {
                 workers,
                 enabled,
             } => {
-                let Some(peer) = view.peers.iter().find(|p| p.id == id) else {
+                let Some(edit) = view.configure_command(&id, name, workers, enabled) else {
                     return view.bytes();
                 };
-                // Forward only the fields edited. Other changes may still be
-                // waiting for a roster update from the same connection.
-                let mut edit = json!({"type":"configure", "id":id});
-                if let Some(name) = name {
-                    if !valid_name(name.trim()) {
-                        return view.bytes();
-                    }
-                    edit["name"] = json!(name.trim());
-                }
-                if let Some(workers) = workers {
-                    if !(1..=peer.capacity).contains(&workers) {
-                        return view.bytes();
-                    }
-                    edit["workers"] = json!(workers);
-                }
-                if let Some(enabled) = enabled {
-                    edit["enabled"] = json!(enabled);
-                }
                 edit
             }
             Request::Forget { id } if view.peers.iter().any(|p| p.id == id) => {
@@ -110,6 +112,12 @@ impl Shared {
     }
 }
 
+pub(super) enum Status {
+    Active,
+    Observed,
+    Dropped,
+}
+
 #[derive(Clone)]
 pub(crate) struct Controller {
     shared: Arc<Shared>,
@@ -121,24 +129,59 @@ impl Controller {
         !self.shared.lock().stopped
     }
 
-    pub fn stop(&self) {
-        self.shared.lock().stop(StreamingSearchState::Cancelled);
-        self.thread.unpark();
+    pub(super) fn status(&self) -> Status {
+        let app = self.shared.lock();
+        if !app.stopped {
+            Status::Active
+        } else if app.error_observed {
+            Status::Observed
+        } else {
+            Status::Dropped
+        }
     }
 
-    fn open(link: &str) -> Result<(Self, mpsc::Receiver<()>), &'static str> {
+    pub fn stop(&self) {
+        let hub = {
+            let mut app = self.shared.lock();
+            app.stop(StreamingSearchState::Cancelled);
+            app.hub.take()
+        };
+        self.thread.unpark();
+        drop(hub);
+    }
+
+    fn open_host(
+        host: Option<&str>,
+        port: Option<u16>,
+    ) -> Result<(Self, mpsc::Receiver<()>), &'static str> {
+        let hub = EmbeddedHub::start(host, port.unwrap_or(hub::DEFAULT_PORT))?;
+        let link = hub.host_link().to_owned();
+        Self::open(&link, Some(hub))
+    }
+
+    fn open(
+        link: &str,
+        hub: Option<EmbeddedHub>,
+    ) -> Result<(Self, mpsc::Receiver<()>), &'static str> {
         let (url, token) = endpoint(link, "/", "host=")
             .map_err(|()| "Paste the private controller link printed by the cluster host.")?;
-        let origin = url.origin().ascii_serialization().replacen("ws", "http", 1);
+        let hosting = hub.is_some();
+        let origin = hub.as_ref().map_or_else(
+            || url.origin().ascii_serialization().replacen("ws", "http", 1),
+            |h| h.origin().to_owned(),
+        );
         let shared = Arc::new(Shared(Mutex::new(App {
             view: View {
                 state: "connecting",
+                hosting,
                 origin: Some(origin),
                 ..View::idle()
             },
             run: None,
             outbox: Vec::new(),
             stopped: false,
+            error_observed: false,
+            hub,
         })));
         let worker = Arc::clone(&shared);
         let (done, finished) = mpsc::channel();
@@ -146,16 +189,21 @@ impl Controller {
             .name("seed-controller".into())
             .spawn(move || {
                 let result = std::panic::catch_unwind(|| network::run(&worker, &url, &token));
-                let mut app = worker.lock();
-                if !app.stopped {
-                    app.stop(if result.is_err() {
-                        StreamingSearchState::Failed
-                    } else {
-                        StreamingSearchState::Cancelled
-                    });
-                    app.view.state = "error";
-                    app.view.error = Some(result.unwrap_or("The controller stopped unexpectedly."));
-                }
+                let hub = {
+                    let mut app = worker.lock();
+                    if !app.stopped {
+                        app.stop(if result.is_err() {
+                            StreamingSearchState::Failed
+                        } else {
+                            StreamingSearchState::Cancelled
+                        });
+                        app.view.state = "error";
+                        app.view.error =
+                            Some(result.unwrap_or("The controller stopped unexpectedly."));
+                    }
+                    app.hub.take()
+                };
+                drop(hub);
                 let _ = done.send(());
             })
             .map_err(|_| "Could not start the controller.")?;
@@ -174,6 +222,10 @@ impl Controller {
 enum Request {
     Control {
         link: String,
+    },
+    Host {
+        host: Option<String>,
+        port: Option<u16>,
     },
     Controller,
     Local {
@@ -213,7 +265,7 @@ pub(crate) fn command(bytes: &[u8]) -> Vec<u8> {
         }
         return View::idle().bytes();
     }
-    if let Request::Control { link } = &request {
+    if matches!(request, Request::Control { .. } | Request::Host { .. }) {
         if current
             .active
             .as_ref()
@@ -222,10 +274,16 @@ pub(crate) fn command(bytes: &[u8]) -> Vec<u8> {
             return error("Stop helping before controlling searches.");
         }
         if !current.controller.as_ref().is_some_and(Controller::active) {
-            let (controller, finished) = match Controller::open(link) {
+            let opened = match &request {
+                Request::Control { link } => Controller::open(link, None),
+                Request::Host { host, port } => Controller::open_host(host.as_deref(), *port),
+                _ => unreachable!(),
+            };
+            let (controller, finished) = match opened {
                 Ok(pair) => pair,
                 Err(message) => return error(message),
             };
+            current.stop();
             current.controller = Some(controller);
             current.finished = Some(finished);
         }

@@ -6,7 +6,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import { useEffect, useRef, useState } from 'react'
 import { formatDuration } from '../../shared/format'
 import { controller } from './controller'
-import { type Invitation, JOIN_PATH } from './protocol'
+import { type Invitation, JOIN_PATH, MAX_PEERS } from './protocol'
 
 function PairingLink({ invite }: { invite: Invitation }) {
   const field = useRef<HTMLInputElement>(null)
@@ -15,9 +15,14 @@ function PairingLink({ invite }: { invite: Invitation }) {
   const link = new URL(`${JOIN_PATH}#join=${invite.token}`, location.origin)
     .href
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1_000)
+    if (invite.expiresAt <= Date.now()) return
+    const timer = setInterval(() => {
+      const current = Date.now()
+      setNow(current)
+      if (current >= invite.expiresAt) clearInterval(timer)
+    }, 1_000)
     return () => clearInterval(timer)
-  }, [])
+  }, [invite.expiresAt])
 
   async function copyLink() {
     try {
@@ -26,7 +31,13 @@ function PairingLink({ invite }: { invite: Invitation }) {
     } catch {
       field.current?.focus()
       field.current?.select()
-      setCopy('Selected')
+      let copied = false
+      try {
+        copied = document.execCommand('copy')
+      } catch {
+        copied = false
+      }
+      setCopy(copied ? 'Copied' : 'Selected')
     }
   }
 
@@ -40,7 +51,12 @@ function PairingLink({ invite }: { invite: Invitation }) {
         </Button>
       </div>
     )
-  const loopback = location.hostname.startsWith('127.')
+  const host = location.hostname.toLowerCase()
+  const loopback =
+    host.startsWith('127.') ||
+    host === 'localhost' ||
+    host === '::1' ||
+    host === '[::1]'
   return (
     <section aria-label="Pair device" className="grid min-w-0 gap-3">
       <div className="flex items-center justify-between gap-2">
@@ -86,8 +102,8 @@ function PairingLink({ invite }: { invite: Invitation }) {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
-          On a server, run <code>seed-seeker --cluster-worker</code> or{' '}
-          <code>bun run cluster:worker</code> and paste the link.
+          On a server, run <code>seed-seeker --cluster-worker</code> and paste
+          the link.
         </p>
         <Button
           size="sm"
@@ -110,7 +126,7 @@ export function PairDevice() {
       </p>
     )
   if (invite) return <PairingLink key={invite.token} invite={invite} />
-  if (peers.length >= 16)
+  if (peers.length >= MAX_PEERS)
     return <p>Forget an environment before pairing another device.</p>
   return (
     <Button

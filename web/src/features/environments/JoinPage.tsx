@@ -65,7 +65,54 @@ export function JoinPage({ endpoint, invitation, resume }: Enrollment) {
   const [status, setStatus] = useState<HelperStatus>()
   const [left, setLeft] = useState(false)
   const helper = useRef<Helper | undefined>(undefined)
-  useEffect(() => () => helper.current?.close(), [])
+  const helping = Boolean(status && !left && !status.error)
+  useEffect(() => {
+    const onPageHide = () => helper.current?.close(false)
+    window.addEventListener('pagehide', onPageHide)
+    return () => {
+      window.removeEventListener('pagehide', onPageHide)
+      helper.current?.close(false)
+    }
+  }, [])
+  useEffect(() => {
+    if (!helping || !navigator.wakeLock) return
+    let cancelled = false
+    let requesting = false
+    let lock: WakeLockSentinel | undefined
+    async function acquire() {
+      if (cancelled || requesting || document.visibilityState !== 'visible')
+        return
+      requesting = true
+      try {
+        const next = await navigator.wakeLock.request('screen')
+        if (cancelled) {
+          void next.release().catch(() => {})
+          return
+        }
+        const previous = lock
+        lock = next
+        void previous?.release().catch(() => {})
+        next.addEventListener('release', () => {
+          if (lock === next) lock = undefined
+        })
+      } catch {
+        // Plain HTTP origins or battery policies may decline screen wake locks.
+      } finally {
+        requesting = false
+      }
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && !lock) void acquire()
+    }
+    void acquire()
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      cancelled = true
+      document.removeEventListener('visibilitychange', onVisibility)
+      void lock?.release().catch(() => {})
+      lock = undefined
+    }
+  }, [helping])
 
   function join() {
     if (helper.current || !(invitation || resume)) return

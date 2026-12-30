@@ -21,6 +21,7 @@ function EditPeer({ peer, close }: { peer: Environment; close: () => void }) {
   const [name, setName] = useState(peer.name)
   const [confirm, setConfirm] = useState(false)
   function save() {
+    if (!validName(name)) return
     controller.configure(peer, { name })
     close()
   }
@@ -34,6 +35,9 @@ function EditPeer({ peer, close }: { peer: Environment; close: () => void }) {
           value={name}
           maxLength={MAX_NAME}
           onChange={(event) => setName(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !confirm) save()
+          }}
         />
       </label>
       {confirm ? <p>Disconnect this device and revoke its access?</p> : null}

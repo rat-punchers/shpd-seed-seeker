@@ -52,6 +52,9 @@ impl App {
                 for peer in &mut peers {
                     if let Some(old) = view.peers.iter_mut().find(|old| old.id == peer.id) {
                         peer.stats = std::mem::take(&mut old.stats);
+                        if (!old.online && peer.online) || old.enabled != peer.enabled {
+                            peer.stats.error = None;
+                        }
                     }
                 }
                 view.peers = peers;
@@ -119,13 +122,16 @@ impl Session {
 
     /// Do not block cancellation or local workers on DNS, TLS or a retry.
     fn offline(&mut self, shared: &Shared) -> bool {
-        let mut app = shared.lock();
-        if app.stopped {
-            return false;
-        }
-        app.view.offline();
-        app.outbox.clear();
-        let _ = Scan::tick(&mut self.scan, &mut app, None);
+        let retired = {
+            let mut app = shared.lock();
+            if app.stopped {
+                return false;
+            }
+            app.view.offline();
+            app.outbox.clear();
+            Scan::tick(&mut self.scan, &mut app, None).1
+        };
+        drop(retired);
         true
     }
 
@@ -142,11 +148,14 @@ impl Session {
             match result.recv_timeout(POLL) {
                 Ok(response) => return response,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    let mut app = shared.lock();
-                    if app.stopped {
-                        return Err(Fault::Offline);
-                    }
-                    let _ = Scan::tick(&mut self.scan, &mut app, None);
+                    let retired = {
+                        let mut app = shared.lock();
+                        if app.stopped {
+                            return Err(Fault::Offline);
+                        }
+                        Scan::tick(&mut self.scan, &mut app, None).1
+                    };
+                    drop(retired);
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Fault::Offline),
             }
@@ -160,7 +169,7 @@ impl Session {
         }
         transport::send(&mut socket, self.hello(token)?)?;
         let mut last = Instant::now();
-        loop {
+        'serve: loop {
             let message = match transport::read::<Event>(&mut socket) {
                 Ok(event) => {
                     last = Instant::now();
@@ -169,7 +178,7 @@ impl Session {
                 Err(Fault::Timeout) if last.elapsed() <= TIMEOUT => None,
                 Err(fault) => return Err(fault),
             };
-            let output = {
+            let (output, retired) = {
                 let mut app = shared.lock();
                 if app.stopped {
                     break;
@@ -182,9 +191,10 @@ impl Session {
                 self.paired |= app.view.state == "online";
                 Scan::tick(&mut self.scan, &mut app, report)
             };
+            drop(retired);
             for message in output {
                 if shared.lock().stopped {
-                    break;
+                    break 'serve;
                 }
                 transport::send(&mut socket, message.to_string())?;
             }
@@ -223,4 +233,55 @@ pub(super) fn run(shared: &Shared, url: &Url, token: &str) -> &'static str {
         delay = (delay * 2).min(Duration::from_secs(10));
     }
     INTERRUPTED
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{App, Event};
+    use crate::controller::view::{Peer, View};
+    use serde_json::json;
+
+    fn peer(online: bool, enabled: bool) -> Peer {
+        serde_json::from_value(json!({
+            "id": "p1",
+            "name": "Desk",
+            "kind": "native",
+            "enabled": enabled,
+            "online": online,
+            "capacity": 2,
+            "workers": 1
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn roster_clears_peer_error_on_reconnect_or_toggle_while_idle() {
+        let mut app = App {
+            view: View {
+                state: "online",
+                peers: vec![peer(false, true)],
+                ..View::idle()
+            },
+            run: None,
+            outbox: Vec::new(),
+            stopped: false,
+            error_observed: false,
+            hub: None,
+        };
+        app.view.peers[0].stats.error = Some("No progress");
+        // Reconnecting (!old.online && peer.online) clears error while idle.
+        app.receive(Event::Roster {
+            peers: vec![peer(true, true)],
+        })
+        .unwrap();
+        assert_eq!(app.view.peers[0].stats.error, None);
+
+        // Toggling enabled (old.enabled != peer.enabled) clears error while idle.
+        app.view.peers[0].stats.error = Some("Invalid progress");
+        app.receive(Event::Roster {
+            peers: vec![peer(true, false)],
+        })
+        .unwrap();
+        assert_eq!(app.view.peers[0].stats.error, None);
+    }
 }

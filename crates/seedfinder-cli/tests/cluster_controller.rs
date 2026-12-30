@@ -1,3 +1,6 @@
+#[path = "cluster_controller/hosted.rs"]
+mod hosted;
+
 use serde_json::{Value, json};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
@@ -16,7 +19,15 @@ fn controller() -> (tempfile::NamedTempFile, Child) {
     write!(
         query,
         "{}",
-        json!({"max_depth":1,"requirements":[{"kind":"ring"}]})
+        json!({
+            "max_depth": 3,
+            "requirements": [{
+                "any_of": [
+                    {"item": "mimic_tooth", "select_trinket": true},
+                    {"kind": "armor", "max_depth": 1}
+                ]
+            }]
+        })
     )
     .unwrap();
     let process = Command::new(env!("CARGO_BIN_EXE_seed-seeker"))

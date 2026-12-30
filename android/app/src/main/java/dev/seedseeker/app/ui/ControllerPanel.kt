@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.os.Build
 import android.os.PersistableBundle
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -15,29 +16,66 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.seedseeker.app.BuildConfig
 import java.text.NumberFormat
 import kotlin.math.ceil
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ConnectPanel(status: ControllerStatus, draft: HostLink, searching: Boolean) {
-    Text("Search from Finder with help from other devices. Paste the private controller link printed by your host.",
-        style = MaterialTheme.typography.bodyMedium)
-    Text("Use a trusted LAN or tailnet. Connecting replaces any other controller. Keep this link private.",
-        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.tertiary)
-    PasteLinkButton("Paste controller link", draft.origin == null, draft::paste)
-    draft.origin?.let {
-        Text("Host · $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+internal fun ConnectPanel(controller: ControllerSession, hostDraft: HostDraft, draft: HostLink, searching: Boolean) {
+    val status = controller.status
+    Text("Use a trusted LAN or tailnet. Hosting or connecting replaces any other controller.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+    DeviceCard {
+        Text("Host on this device", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = hostDraft.host, onValueChange = { hostDraft.host = it },
+                label = { Text("Bind IPv4") }, singleLine = true,
+                isError = !hostDraft.validHost, modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = hostDraft.portText, onValueChange = { hostDraft.portText = it },
+                label = { Text("Port") }, singleLine = true,
+                isError = !hostDraft.validPort,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.width(108.dp),
+            )
+        }
+        Button(
+            onClick = {
+                hostDraft.port?.let { port ->
+                    draft.take()
+                    controller.host(hostDraft.host, port)
+                }
+            },
+            enabled = !searching && hostDraft.canHost,
+            shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) { Text("Start hosting", style = MaterialTheme.typography.titleMedium) }
+    }
+    DeviceCard {
+        Text("Or connect to an external host", style = MaterialTheme.typography.titleMedium)
+        Text("Paste the private controller link printed by your host. Keep this link private.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        PasteLinkButton("Paste controller link", draft.origin == null, draft::paste)
+        draft.origin?.let {
+            Text("Host · $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+        }
+        Button(
+            onClick = { controller.connect(draft) }, enabled = !searching && draft.origin != null,
+            shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) { Text("Connect", style = MaterialTheme.typography.titleMedium) }
     }
     val error = when {
         draft.invalid -> "Copy the private controller link from the host terminal and paste it here."
         draft.origin != null -> null
-        status.state == ControllerState.ERROR -> status.error ?: "Disconnected. Paste a controller link to reconnect."
+        status.state == ControllerState.ERROR -> status.error ?: "Disconnected. Start hosting or paste a controller link."
         else -> null
     }
     error?.let { ClusterError(it) }
-    if (searching) Text("Stop the local search before connecting.", style = MaterialTheme.typography.bodyMedium)
+    if (searching) Text("Stop the local search before hosting or connecting.", style = MaterialTheme.typography.bodyMedium)
     if (BuildConfig.USE_DEMO_ENGINE) {
         Text("Demo searches stay local. Use Canary or release to search with helpers.",
             style = MaterialTheme.typography.bodyMedium)
@@ -46,22 +84,21 @@ internal fun ConnectPanel(status: ControllerStatus, draft: HostLink, searching: 
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun ControllerActions(controller: ControllerSession, draft: HostLink, searching: Boolean, onDismiss: () -> Unit) {
-    if (!controller.status.active) {
-        Button(
-            onClick = { controller.connect(draft) }, enabled = !searching && draft.origin != null,
-            shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-        ) { Text("Connect", style = MaterialTheme.typography.titleMedium) }
-        return
-    }
+internal fun ControllerActions(controller: ControllerSession, searching: Boolean, onDismiss: () -> Unit) {
+    if (!controller.status.active) return
+    val hosting = controller.status.hosting
     var confirm by remember { mutableStateOf(false) }
     if (confirm) {
         Column {
-            Text("Stop searching and disconnect? Finder keeps your results.", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                if (hosting) "Stop searching and stop hosting? Finder keeps your results."
+                else "Stop searching and disconnect? Finder keeps your results.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { confirm = false }) { Text("Cancel") }
                 TextButton(onClick = controller::disconnect) {
-                    Text("Stop and disconnect", color = MaterialTheme.colorScheme.error)
+                    Text(if (hosting) "Stop hosting" else "Stop and disconnect", color = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -69,9 +106,12 @@ internal fun ControllerActions(controller: ControllerSession, draft: HostLink, s
     }
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         TextButton(
-            onClick = { if (searching || controller.status.searching) confirm = true else controller.disconnect() },
+            onClick = {
+                val stopsSearch = (searching && controller.distributesSearches) || controller.status.searching
+                if (stopsSearch) confirm = true else controller.disconnect()
+            },
             modifier = Modifier.heightIn(min = 52.dp),
-        ) { Text("Disconnect", color = MaterialTheme.colorScheme.error) }
+        ) { Text(if (hosting) "Stop hosting" else "Disconnect", color = MaterialTheme.colorScheme.error) }
         Button(
             onClick = onDismiss, shapes = ButtonDefaults.shapes(),
             modifier = Modifier.heightIn(min = 52.dp),
@@ -98,7 +138,7 @@ internal fun ControllerPanel(controller: ControllerSession) {
     InvitationActions(controller)
     DeviceCard {
         DeviceSwitch("This device", status.local, enabled = true, onChange = controller::setLocal)
-        Text(if (status.local) "CPU workers from Search settings" else "Only helpers scan new seeds",
+        Text(if (status.local) "Workers and GPU from Search settings" else "Only helpers scan new seeds",
             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         ScanCounts(status.device)
     }

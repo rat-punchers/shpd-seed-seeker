@@ -7,6 +7,7 @@ import dev.seedseeker.app.engine.DemoNativeSeedFinder
 import dev.seedseeker.app.engine.NativeSearchSession
 import dev.seedseeker.app.engine.NativeSeedFinder
 import dev.seedseeker.app.model.*
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -15,6 +16,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.coroutines.CoroutineContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ControllerSearchTest {
@@ -208,5 +210,84 @@ class ControllerSearchTest {
         assertEquals(listOf(ResumeHint(100, 900)), windows)
         assertEquals(SearchState.COMPLETED, saved.status?.state)
         assertEquals(listOf(result), saved.results)
+    }
+
+    @Test fun demoEngineControllerDoesNotDistributeOrStopLocalDemoSearches() = runTest {
+        PackagedCatalog.install()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fake = FakeController().apply { state = "online" }
+        val engine = DemoNativeSeedFinder()
+        val search = SearchController(
+            engine, object : SearchCheckpointStore {
+                override fun load() = SearchSnapshot()
+                override fun save(snapshot: SearchSnapshot) = Unit
+            }, this, GpuController(engine, GpuPreference(MemoryPreferences()), this, dispatcher),
+            startService = {}, workerDispatcher = dispatcher, ioDispatcher = dispatcher,
+            clusterCommand = fake::command,
+        )
+        runCurrent()
+        assertFalse(search.cluster.distributesSearches)
+        search.cluster.poll()
+        search.start(SearchRequest(listOf(ItemRequirement(1, ItemCatalog.wands.first(), 1))), 2)
+        runCurrent()
+        assertTrue(search.isSearching)
+        search.cluster.disconnect()
+        runCurrent()
+        assertTrue(search.isSearching)
+        search.stop()
+        advanceUntilIdle()
+    }
+
+    @Test fun disconnectRacingWithFinishPreservesTheCompletedCheckpointOnDisk() = runTest {
+        PackagedCatalog.install()
+        val request = SearchRequest(listOf(ItemRequirement(1, ItemCatalog.wands.first(), 1)))
+        val result = SeedResult("AAA-AAA-AAA", 1, "mossy_clump")
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val ioQueue = ArrayDeque<Runnable>()
+        val queuedIo = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) { ioQueue += block }
+        }
+        val fake = FakeController().apply { state = "online"; searching = true }
+        val saves = mutableListOf<SearchSnapshot>()
+        val store = object : SearchCheckpointStore {
+            override fun load() = SearchSnapshot()
+            override fun save(snapshot: SearchSnapshot) { saves += snapshot }
+        }
+        val engine = object : NativeSeedFinder by DemoNativeSeedFinder() {
+            override fun startSearch(request: SearchRequest, workers: Int) = object : NativeSearchSession {
+                override fun poll(maxResults: Int) = SearchBatch(listOf(result))
+                override fun status() = SearchStatus(SearchState.COMPLETED, 100, 100)
+                override fun resumeHint() = ResumeHint(100, 0)
+                override fun cancel() = Unit
+                override fun close() = Unit
+            }
+        }
+        val search = SearchController(
+            engine, store, this, GpuController(engine, GpuPreference(MemoryPreferences()), this, dispatcher),
+            startService = {}, workerDispatcher = dispatcher, ioDispatcher = queuedIo,
+            clusterCommand = fake::command,
+        )
+        assertTrue(search.cluster.distributesSearches)
+        runCurrent()
+        while (ioQueue.isNotEmpty()) { ioQueue.removeFirst().run(); runCurrent() }
+        search.cluster.poll()
+        search.start(request, 2)
+        search.runPending()
+        runCurrent()
+        ioQueue.removeFirst().run() // Initial drive() checkpoint completes while durable still lacks results.
+        runCurrent()
+        assertEquals(1, saves.size)
+        assertEquals(1, ioQueue.size) // finish() is currently inside writes.withLock writing to disk.
+        assertTrue(search.isSearching)
+        search.cluster.disconnect() // Simulates ON_STOP racing with finish().
+        runCurrent()
+        while (ioQueue.isNotEmpty()) { ioQueue.removeFirst().run(); runCurrent() }
+        advanceUntilIdle()
+        assertFalse(search.isSearching)
+        assertEquals(SearchState.COMPLETED, saves.last().status?.state)
+        assertEquals(listOf(result), saves.last().results)
+        assertEquals(100L, saves.last().lastRun?.resumeFrom)
+        assertEquals(0L, saves.last().lastRun?.remaining)
+        assertEquals(SearchState.COMPLETED, search.snapshot.status?.state)
     }
 }

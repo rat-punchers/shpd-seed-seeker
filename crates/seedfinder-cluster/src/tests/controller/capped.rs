@@ -1,10 +1,17 @@
 //! Simulate bounded, deliberately out-of-order helper reports. No world sweep.
 use super::{
-    SESSION, State, json, open, progress, receive, request, ring, send, shutdown, start_search,
+    State, json, open, progress, receive, request, ring, send, session, shutdown, start_search,
     wait_until,
 };
 use serde_json::Value;
-use shpd_seedfinder_core::seed::DungeonSeed;
+use shpd_seedfinder_core::{json_query, query::SearchQuery, seed::DungeonSeed};
+
+fn every_seed_query() -> SearchQuery {
+    json_query::decode(
+        r#"{"max_depth":1,"requirements":[],"floor_requirements":[{"depth":1,"feeling":"none"}]}"#,
+    )
+    .unwrap()
+}
 
 fn every_seed(from: u64, to: u64) -> Value {
     Value::Array(
@@ -19,7 +26,7 @@ fn every_seed(from: u64, to: u64) -> Value {
 
 #[test]
 fn a_slow_first_slot_cannot_leave_a_capped_pass_at_the_same_resume_hint() {
-    let _session = SESSION.lock().unwrap();
+    let _session = session();
     let (_listener, mut ws) = open();
     request(&json!({"type":"local","enabled":false}));
     send(
@@ -29,7 +36,9 @@ fn a_slow_first_slot_cannot_leave_a_capped_pass_at_the_same_resume_hint() {
             "capacity":5,"workers":5
         }]}),
     );
-    let search = start_search(&ring(), 0, 1280, 1).unwrap().unwrap();
+    let search = start_search(&every_seed_query(), 0, 1280, 1)
+        .unwrap()
+        .unwrap();
     let jobs: Vec<_> = (0..5)
         .map(|_| receive(&mut ws)["command"]["job"].clone())
         .collect();
@@ -67,7 +76,7 @@ fn a_slow_first_slot_cannot_leave_a_capped_pass_at_the_same_resume_hint() {
 
 #[test]
 fn disconnect_preserves_queued_recipes_and_cancels_a_draining_run() {
-    let _session = SESSION.lock().unwrap();
+    let _session = session();
     let (_listener, _ws) = open();
     let search = start_search(&ring(), 7, 1, 1).unwrap().unwrap();
     wait_until(|v| v["searching"] == false);

@@ -17,15 +17,15 @@ use std::time::{Duration, Instant};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Match {
-    code: String,
-    value: u64,
-    selected_trinket: Option<&'static str>,
+pub(crate) struct Match {
+    pub code: String,
+    pub value: u64,
+    pub selected_trinket: Option<&'static str>,
 }
 
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
-enum Report {
+pub(crate) enum Report {
     Progress {
         job: i64,
         from: u64,
@@ -69,19 +69,36 @@ impl Update {
     }
 }
 
+const MAX_REQUIREMENTS: usize = 64;
+
 fn scan(task: &Task, current: &AtomicI64, output: &SyncSender<Update>) -> Result<(), ()> {
     let cancelled = || current.load(Ordering::Relaxed) != task.job;
     if cancelled() {
         return Ok(());
     }
-    let query = json_query::decode(&task.query_json).map_err(|_| ())?;
+    let query = json_query::decode_unvalidated(&task.query_json).map_err(|_| ())?;
+    if query.requirements.len() > MAX_REQUIREMENTS || query.validate().is_err() {
+        return Err(());
+    }
     if cancelled() {
         return Ok(());
     }
     let plan = QueryPlan::analyze(&query);
-    let generator = CanonicalMainWorldGenerator::with_challenges(query.challenges);
     let end = task.range.end_seed_exclusive;
     let mut from = task.range.start_seed;
+    if plan.is_unsatisfiable() {
+        if !cancelled() {
+            let report = Report::Progress {
+                job: task.job,
+                from,
+                to: end,
+                matches: Vec::new(),
+            };
+            let _ = output.send(Update::new(task, &report));
+        }
+        return Ok(());
+    }
+    let generator = CanonicalMainWorldGenerator::with_challenges(query.challenges);
     let mut to = from;
     let mut matches = Vec::new();
     let mut sent = Instant::now();
@@ -203,6 +220,18 @@ impl Pool {
             .iter()
             .filter(|slot| slot.current.load(Ordering::Relaxed) != 0)
             .count()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn mark_active_for_test(&self, slot: usize, job: i64) {
+        self.slots[slot].current.store(job, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn disconnect_slot_for_test(&mut self, slot: usize) {
+        let (wake, signals) = mpsc::sync_channel(1);
+        drop(signals);
+        self.slots[slot].wake = Some(wake);
     }
 
     pub fn start(&mut self, task: Task) -> Result<(), ()> {

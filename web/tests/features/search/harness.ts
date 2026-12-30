@@ -69,15 +69,21 @@ export function replyToFilter(
   } as MessageEvent)
 }
 
+const realNow = performance.now.bind(performance)
+
 /** Polls `check` until it stops throwing, like `vi.waitFor`. */
-export async function waitFor(check: () => void, timeout = 1_000) {
-  const started = performance.now()
+export async function waitFor(
+  check: () => void,
+  timeout = 1_000,
+  now = realNow
+) {
+  const started = now()
   for (;;) {
     try {
       check()
       return
     } catch (error) {
-      if (performance.now() - started > timeout) throw error
+      if (now() - started > timeout) throw error
       await new Promise((resolve) => setTimeout(resolve, 5))
     }
   }

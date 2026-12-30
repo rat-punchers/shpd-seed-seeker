@@ -67,3 +67,70 @@ fn the_worker_reports_the_replacement_after_rapid_stops() {
     assert_eq!(pool.active(), 0);
     assert!(pool.next().is_none());
 }
+
+#[test]
+fn unsatisfiable_query_short_circuits_the_entire_range_in_one_report() {
+    let mut pool = Pool::new(1);
+    let mut impossible = task(-4);
+    impossible.range = Range {
+        start_seed: 100,
+        end_seed_exclusive: 10_000_100,
+    };
+    // A +4 ring only drops from the Imp (depths 17..=19), so max_depth 16 is unsatisfiable.
+    impossible.query_json = serde_json::json!({
+        "max_depth": 16,
+        "requirements": [{"kind": "ring", "upgrade": 4}]
+    })
+    .to_string();
+    pool.start(impossible).unwrap();
+
+    let start = Instant::now();
+    let report = loop {
+        if let Some(report) = pool.next() {
+            break report;
+        }
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(
+        (report.job, report.tested, report.matches),
+        (-4, 10_000_000, 0)
+    );
+    let payload: serde_json::Value = serde_json::from_str(&report.message).unwrap();
+    assert_eq!(
+        payload,
+        serde_json::json!({
+            "type": "progress",
+            "job": -4,
+            "from": 100,
+            "to": 10_000_100,
+            "matches": []
+        })
+    );
+    assert_eq!(pool.active(), 0);
+    assert!(pool.next().is_none());
+}
+
+#[test]
+fn excessive_requirements_fail_validation_cleanly() {
+    let mut pool = Pool::new(1);
+    let mut bloated = task(-5);
+    let reqs = vec![serde_json::json!({"kind": "ring"}); 65];
+    bloated.query_json = serde_json::json!({
+        "max_depth": 24,
+        "requirements": reqs
+    })
+    .to_string();
+    pool.start(bloated).unwrap();
+
+    let start = Instant::now();
+    let report = loop {
+        if let Some(report) = pool.next() {
+            break report;
+        }
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let payload: serde_json::Value = serde_json::from_str(&report.message).unwrap();
+    assert_eq!(payload, serde_json::json!({"type": "failed", "job": -5}));
+}

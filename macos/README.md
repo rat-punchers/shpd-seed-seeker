@@ -26,25 +26,32 @@ The app is written to `dist/Seed Seeker.app`. Local builds are ad-hoc signed. Se
 
 ## Distributed searches
 
-Open **Environments** in the bottom bar or Window menu. Choose one role and
-verify the [private host](../docs/cluster.md) before connecting. The app
-never saves the links.
+Open **Environments** in the bottom bar or Window menu and choose one role.
+See [the cluster guide](../docs/cluster.md) for network and security details.
+The app never saves cluster links.
 
 - **Control** — Finish or cancel local searches in all windows first.
-  Paste the private controller link printed by the host and
-  click **Connect as controller**. This replaces any other controller.
+  For native helpers (macOS, Linux, Windows, Android, iOS, or CLI
+  `seed-seeker --cluster-worker`), check or edit the suggested LAN/tailnet
+  IPv4 address and port (`46003`) and click **Start hosting** — no Bun,
+  WASM build, or `#host=` link copy-paste is needed. The embedded Rust hub
+  binds only private IPv4 addresses and keeps the controller credential in
+  memory. Alternatively, to coordinate browser helpers or a mixed cluster,
+  paste the private controller link from the optional Bun web host and click
+  **Connect as controller** (this replaces any other controller).
   Click **Invite helper** and **Copy helper link** for each trusted device.
-  Each link works once for five minutes and can be revoked. You can close
-  Environments and start searches in the main window. All search windows
-  share the connection. One window can search at a time while connected.
-  Closing that window stops its search and keeps the controller connected.
-  New searches use CPU workers and keep the normal
-  progress, results and Stop controls. Click the Environments status in the
-  bottom bar to view live rates, tested seeds and matches. Toggle local scans
-  or edit each helper’s name, worker count and availability. You can forget
-  helpers even when offline. Disconnecting cancels a distributed search.
-- **Help** — Paste a one-time helper link from the controller. Choose a
-  device name and worker limit (one by default) and click **Join as a helper**.
+  Each one-time link expires after five minutes and can be revoked. Close
+  Environments and start searches in the main window; all search windows share
+  the connection, with one active search at a time. Local scanning preserves
+  local GPU Stage-A screening alongside this Mac’s CPU workers (using the
+  **GPU acceleration** setting); turning off **Scan on this device** leaves
+  the local GPU idle while helpers run CPU workers. Click the Environments
+  status in the bottom bar to view live rates, tested seeds and matches,
+  toggle local scans, or edit and forget helpers (including offline ones).
+  Disconnecting stops any embedded hub and cancels a distributed search.
+- **Help** — Paste a one-time helper link (`http://<ip>:<port>/join#join=<token>`)
+  from any native or web controller, verify the destination, choose a device
+  name and CPU worker limit (one by default), and click **Join as a helper**.
   Keep the window open while helping. **Stop helping** or closing the window
   ends the pairing. Request a new invitation to rejoin.
 

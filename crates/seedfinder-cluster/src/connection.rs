@@ -30,11 +30,21 @@ impl Session {
                 invitation.paired(token).map_err(|()| Fault::End(INVALID))?;
                 self.peer = Some(peer);
             }
-            Event::Settings { peer } if self.peer.is_some() && peer.valid(invitation.capacity) => {
+            Event::Settings { peer }
+                if self
+                    .peer
+                    .as_ref()
+                    .is_some_and(|current| current.id == peer.id)
+                    && peer.valid(invitation.capacity) =>
+            {
                 self.pool.limit(if peer.enabled { peer.workers } else { 0 });
                 self.peer = Some(peer);
             }
-            Event::Stop { slot } => self.pool.stop(slot),
+            Event::Stop { slot }
+                if self.peer.is_some() && slot.is_none_or(|index| index < invitation.capacity) =>
+            {
+                self.pool.stop(slot);
+            }
             Event::Scan(task) if self.peer.as_ref().is_some_and(|peer| task.valid(peer)) => {
                 let job = task.job;
                 if self.pool.start(task).is_err() {
@@ -55,14 +65,15 @@ impl Session {
         view.name.clone_from(&peer.name);
         view.workers = peer.workers;
         view.active = self.pool.active();
-        let reset = !peer.enabled || view.state == "disabled";
-        view.state = if !peer.enabled {
+        let next = if !peer.enabled {
             "disabled"
         } else if view.active > 0 {
             "searching"
         } else {
             "ready"
         };
+        let reset = next != "searching" || view.state != "searching";
+        view.state = next;
         let elapsed = now.duration_since(self.sampled);
         if reset || elapsed >= Duration::from_secs(1) {
             #[allow(clippy::cast_precision_loss)]
@@ -157,9 +168,12 @@ mod tests {
     use crate::Snapshot;
 
     #[test]
-    fn disabling_resets_the_rate_and_reenabling_starts_a_fresh_sample() {
+    fn disabling_or_finishing_resets_the_rate_and_searching_starts_a_fresh_sample() {
         let start = Instant::now();
-        let peer = serde_json::json!({"name":"Desk","capacity":1,"workers":1,"enabled":true});
+        let peer = serde_json::json!({
+            "id":"p1","kind":"native","name":"Desk","capacity":1,"workers":1,
+            "enabled":true,"online":true
+        });
         let mut session = Session {
             pool: Pool::new(1),
             peer: Some(serde_json::from_value(peer).unwrap()),
@@ -170,19 +184,37 @@ mod tests {
             stopped: false.into(),
             view: Snapshot::idle().into(),
         };
+        session.pool.mark_active_for_test(0, -1);
+        session.publish(&control, start);
+        assert_eq!(control.view().state, "searching");
+        assert!(control.view().rate.abs() < f64::EPSILON);
+
         control.view().tested = 20;
         session.publish(&control, start + Duration::from_secs(1));
         assert!((control.view().rate - 20.0).abs() < f64::EPSILON);
 
+        // Becoming ready (active == 0) immediately resets rate to 0.0.
+        session.pool.stop(Some(0));
+        session.publish(&control, start + Duration::from_millis(1200));
+        assert_eq!(control.view().state, "ready");
+        assert!(control.view().rate.abs() < f64::EPSILON);
+
+        // Resuming search starts a fresh rate window.
+        session.pool.mark_active_for_test(0, -2);
+        session.publish(&control, start + Duration::from_millis(1500));
+        assert_eq!(control.view().state, "searching");
+        assert!(control.view().rate.abs() < f64::EPSILON);
+
         control.view().tested = 27;
         session.peer.as_mut().unwrap().enabled = false;
-        session.publish(&control, start + Duration::from_millis(1500));
+        session.publish(&control, start + Duration::from_millis(2500));
         assert_eq!(control.view().state, "disabled");
         assert!(control.view().rate.abs() < f64::EPSILON);
         assert_eq!(session.count, 27);
 
         session.peer.as_mut().unwrap().enabled = true;
         session.publish(&control, start + Duration::from_secs(10));
+        assert_eq!(control.view().state, "searching");
         assert!(control.view().rate.abs() < f64::EPSILON);
         control.view().tested = 32;
         session.publish(&control, start + Duration::from_secs(11));

@@ -1,18 +1,22 @@
 //! The same nonblocking search lifecycle as a standalone native session.
 //! A cancelled run freezes its confirmed prefix before a successor can start.
 
-use super::Controller;
+use super::{Controller, Status};
 use shpd_seedfinder_core::{
-    auto_trinkets::SeedRecipe,
+    auto_trinkets::{self, SeedRecipe},
     feasibility::QueryPlan,
     json_query,
+    main_world::generate_main_world_with_trinket,
     query::SearchQuery,
-    search::{ResumeCoverage, SearchError, StreamingSearchState as State},
+    search::{FloorGate, ResumeCoverage, Screener, SearchError, StreamingSearchState as State},
     seed::TOTAL_SEEDS,
 };
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 struct Progress {
@@ -24,13 +28,36 @@ struct Progress {
 
 pub(super) struct Run {
     pub query: String,
+    pub search: SearchQuery,
+    pub plan: QueryPlan,
     pub start: u64,
     pub len: u64,
     pub workers: usize,
+    pub screener: Option<Arc<dyn Screener>>,
+    local_enabled: AtomicBool,
+    screener_ended: AtomicBool,
     progress: Mutex<Progress>,
 }
 
 impl Run {
+    pub fn verify_match(&self, recipe: SeedRecipe) -> bool {
+        let expected = self.plan.selected_trinket(recipe.seed);
+        let allowed = if auto_trinkets::enabled(&self.search) {
+            recipe.trinket.is_none() || recipe.trinket == expected
+        } else {
+            recipe.trinket == expected
+        };
+        if !allowed {
+            return false;
+        }
+        generate_main_world_with_trinket(
+            recipe.seed,
+            self.plan.generation_depth(),
+            self.search.challenges,
+            recipe.trinket,
+        )
+        .is_ok_and(|world| self.search.matches(&world))
+    }
     fn progress(&self) -> MutexGuard<'_, Progress> {
         self.progress
             .lock()
@@ -41,21 +68,67 @@ impl Run {
         self.progress().state == State::Running
     }
 
+    pub fn set_local_enabled(&self, enabled: bool) {
+        self.local_enabled.store(enabled, Ordering::Release);
+    }
+
+    pub fn end_screener(&self) {
+        if !self.screener_ended.swap(true, Ordering::AcqRel)
+            && let Some(s) = &self.screener
+        {
+            s.wake();
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.on_search_end()));
+        }
+    }
+
+    #[cfg(test)]
+    pub fn new_for_test(query: &SearchQuery, start: u64, len: u64, workers: usize) -> Arc<Self> {
+        Arc::new(Self {
+            query: json_query::encode(query).to_string(),
+            search: query.clone(),
+            plan: QueryPlan::analyze(query),
+            start,
+            len,
+            workers,
+            screener: None,
+            local_enabled: AtomicBool::new(true),
+            screener_ended: AtomicBool::new(false),
+            progress: Mutex::new(Progress {
+                state: State::Running,
+                tested: 0,
+                prefix: 0,
+                results: VecDeque::new(),
+            }),
+        })
+    }
+
+    #[cfg(test)]
+    pub fn state_for_test(&self) -> State {
+        self.progress().state
+    }
+
     pub fn draining(&self) -> bool {
         let progress = self.progress();
         progress.state == State::Completed && !progress.results.is_empty()
     }
 
     pub fn finish(&self, state: State) {
-        let mut progress = self.progress();
-        // Until the UI receives the last match it still sees a running search.
-        // Remember a stop during that interval so a capped pass cannot reopen.
-        if progress.state == State::Running
-            || (progress.state == State::Completed
-                && !progress.results.is_empty()
-                && state != State::Completed)
         {
-            progress.state = state;
+            let mut progress = self.progress();
+            // Until the UI receives the last match it still sees a running search.
+            // Remember a stop during that interval so a capped pass cannot reopen.
+            if progress.state == State::Running
+                || (progress.state == State::Completed
+                    && !progress.results.is_empty()
+                    && state != State::Completed)
+            {
+                progress.state = state;
+            }
+        }
+        if state != State::Running
+            && let Some(s) = &self.screener
+        {
+            s.wake();
         }
     }
 
@@ -77,25 +150,38 @@ impl Run {
 pub struct ClusterSearch(Arc<Run>);
 
 /// Start the controller's next search, or return `None` for normal local Find.
-/// The host only routes work. It never has to store a query or results.
 ///
 /// # Errors
-/// Rejects overlapping runs, invalid ranges, invalid queries and messages
-/// too large to send safely to helpers.
+/// Rejects overlapping runs, invalid ranges, invalid queries and oversized messages.
 pub fn start_search(
     query: &SearchQuery,
     start: u64,
     len: u64,
     workers: usize,
 ) -> Result<Option<ClusterSearch>, SearchError> {
-    let Some(controller) = crate::current()
-        .controller
-        .as_ref()
-        .filter(|c| c.active())
-        .cloned()
-    else {
+    start_search_with_screener(query, start, len, workers, None)
+}
+
+/// Start the controller's next search with an optional Stage-A [`Screener`]
+/// used only when local scanning is enabled.
+///
+/// # Errors
+/// Rejects overlapping runs, invalid ranges, invalid queries and oversized messages.
+pub fn start_search_with_screener(
+    query: &SearchQuery,
+    start: u64,
+    len: u64,
+    workers: usize,
+    screener: Option<Arc<dyn Screener>>,
+) -> Result<Option<ClusterSearch>, SearchError> {
+    let Some(controller) = crate::current().controller.clone() else {
         return Ok(None);
     };
+    match controller.status() {
+        Status::Active => {}
+        Status::Observed => return Ok(None),
+        Status::Dropped => return Err(SearchError::WorkerPanicked),
+    }
     query.validate()?;
     if start >= TOTAL_SEEDS || len > TOTAL_SEEDS || workers == 0 {
         return Err(SearchError::InvalidSeedRange);
@@ -104,12 +190,18 @@ pub fn start_search(
     if serde_json::to_string(&query_json).map_or(true, |s| s.len() > 510 * 1024) {
         return Err(SearchError::WorkerPanicked);
     }
-    let finished = len == 0 || QueryPlan::analyze(query).is_unsatisfiable();
+    let plan = QueryPlan::analyze(query);
+    let finished = len == 0 || plan.is_unsatisfiable();
     let run = Arc::new(Run {
         query: query_json,
+        search: query.clone(),
+        plan,
         start,
         len,
         workers: workers.min(std::thread::available_parallelism().map_or(1, usize::from)),
+        screener,
+        local_enabled: AtomicBool::new(true),
+        screener_ended: AtomicBool::new(false),
         progress: Mutex::new(Progress {
             state: if finished {
                 State::Completed
@@ -122,6 +214,9 @@ pub fn start_search(
         }),
     });
     controller.attach(&run)?;
+    if finished {
+        run.end_screener();
+    }
     Ok(Some(ClusterSearch(run)))
 }
 
@@ -134,6 +229,7 @@ impl Controller {
         if app.run.as_ref().is_some_and(|r| r.running()) {
             return Err(SearchError::AlreadyJoined);
         }
+        run.set_local_enabled(app.view.local);
         app.view.begin(run.running());
         app.run = Some(Arc::clone(run));
         self.thread.unpark();
@@ -142,6 +238,10 @@ impl Controller {
 }
 
 impl ClusterSearch {
+    #[must_use]
+    pub fn local_enabled(&self) -> bool {
+        self.0.local_enabled.load(Ordering::Acquire)
+    }
     #[must_use]
     pub fn state(&self) -> State {
         let progress = self.0.progress();

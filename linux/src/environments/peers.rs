@@ -194,11 +194,7 @@ impl Row {
         }
         // Typed digits are committed to the adjustment only on focus loss
         // or activation. Allow Apply to commit them via SpinRow::update.
-        let edited = self
-            .workers
-            .text()
-            .parse::<u8>()
-            .is_ok_and(|n| n != settings.workers);
+        let edited = workers_text_edited(&self.workers.text(), settings.workers);
         self.apply
             .set_sensitive(valid && (edited || settings != *self.confirmed.borrow()));
     }
@@ -232,11 +228,37 @@ impl Row {
             return;
         }
         let old = self.confirmed.replace(next);
-        if self.settings() == old {
+        let current = self.settings();
+        if current == old && !workers_text_uncommitted(&self.workers.text(), current.workers) {
             self.name.set_text(&peer.name);
             self.enabled.set_active(peer.enabled);
             self.workers.set_value(f64::from(peer.workers));
         }
         self.validate();
+    }
+}
+
+fn workers_text_edited(text: &str, committed: u8) -> bool {
+    text.parse::<u8>().is_ok_and(|n| n != committed)
+}
+
+fn workers_text_uncommitted(text: &str, committed: u8) -> bool {
+    text.trim().parse::<u8>().ok() != Some(committed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{workers_text_edited, workers_text_uncommitted};
+
+    #[test]
+    fn uncommitted_worker_digits_are_detected() {
+        assert!(!workers_text_edited("2", 2));
+        assert!(!workers_text_uncommitted("2", 2));
+        assert!(workers_text_edited("3", 2));
+        assert!(workers_text_uncommitted("3", 2));
+        assert!(!workers_text_edited("", 2));
+        assert!(workers_text_uncommitted("", 2));
+        assert!(!workers_text_edited("abc", 2));
+        assert!(workers_text_uncommitted("abc", 2));
     }
 }
