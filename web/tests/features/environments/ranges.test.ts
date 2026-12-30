@@ -1,6 +1,12 @@
 import { beforeAll, expect, it } from 'bun:test'
 import type { Report } from '../../../src/features/environments/protocol'
-import { Ranges } from '../../../src/features/environments/ranges'
+import {
+  implausibleRemoteSpeed,
+  MAX_LEASE_DURATION_MS,
+  MAX_REMOTE_CHUNK,
+  nextSize,
+  Ranges,
+} from '../../../src/features/environments/ranges'
 import { partitionRotated } from '../../../src/features/search/traversal'
 import { loadEngine } from '../../engine/engine'
 
@@ -82,4 +88,97 @@ it('never commits a gap, malformed recipe or unowned seed', () => {
   }
   expect(ranges.commit('a', { type: 'failed', job }, 2)).toBe('failed')
   expect(ranges.remaining()).toEqual([range(5, 20)])
+})
+
+it('guards nextSize growth against instantaneous replies and caps remote chunks', () => {
+  const lease = {
+    id: 'helper',
+    slot: 0,
+    job: -1,
+    range: range(0, 256),
+    cursor: 256,
+    issuedAt: 1_000,
+    startedAt: 1_000,
+    lastProgress: 1_001,
+  }
+  // Instantaneous 1ms reply must not jump to 512,000 or 16,777,216.
+  expect(nextSize(lease, 1_001)).toBe(1_024)
+  expect(
+    nextSize(
+      { ...lease, range: range(0, 500_000), cursor: 500_000 },
+      1_001,
+      MAX_REMOTE_CHUNK
+    )
+  ).toBe(MAX_REMOTE_CHUNK)
+})
+
+it('expires slow-drip leases once MAX_LEASE_DURATION_MS elapses despite fresh progress', () => {
+  const ranges = new Ranges([range(0, 10_000)])
+  const lease = take(ranges, 'drip', 0, 10_000, 1_000)
+  // Drip 1 seed every 19s so idle timeout (20s) never triggers.
+  for (let i = 1; i <= 6; i++) {
+    const t = 1_000 + i * 19_000
+    expect(
+      ranges.commit(
+        'drip',
+        { type: 'progress', job: lease.job, from: i - 1, to: i, matches: [] },
+        t
+      )
+    ).toBe(lease)
+    expect(ranges.expired(t)).toEqual([])
+  }
+  // At 120s + 1ms since issuedAt, the lease must expire even with recent lastProgress.
+  const expiredAt = 1_000 + MAX_LEASE_DURATION_MS + 1
+  expect(ranges.expired(expiredAt)).toEqual([lease])
+})
+
+it('flags empty large remote progress claims exceeding 5M seeds/sec', () => {
+  const lease = {
+    id: 'peer',
+    slot: 0,
+    job: -1,
+    range: range(0, 8_192),
+    cursor: 0,
+    issuedAt: 1_000,
+    startedAt: 1_000,
+    lastProgress: 1_000,
+  }
+  expect(
+    implausibleRemoteSpeed(
+      lease,
+      { type: 'progress', job: -1, from: 0, to: 4_096, matches: [] },
+      false,
+      1_000.5
+    )
+  ).toBe(true)
+  expect(
+    implausibleRemoteSpeed(
+      lease,
+      { type: 'progress', job: -1, from: 0, to: 4_096, matches: [] },
+      false,
+      1_002
+    )
+  ).toBe(false)
+  expect(
+    implausibleRemoteSpeed(
+      lease,
+      { type: 'progress', job: -1, from: 0, to: 256, matches: [] },
+      false,
+      1_000
+    )
+  ).toBe(false)
+  expect(
+    implausibleRemoteSpeed(
+      lease,
+      {
+        type: 'progress',
+        job: -1,
+        from: 0,
+        to: 4_096,
+        matches: [{ value: 7, code: 'AAA-AAA-AAH', selectedTrinket: null }],
+      },
+      false,
+      1_000
+    )
+  ).toBe(false)
 })

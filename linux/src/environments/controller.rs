@@ -61,11 +61,28 @@ pub(super) fn parse_port(text: &str) -> Option<u16> {
 /// Show where a masked external controller link points before the user opts in.
 /// Only the native engine validates credentials and decides whether to connect.
 pub(super) fn preview_origin(link: &str) -> Option<String> {
-    let (origin, token) = link.trim().split_once("/#host=")?;
-    if token.is_empty()
-        || !origin
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b":/.-_[]".contains(&c))
+    let (before_hash, token) = link.trim().split_once("#host=")?;
+    if token.is_empty() {
+        return None;
+    }
+    let before_query = match before_hash.split_once('?') {
+        Some((path, query)) => {
+            let room = query.strip_prefix("room=")?;
+            if room.len() != 24
+                || !room
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            {
+                return None;
+            }
+            path
+        }
+        None => before_hash,
+    };
+    let origin = before_query.strip_suffix('/')?;
+    if !origin
+        .bytes()
+        .all(|c| c.is_ascii_alphanumeric() || b":/.-_[]".contains(&c))
     {
         return None;
     }

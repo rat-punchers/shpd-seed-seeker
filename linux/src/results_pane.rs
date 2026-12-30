@@ -187,7 +187,11 @@ impl ResultsPane {
         stack.add_named(&message_page, Some("message"));
 
         let title = adw::WindowTitle::new("Results", "");
-        let header_bar = adw::HeaderBar::builder().title_widget(&title).build();
+        let header_bar = adw::HeaderBar::builder()
+            .title_widget(&title)
+            .show_start_title_buttons(false)
+            .show_end_title_buttons(false)
+            .build();
         let export_button = gtk::Button::builder()
             .icon_name("results-export-symbolic")
             .tooltip_text("Export Results…")

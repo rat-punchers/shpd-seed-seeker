@@ -1,5 +1,6 @@
 import { CONFIG } from '../config'
 import { SHPD_VERSION } from '../engine/constants'
+import { setMode } from './store/mode'
 
 const LINK = 'underline-offset-2 hover:text-foreground hover:underline'
 
@@ -17,6 +18,23 @@ export function SiteFooter() {
           Shattered Pixel Dungeon v{SHPD_VERSION}
         </a>
         <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+          <a
+            href={CONFIG.routes.community}
+            className={LINK}
+            onClick={(event) => {
+              if (
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              )
+                return
+              event.preventDefault()
+              setMode('community')
+            }}
+          >
+            Community
+          </a>
           <span>GPL-3.0-or-later</span>
           <a href={CONFIG.links.license} className={LINK}>
             License

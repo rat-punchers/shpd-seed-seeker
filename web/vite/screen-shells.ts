@@ -1,6 +1,6 @@
 import { CONFIG } from '../src/config.ts'
 
-const { home, analyze, find, advanced } = CONFIG.routes
+const { home, analyze, find, advanced, community } = CONFIG.routes
 
 const screens = [
   {
@@ -30,6 +30,20 @@ const screens = [
     title: CONFIG.screenTitles.advanced,
     description:
       'Search Shattered Pixel Dungeon seeds by items, quests, rooms, and challenges.',
+  },
+  {
+    path: community,
+    file: 'community.html',
+    title: CONFIG.screenTitles.community,
+    description:
+      'Volunteer spare CPU cores to help other players find rare Shattered Pixel Dungeon seeds, or share your own search.',
+  },
+  {
+    path: `${CONFIG.base}help`,
+    file: 'help.html',
+    title: CONFIG.screenTitles.community,
+    description:
+      'Volunteer spare CPU cores to help other players find rare Shattered Pixel Dungeon seeds.',
   },
 ] as const
 

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'bun:test'
 import {
+  applyProgress,
+  initialCoordinatorState,
+} from '../../../src/features/search/coordinator-state'
+import {
   distributeSegments,
   remainingSegments,
+  resumedRunState,
   segmentsLength,
 } from '../../../src/features/search/refine'
 import type { SeedRange } from '../../../src/features/search/traversal'
@@ -77,5 +82,32 @@ describe('distributeSegments', () => {
     expect(distributeSegments([], 3).every((share) => share.length === 0)).toBe(
       true
     )
+  })
+})
+
+describe('resumedRunState', () => {
+  it('resets poolTested to 0 so resumed or new searches never double-count pool progress', () => {
+    const query = { requirements: [{ kind: 'ring' as const }] }
+    const paused = {
+      ...initialCoordinatorState(10_000),
+      state: 'cancelled' as const,
+      tested: 6_000,
+      poolTested: 5_000,
+      elapsed: 1_500,
+      sessionBaseline: 0,
+    }
+    const resumed = resumedRunState(
+      query,
+      [{ startSeed: 6_000, endSeedExclusive: 10_000 }],
+      [],
+      0,
+      paused
+    )
+    expect(resumed.poolTested).toBe(0)
+    const next = applyProgress(
+      { ...paused, ...resumed, state: 'running', sessionId: 2, workerCount: 1 },
+      { sessionId: 2, workerId: 0, scanned: [100], matches: [], now: 2_000 }
+    )
+    expect(next.tested).toBe(6_100)
   })
 })

@@ -4,6 +4,7 @@ import { defineConfig, type Plugin } from 'vite'
 import wasm from 'vite-plugin-wasm'
 import { THEME_SCRIPT } from './src/app/theme-script.ts'
 import { appConfig, configScript } from './src/config.ts'
+import { clusterEngineManifest } from './vite/cluster-engine.ts'
 import { contentSecurityPolicy } from './vite/csp.ts'
 import { fontPreload } from './vite/font-preload.ts'
 import { devScreenShell } from './vite/screen-shells.ts'
@@ -54,6 +55,7 @@ export default defineConfig({
     tailwindcss(),
     wasm(),
     contentSecurityPolicy(),
+    clusterEngineManifest(),
   ],
   resolve: { dedupe: ['react', 'react-dom'] },
   build: { target: 'esnext' },

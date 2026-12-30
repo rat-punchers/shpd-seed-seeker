@@ -26,6 +26,7 @@
     <Compile Include="..\SeedSeeker\FindRun.cs" Link="FindRun.cs" />
     <Compile Include="..\SeedSeeker\ClusterController.cs" Link="ClusterController.cs" />
     <Compile Include="..\SeedSeeker\ClusterHelper.cs" Link="ClusterHelper.cs" />
+    <Compile Include="..\SeedSeeker\CommunityLobby.cs" Link="CommunityLobby.cs" />
     <Compile Include="..\SeedSeeker\EnvironmentsDialogState.cs" Link="EnvironmentsDialogState.cs" />
     <Compile Include="..\SeedSeeker\GpuPreference.cs" Link="GpuPreference.cs" />
     <Compile Include="..\SeedSeeker\GpuEngine.cs" Link="GpuEngine.cs" />

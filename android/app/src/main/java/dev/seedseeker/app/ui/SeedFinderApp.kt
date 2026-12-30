@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -79,6 +80,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -153,7 +155,7 @@ private fun readForImport(stream: java.io.InputStream): String {
     return String(buffer, 0, total, Charsets.UTF_8)
 }
 
-private enum class Destination { FINDER, SCOUT, SETTINGS, SEARCH_SETTINGS, ABOUT }
+private enum class Destination { FINDER, SCOUT, COMMUNITY, SETTINGS, SEARCH_SETTINGS, ABOUT }
 private data class ScoutRun(val id: Long, val seed: String, val challenges: Int, val query: SearchRequest?, val trinket: String? = null)
 
 /**
@@ -171,6 +173,9 @@ internal fun SeedFinderApp(
     sharedLink: SharedLink? = null,
 ) {
     ControllerLifecycle(controller.cluster)
+    val helperSession = retain { HelperSession() }
+    HelperLifecycle(helperSession)
+    var showEnvironments by retain { mutableStateOf(false) }
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val atlas = remember(context) {
@@ -680,7 +685,7 @@ internal fun SeedFinderApp(
         LocalMotionEnabled provides rememberMotionEnabled(),
         LocalEntranceMemory provides remember { EntranceMemory() },
     ) {
-      val topLevel = destination == Destination.FINDER || destination == Destination.SCOUT
+      val topLevel = destination == Destination.FINDER || destination == Destination.SCOUT || destination == Destination.COMMUNITY
       Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Box(
             Modifier
@@ -873,7 +878,16 @@ internal fun SeedFinderApp(
                         }.isSuccess
                 },
                 onScoutSeed = ::scoutSeed,
+                onOpenEnvironments = { showEnvironments = true },
                 bottomBar = navBar,
+            )
+
+            Destination.COMMUNITY -> CommunityScreen(
+                helperSession = helperSession,
+                isSearching = isSearching,
+                controllerActive = controller.cluster.status.active,
+                onOpenEnvironments = { showEnvironments = true },
+                manageLifecycle = false,
             )
 
             Destination.SCOUT -> ScoutScreen(
@@ -969,10 +983,21 @@ internal fun SeedFinderApp(
                     onSelect = { destination = it },
                     searching = controller.isSearching,
                     found = foundCount,
+                    helping = helperSession.status.helping,
                 )
             }
         }
       }
+
+        if (showEnvironments) {
+            EnvironmentsSheet(
+                session = helperSession,
+                controller = controller.cluster,
+                searching = isSearching,
+                ownsHelper = false,
+                onDismiss = { showEnvironments = false },
+            )
+        }
 
         resinSheet?.let { sheet ->
             ArcaneResinSheet(
@@ -1088,7 +1113,7 @@ private fun AnimatedContentTransitionScope<Destination>.destinationTransition(
     to: Destination,
 ): ContentTransform {
     fun depth(destination: Destination) = when (destination) {
-        Destination.FINDER, Destination.SCOUT -> 0
+        Destination.FINDER, Destination.SCOUT, Destination.COMMUNITY -> 0
         else -> 1
     }
     val spatial = spring<IntOffset>(dampingRatio = 0.86f, stiffness = 420f)
@@ -1117,6 +1142,7 @@ private fun SeedSeekerNavBar(
     onSelect: (Destination) -> Unit,
     searching: Boolean,
     found: Int,
+    helping: Boolean = false,
 ) {
     val colors = ShortNavigationBarItemDefaults.colors(
         selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1160,6 +1186,30 @@ private fun SeedSeekerNavBar(
                 )
             },
             label = { Text("Scout") },
+            colors = colors,
+        )
+        ShortNavigationBarItem(
+            selected = current == Destination.COMMUNITY,
+            onClick = { onSelect(Destination.COMMUNITY) },
+            icon = {
+                BadgedBox(
+                    badge = {
+                        if (helping) {
+                            Badge(
+                                containerColor = MaterialTheme.colorScheme.tertiary,
+                                contentColor = MaterialTheme.colorScheme.onTertiary,
+                            )
+                        }
+                    },
+                ) {
+                    Icon(
+                        if (current == Destination.COMMUNITY) Icons.Filled.Share else Icons.Outlined.Share,
+                        contentDescription = null,
+                        modifier = Modifier.popOnChange(current == Destination.COMMUNITY, peak = 1.3f, fireIf = current == Destination.COMMUNITY),
+                    )
+                }
+            },
+            label = { Text("Community") },
             colors = colors,
         )
     }

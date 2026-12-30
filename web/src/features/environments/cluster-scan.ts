@@ -10,19 +10,20 @@ import { flushDisplacedTabs, tabSearch, updateTabSearch } from '../search/tabs'
 import type { SeedRange } from '../search/traversal'
 import { Meter } from './activity'
 import { $contributions, controller, LOCAL } from './controller'
-import { MAX_FRAME_BYTES, type Report, TIMEOUT_MS } from './protocol'
-import { type Lease, Ranges } from './ranges'
+import { MAX_FRAME_BYTES, type Report } from './protocol'
+import { PublicRun } from './public-run'
+import {
+  implausibleRemoteSpeed,
+  type Lease,
+  MAX_REMOTE_CHUNK,
+  nextSize,
+  Ranges,
+} from './ranges'
+import { remoteMatchesValid } from './verify-remote'
 
 const MAX_REMOTE_QUERY_BYTES = 510 * 1024
+const MAX_PUBLIC_SLOTS = 64
 const utf8 = new TextEncoder()
-
-/** A short first assignment measures this slot. Aim for two seconds of
- * work between requests; slow queries still report individual prefixes. */
-function nextSize(lease: Lease, now: number) {
-  const duration = Math.max(1, now - lease.startedAt)
-  const perMs = (lease.cursor - lease.range.startSeed) / duration
-  return Math.min(16_777_216, Math.max(8, Math.round(perMs * 2_000)))
-}
 
 type LocalMessage = Exclude<
   ScanMessage,
@@ -36,10 +37,13 @@ export class ClusterScan {
   private readonly sizes = new Map<string, number>()
   private readonly meters = new Map<string, Meter>()
   private readonly errors = new Map<string, string>()
+  private readonly quarantinedPeers = new Set<string>()
+  private readonly matchedJobs = new Set<number>()
   private readonly subscription: { unsubscribe: () => void }
   private readonly timer: ReturnType<typeof setInterval>
   private stopped = false
   private localWorkers: Worker[] = []
+  private readonly publicRun: PublicRun
   private readonly queryTooLarge: boolean
 
   constructor(
@@ -48,20 +52,22 @@ export class ClusterScan {
     private readonly queryJson: string,
     remainder: SeedRange[],
     private readonly pool: WorkerPool,
-    private readonly localCount: number
+    private readonly localCount: number,
+    probability?: number | null
   ) {
+    this.publicRun = new PublicRun(queryJson, probability)
     this.queryTooLarge =
       utf8.encode(queryJson).byteLength > MAX_REMOTE_QUERY_BYTES ||
       utf8.encode(JSON.stringify(queryJson)).byteLength + 512 > MAX_FRAME_BYTES
     this.ranges = new Ranges(remainder)
     this.subscription = controller.subscribe(({ status }) => {
-      if (status === 'closed') {
-        this.finish()
-        flushDisplacedTabs()
-      } else this.refresh()
+      if (status !== 'closed') return this.refresh()
+      this.finish()
+      flushDisplacedTabs()
     })
     controller.report = (id, report) => this.accept(id, report)
     this.timer = setInterval(() => this.tick(), 500)
+    this.publicRun.publish('searching')
     this.refresh()
   }
 
@@ -69,8 +75,6 @@ export class ClusterScan {
     const job = message.sessionId
     const lease = this.ranges.active.get(job)
     if (!lease || lease.id !== LOCAL || slot !== lease.slot) return
-    // A normal terminal message follows the last committed prefix. If
-    // this lease is still active, the local scan ended prematurely.
     if (message.type !== 'search:progress')
       return this.accept(LOCAL, { type: 'failed', job })
     const to = lease.range.startSeed + (message.scanned[0] ?? 0)
@@ -84,37 +88,55 @@ export class ClusterScan {
     })
   }
 
+  private quarantine(id: string, reason: string) {
+    this.errors.set(id, reason)
+    if (id !== LOCAL) this.quarantinedPeers.add(id)
+  }
+
+  private rejectPeer(id: string, reason: string) {
+    this.quarantine(id, reason)
+    this.refresh()
+  }
+
   private accept(id: string, report: Report) {
     if (this.stopped) return
+    const active = this.ranges.active.get(report.job)
     const now = performance.now()
+    if (id !== LOCAL && active?.id === id && report.type === 'progress') {
+      if (!remoteMatchesValid(this.queryJson, report.matches))
+        return this.rejectPeer(id, 'Unverified match')
+      const matched = this.matchedJobs.has(report.job)
+      if (implausibleRemoteSpeed(active, report, matched, now))
+        return this.rejectPeer(id, 'Implausible speed')
+    }
     const lease = this.ranges.commit(id, report, now)
     if (lease === 'stale') return
-    if (typeof lease === 'string' || report.type === 'failed') {
-      this.errors.set(
+    if (typeof lease === 'string' || report.type === 'failed')
+      return this.rejectPeer(
         id,
         lease === 'invalid' ? 'Invalid progress' : 'Scan failed'
       )
-      this.refresh()
-      return
-    }
+    if (report.matches.length) this.matchedJobs.add(report.job)
+    this.publicRun.record(report)
     const count = report.to - report.from
     this.meters.get(id)?.add(count, report.matches.length, now)
     const remaining = this.ranges.remaining()
-    updateTabSearch(this.tab, (state) =>
+    updateTabSearch(this.tab, (s) =>
       recordProgress(
-        { ...state, segments: [remaining] },
-        state.tested + count,
+        { ...s, segments: [remaining] },
+        s.tested + count,
         report.matches,
         now,
-        // Publish the sum on the same clock as the per-device meters.
-        { rate: state.rate, rateSamples: [] }
+        { rate: s.rate, rateSamples: [] }
       )
     )
     const state = tabSearch(this.tab)
-    if (!state || !remaining.length || runSaturated(state)) {
+    if (!state || !remaining.length || runSaturated(state))
       this.finish('completed')
-    } else if (lease.cursor === lease.range.endSeedExclusive) {
-      this.sizes.set(`${id}/${lease.slot}`, nextSize(lease, now))
+    else if (lease.cursor === lease.range.endSeedExclusive) {
+      this.matchedJobs.delete(lease.job)
+      const cap = id === LOCAL ? undefined : MAX_REMOTE_CHUNK
+      this.sizes.set(`${id}/${lease.slot}`, nextSize(lease, now, cap))
       this.assign(id, lease.slot)
     }
   }
@@ -128,52 +150,44 @@ export class ClusterScan {
     if (!this.meters.has(id)) this.meters.set(id, new Meter())
     if (id === LOCAL) {
       beginGpuSession(this.sessionId, this.queryJson)
-      this.localWorkers[slot]?.postMessage({
+      const msg: SearchWorkerRequest = {
         type: 'search:start',
         queryJson: this.queryJson,
         segments: [range],
         sessionId: job,
         gpuSessionId: this.sessionId,
-      } satisfies SearchWorkerRequest)
-    } else {
-      controller.send({
-        type: 'send',
-        id,
-        command: {
-          type: 'scan',
-          job,
-          slot,
-          range,
-          queryJson: this.queryJson,
-        },
-      })
+      }
+      this.localWorkers[slot]?.postMessage(msg)
+      return
     }
+    controller.send({
+      type: 'send',
+      id,
+      command: { type: 'scan', job, slot, range, queryJson: this.queryJson },
+    })
   }
 
   private withdraw(lease: Lease) {
+    this.matchedJobs.delete(lease.job)
     this.ranges.release(lease)
-    if (lease.id === LOCAL) {
-      this.localWorkers[lease.slot]?.postMessage({
-        type: 'search:stop',
-        sessionId: lease.job,
-      } satisfies SearchWorkerRequest)
-    } else {
+    const stop: SearchWorkerRequest = {
+      type: 'search:stop',
+      sessionId: lease.job,
+    }
+    if (lease.id === LOCAL) this.localWorkers[lease.slot]?.postMessage(stop)
+    else
       controller.send({
         type: 'send',
         id: lease.id,
         command: { type: 'stop', slot: lease.slot },
       })
-    }
   }
 
-  /** A disconnected, disabled or slow helper cannot hold the search open.
-   * Its confirmed prefixes stay counted and only its tails go back. */
   private refresh() {
     if (this.stopped) return
     const state = controller.state
-    const { peers, local } = state
     const slots = new Map<string, number>()
-    if (local) {
+    if (state.local) {
       slots.set(LOCAL, this.localCount)
       if (!this.errors.has(LOCAL) && !this.localWorkers.length) {
         try {
@@ -184,17 +198,21 @@ export class ClusterScan {
         }
       }
     }
-    for (const peer of peers) {
+    const publicRoom = !!(state.cloud || state.room || state.community?.invite)
+    for (const peer of state.peers) {
       if (!peer.online || !peer.enabled) continue
-      slots.set(peer.id, peer.workers)
+      slots.set(
+        peer.id,
+        Math.min(peer.workers, publicRoom ? MAX_PUBLIC_SLOTS : peer.workers)
+      )
       if (this.queryTooLarge) {
         if (!this.meters.has(peer.id)) this.meters.set(peer.id, new Meter())
         this.errors.set(peer.id, 'Query too large')
       }
     }
     for (const id of this.errors.keys()) {
-      if (!slots.has(id)) this.errors.delete(id)
-      else slots.delete(id)
+      if (this.quarantinedPeers.has(id) || slots.has(id)) slots.delete(id)
+      else this.errors.delete(id)
     }
     if (!slots.has(LOCAL)) stopLocalGpu(this.sessionId)
     const busy = new Set<string>()
@@ -208,35 +226,27 @@ export class ClusterScan {
       workers += count
       for (let slot = 0; slot < count; slot++) {
         if (!busy.has(`${id}/${slot}`)) this.assign(id, slot)
-        // A send can disconnect the socket and synchronously reassign
-        // the tail. Never continue dispatching against that old roster.
         if (state !== controller.state) return
       }
     }
-    updateTabSearch(this.tab, (state) => ({
-      ...state,
+    updateTabSearch(this.tab, (s) => ({
+      ...s,
       workerCount: workers,
-      ...(workers === 0 ? { rate: 0, rateSamples: [] } : {}),
+      ...(workers ? {} : { rate: 0, rateSamples: [] }),
     }))
     this.publish()
   }
 
   private tick() {
-    const now = performance.now()
-    let expired = false
-    for (const lease of this.ranges.active.values()) {
-      if (now - lease.lastProgress <= TIMEOUT_MS) continue
-      this.errors.set(lease.id, 'No progress')
-      expired = true
-    }
-    if (expired) this.refresh()
+    const expired = this.ranges.expired(performance.now())
+    for (const lease of expired) this.quarantine(lease.id, 'No progress')
+    if (expired.length) this.refresh()
     else this.publish()
   }
 
   private publish() {
-    const active = new Set(
-      Array.from(this.ranges.active.values(), (lease) => lease.id)
-    )
+    if (!this.stopped) this.publicRun.publish('searching')
+    const active = new Set(Array.from(this.ranges.active.values(), (l) => l.id))
     const byId = Object.fromEntries(
       Array.from(this.meters, ([id, meter]) => [
         id,
@@ -267,16 +277,16 @@ export class ClusterScan {
     this.stopped = true
     this.subscription.unsubscribe()
     controller.report = undefined
+    this.publicRun.publish(status === 'completed' ? 'completed' : 'paused')
     clearInterval(this.timer)
     for (const lease of this.ranges.active.values()) this.withdraw(lease)
-    for (const peer of controller.state.peers) {
+    for (const peer of controller.state.peers)
       if (peer.online)
         controller.send({
           type: 'send',
           id: peer.id,
           command: { type: 'stop' },
         })
-    }
     this.publish()
     updateTabSearch(this.tab, (state) =>
       settleRun({

@@ -9,6 +9,7 @@ test('preview links and pre-paint storage stay within the PR', () => {
     analyze: `${base}analyze`,
     find: `${base}find`,
     advanced: `${base}find/advanced`,
+    community: `${base}community`,
   })
   expect(preview.links.license).toBe(`${base}licenses/COPYING.txt`)
   expect(preview.links.attribution.startsWith(base)).toBe(true)

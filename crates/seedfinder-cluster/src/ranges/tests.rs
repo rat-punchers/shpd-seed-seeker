@@ -147,6 +147,7 @@ fn malformed_reports_leave_both_the_checkpoint_and_timeout_unchanged() {
     let job = ranges.take("a", 0, 10, now).unwrap().job;
     let seven = json!({"code":"AAA-AAA-AAH", "value":7, "selectedTrinket":null});
     let eight = json!({"code":"AAA-AAA-AAI", "value":8, "selectedTrinket":null});
+    let r = |code: &str, value: Value, trinket: Value| json!([{"code": code, "value": value, "selectedTrinket": trinket}]);
     for (key, value) in [
         ("type", json!("unknown")),
         ("from", json!(4)),
@@ -159,35 +160,14 @@ fn malformed_reports_leave_both_the_checkpoint_and_timeout_unchanged() {
         ("matches", json!([null])),
         ("matches", json!([seven, seven])),
         ("matches", json!([eight, seven])),
-        (
-            "matches",
-            json!([{"code":"AAA-AAA-AAE", "value":4, "selectedTrinket":null}]),
-        ),
-        (
-            "matches",
-            json!([{"code":"AAA-AAA-AAK", "value":10, "selectedTrinket":null}]),
-        ),
-        (
-            "matches",
-            json!([{"code":"aaa-aaa-aah", "value":7, "selectedTrinket":null}]),
-        ),
-        (
-            "matches",
-            json!([{"code":"AAA-AAA-AAH", "value":8, "selectedTrinket":null}]),
-        ),
-        (
-            "matches",
-            json!([{"code":"AAA-AAA-AAH", "value":7.1, "selectedTrinket":null}]),
-        ),
+        ("matches", r("AAA-AAA-AAE", json!(4), json!(null))),
+        ("matches", r("AAA-AAA-AAK", json!(10), json!(null))),
+        ("matches", r("aaa-aaa-aah", json!(7), json!(null))),
+        ("matches", r("AAA-AAA-AAH", json!(8), json!(null))),
+        ("matches", r("AAA-AAA-AAH", json!(7.1), json!(null))),
         ("matches", json!([{"code":"AAA-AAA-AAH", "value":7}])),
-        (
-            "matches",
-            json!([{"code":"AAA-AAA-AAH", "value":7, "selectedTrinket":false}]),
-        ),
-        (
-            "matches",
-            json!([{"code":"AAA-AAA-AAH", "value":7, "selectedTrinket":"mimic_tooth"}]),
-        ),
+        ("matches", r("AAA-AAA-AAH", json!(7), json!(false))),
+        ("matches", r("AAA-AAA-AAH", json!(7), json!("mimic_tooth"))),
         (
             "matches",
             json!([seven, {"code":"AAA-AAA-AAI", "value":8, "selectedTrinket":"bogus"}]),
@@ -293,4 +273,16 @@ fn reserved_slots_follow_the_first_gap_across_wrap_and_unordered_failures() {
     advance(&mut ranges, &after_wrap, 248);
     assert_eq!(ranges.match_budget(&report, 256), 256);
     assert!(ranges.can_assign(1));
+}
+
+#[test]
+fn next_lease_size_handles_one_seed_remote_lease_without_panicking() {
+    let now = Instant::now();
+    let mut ranges = Ranges::new(0, 1);
+    let lease = ranges.take("p1", 0, 1, now).unwrap();
+    assert_eq!(super::next_lease_size(false, &lease, now), 8);
+    assert_eq!(
+        super::next_lease_size(false, &lease, now + Duration::from_secs(10)),
+        8
+    );
 }

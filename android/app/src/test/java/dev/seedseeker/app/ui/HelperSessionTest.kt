@@ -190,4 +190,25 @@ class HelperSessionTest {
         assertFalse(helper.status.error.isNullOrBlank())
         assertEquals(HelperStatus(), HelperStatus.decode(JniBindings.cluster("""{"type":"status"}""".encodeToByteArray())))
     }
+
+    @Test fun directJoinValidatesCloudLinkKeepsTokenOutOfAddressAndClearDraftResetsError() {
+        val helper = session(4)
+        helper.join("http://evil.example/join#join=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "Phone", 2)
+        assertEquals(HelperState.ERROR, helper.status.state)
+        assertTrue(calls.isEmpty())
+        assertEquals("", helper.address)
+
+        helper.address = "https://seedseeker.nerdcoder.xyz/join?room=ABCDEFGHIJKLMNOPQRSTUVWX#join=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        helper.clearDraft()
+        assertEquals(HelperState.IDLE, helper.status.state)
+        assertEquals("", helper.address)
+        assertNull(helper.origin)
+
+        val link = "https://seedseeker.nerdcoder.xyz/join?room=ABCDEFGHIJKLMNOPQRSTUVWX#join=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        helper.join(link, "Phone", 2)
+        assertTrue(helper.status.helping)
+        assertEquals("https://seedseeker.nerdcoder.xyz", helper.origin)
+        assertEquals("", helper.address)
+        assertEquals(link, calls.single().getString("address"))
+    }
 }

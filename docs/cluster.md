@@ -9,8 +9,27 @@ expiration timer, or QR code needed. Only the host needs an open port.
 This supports **one controller** and any number of helpers (bounded only by the
 512 KiB roster frame). macOS, Linux, Windows, Android, iPhone, iPad, the native
 CLI and the web browser can each control a search or help another device.
-The public web app stays local. Its **Find → Advanced → More options →
-Performance → Environments** panel links to this guide.
+
+## Community on the web
+
+Open **Community** at `/community` (or `/help`) to see public searches, shared
+finds, speed stats, and the all-time helper leaderboard.
+
+- **Help** opens the CPU and device settings; work starts only after **Start
+  helping**. Close the dialog or choose **Stop helping** to disconnect.
+- **Join by link** accepts a same-site cloud room link or QR scan (camera or
+  image). Open links for other hosts directly.
+- **Host a search → Create private room** starts a cloud room. Choose **Create
+  reusable link** to share privately with friends (with QR code and link
+  rotation) or **List in Community** to publish the room so anyone can join.
+  Visitors see the title, targets, floor limits, challenges, progress and up to
+  three recent codes per update. Shared codes stay public until Seed Seeker
+  switches to a new Shattered Pixel Dungeon version.
+- **Seed Guild (Volunteer)** helps players who turn on **Community boost** in
+  Find, pausing automatically while your own Find search runs.
+- **Optional helper profile** lets you link devices with a private recovery
+  code for all-time leaderboard credit (no account reset; guests can help
+  without one).
 
 ## 1. Start a cluster host
 
@@ -127,7 +146,8 @@ Helpers on the same LAN discover broadcasting controllers automatically via UDP
 on port `46003`. Desktop and CLI helpers on a Tailnet also discover online
 Tailscale peers serving `GET /cluster/info` on port `46003`. For mobile Tailnet
 helpers or custom ports, enter the host address directly (for example
-`192.168.1.20` or `100.64.0.5:46003`).
+`192.168.1.20` or `100.64.0.5:46003`). For cloud rooms, pick a public search in
+**Community** or paste/scan a room link (`https://.../join?room=<id>#join=<token>`).
 
 | Helper | How to join |
 | --- | --- |
@@ -179,9 +199,9 @@ With no usable workers the search waits; enable a device, join another one or
 toggle a failed device off and on. An abrupt exit can leave an offline entry
 until you forget it.
 
-Hosts keep helper sessions in memory; restarting starts a fresh roster. A
-controller browser saves results and checkpoints in local storage for that
-origin. Opening an external Bun controller link in a second tab or app
+Private LAN hosts keep helper sessions in memory; restarting starts a fresh
+roster. A controller browser saves results and checkpoints in local storage for
+that origin. Opening an external controller link in a second tab or app
 displaces the previous controller and stops its distributed search. Native apps
 keep their usual single resume position, deduplicate matches, and stay
 connected between searches until you disconnect or exit (resetting live
@@ -191,10 +211,11 @@ automatically resumes locally after an unexpected close.
 
 Helpers only receive seed search queries and seed ranges, and cannot run
 arbitrary code or take over controller privileges (the controller token stays
-private). The controller validates assignments, progress boundaries, seed codes
-and trinket offers, and trusts helpers on your private network to run the
-engine honestly. The embedded Rust hub checks `native/<version>/<SHPD_VERSION>`,
-while the Bun web host checks both WASM hashes (for browser helpers) and native
+private). In cloud and community searches, the browser controller re-verifies
+every match reported by remote helpers locally using its own WASM engine and
+faults any helper that submits an unverified match. The embedded Rust hub
+checks `native/<version>/<SHPD_VERSION>`, while the Bun web host and Cloudflare
+Durable Objects relay check both WASM hashes (for browser helpers) and native
 versions. Two development builds with the same versions should come from the
 same revision.
 

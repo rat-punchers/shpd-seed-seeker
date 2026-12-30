@@ -3,10 +3,12 @@
 //! The window tracks the controller even after the dialog closes. The helper
 //! belongs to the dialog and leaves when it closes.
 
+mod community;
 mod control;
 mod controller;
 mod help;
 mod helper;
+pub mod lobby;
 mod peers;
 mod ui;
 #[cfg(test)]
@@ -64,6 +66,11 @@ pub fn finder(
         let _ = helper::Request::Shutdown.send();
     });
     finder
+}
+
+/// Top-level Community view for lending CPU to public or shared searches.
+pub fn community() -> gtk::Widget {
+    community::view()
 }
 
 pub fn sidebar_group() -> adw::PreferencesGroup {

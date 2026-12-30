@@ -177,85 +177,90 @@ describe('slow-query meter, helper splitting, query guard, and multi-tab flush/r
 
   it('flushes pending progress on online->closed displacement and reloads on connecting->online', () => {
     jest.useFakeTimers()
-    const readSaved = () =>
-      decodeTabs(localStorage.getItem(key) ?? '')?.tabs[0]?.search
-    controller.set({ ...originalState, status: 'online' })
-    searchStore.setState(() => ({
-      ...initialCoordinatorState(100),
-      state: 'running',
-      tested: 75,
-    }))
-    expect(readSaved()).toBeUndefined()
-    controller.set({ ...originalState, status: 'closed' })
-    expect(readSaved()?.tested).toBe(75)
-    searchStore.setState((s) => ({ ...s, tested: 99 }))
-    saveResultsTabs()
-    expect(readSaved()?.tested).toBe(75)
+    try {
+      const readSaved = () =>
+        decodeTabs(localStorage.getItem(key) ?? '')?.tabs[0]?.search
+      controller.set({ ...originalState, status: 'online' })
+      searchStore.setState(() => ({
+        ...initialCoordinatorState(100),
+        state: 'running',
+        tested: 75,
+      }))
+      expect(readSaved()).toBeUndefined()
+      controller.set({ ...originalState, status: 'closed' })
+      expect(readSaved()?.tested).toBe(75)
+      searchStore.setState((s) => ({ ...s, tested: 99 }))
+      saveResultsTabs()
+      expect(readSaved()?.tested).toBe(75)
 
-    // Newly opened Tab B starts idle/cancelled while Tab A flushes 200.
-    resetResultsTabs()
-    controller.set({ ...originalState, status: 'connecting' })
-    localStorage.setItem(
-      key,
-      encodeTabs({
-        tabs: [
-          {
-            id: 1,
-            search: {
-              ...initialCoordinatorState(100),
-              state: 'cancelled',
-              tested: 200,
+      // Newly opened Tab B starts idle/cancelled while Tab A flushes 200.
+      resetResultsTabs()
+      controller.set({ ...originalState, status: 'connecting' })
+      localStorage.setItem(
+        key,
+        encodeTabs({
+          tabs: [
+            {
+              id: 1,
+              search: {
+                ...initialCoordinatorState(100),
+                state: 'cancelled',
+                tested: 200,
+              },
             },
-          },
-        ],
-        activeId: 1,
-        nextId: 2,
-      })
-    )
-    controller.set({ ...originalState, status: 'online' })
-    expect(searchStore.state.tested).toBe(200)
+          ],
+          activeId: 1,
+          nextId: 2,
+        })
+      )
+      controller.set({ ...originalState, status: 'online' })
+      expect(searchStore.state.tested).toBe(200)
 
-    // Late flush from displaced Tab A arrives after Tab B is already online.
-    localStorage.setItem(
-      key,
-      encodeTabs({
-        tabs: [
-          {
-            id: 1,
-            search: {
-              ...initialCoordinatorState(100),
-              state: 'cancelled',
-              tested: 350,
+      // Late flush from displaced Tab A arrives after Tab B is already online.
+      localStorage.setItem(
+        key,
+        encodeTabs({
+          tabs: [
+            {
+              id: 1,
+              search: {
+                ...initialCoordinatorState(100),
+                state: 'cancelled',
+                tested: 350,
+              },
             },
-          },
-        ],
-        activeId: 1,
-        nextId: 2,
-      })
-    )
-    window.dispatchEvent(new StorageEvent('storage', { key }))
-    expect(searchStore.state.tested).toBe(350)
+          ],
+          activeId: 1,
+          nextId: 2,
+        })
+      )
+      window.dispatchEvent(new StorageEvent('storage', { key }))
+      expect(searchStore.state.tested).toBe(350)
 
-    // Once Tab B edits its own tabs, later storage events do not overwrite it.
-    searchStore.setState((s) => ({ ...s, tested: 400 }))
-    localStorage.setItem(
-      key,
-      encodeTabs({
-        tabs: [
-          {
-            id: 1,
-            search: {
-              ...initialCoordinatorState(100),
-              state: 'cancelled',
-              tested: 123,
+      // Once Tab B edits its own tabs, later storage events do not overwrite it.
+      searchStore.setState((s) => ({ ...s, tested: 400 }))
+      localStorage.setItem(
+        key,
+        encodeTabs({
+          tabs: [
+            {
+              id: 1,
+              search: {
+                ...initialCoordinatorState(100),
+                state: 'cancelled',
+                tested: 123,
+              },
             },
-          },
-        ],
-        activeId: 1,
-        nextId: 2,
-      })
-    )
-    window.dispatchEvent(new StorageEvent('storage', { key }))
-    expect(searchStore.state.tested).toBe(400)
+          ],
+          activeId: 1,
+          nextId: 2,
+        })
+      )
+      window.dispatchEvent(new StorageEvent('storage', { key }))
+      expect(searchStore.state.tested).toBe(400)
+    } finally {
+      jest.advanceTimersByTime(0)
+      jest.useRealTimers()
+    }
   })
 })

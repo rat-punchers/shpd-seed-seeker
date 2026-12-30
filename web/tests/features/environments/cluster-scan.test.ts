@@ -206,9 +206,9 @@ it('keeps remote assignments cancellable if a local worker cannot start', async 
 it('reuses confirmed recipes on a remote-only resume without local workers', async () => {
   await start()
   const match = {
-    value: 0,
-    code: 'AAA-AAA-AAA',
-    selectedTrinket: 'mimic_tooth',
+    value: 7,
+    code: 'AAA-AAA-AAH',
+    selectedTrinket: null,
   }
   controller.report?.(peer.id, {
     type: 'progress',
@@ -222,6 +222,30 @@ it('reuses confirmed recipes on a remote-only resume without local workers', asy
   expect(assignment(1).range.startSeed).toBe(8)
   expect(searchStore.state.matches).toEqual([match])
   expect(StubWorker.listeners).toEqual([])
+})
+
+it('rejects unverified remote matches without advancing the checkpoint', async () => {
+  controller.setState((state) => ({ ...state, local: true }))
+  await start()
+  const remote = assignment(0)
+  // Seed 256 does not satisfy baseQuery (ring on depth 1).
+  controller.report?.(peer.id, {
+    type: 'progress',
+    job: remote.job,
+    from: remote.range.startSeed,
+    to: remote.range.startSeed + 8,
+    matches: [
+      {
+        value: remote.range.startSeed,
+        code: 'AAA-AAA-AJO',
+        selectedTrinket: null,
+      },
+    ],
+  })
+  expect($contributions.get()?.byId[peer.id]?.error).toBe('Unverified match')
+  expect(searchStore.state.tested).toBe(0)
+  expect(searchStore.state.matches).toEqual([])
+  expect(segmentsLength(searchStore.state.segments.flat())).toBe(768)
 })
 
 it('zeros the total rate together with a stalled helper before timing it out', async () => {

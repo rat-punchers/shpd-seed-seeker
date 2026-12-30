@@ -7,7 +7,7 @@ namespace SeedSeeker.Tests;
 public sealed class FindRunTests
 {
     private const string Origin = "https://desk.test";
-    private const string Link = Origin + "/#host=example";
+    private const string Link = Origin + "/#host=0123456789abcdef0123456789abcdef";
     private static readonly SearchStatus Capped = new(SearchState.Completed, 100, 200, 0, 0.01);
 
     private sealed class Host

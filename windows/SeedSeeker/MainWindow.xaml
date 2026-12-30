@@ -7,15 +7,30 @@
   <Grid x:Name="Root">
     <Grid.RowDefinitions><RowDefinition Height="48"/><RowDefinition/><RowDefinition Height="28"/></Grid.RowDefinitions>
 
-    <!-- Unified title bar drawn over Mica -->
-    <Grid x:Name="AppTitleBar">
-      <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center" Margin="18,0,0,0">
+    <!-- Unified title bar drawn over Mica; AppTitleBar spans the trailing
+         drag area so the SelectorBar stays outside the non-client region. -->
+    <Grid ColumnSpacing="16">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="*"/>
+      </Grid.ColumnDefinitions>
+      <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center" Margin="18,0,0,0">
         <FontIcon Glyph="&#xE721;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
         <TextBlock Text="Seed Seeker" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"/>
       </StackPanel>
+      <SelectorBar x:Name="WorkspaceTabs" Grid.Column="1" VerticalAlignment="Center" SelectionChanged="WorkspaceTabs_SelectionChanged">
+        <SelectorBarItem x:Name="FinderTab" Text="Finder" IsSelected="True">
+          <SelectorBarItem.Icon><FontIcon Glyph="&#xE721;"/></SelectorBarItem.Icon>
+        </SelectorBarItem>
+        <SelectorBarItem x:Name="CommunityTab" Text="Community">
+          <SelectorBarItem.Icon><FontIcon Glyph="&#xE716;"/></SelectorBarItem.Icon>
+        </SelectorBarItem>
+      </SelectorBar>
+      <Grid x:Name="AppTitleBar" Grid.Column="2" Background="Transparent"/>
     </Grid>
 
-    <Grid Grid.Row="1">
+    <Grid x:Name="FinderWorkspace" Grid.Row="1">
       <!-- The original web app's pane tracks: query 1fr, results 0.8fr, scout 0.8fr,
            so the sidebar shares in the window's width instead of staying at a
            fixed size while the other panes soak up all the slack. The island's
@@ -545,6 +560,141 @@
         </Grid>
       </Grid>
     </Grid>
+
+    <!-- Community workspace: public lobby, share-link join, and live helper status -->
+    <ScrollView x:Name="CommunityWorkspace" Grid.Row="1" Visibility="Collapsed"
+                HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Hidden"
+                VerticalScrollBarVisibility="Auto">
+      <StackPanel MaxWidth="760" HorizontalAlignment="Stretch" Padding="32,12,32,32" Spacing="16">
+        <Grid ColumnSpacing="8">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <StackPanel Spacing="2" VerticalAlignment="Center">
+            <TextBlock Text="Community Search" Style="{StaticResource SubtitleTextBlockStyle}"/>
+            <TextBlock Text="Volunteer spare CPU cores to help other players find Shattered Pixel Dungeon seeds." Style="{StaticResource Caption}"/>
+          </StackPanel>
+          <Button Grid.Column="1" x:Name="CommunityRefreshButton" Style="{StaticResource SubtleLabelButton}" Click="CommunityRefresh_Click"
+                  VerticalAlignment="Center" AutomationProperties.Name="Refresh public searches" ToolTipService.ToolTip="Refresh active public searches">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <FontIcon Glyph="&#xE72C;" FontSize="14" VerticalAlignment="Center"/>
+              <TextBlock Text="Refresh" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="2" Style="{StaticResource SubtleLabelButton}" Click="Environments_Click"
+                  VerticalAlignment="Center" AutomationProperties.Name="Environments" ToolTipService.ToolTip="Control searches or help another device on a private network">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <FontIcon Glyph="&#xE772;" FontSize="14" VerticalAlignment="Center"/>
+              <TextBlock Text="Environments" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+        </Grid>
+
+        <InfoBar x:Name="CommunityNotice" Severity="Error" IsClosable="False" IsOpen="False" Visibility="Collapsed"/>
+
+        <!-- Live helper status card -->
+        <Border x:Name="CommunityHelperCard" Style="{StaticResource SettingsCard}" Visibility="Collapsed">
+          <StackPanel Spacing="12">
+            <Grid ColumnSpacing="12">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition/>
+                <ColumnDefinition Width="Auto"/>
+              </Grid.ColumnDefinitions>
+              <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock x:Name="CommunityHelperTitle" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
+                <TextBlock x:Name="CommunityHelperState" Style="{StaticResource Caption}" AutomationProperties.LiveSetting="Polite"/>
+              </StackPanel>
+              <Button Grid.Column="1" x:Name="CommunityStopButton" Content="Stop helping" Click="CommunityStop_Click" VerticalAlignment="Center"/>
+            </Grid>
+            <Rectangle x:Name="CommunityHelperDivider" Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+            <Grid x:Name="CommunityHelperMetrics" RowSpacing="8" ColumnSpacing="12">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition/>
+              </Grid.ColumnDefinitions>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+              </Grid.RowDefinitions>
+              <TextBlock Grid.Row="0" Text="Seeds per second" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+              <TextBlock Grid.Row="0" Grid.Column="1" x:Name="CommunityHelperRate" FontFamily="{StaticResource MonoFont}" TextAlignment="Right"/>
+              <TextBlock Grid.Row="1" Text="Seeds tested" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+              <TextBlock Grid.Row="1" Grid.Column="1" x:Name="CommunityHelperTested" FontFamily="{StaticResource MonoFont}" TextAlignment="Right"/>
+              <TextBlock Grid.Row="2" Text="Matches sent" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+              <TextBlock Grid.Row="2" Grid.Column="1" x:Name="CommunityHelperMatches" FontFamily="{StaticResource MonoFont}" TextAlignment="Right"/>
+              <TextBlock Grid.Row="3" Text="Active workers" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+              <TextBlock Grid.Row="3" Grid.Column="1" x:Name="CommunityHelperWorkers" FontFamily="{StaticResource MonoFont}" TextAlignment="Right"/>
+            </Grid>
+            <InfoBar x:Name="CommunityHelperError" Severity="Error" IsClosable="False" IsOpen="False" Visibility="Collapsed"/>
+          </StackPanel>
+        </Border>
+
+        <!-- Helper device settings -->
+        <Border Style="{StaticResource SettingsCard}">
+          <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition/>
+              <ColumnDefinition Width="160"/>
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="CommunityDeviceName" Header="Device name" PlaceholderText="Windows PC"
+                     MaxLength="40" Text="Windows PC" TextChanged="CommunityInputs_Changed"/>
+            <NumberBox Grid.Column="1" x:Name="CommunityWorkerLimit" Header="CPU workers"
+                       Minimum="1" SpinButtonPlacementMode="Inline" SmallChange="1" LargeChange="2"
+                       ValueChanged="CommunityWorkerLimit_ValueChanged"/>
+          </Grid>
+        </Border>
+
+        <!-- Prominent auto-join button when public searches are available -->
+        <Button x:Name="CommunityAutoJoinButton" Style="{StaticResource AccentButtonStyle}"
+                HorizontalAlignment="Stretch" Padding="0,10" Visibility="Collapsed" Click="CommunityAutoJoin_Click">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE768;" FontSize="14"/>
+            <TextBlock x:Name="CommunityAutoJoinLabel" Text="Auto-join"/>
+          </StackPanel>
+        </Button>
+
+        <!-- Active public searches -->
+        <StackPanel Spacing="8">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="Active public searches" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"/>
+            <ProgressRing x:Name="CommunityLoadingRing" Width="16" Height="16" IsActive="False" Visibility="Collapsed"/>
+          </StackPanel>
+          <Border x:Name="CommunityEmptyState" Style="{StaticResource SettingsCard}" Visibility="Collapsed">
+            <StackPanel Spacing="4">
+              <TextBlock Text="No public searches right now" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+              <TextBlock Text="Check back later, paste a share link below, or host your own cluster from Environments." Style="{StaticResource Caption}"/>
+            </StackPanel>
+          </Border>
+          <StackPanel x:Name="CommunitySearchList" Spacing="8"/>
+        </StackPanel>
+
+        <!-- Share link join -->
+        <StackPanel Spacing="8">
+          <TextBlock Text="Have a share link?" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+          <Border Style="{StaticResource SettingsCard}">
+            <StackPanel Spacing="8">
+              <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition/>
+                  <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <PasswordBox x:Name="CommunityShareLink" PlaceholderText="Paste a cluster share link"
+                             PasswordRevealMode="Hidden" AutomationProperties.Name="Share link"
+                             PasswordChanged="CommunityShareLink_PasswordChanged"
+                             KeyDown="CommunityShareLink_KeyDown"/>
+                <Button Grid.Column="1" x:Name="CommunityJoinLinkButton" Content="Join"
+                        Click="CommunityJoinLink_Click" VerticalAlignment="Stretch" IsEnabled="False"/>
+              </Grid>
+              <TextBlock x:Name="CommunityShareLinkHint" Style="{StaticResource Caption}" Visibility="Collapsed"/>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </StackPanel>
+    </ScrollView>
 
     <!-- Window-bottom status bar for transient refine and result-cap notices,
          drawn directly on Mica like the sidebar so it reads as window chrome.

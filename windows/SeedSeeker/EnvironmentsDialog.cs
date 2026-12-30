@@ -8,10 +8,10 @@ namespace SeedSeeker;
 
 internal static partial class EnvironmentsDialog
 {
-    public static async Task ShowAsync(Window owner, ClusterController controller)
+    public static async Task ShowAsync(Window owner, ClusterController controller, ClusterHelper helper)
     {
         controller.Poll();
-        using var helper = new ClusterHelper();
+        helper.Poll();
         var role = new RadioButtons
         {
             ItemsSource = new[] { "Control", "Help" }, MaxColumns = 2,
@@ -39,7 +39,7 @@ internal static partial class EnvironmentsDialog
         live.Children.Add(new Border { Style = ResourceStyle("SettingsCard"), Child = metrics });
 
         var notice = new InfoBar { IsClosable = false };
-        var helpNote = Caption("Keep this panel open to help. Closing it disconnects this PC and stops its work.");
+        var helpNote = Caption("Helping continues in the background until you click Stop helping or close Seed Seeker.");
         var dialog = new ContentDialog
         {
             Title = "Environments", XamlRoot = owner.Content.XamlRoot, CloseButtonText = "Close",
@@ -90,7 +90,7 @@ internal static partial class EnvironmentsDialog
             if (status.CanJoin)
             {
                 timer.Stop();
-                helpSetup?.Render(!host.Active);
+                helpSetup?.Render(controller.CanConnect);
                 return;
             }
 
@@ -119,7 +119,7 @@ internal static partial class EnvironmentsDialog
             helper,
             addressOverride =>
             {
-                if (Controlling() || controller.Status.Active || !helper.Status.CanJoin) return;
+                if (Controlling() || !controller.CanConnect || !helper.Status.CanJoin) return;
                 helper.Join(addressOverride);
                 Render();
             },
@@ -157,7 +157,6 @@ internal static partial class EnvironmentsDialog
             controller.Changed -= ControllerChanged;
             timer.Stop();
             control.ClosePopups();
-            helper.Dispose();
             controlSetup.ClearSecrets();
         }
 

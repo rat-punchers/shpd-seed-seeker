@@ -33,7 +33,16 @@ fn a_busy_slot_keeps_only_the_latest_assignment() {
 
     let slot = &pool.slots[0];
     // Even an invalid query is skipped before decoding once cancelled.
-    assert!(scan(&first, &slot.current, &pool.output).is_ok());
+    assert!(
+        scan(
+            &first,
+            &slot.current,
+            &pool.output,
+            super::LOCAL_FLUSH_INTERVAL,
+            super::TASK_WATCHDOG,
+        )
+        .is_ok()
+    );
     signals.try_recv().unwrap();
     assert_eq!(slot.pending.lock().unwrap().take().unwrap().job, -3);
     assert!(signals.try_recv().is_err());
@@ -133,4 +142,44 @@ fn excessive_requirements_fail_validation_cleanly() {
     };
     let payload: serde_json::Value = serde_json::from_str(&report.message).unwrap();
     assert_eq!(payload, serde_json::json!({"type": "failed", "job": -5}));
+}
+
+#[test]
+fn oversized_query_and_expired_watchdog_fail_cleanly() {
+    let mut pool = Pool::new(1);
+    let mut oversized = task(-6);
+    oversized.query_json = format!(
+        r#"{{"max_depth":1,"requirements":[{{"kind":"ring"}}]{}}}"#,
+        " ".repeat(super::MAX_QUERY_BYTES + 1)
+    );
+    pool.start(oversized).unwrap();
+    let start = Instant::now();
+    let report = loop {
+        if let Some(report) = pool.next() {
+            break report;
+        }
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let payload: serde_json::Value = serde_json::from_str(&report.message).unwrap();
+    assert_eq!(payload, serde_json::json!({"type": "failed", "job": -6}));
+
+    let mut slow = task(-7);
+    slow.query_json = r#"{"max_depth":1,"requirements":[{"kind":"ring"}]}"#.into();
+    slow.range = Range {
+        start_seed: 0,
+        end_seed_exclusive: 100,
+    };
+    let current = std::sync::atomic::AtomicI64::new(-7);
+    let (tx, _rx) = mpsc::sync_channel(4);
+    assert!(
+        scan(
+            &slow,
+            &current,
+            &tx,
+            super::LOCAL_FLUSH_INTERVAL,
+            Duration::ZERO
+        )
+        .is_err()
+    );
 }

@@ -33,6 +33,8 @@ export interface CoordinatorState {
   tested: number
   /** Prefix covered before the current worker assignments. */
   testedBeforeResume?: number
+  /** Seeds verified from the optional Seed Guild volunteer pool. */
+  poolTested?: number
   probability?: number | null
   total: number
   rate: number
@@ -104,14 +106,11 @@ export function runSaturated(state: CoordinatorState): boolean {
   return state.matches.length >= resultLimit(state.sessionBaseline)
 }
 
-export function canClearResults(state: CoordinatorState): boolean {
-  if (isSearchActive(state)) return false
-  return (
-    state.state !== 'idle' ||
+export const canClearResults = (state: CoordinatorState) =>
+  !isSearchActive(state) &&
+  (state.state !== 'idle' ||
     state.matches.length > 0 ||
-    state.target !== undefined
-  )
-}
+    state.target !== undefined)
 
 export function mergeMatches(
   existing: ParsedSeed[],
@@ -180,7 +179,12 @@ export function settleRun(state: CoordinatorState): CoordinatorState {
   }
 }
 
-const sumScanned = (workerScanned: Record<number, number[]>): number =>
+const totalTested = (
+  state: Pick<CoordinatorState, 'testedBeforeResume' | 'poolTested'>,
+  workerScanned: Record<number, number[]>
+) =>
+  (state.testedBeforeResume ?? 0) +
+  (state.poolTested ?? 0) +
   Object.values(workerScanned).reduce(
     (sum, scanned) => sum + scanned.reduce((s, value) => s + value, 0),
     0
@@ -211,10 +215,9 @@ export function applyProgress(
     ...state.workerScanned,
     [update.workerId]: update.scanned,
   }
-  const tested = (state.testedBeforeResume ?? 0) + sumScanned(workerScanned)
   return recordProgress(
     { ...state, workerScanned },
-    tested,
+    totalTested(state, workerScanned),
     update.matches,
     update.now
   )
@@ -279,7 +282,7 @@ export function markWorkerDone(
   return settleRun({
     ...state,
     workerScanned,
-    tested: (state.testedBeforeResume ?? 0) + sumScanned(workerScanned),
+    tested: totalTested(state, workerScanned),
     completedWorkers,
     state: finished
       ? state.state === 'stopping' && !runSaturated(state)
@@ -291,6 +294,5 @@ export function markWorkerDone(
 }
 
 /** Refine keeps the full pool, while Find and Analyze navigate the same list. */
-export function listedMatches(matches: readonly ParsedSeed[]) {
-  return matches.slice(0, RESULT_CAP)
-}
+export const listedMatches = (matches: readonly ParsedSeed[]) =>
+  matches.slice(0, RESULT_CAP)

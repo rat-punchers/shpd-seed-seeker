@@ -219,7 +219,7 @@ final class ClusterSessionTests: XCTestCase {
         XCTAssertTrue(session.canChangeRole)
     }
 
-    func testChangingRolesDiscardsPendingLinkAndHelpingEndsWithPanel() async {
+    func testChangingRolesDiscardsPendingLinkAndClosingPanelKeepsActiveHelper() async {
         let session = ClusterSession(deviceName: "iPad", command: commands.send)
         session.paste(commands.host)
         session.select(.help)
@@ -228,12 +228,13 @@ final class ClusterSessionTests: XCTestCase {
         session.select(.help)
         session.helper.address = commands.address
         session.helper.join()
-        session.select(.control)
-        session.paste(commands.host)
-        session.connect()
-        XCTAssertEqual(session.role, .help)
-        XCTAssertFalse(session.canChangeRole)
+        session.select(.control); session.paste(commands.host); session.connect()
+        XCTAssertEqual(session.role, .help); XCTAssertFalse(session.canChangeRole)
+        // Closing Environments must not kill an active helper; backgrounding still stops it.
         session.closePanel()
+        XCTAssertNotNil(session.helper.status)
+        XCTAssertEqual(commands.types, ["join"])
+        XCTAssertFalse(session.enterBackground())
         XCTAssertNil(session.helper.status)
         XCTAssertEqual(commands.types, ["join", "leave"])
         session.shutdown()

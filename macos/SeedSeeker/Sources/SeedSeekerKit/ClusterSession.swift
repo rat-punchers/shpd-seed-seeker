@@ -100,6 +100,20 @@ public final class ClusterSession {
         if isPanelOpen && role == .help { helper.refreshDiscovery() }
     }
 
+    func joinHelper(link: String) {
+        guard canChangeRole, !hasFinders else { return }
+        guard let parsed = ClusterLink.parseJoin(link) else {
+            helper.failDraft("Paste or scan a valid Seed Seeker helper link.")
+            return
+        }
+        pending = nil
+        error = nil
+        errorIsExternal = false
+        connectionLost = false
+        role = .help
+        helper.join(address: parsed.value)
+    }
+
     func openPanel() {
         isPanelOpen = true
         guard helper.status == nil else { return }
@@ -110,7 +124,7 @@ public final class ClusterSession {
     func closePanel() {
         isPanelOpen = false
         pending = nil
-        helper.stop()
+        helper.clearDraft()
         if status == nil {
             if connectionLost || error != nil {
                 _ = try? command(JSONEncoder().encode(ClusterRequest(type: "disconnect")))
@@ -181,7 +195,7 @@ public final class ClusterSession {
     /// UIKit also releases any continued-processing request for this run.
     @discardableResult
     public func enterBackground() -> Bool {
-        closePanel()
+        closePanel(); helper.stop()
         let searching = controlsSearch
         disconnect()
         return searching

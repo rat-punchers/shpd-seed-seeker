@@ -119,6 +119,7 @@ describe('checkpoint ownership', () => {
     controller.set(original)
     saveResultsTabs()
     localStorage.removeItem(key)
+    jest.advanceTimersByTime(0)
     jest.useRealTimers()
   })
 

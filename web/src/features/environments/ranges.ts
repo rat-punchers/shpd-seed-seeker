@@ -2,7 +2,9 @@ import { valid_search_match } from '../../engine/pkg/seedfinder.js'
 import type { ParsedSeed } from '../../engine/types'
 import { RESULT_CAP } from '../search/coordinator-state'
 import type { SeedRange } from '../search/traversal'
-import type { Report } from './protocol'
+import { type Report, TIMEOUT_MS } from './protocol'
+
+export const MAX_LEASE_DURATION_MS = 120_000
 
 export interface Lease {
   id: string
@@ -10,6 +12,7 @@ export interface Lease {
   job: number
   range: SeedRange
   cursor: number
+  issuedAt: number
   startedAt: number
   lastProgress: number
 }
@@ -69,6 +72,7 @@ export class Ranges {
       slot,
       job: nextJob(),
       range: { startSeed, endSeedExclusive },
+      issuedAt: now,
       startedAt: now,
       lastProgress: now,
       cursor: startSeed,
@@ -103,6 +107,22 @@ export class Ranges {
       this.pending.unshift({ ...lease.range, startSeed: lease.cursor })
   }
 
+  expired(
+    now: number,
+    idleTimeoutMs = TIMEOUT_MS,
+    maxDurationMs = MAX_LEASE_DURATION_MS
+  ): Lease[] {
+    const out: Lease[] = []
+    for (const lease of this.active.values()) {
+      if (
+        now - lease.lastProgress > idleTimeoutMs ||
+        now - lease.issuedAt > maxDurationMs
+      )
+        out.push(lease)
+    }
+    return out
+  }
+
   remaining() {
     return [
       ...Array.from(this.active.values(), ({ range, cursor }) => ({
@@ -112,4 +132,42 @@ export class Ranges {
       ...this.pending,
     ]
   }
+}
+
+const MIN_ELAPSED_MS = 500
+const MAX_CHUNK = 16_777_216
+export const MAX_REMOTE_CHUNK = 524_288
+export const VELOCITY_MIN_SEEDS = 4_096
+export const MAX_REMOTE_VELOCITY = 5_000_000
+
+/** Detects an empty remote progress claim faster than physically plausible. */
+export function implausibleRemoteSpeed(
+  active: Lease,
+  report: Extract<Report, { type: 'progress' }>,
+  leaseHadMatch: boolean,
+  now: number
+) {
+  if (
+    report.matches.length ||
+    report.from !== active.cursor ||
+    !Number.isSafeInteger(report.to) ||
+    report.to <= report.from ||
+    report.to > active.range.endSeedExclusive
+  )
+    return false
+  const total = leaseHadMatch
+    ? report.to - report.from
+    : report.to - active.range.startSeed
+  return (
+    total >= VELOCITY_MIN_SEEDS &&
+    total * 1_000 > MAX_REMOTE_VELOCITY * Math.max(0, now - active.issuedAt)
+  )
+}
+
+/** A short first assignment measures this slot. Aim for two seconds of
+ * work between requests; slow queries still report individual prefixes. */
+export function nextSize(lease: Lease, now: number, max = MAX_CHUNK) {
+  const duration = Math.max(MIN_ELAPSED_MS, now - lease.startedAt)
+  const perMs = (lease.cursor - lease.range.startSeed) / duration
+  return Math.min(max, Math.max(8, Math.round(perMs * 2_000)))
 }

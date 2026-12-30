@@ -2,18 +2,22 @@ import { AppStore } from '../../shared/store/persistent'
 import type { Activity } from './activity'
 import { Connection, type Endpoint } from './connection'
 import type {
+  CommunityState,
   Environment,
   HostCredentials,
   HostEvent,
   HostRequest,
   Report,
 } from './protocol'
-import { parseReport, validPeer } from './protocol'
+import { parseReport, validPeer, validToken } from './protocol'
 
 interface HostState {
   status: 'standalone' | 'connecting' | 'online' | 'reconnecting' | 'closed'
   error?: string
   peers: Environment[]
+  community?: CommunityState
+  room?: string
+  cloud?: boolean
   local: boolean
 }
 
@@ -27,8 +31,8 @@ export interface Contributions {
 
 export const $contributions = new AppStore<Contributions | undefined>(undefined)
 
-/** Pairing is scoped to this host process. A single Find tab owns the socket
- * and schedules work. Search results stay in the normal results tabs. */
+/** Pairing is scoped to this host process or cloud room. A single Find tab
+ * owns the socket and schedules work. Search results stay in the normal tabs. */
 export class Controller extends AppStore<HostState> {
   private connection?: Connection<HostEvent>
   report?: (id: string, report: Report) => void
@@ -37,12 +41,19 @@ export class Controller extends AppStore<HostState> {
     super({ status: 'standalone', peers: [], local: true })
   }
 
-  connect(endpoint: Endpoint, credentials: HostCredentials) {
+  connect(
+    endpoint: Endpoint,
+    credentials: HostCredentials,
+    options?: { cloud?: boolean }
+  ) {
     this.connection?.close()
     this.setState((state) => ({
       ...state,
       status: 'connecting',
       error: undefined,
+      community: undefined,
+      room: endpoint.room,
+      cloud: Boolean(options?.cloud),
     }))
     this.connection = new Connection<HostEvent>(
       endpoint,
@@ -58,6 +69,12 @@ export class Controller extends AppStore<HostState> {
     )
   }
 
+  disconnect() {
+    this.connection?.close()
+    this.connection = undefined
+    this.set({ status: 'standalone', peers: [], local: true })
+  }
+
   private receive(message: HostEvent): boolean {
     if (message.type === 'report') {
       const report = parseReport(message.report)
@@ -69,6 +86,25 @@ export class Controller extends AppStore<HostState> {
       )
         return false
       this.report?.(message.id, report)
+      return true
+    }
+    if (message.type === 'community') {
+      if (
+        this.state.status !== 'online' ||
+        (message.invite !== null &&
+          (!message.invite || !validToken(message.invite.token))) ||
+        typeof message.listed !== 'boolean' ||
+        typeof message.title !== 'string'
+      )
+        return false
+      this.setState((state) => ({
+        ...state,
+        community: {
+          invite: message.invite,
+          listed: message.listed,
+          title: message.title,
+        },
+      }))
       return true
     }
     if (

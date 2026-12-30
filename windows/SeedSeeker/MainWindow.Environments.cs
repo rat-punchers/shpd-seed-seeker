@@ -24,6 +24,7 @@ public sealed partial class MainWindow
             if (windowClosed) { timer.Stop(); return; }
             var status = controller.Status;
             if (controller.Find is { Cancelled: true }) StartButton.IsEnabled = false;
+            else UpdateStartButtonState();
             if (!status.Active) timer.Stop();
             else if (!timer.IsEnabled) timer.Start();
 
@@ -49,6 +50,10 @@ public sealed partial class MainWindow
     private Task<ContentDialogResult?> TryShowDialogAsync(ContentDialog dialog) =>
         dialogs.TryRunAsync(async () => await dialog.ShowAsync());
 
-    private async void Environments_Click(object sender, RoutedEventArgs e) =>
-        await dialogs.TryRunAsync(() => EnvironmentsDialog.ShowAsync(this, controller));
+    private async void Environments_Click(object sender, RoutedEventArgs e)
+    {
+        ClearCommunityShareLink();
+        await dialogs.TryRunAsync(() => EnvironmentsDialog.ShowAsync(this, controller, communityHelper ??= new ClusterHelper()));
+        RefreshCommunityAfterEnvironments();
+    }
 }

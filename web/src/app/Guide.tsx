@@ -51,13 +51,13 @@ export function Guide() {
         <Button
           type="button"
           variant="ghost"
-          className="h-10 gap-2 px-2 hover:bg-white/10 hover:text-white data-[state=open]:bg-white/10 data-[state=open]:text-white md:px-3"
+          className="h-10 gap-2 px-2 hover:bg-white/10 hover:text-white data-[state=open]:bg-white/10 data-[state=open]:text-white sm:px-3"
           aria-label="Guide and keyboard shortcuts"
           aria-keyshortcuts="Shift+/"
           title="Guide and keyboard shortcuts (?)"
         >
           <BookOpenTextIcon aria-hidden className="size-5" />
-          <span className="hidden md:inline">Guide</span>
+          <span className="hidden min-[390px]:inline">Guide</span>
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto overscroll-contain sm:max-w-lg">
@@ -102,6 +102,20 @@ export function Guide() {
             open a map to see where it is. <strong>Identities</strong> shows
             potion colors, scroll runes and ring gems. Choose{' '}
             <strong>New seed</strong> to compare runs.
+          </p>
+        </section>
+        <section className="space-y-2">
+          <h3 className="font-semibold">Community</h3>
+          <p>
+            Browse public searches or open a found seed in Analyze. Choose{' '}
+            <strong>Help</strong> to set a CPU limit before joining. You can
+            stop at any time.
+          </p>
+          <p>
+            Choose <strong>Host a search</strong> to create a room, then run
+            your search in Find. Rooms are private until you list them. Under{' '}
+            <strong>Profile</strong> you can link devices for the all-time
+            leaderboard.
           </p>
         </section>
         <div className="border-t pt-4">

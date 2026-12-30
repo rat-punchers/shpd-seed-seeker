@@ -1,15 +1,21 @@
 import type { ParsedSeed } from '../../engine/types'
 import { type SeedRange, TOTAL_SEEDS } from '../search/traversal'
+import type { SearchSummary } from './community'
 
 export const VERSION = 1
 export const MAX_WORKERS = 1024
+export const MAX_RANGE_SEEDS = 16_777_216
 export const MAX_NAME = 40
+export const MAX_TITLE = 80
 export const MAX_FRAME_BYTES = 512 * 1024
 export const HEARTBEAT_MS = 5_000
 export const TIMEOUT_MS = HEARTBEAT_MS * 4
 export const SOCKET_PATH = '/cluster/socket'
 export const INFO_PATH = '/cluster/info'
+export const ROOMS_PATH = '/cluster/rooms'
+export const LOBBY_PATH = '/cluster/lobby'
 export const JOIN_PATH = '/join'
+export const HELP_PATH = '/help'
 
 export interface Device {
   name: string
@@ -24,6 +30,25 @@ export interface Environment extends Device {
   online: boolean
 }
 
+export interface CommunityInvite {
+  token: string
+}
+
+export interface CommunityState {
+  invite: CommunityInvite | null
+  listed: boolean
+  title: string
+}
+
+export interface PublicSearchListing {
+  room: string
+  joinToken: string
+  title: string
+  helpers: number
+  searching: boolean
+  updatedAt: number
+  summary?: SearchSummary
+}
 export type HostCredentials =
   | { role: 'host'; token: string; generation: string }
   | { role: 'host'; token: string; resume: true }
@@ -39,8 +64,8 @@ export function claimHost(token: string) {
 
 export type Credentials =
   | HostCredentials
-  | { role: 'resume'; token: string }
-  | { role: 'join'; device: Device }
+  | { role: 'resume'; token: string; proof?: string }
+  | { role: 'join'; token?: string; device: Device; proof?: string }
 
 export type Hello = Credentials & {
   type: 'hello'
@@ -72,6 +97,15 @@ export type Report =
 
 export type HostRequest =
   | {
+      type: 'community'
+      enabled: boolean
+      rotate?: boolean
+      listed?: boolean
+      title?: string
+      searching?: boolean
+      summary?: SearchSummary
+    }
+  | {
       type: 'configure'
       id: string
       workers?: number
@@ -83,6 +117,12 @@ export type HostRequest =
 
 export type HostEvent =
   | { type: 'roster'; peers: Environment[] }
+  | {
+      type: 'community'
+      invite: CommunityInvite | null
+      listed: boolean
+      title: string
+    }
   | { type: 'report'; id: string; report: Report }
 
 export type HelperEvent =
@@ -93,12 +133,12 @@ export type HelperEvent =
 export const validCount = (count: number, max = MAX_WORKERS) =>
   Number.isInteger(count) && count > 0 && count <= max
 
-export function validName(name: string) {
-  if (typeof name !== 'string') return false
-  const trimmed = name.trim()
+export function validLabel(text: unknown, max: number): text is string {
+  if (typeof text !== 'string') return false
+  const trimmed = text.trim()
   return (
     trimmed.length > 0 &&
-    trimmed.length <= MAX_NAME &&
+    trimmed.length <= max &&
     [...trimmed].every((char) => {
       const code = char.charCodeAt(0)
       return code >= 32 && (code < 127 || code > 159)
@@ -106,8 +146,24 @@ export function validName(name: string) {
   )
 }
 
+export const validName = (name: string) => validLabel(name, MAX_NAME)
+export const validTitle = (title: unknown): title is string =>
+  validLabel(title, MAX_TITLE)
+
 export const validToken = (token: string) =>
   typeof token === 'string' && /^[a-zA-Z0-9_-]{32}$/.test(token)
+
+export const validRoom = (room: unknown): room is string =>
+  typeof room === 'string' && /^[a-zA-Z0-9_-]{24}$/.test(room)
+
+export function socketPath(room?: string) {
+  return room ? `${SOCKET_PATH}?room=${room}` : SOCKET_PATH
+}
+
+export function joinUrl(origin: string, token: string, room?: string) {
+  const path = room ? `${JOIN_PATH}?room=${room}` : JOIN_PATH
+  return new URL(`${path}#join=${token}`, origin).href
+}
 
 export const validPeer = (peer: Environment) =>
   !!peer &&
@@ -122,7 +178,7 @@ export const validPeer = (peer: Environment) =>
   typeof peer.enabled === 'boolean' &&
   ['native', 'browser', 'headless'].includes(peer.kind)
 
-function parseMatch(
+export function parseMatch(
   entry: unknown,
   from: number,
   to: number
@@ -194,11 +250,13 @@ export function validAssignment(task: Assignment, max: number) {
     task.job < 0 &&
     validSlot(task.slot, max) &&
     typeof task.queryJson === 'string' &&
+    task.queryJson.trim().length > 0 &&
     range &&
     Number.isSafeInteger(range.startSeed) &&
     Number.isSafeInteger(range.endSeedExclusive) &&
     range.startSeed >= 0 &&
     range.startSeed < range.endSeedExclusive &&
-    range.endSeedExclusive <= TOTAL_SEEDS
+    range.endSeedExclusive <= TOTAL_SEEDS &&
+    range.endSeedExclusive - range.startSeed <= MAX_RANGE_SEEDS
   )
 }

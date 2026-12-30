@@ -46,6 +46,7 @@ def _make_fake_ipa(
         "CFBundleShortVersionString": version,
         "CFBundleVersion": build_version,
         "MinimumOSVersion": min_os,
+        "NSCameraUsageDescription": "Scan a Seed Seeker QR code to join a shared search.",
         "NSLocalNetworkUsageDescription": "Connect to your Seed Seeker cluster.",
     }
     if extra_plist:
@@ -153,7 +154,7 @@ class GenerateAltStoreSourceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             ipa = _make_fake_ipa(
                 Path(tmp) / "app.ipa",
-                ext_plist={"NSCameraUsageDescription": "Scan seeds."},
+                ext_plist={"NSPhotoLibraryUsageDescription": "Read screenshots."},
             )
             with self.assertRaisesRegex(ValueError, "appPermissions.privacy"):
                 gen.build_source(

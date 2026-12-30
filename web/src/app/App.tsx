@@ -1,8 +1,10 @@
+import { Button } from '@seed-seeker/design/ui/button'
 import { Tabs, TabsContent } from '@seed-seeker/design/ui/tabs'
 import { TooltipProvider } from '@seed-seeker/design/ui/tooltip'
 import { useStore } from '@tanstack/react-store'
 import { useEffect } from 'react'
 import { controller } from '../features/environments/controller'
+import { disconnectCloud } from '../features/environments/entry'
 import { AppHeader } from './AppHeader'
 import { SiteFooter } from './SiteFooter'
 import { $mode, isAppMode, setMode } from './store/mode'
@@ -15,19 +17,27 @@ export function App() {
   useEffect(() => {
     void preloadWorkspace(mode)
   }, [mode])
-  const error = useStore(controller, (state) =>
-    state.status === 'closed' ? state.error : undefined
+  const closed = useStore(controller, (state) =>
+    state.status === 'closed'
+      ? { error: state.error, cloud: Boolean(state.cloud) }
+      : undefined
   )
-  if (error)
+  if (closed?.error)
     return (
       <main className="dungeon grid min-h-svh place-items-center">
         <div className="workbench max-w-lg space-y-3 p-6">
           <h1 className="text-lg font-semibold">Controller disconnected</h1>
-          <p role="alert">{error}</p>
-          <p>
-            To take control, open the private link from the running cluster
-            host.
-          </p>
+          <p role="alert">{closed.error}</p>
+          {closed.cloud ? (
+            <Button type="button" onClick={disconnectCloud}>
+              Return to local search
+            </Button>
+          ) : (
+            <p>
+              To take control, open the private link from the running cluster
+              host.
+            </p>
+          )}
         </div>
       </main>
     )
@@ -50,7 +60,12 @@ export function App() {
           }}
           className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-popover focus:p-3"
         >
-          Skip to {mode === 'find' ? 'search' : 'analysis'}
+          Skip to{' '}
+          {mode === 'find'
+            ? 'search'
+            : mode === 'community'
+              ? 'community'
+              : 'analysis'}
         </button>
         <AppHeader />
         <main

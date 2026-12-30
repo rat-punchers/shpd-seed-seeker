@@ -35,7 +35,7 @@ struct SeedSeekerApp: App {
     }
 }
 
-enum AppTab: Hashable { case finder, scout }
+enum AppTab: Hashable { case finder, scout, community }
 enum AppSheet: String, Identifiable {
     case settings, searchSettings, about, presets, clipboardImport, environments
     var id: String { rawValue }
@@ -396,6 +396,23 @@ struct SeedSeekerRootView: View {
                     }
                 }
             }
+            Tab("Community", systemImage: "person.3", value: AppTab.community) {
+                NavigationStack {
+                    CommunityView(cluster: model.cluster, onOpenEnvironments: { model.sheet = .environments })
+                        .navigationTitle("Community")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("Settings", systemImage: "gearshape") { model.sheet = .settings }
+                            }
+                            .matchedTransitionSource(id: "settings-community", in: sheetZoom)
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("About and licenses", systemImage: "info.circle") { model.sheet = .about }
+                            }
+                            .matchedTransitionSource(id: "about-community", in: sheetZoom)
+                        }
+                }
+            }
         }
         .onChange(of: scoutUsesAnalyzeBeta) { _, _ in
             model.forceScoutAnalyze = false
@@ -488,6 +505,7 @@ struct SeedSeekerRootView: View {
         case .about:
             switch model.tab {
             case .scout: "about-scout"
+            case .community: "about-community"
             case .finder: "more-finder"
             }
         case .clipboardImport: "more-finder"

@@ -103,18 +103,54 @@ internal class HelperSession(
         if (closed || status.helping || !validName || capacity !in 1..ceiling) return
         val resolved = (addressOverride ?: address).trim()
         if (resolved.isEmpty() || resolved.length > 4096 || resolved.any(Char::isISOControl)) return
-        if (addressOverride != null) address = resolved
-        origin = resolved
+        val parsedOrigin = parseJoinLink(resolved)
+        if (addressOverride != null) {
+            if (parsedOrigin == null && "#join=" !in resolved) address = resolved
+        } else if ("#join=" in address) {
+            address = ""
+        }
+        origin = parsedOrigin ?: resolved.takeUnless { "#join=" in it }
+        sendJoin(resolved)
+    }
+
+    /** Joins directly using a share or lobby [link], validating it and updating [name] and [capacity]. */
+    fun join(link: String, name: String, capacity: Int) {
+        if (closed || status.helping) return
+        this.name = name
+        this.capacity = capacity
+        val trimmed = link.trim()
+        val parsedOrigin = parseJoinLink(trimmed)
+        if (parsedOrigin == null) {
+            origin = null
+            status = HelperStatus(HelperState.ERROR, error = "Paste or scan a valid Seed Seeker helper link.")
+            return
+        }
+        if (!validName || capacity !in 1..ceiling) return
+        origin = parsedOrigin
+        sendJoin(trimmed)
+    }
+
+    private fun sendJoin(target: String) {
         discoveryGeneration++
         discovering = false
         update(
             JSONObject()
                 .put("type", "join")
-                .put("address", resolved)
+                .put("address", target)
                 .put("name", name.trim())
                 .put("capacity", capacity)
                 .toString(),
         )
+    }
+
+    /** Clears unsubmitted draft state without closing a shared session. */
+    fun clearDraft() {
+        if (closed || status.helping) return
+        discoveryGeneration++
+        discovering = false
+        address = ""
+        origin = null
+        if (status.state == HelperState.ERROR) status = HelperStatus()
     }
 
     fun poll() {

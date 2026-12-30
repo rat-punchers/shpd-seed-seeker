@@ -6,7 +6,7 @@ in the controlling native app, CLI or browser assigns the work. Each helper
 opens one outbound connection; no helper opens a port or accepts executable
 code.
 
-Two compatible hosts implement protocol v1:
+Three compatible hosts implement protocol v1:
 
 - **Embedded Rust hub** (`shpd-seedfinder-cluster`) — runs directly inside
   native app controllers (desktop and mobile: macOS, Linux, Windows, Android,
@@ -22,6 +22,13 @@ Two compatible hosts implement protocol v1:
   clusters. Defaults to `0.0.0.0:46003` with the same private-IPv4 peer check,
   UDP beacon, and `GET /cluster/info`, and accepts both browser (WASM SHA-256)
   and native engine identifiers.
+- **Cloudflare Durable Objects relay** (`web/worker/`) — serves multi-room
+  WSS clusters on the public website (`POST /cluster/rooms`,
+  `GET /cluster/socket?room=<24-char-id>`, `GET /cluster/lobby`) using
+  WebSocket Hibernation and SQLite Durable Objects (`ClusterRoom` and
+  `ClusterLobby`). Supports reusable community/private room links (optionally
+  listed in the `/community` public lobby) and accepts both browser WASM and
+  native engine identifiers.
 
 ## Discovery
 
@@ -35,7 +42,7 @@ Two compatible hosts implement protocol v1:
      over a ~350 ms window and build `http://<src_ip>:<port>` from each
      responder's source IP and announced port.
 2. **Tailnet HTTP discovery (`GET /cluster/info`)**:
-   - Both hubs answer plain HTTP `GET /cluster/info` with:
+   - Both LAN hubs answer plain HTTP `GET /cluster/info` with:
      `{"version":1,"name":"<label>","engine":"...","nativeEngine":"...","port":46003,"peers":0,"online":true}`.
    - Desktop and CLI helpers enumerate online `100.64.0.0/10` peers via
      `tailscale status --json` and probe `GET /cluster/info` on port `46003`
@@ -130,7 +137,9 @@ device name must be 1–40 UTF-16 code units after trimming.
 
 - `{"type":"join","address":"192.168.1.20:46003","name":"Desk","capacity":1}`
   (`address` accepts `IPv4`, `IPv4:port`, `http://<private-ipv4>[:port][/join]`,
-  or `https://<host>[:port][/join]`; `"link"` is accepted as an alias).
+  `https://<host>[:port][/join]`, or a cloud room link
+  `https://<host>/join?room=<24-char-id>#join=<32-char-token>`; `"link"` is
+  accepted as an alias).
 - `{"type":"status"}` to poll, typically once per second while connected.
 - `{"type":"leave"}` to cancel and disconnect.
 - `{"type":"shutdown"}` on desktop process exit to allow up to 250 ms for a
@@ -150,17 +159,20 @@ Each returns a UTF-8 JSON snapshot:
 
 The shared TypeScript definitions in
 [protocol.ts](../web/src/features/environments/protocol.ts) define the wire
-format. Connect at the host origin with path `/cluster/socket`, using WS for
-HTTP and WSS for HTTPS. Messages are UTF-8 JSON text, except for a literal
-`ping` every five seconds that requires a literal `pong`. Drop the connection
-after 20 seconds without a heartbeat. Limit frames to 512 KiB.
+format. Connect at the host origin with path `/cluster/socket` (preserving an
+optional `?room=<24-char-id>` query parameter on multi-room relays), using WS
+for HTTP and WSS for HTTPS. Never send the fragment in a URL request. Messages
+are UTF-8 JSON text, except for a literal `ping` every five seconds that
+requires a literal `pong`. Drop the connection after 20 seconds without a
+heartbeat. Limit frames to 512 KiB.
 
 1. Send `hello` with `version: 1`, `engine`, and credentials:
-   - **Open helper join**: `role: "join"`, `device: {name, capacity, kind}` (no
-     invite token). Accepted whenever a controller is online and the version
-     and engine match. Native clients use `kind: "native"` and
-     `engine: "native/<version>/<SHPD_VERSION>"`. Browser clients use the
-     SHA-256 of the built WASM.
+   - **Helper join**: `role: "join"`, `device: {name, capacity, kind}`, plus
+     optional `token` (omitted on open LAN/Tailnet hubs; required on cloud
+     rooms) and optional `proof` (cloud leaderboard attribution). Accepted
+     whenever a controller is online and the version and engine match. Native
+     clients use `kind: "native"` and `engine: "native/<version>/<SHPD_VERSION>"`.
+     Browser clients use the SHA-256 of the built WASM.
    - **Helper resume**: `role: "resume"`, `token` (the 32-char session token
      returned by `paired`). Preserves peer ID and controller settings across
      transient disconnects.
@@ -183,3 +195,45 @@ after 20 seconds without a heartbeat. Limit frames to 512 KiB.
    reissues unconfirmed tails under fresh job IDs. Retry transient disconnects
    (including close code `4000`, indicating backpressure/overload) with
    backoff. Codes 4001–4004 end the session. Send `leave` when stopping.
+
+## Optional cloud community messages
+
+A controller enables a reusable invitation with a `community` message.
+`listed: true` opts into public discovery. While listed, the browser sends
+a bounded `summary` when a scan starts, roughly every 30 seconds during
+the run and when it pauses or finishes. Its `tested`, `matches` and `seeds`
+cover only new progress committed during this listing. The room checks the
+summary fields and discards extra keys. A summary cannot enable a listing.
+Helpers receive the full query through their normal assignments.
+
+A browser helper may include `proof` on cloud `join` or `resume` handshakes.
+It is a private bearer value for score attribution. The browser generates
+a random 16-byte secret. Hash the UTF-8 string `seed-seeker:helper:` followed
+by the lowercase hex secret with SHA-256 and encode the result as lowercase
+hex to obtain the proof. The recovery code is the hex secret plus the first
+four hex digits of the proof, displayed in groups of six. The relay hashes
+the proof string again and takes 16 hex digits as the public ID. Neither the
+code nor the proof belongs in a listing, roster, URL, log or room snapshot.
+
+The room credits contiguous prefixes of active assignments forwarded to the
+controller for linked helpers while listed. It batches totals in memory until
+the next listing update. Assignment and report frames do not write to storage.
+A restart or failed update can lose pending credit. The controller verifies
+matches locally. Public summaries and scores are cooperative estimates.
+
+`GET /cluster/lobby` retains the original compact `searches` response.
+`GET /cluster/lobby?view=community` adds optional summaries to those listings,
+plus `finds`, `history`, `leaders` and the server timestamp `now` in milliseconds.
+The lobby keeps at most 100 rooms, expires stale listings after five minutes
+and samples one-minute speed peaks for the last hour. The leaderboard stores
+all-time contributor totals and returns the top 50 across all game versions.
+
+The lobby archives each published code once per public run in SQLite, without
+room IDs or join tokens. It returns up to 30 discoveries in reverse publication
+order. If `before` is present, append `&before=<value>` to get the next page.
+Discovery IDs are stable within `shpdVersion`, the exact Shattered Pixel
+Dungeon version. Changing it clears the archive and live listings, even for
+a patch such as 4.0.4 to 4.0.5. Seed Seeker releases and engine rebuilds
+that target the same game version keep the archive. The lobby accepts finds
+only from rooms whose creation manifest matches the current game version.
+Clients discard older pages on a version change before showing new finds.

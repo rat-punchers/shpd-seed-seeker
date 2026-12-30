@@ -186,6 +186,7 @@ describe('protocol validation parity', () => {
         })
       ).toBe('online')
     } finally {
+      controller.disconnect()
       controller.set(original.state)
       Object.assign(globalThis, { WebSocket: original.WebSocket })
     }

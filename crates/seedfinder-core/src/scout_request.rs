@@ -10,6 +10,9 @@ use crate::query::SearchQuery;
 use crate::seed::DungeonSeed;
 use crate::trinkets::{parse_offered, selected_for_query};
 
+const MAX_QUERY_BYTES: usize = 64 * 1024;
+const MAX_REQUIREMENTS: usize = 64;
+
 /// A request's run options, validated, with query-based trinket selection
 /// already resolved.
 #[derive(Clone, Debug)]
@@ -43,7 +46,22 @@ impl ScoutRun {
                 .1;
         }
         let query = query
-            .map(|value| json_query::decode(&value.to_string()))
+            .map(|value| {
+                let text = value.to_string();
+                if text.len() > MAX_QUERY_BYTES {
+                    return Err("query exceeds maximum supported size".to_owned());
+                }
+                let query = json_query::decode_unvalidated(&text)?;
+                if query.requirements.len() > MAX_REQUIREMENTS {
+                    return Err(format!(
+                        "query has too many requirements (limit {MAX_REQUIREMENTS})"
+                    ));
+                }
+                query
+                    .validate()
+                    .map_err(|error| format!("invalid query: {error}"))?;
+                Ok(query)
+            })
             .transpose()?;
         let selected_trinket = match trinket {
             None => query.as_ref().and_then(|q| selected_for_query(seed, q)),

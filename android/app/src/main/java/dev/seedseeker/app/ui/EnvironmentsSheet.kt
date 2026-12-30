@@ -41,15 +41,16 @@ internal fun EnvironmentsSheet(
     session: HelperSession,
     controller: ControllerSession,
     searching: Boolean,
+    ownsHelper: Boolean = true,
     onDismiss: () -> Unit,
 ) {
-    var control by retain(session) { mutableStateOf(true) }
+    var control by retain(session) { mutableStateOf(!session.status.helping) }
     val hostLink = remember(session) { HostLink() }
     val hostDraft = remember(session) { HostDraft() }
     fun dismiss() {
         hostLink.take()
         if (controller.status.state == ControllerState.ERROR) controller.disconnect()
-        session.close()
+        if (ownsHelper) session.close() else session.clearDraft()
         onDismiss()
     }
 
@@ -59,25 +60,27 @@ internal fun EnvironmentsSheet(
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         if (activity?.isChangingConfigurations != true || (!session.status.helping && !controller.status.active)) dismiss()
     }
-    RetainedEffect(session) {
+    RetainedEffect(session, ownsHelper) {
         onRetire {
             if (controller.status.state == ControllerState.ERROR) controller.disconnect()
-            session.close()
+            if (ownsHelper) session.close() else session.clearDraft()
         }
     }
 
     val status = session.status
-    if (status.helping) KeepScreenAwake()
+    if (ownsHelper && status.helping) KeepScreenAwake()
     LaunchedEffect(session) {
         if (!status.helping && controller.status.state != ControllerState.ERROR) controller.poll()
     }
     LaunchedEffect(session, control, status.helping) {
         if (!control && !status.helping) session.refreshDiscovery()
     }
-    LaunchedEffect(session, status.helping) {
-        while (session.status.helping) {
-            delay(1_000)
-            session.poll()
+    if (ownsHelper) {
+        LaunchedEffect(session, status.helping) {
+            while (session.status.helping) {
+                delay(1_000)
+                session.poll()
+            }
         }
     }
 
@@ -126,8 +129,13 @@ internal fun EnvironmentsSheet(
                         PairHelper(session, searching)
                     }
                     Text(
-                        "The screen stays awake while helping. Closing this panel or leaving the app stops helping. " +
-                            "More workers use more battery.",
+                        if (ownsHelper) {
+                            "The screen stays awake while helping. Closing this panel or leaving the app stops helping. " +
+                                "More workers use more battery."
+                        } else {
+                            "The screen stays awake while helping. Leaving the app stops helping. " +
+                                "More workers use more battery."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

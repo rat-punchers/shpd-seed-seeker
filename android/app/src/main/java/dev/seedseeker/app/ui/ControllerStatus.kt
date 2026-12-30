@@ -109,23 +109,58 @@ internal fun parseDiscoveredHosts(json: String): List<DiscoveredHost> = runCatch
 }.getOrDefault(emptyList())
 
 internal fun JSONObject.clusterError() = (opt("error") as? String)?.let {
-    if ("#host=" in it) "Check the private link and try again." else it
+    if ("#host=" in it || "#join=" in it) "Check the private link and try again." else it
 }
 
 internal fun validDeviceName(value: String) = value.trim().let { it.length in 1..40 && it.none(Char::isISOControl) }
 
-/** Only render a parsed HTTP(S) origin. Rust owns token validation and the network policy. */
+internal fun validRoomId(room: String): Boolean =
+    room.length == 24 && room.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' || it == '-' }
+
+internal fun validClusterToken(token: String): Boolean =
+    token.length == 32 && token.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' || it == '-' }
+
+private fun isLocalHttpIpv4(host: String): Boolean {
+    val parts = host.split('.')
+    if (parts.size != 4) return false
+    val octets = IntArray(4)
+    for (i in 0 until 4) {
+        val part = parts[i]
+        if (part.isEmpty() || part.length > 3 || (part.length > 1 && part[0] == '0')) return false
+        if (!part.all { it in '0'..'9' }) return false
+        val value = part.toInt()
+        if (value !in 0..255) return false
+        octets[i] = value
+    }
+    val o0 = octets[0]
+    val o1 = octets[1]
+    return o0 == 127 ||
+        o0 == 10 ||
+        (o0 == 172 && o1 in 16..31) ||
+        (o0 == 192 && o1 == 168) ||
+        (o0 == 100 && o1 in 64..127)
+}
+
+/** Validates an HTTP(S) cluster origin or link against Rust `wire.rs` rules. */
 internal fun clusterOrigin(text: String, role: String? = null): String? {
     val uri = runCatching { if (text.length <= 4096) URI(text) else null }.getOrNull() ?: return null
-    if (uri.host == null || uri.scheme?.lowercase() !in setOf("http", "https") ||
-        uri.rawUserInfo != null || uri.rawQuery != null || uri.port > 65535
-    ) return null
+    val scheme = uri.scheme?.lowercase() ?: return null
+    val host = uri.host ?: return null
+    if (host.isEmpty() || '%' in host || uri.rawUserInfo != null || uri.rawAuthority?.endsWith(":") == true) return null
+    if (uri.port != -1 && uri.port !in 1..65535) return null
+    if (scheme != "https" && !(scheme == "http" && isLocalHttpIpv4(host))) return null
     if (role == null) {
-        if (uri.rawPath !in setOf("", "/") || uri.rawFragment != null) return null
+        if (uri.rawPath !in setOf("", "/") || uri.rawQuery != null || uri.rawFragment != null) return null
     } else {
-        if (role != "host") return null
+        if (role != "host" && role != "join") return null
+        val query = uri.rawQuery
+        if (query != null && (!query.startsWith("room=") || !validRoomId(query.removePrefix("room=")))) return null
+        val path = if (role == "host") "/" else "/join"
         val fragment = uri.rawFragment ?: return null
-        if (uri.rawPath != "/" || !fragment.startsWith("host=") || fragment.length <= 5) return null
+        if (uri.rawPath != path || !fragment.startsWith("$role=")) return null
+        if (!validClusterToken(fragment.removePrefix("$role="))) return null
     }
-    return "${uri.scheme}://${uri.rawAuthority}"
+    return if (uri.port == -1) "$scheme://$host" else "$scheme://$host:${uri.port}"
 }
+
+internal fun parseJoinLink(text: String): String? = clusterOrigin(text.trim(), "join")

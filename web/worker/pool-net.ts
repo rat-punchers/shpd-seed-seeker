@@ -1,0 +1,241 @@
+import { createHash, randomBytes } from 'node:crypto'
+import { SHPD_VERSION } from '../src/engine/constants'
+import { LOBBY_PATH } from '../src/features/environments/protocol'
+import type { WorkerEnv } from './types'
+
+export interface WorkerExecutionContext {
+  waitUntil(promise: Promise<unknown>): void
+}
+
+const RATE_WINDOW_MS = 60_000
+export const MAX_RATE_BUCKETS = 4_096
+
+let isolateSalt: string | undefined
+const rateBuckets = new Map<string, { count: number; resetAt: number }>()
+const inFlightGets = new Map<
+  string,
+  Promise<{
+    status: number
+    headers: Array<[string, string]>
+    body: ArrayBuffer
+  }>
+>()
+
+function getIsolateSalt() {
+  isolateSalt ??= randomBytes(16).toString('hex')
+  return isolateSalt
+}
+
+export function resetRateLimiter() {
+  rateBuckets.clear()
+}
+
+export function rateBucketCount() {
+  return rateBuckets.size
+}
+
+function parseIpv4(raw: string): number[] | null {
+  const parts = raw.split('.')
+  if (parts.length !== 4) return null
+  const out: number[] = []
+  for (const p of parts) {
+    if (!/^\d{1,3}$/.test(p)) return null
+    const n = Number(p)
+    if (n < 0 || n > 255) return null
+    out.push(n)
+  }
+  return out
+}
+
+function expandIpv6(raw: string): number[] | null {
+  const sides = raw.split('::')
+  if (sides.length > 2) return null
+  const parseSide = (side: string): number[] | null => {
+    if (!side) return []
+    const tokens = side.split(':')
+    const groups: number[] = []
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i]
+      if (!tok) return null
+      if (tok.includes('.')) {
+        if (i !== tokens.length - 1) return null
+        const v4 = parseIpv4(tok)
+        if (!v4) return null
+        const [a = 0, b = 0, c = 0, d = 0] = v4
+        groups.push((a << 8) | b, (c << 8) | d)
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(tok)) return null
+        groups.push(Number.parseInt(tok, 16))
+      }
+    }
+    return groups
+  }
+  const left = parseSide(sides[0] ?? '')
+  const right = sides.length === 2 ? parseSide(sides[1] ?? '') : []
+  if (!left || !right) return null
+  if (sides.length === 1) return left.length === 8 ? left : null
+  const missing = 8 - (left.length + right.length)
+  if (missing < 1) return null
+  return [...left, ...new Array<number>(missing).fill(0), ...right]
+}
+
+/** Normalize IPv4, IPv4-mapped IPv6 (`::ffff:a.b.c.d`), and IPv6 `/64` prefixes. */
+export function normalizeClientIp(rawIp: string): string {
+  let ip = rawIp.trim().toLowerCase()
+  if (ip.startsWith('[') && ip.endsWith(']')) ip = ip.slice(1, -1)
+  const zoneIdx = ip.indexOf('%')
+  if (zoneIdx >= 0) ip = ip.slice(0, zoneIdx)
+  if (!ip.includes(':')) return ip
+  const groups = expandIpv6(ip)
+  if (!groups) return ip
+  const isV4Mapped =
+    groups[0] === 0 &&
+    groups[1] === 0 &&
+    groups[2] === 0 &&
+    groups[3] === 0 &&
+    groups[4] === 0 &&
+    groups[5] === 0xffff
+  if (isV4Mapped) {
+    const hi = groups[6] ?? 0
+    const lo = groups[7] ?? 0
+    return `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`
+  }
+  const prefix = groups
+    .slice(0, 4)
+    .map((g) => g.toString(16).padStart(4, '0'))
+    .join(':')
+  return `${prefix}::/64`
+}
+
+export function hasStrongPowSecret(env: WorkerEnv): env is WorkerEnv & {
+  POW_SECRET: string
+} {
+  return typeof env.POW_SECRET === 'string' && env.POW_SECRET.length >= 32
+}
+
+export function clientHashFor(
+  request: Request,
+  env: WorkerEnv
+): string | undefined {
+  const ip = request.headers.get('cf-connecting-ip')?.trim()
+  if (!ip) return undefined
+  const secret = hasStrongPowSecret(env) ? env.POW_SECRET : getIsolateSalt()
+  const normalized = normalizeClientIp(ip)
+  return createHash('sha256')
+    .update(`client-ip:${secret}:${normalized}`)
+    .digest('hex')
+    .slice(0, 16)
+}
+
+export function allowRate(
+  bucket: string,
+  hash: string | undefined,
+  limit: number
+) {
+  if (!hash) return true
+  const now = Date.now()
+  const key = `${bucket}:${hash}`
+  const entry = rateBuckets.get(key)
+  if (entry && entry.resetAt > now) {
+    if (entry.count >= limit) return false
+    entry.count++
+    return true
+  }
+  if (entry) rateBuckets.delete(key)
+  if (rateBuckets.size >= MAX_RATE_BUCKETS) {
+    for (const [k, v] of rateBuckets)
+      if (v.resetAt <= now) rateBuckets.delete(k)
+    while (rateBuckets.size >= MAX_RATE_BUCKETS) {
+      const oldest = rateBuckets.keys().next().value
+      if (oldest === undefined) break
+      rateBuckets.delete(oldest)
+    }
+  }
+  rateBuckets.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS })
+  return true
+}
+
+/** Always strip any inbound `x-client-hash`, setting it only when computed. */
+export function withClientHash(
+  request: Request,
+  hash: string | undefined
+): Request {
+  if (request instanceof Request) {
+    const headers = new Headers(request.headers)
+    if (hash) headers.set('x-client-hash', hash)
+    else headers.delete('x-client-hash')
+    return new Request(request, { headers })
+  }
+  const mock = request as unknown as {
+    headers: Pick<Headers, 'get' | 'has'>
+    [key: string]: unknown
+  }
+  const orig = mock.headers
+  const headers = {
+    get: (n: string) =>
+      n.toLowerCase() === 'x-client-hash' ? (hash ?? null) : orig.get(n),
+    has: (n: string) =>
+      n.toLowerCase() === 'x-client-hash' ? Boolean(hash) : orig.has(n),
+  } as Headers
+  return { ...mock, headers } as unknown as Request
+}
+
+export function copyLobbyParams(src: URLSearchParams, dst: URLSearchParams) {
+  if (src.get('view') !== 'community') return
+  dst.set('view', 'community')
+  const before = src.get('before')
+  if (before && /^[1-9][0-9]{0,15}$/.test(before)) dst.set('before', before)
+}
+
+export async function cachedGet(
+  request: Request,
+  ttlSeconds: number,
+  compute: () => Promise<Response>,
+  ctx?: WorkerExecutionContext
+): Promise<Response> {
+  const incoming = new URL(request.url)
+  const clean = new URL(`${incoming.origin}${incoming.pathname}`)
+  if (incoming.pathname === LOBBY_PATH) {
+    clean.searchParams.set('shpdVersion', SHPD_VERSION)
+    copyLobbyParams(incoming.searchParams, clean.searchParams)
+  }
+  const cache = (globalThis as { caches?: { default?: Cache } }).caches?.default
+  const cacheKey = new Request(clean, { method: 'GET' })
+  if (cache) {
+    const hit = await cache.match(cacheKey)
+    if (hit) return hit
+  }
+  const flightKey = clean.toString()
+  let flight = inFlightGets.get(flightKey)
+  if (!flight) {
+    flight = (async () => {
+      const fresh = await compute()
+      const headers = new Headers(fresh.headers)
+      if (fresh.ok)
+        headers.set('Cache-Control', `public, max-age=${ttlSeconds}`)
+      const body = await fresh.arrayBuffer()
+      const headerEntries: Array<[string, string]> = []
+      headers.forEach((v, k) => {
+        headerEntries.push([k, v])
+      })
+      if (cache && fresh.ok) {
+        const toCache = new Response(body.slice(0), {
+          status: fresh.status,
+          headers: headerEntries,
+        })
+        const put = cache.put(cacheKey, toCache).catch(() => {})
+        if (ctx?.waitUntil) ctx.waitUntil(put)
+        else await put
+      }
+      return { status: fresh.status, headers: headerEntries, body }
+    })().finally(() => {
+      inFlightGets.delete(flightKey)
+    })
+    inFlightGets.set(flightKey, flight)
+  }
+  const res = await flight
+  return new Response(res.body.slice(0), {
+    status: res.status,
+    headers: res.headers,
+  })
+}

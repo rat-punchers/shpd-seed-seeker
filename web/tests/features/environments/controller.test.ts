@@ -96,6 +96,7 @@ beforeEach(() => {
 
 afterEach(() => {
   BrowserSocket.current?.drop(4003)
+  controller.disconnect()
   controller.set(original.state)
   sessionStorage.removeItem(hostKey)
   sessionStorage.removeItem(controllerKey)

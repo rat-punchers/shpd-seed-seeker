@@ -1,14 +1,30 @@
 import { CONFIG } from '../../config'
+import clusterEngine from '../../generated/cluster-engine.json'
 import type { Endpoint } from './connection'
 import { controller } from './controller'
-import { claimHost, JOIN_PATH, validCount, validToken } from './protocol'
+import { setCommunityBoost } from './pool-boost'
+import {
+  claimHost,
+  HELP_PATH,
+  JOIN_PATH,
+  ROOMS_PATH,
+  validCount,
+  validRoom,
+  validToken,
+} from './protocol'
 
 export interface Enrollment {
   endpoint: Endpoint
+  invitation?: string
   resume?: { token: string; capacity: number }
 }
 
-type SessionKey = 'controller' | 'helper' | 'host'
+export interface LobbyEntry {
+  origin: string
+  engine: string
+}
+
+type SessionKey = 'controller' | 'helper' | 'host' | 'cloud'
 
 function sessionKey(key: SessionKey) {
   return `${CONFIG.storagePrefix}cluster-${key}`
@@ -32,37 +48,152 @@ export function saveToken(role: SessionKey, token?: string) {
   }
 }
 
-function readGrant() {
+function readGrant(room?: string) {
   const stored = readToken('helper')
   if (!stored) return
   try {
-    const { token, capacity } = JSON.parse(stored)
-    if (validToken(token) && validCount(capacity))
+    const {
+      token,
+      capacity,
+      room: savedRoom,
+    } = JSON.parse(stored) as {
+      token?: unknown
+      capacity?: unknown
+      room?: unknown
+    }
+    if (room !== savedRoom) return
+    if (validToken(token as string) && validCount(capacity as number))
       return { token: token as string, capacity: capacity as number }
   } catch {
     // Read only complete grants, including the original local limit.
   }
 }
 
+function readCloudGrant() {
+  const stored = readToken('cloud')
+  if (!stored) return
+  try {
+    const { room, generation } = JSON.parse(stored) as {
+      room?: unknown
+      generation?: unknown
+    }
+    if (validRoom(room) && validToken(generation as string))
+      return { room, generation: generation as string }
+  } catch {}
+}
+
+function connectCloud(
+  origin: string,
+  engine: string,
+  room: string,
+  credentials:
+    | ReturnType<typeof claimHost>
+    | { role: 'host'; token: string; resume: true },
+  generation: string
+) {
+  const encoded = JSON.stringify({ room, generation })
+  saveToken('cloud', encoded)
+  const subscription = controller.subscribe(({ status }) => {
+    if (status !== 'closed') return
+    subscription.unsubscribe()
+    if (readToken('cloud') === encoded) saveToken('cloud')
+  })
+  controller.connect({ origin, engine, room }, credentials, { cloud: true })
+}
+
+export function openLobby(url: URL): LobbyEntry | undefined {
+  if (url.pathname !== HELP_PATH) return
+  const metaEngine = document.querySelector<HTMLMetaElement>(
+    'meta[name="seed-cluster"]'
+  )?.content
+  return { origin: url.origin, engine: metaEngine || clusterEngine.wasm }
+}
+
+/** Creates a fresh Cloudflare Durable Object room and connects this tab as controller. */
+export async function startCloudCluster(origin = location.origin) {
+  const response = await fetch(`${origin}${ROOMS_PATH}`, {
+    method: 'POST',
+    credentials: 'same-origin',
+  })
+  if (!response.ok)
+    throw new Error(
+      'Cloud relay is unavailable on this host. Run a private cluster host locally instead.'
+    )
+  const data = (await response.json()) as {
+    room?: unknown
+    token?: unknown
+    engine?: unknown
+  }
+  if (
+    !validRoom(data.room) ||
+    !validToken(data.token as string) ||
+    typeof data.engine !== 'string' ||
+    !data.engine
+  )
+    throw new Error('Invalid cloud relay response.')
+  const claim = claimHost(data.token as string)
+  connectCloud(origin, data.engine, data.room, claim, claim.generation)
+}
+
+export function disconnectCloud() {
+  saveToken('cloud')
+  setCommunityBoost(false)
+  controller.disconnect()
+}
+
 /** Only the private server marks its HTML. Consume bearer fragments before
  * Find's routing can preserve them or the page can be shared. */
 export function openCluster(url: URL): Enrollment | undefined {
-  const engine = document.querySelector<HTMLMetaElement>(
+  const metaEngine = document.querySelector<HTMLMetaElement>(
     'meta[name="seed-cluster"]'
   )?.content
-  if (!engine) return
   // Older tabs saved the private link token. Never replay it on refresh.
   saveToken('host')
-  const endpoint = { engine, origin: url.origin }
   const params = new URLSearchParams(url.hash.slice(1))
-  if (params.has('host')) {
+  const roomParam = url.searchParams.get('room')
+  const room = validRoom(roomParam) ? roomParam : undefined
+  const isJoinPath = url.pathname.replace(/\/+$/, '') === JOIN_PATH
+  if (isJoinPath) {
+    if (url.search || url.hash || url.pathname !== JOIN_PATH) {
+      url.pathname = JOIN_PATH
+      url.search = ''
+      url.hash = ''
+      history.replaceState(history.state, '', JOIN_PATH)
+    }
+  } else if (params.has('join') || params.has('host')) {
     url.hash = ''
     history.replaceState(history.state, '', url)
   }
-  if (url.pathname === JOIN_PATH) {
+  if (!metaEngine) {
+    if (isJoinPath) {
+      if (!room) return
+      const hasJoin = params.has('join')
+      const invitation = params.get('join') || undefined
+      if (hasJoin) saveToken('helper')
+      return {
+        endpoint: { engine: clusterEngine.wasm, origin: url.origin, room },
+        invitation,
+        resume: hasJoin ? undefined : readGrant(room),
+      }
+    }
+    const savedCloud = readCloudGrant()
+    if (savedCloud) {
+      connectCloud(
+        url.origin,
+        clusterEngine.wasm,
+        savedCloud.room,
+        { role: 'host', token: savedCloud.generation, resume: true },
+        savedCloud.generation
+      )
+    }
+    return
+  }
+
+  const endpoint = { engine: metaEngine, origin: url.origin }
+  if (isJoinPath) {
     return {
       endpoint,
-      resume: readGrant(),
+      resume: readGrant(undefined),
     }
   }
   const token = params.get('host')

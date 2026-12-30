@@ -197,12 +197,17 @@ internal fun FinderScreen(
     /** Copies the query's JSON document; false when it could not be copied. */
     onCopyQuery: () -> Boolean,
     onScoutSeed: (String) -> Unit,
+    onOpenEnvironments: (() -> Unit)? = null,
     bottomBar: @Composable () -> Unit,
 ) {
     var showPresets by remember { mutableStateOf(false) }
     var helper by retainHelperPanel()
     fun openEnvironments() {
-        if (helper == null) helper = HelperSession()
+        if (onOpenEnvironments != null) {
+            onOpenEnvironments()
+        } else if (helper == null) {
+            helper = HelperSession()
+        }
     }
     var showOverflowMenu by remember { mutableStateOf(false) }
     // Copy search confirms in place on the menu button, as seed copies do.
@@ -528,8 +533,10 @@ internal fun FinderScreen(
         }
     }
 
-    helper?.let { session ->
-        EnvironmentsSheet(session, cluster, isSearching, onDismiss = { if (helper === session) helper = null })
+    if (onOpenEnvironments == null) {
+        helper?.let { session ->
+            EnvironmentsSheet(session, cluster, isSearching, onDismiss = { if (helper === session) helper = null })
+        }
     }
     if (showPresets) {
         PresetsDialog(

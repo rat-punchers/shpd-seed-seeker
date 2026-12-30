@@ -14,6 +14,9 @@ pub fn seed_report(request_json: &str) -> Result<String, JsError> {
 }
 
 pub(crate) fn seed_report_impl(request_json: &str) -> Result<String, String> {
+    if request_json.len() > crate::MAX_QUERY_JSON_BYTES {
+        return Err("request exceeds maximum supported size".to_owned());
+    }
     shpd_seedfinder_core::report::document(request_json)
 }
 

@@ -25,10 +25,6 @@ struct ClusterLinkPaste: View {
 public struct EnvironmentsView: View {
     private let session: ClusterSession
     private var helper: ClusterHelper { session.helper }
-    #if os(iOS)
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var previousIdleTimer: Bool?
-    #endif
 
     public init(session: ClusterSession) {
         self.session = session
@@ -56,38 +52,9 @@ public struct EnvironmentsView: View {
             }
         }
         .formStyle(.grouped)
-        .task(id: helper.status != nil) {
-            while helper.status != nil {
-                do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                helper.poll()
-            }
-        }
         .onAppear { session.openPanel() }
-        .onDisappear {
-            session.closePanel()
-            #if os(iOS)
-            keepAwake(false)
-            #endif
-        }
-        #if os(iOS)
-        .onChange(of: helper.status != nil && scenePhase == .active, initial: true) { _, awake in
-            keepAwake(awake)
-        }
-        #endif
+        .onDisappear { session.closePanel() }
     }
-
-    #if os(iOS)
-    private func keepAwake(_ awake: Bool) {
-        let app = UIApplication.shared
-        if awake && previousIdleTimer == nil {
-            previousIdleTimer = app.isIdleTimerDisabled
-            app.isIdleTimerDisabled = true
-        } else if !awake, let previousIdleTimer {
-            app.isIdleTimerDisabled = previousIdleTimer
-            self.previousIdleTimer = nil
-        }
-    }
-    #endif
 
     @ViewBuilder private var helperSections: some View {
         if let status = helper.status {
@@ -209,7 +176,7 @@ public struct EnvironmentsView: View {
         } header: {
             Text("Connect manually")
         } footer: {
-            Text("Enter a host’s IPv4 address (with optional port) or HTTPS URL. Only join a host you trust on a private network.")
+            Text("Enter a host’s IPv4 address (with optional port), HTTPS URL, or cloud share link. Only join a host you trust.")
         }
     }
 
@@ -236,9 +203,9 @@ public struct EnvironmentsView: View {
 
     @ViewBuilder private var helperFooter: some View {
         #if os(iOS)
-        Text("The screen stays awake while you help. Closing this screen or switching apps stops the helper. Searching uses battery power.")
+        Text("The screen stays awake while you help. Switching apps stops the helper. Searching uses battery power.")
         #else
-        Text("Keep this window open while helping. Closing it stops the helper. More workers use more power.")
+        Text("Helping continues in the background while Seed Seeker is open. More workers use more power.")
         #endif
     }
 
@@ -250,6 +217,7 @@ public struct EnvironmentsView: View {
 
     @ViewBuilder private func progress(_ status: ClusterStatus) -> some View {
         Section {
+            if let activeTitle = helper.activeTitle { LabeledContent("Search", value: activeTitle) }
             LabeledContent("Device name", value: status.name)
             host
             LabeledContent("Active workers", value: "\(status.active) of \(status.workers)")
@@ -269,7 +237,7 @@ public struct EnvironmentsView: View {
     }
 }
 
-private extension ClusterStatus.State {
+extension ClusterStatus.State {
     var title: String {
         switch self {
         case .idle: "Idle"

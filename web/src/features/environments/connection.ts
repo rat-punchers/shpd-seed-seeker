@@ -5,7 +5,7 @@ import {
   type HostEvent,
   type HostRequest,
   type Report,
-  SOCKET_PATH,
+  socketPath,
   TIMEOUT_MS,
   VERSION,
   validToken,
@@ -14,15 +14,21 @@ import {
 export interface Endpoint {
   origin: string
   engine: string
+  room?: string
 }
+
+const MAX_CLOUD_FAILURES = 6
 
 /** An ordered stream bound to one socket. Never replay a report or command
  * across connections. A disconnect invalidates every outstanding assignment. */
 export class Connection<Event extends HostEvent | HelperEvent> {
   private socket?: WebSocket
   private timer?: ReturnType<typeof setTimeout>
+  private pingTimer?: ReturnType<typeof setInterval>
   private delay = 500
   private leaving = false
+  private socketOpened = false
+  private unopenedFailures = 0
 
   constructor(
     private readonly endpoint: Endpoint,
@@ -68,6 +74,8 @@ export class Connection<Event extends HostEvent | HelperEvent> {
 
   close() {
     clearTimeout(this.timer)
+    clearInterval(this.pingTimer)
+    this.pingTimer = undefined
     const previous = this.socket
     this.socket = undefined
     previous?.close()
@@ -75,24 +83,29 @@ export class Connection<Event extends HostEvent | HelperEvent> {
 
   private lost(socket: WebSocket, reason?: string) {
     if (socket !== this.socket) return
+    const unopened = !this.socketOpened
     this.close()
     if (this.leaving) return
+    if (!reason && this.endpoint.room && unopened) {
+      this.unopenedFailures += 1
+      if (this.unopenedFailures >= MAX_CLOUD_FAILURES)
+        reason = 'Room unavailable'
+    }
     if (!reason) {
-      this.timer = setTimeout(
-        () => this.connect(),
-        this.delay * (1 + Math.random() / 4)
-      )
+      const jitter = Math.round(this.delay * (0.5 + Math.random()))
+      this.timer = setTimeout(() => this.connect(), jitter)
       this.delay = Math.min(10_000, this.delay * 2)
     }
     this.disconnected(reason)
   }
 
   private connect() {
-    const { engine, origin } = this.endpoint
-    const url = new URL(SOCKET_PATH, origin)
+    const { engine, origin, room } = this.endpoint
+    const url = new URL(socketPath(room), origin)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     const socket = new WebSocket(url)
     this.socket = socket
+    this.socketOpened = false
     const arm = () => {
       clearTimeout(this.timer)
       this.timer = setTimeout(() => this.lost(socket), TIMEOUT_MS)
@@ -100,6 +113,8 @@ export class Connection<Event extends HostEvent | HelperEvent> {
     arm()
     socket.onopen = () => {
       if (socket !== this.socket) return
+      this.socketOpened = true
+      this.unopenedFailures = 0
       // Switch before sending. The host may accept a claim even if the
       // socket drops before we see the first roster.
       const credentials = this.credentials
@@ -118,6 +133,23 @@ export class Connection<Event extends HostEvent | HelperEvent> {
             ...credentials,
           } satisfies Hello)
         )
+        // Cloud rooms use Cloudflare WebSocket auto-response for client pings
+        // so idle sockets cost 0 DO wakeups and 0 alarms.
+        if (room) {
+          clearInterval(this.pingTimer)
+          this.pingTimer = setInterval(() => {
+            if (
+              socket === this.socket &&
+              socket.readyState === WebSocket.OPEN
+            ) {
+              try {
+                socket.send('ping')
+              } catch {
+                this.lost(socket)
+              }
+            }
+          }, 12_000)
+        }
       } catch {
         this.lost(socket)
       }
@@ -125,6 +157,7 @@ export class Connection<Event extends HostEvent | HelperEvent> {
     socket.onmessage = ({ data }) => {
       if (socket !== this.socket) return
       if (!this.leaving) arm()
+      if (data === 'pong') return
       if (data === 'ping') {
         try {
           socket.send('pong')
@@ -141,7 +174,11 @@ export class Connection<Event extends HostEvent | HelperEvent> {
         if (event.type === 'paired') {
           if (this.credentials.role === 'host' || !validToken(event.token))
             throw new Error()
-          this.credentials = { role: 'resume', token: event.token }
+          this.credentials = {
+            role: 'resume',
+            token: event.token,
+            proof: this.credentials.proof,
+          }
         }
       } catch {
         return this.lost(socket, 'Invalid cluster response')

@@ -1,21 +1,34 @@
 //! Shared WebSocket transport with bounded frames, heartbeat and close reasons.
 
 use std::{
+    hash::{BuildHasher, RandomState},
     io::ErrorKind,
     net::{SocketAddr, TcpStream},
     time::{Duration, Instant},
 };
 use tungstenite::{
-    Error, Message, WebSocket, client_tls_with_config, protocol::WebSocketConfig,
+    Error, HandshakeError, Message, WebSocket, client_tls_with_config, protocol::WebSocketConfig,
     stream::MaybeTlsStream,
 };
 
 pub(crate) type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(20);
 pub(crate) const INVALID: &str = "Invalid cluster response. Check the host and try again.";
-pub(crate) const INTERRUPTED: &str = "Could not reach the cluster. Check the address and network.";
+pub(crate) const INTERRUPTED: &str =
+    "Could not reach the cluster. Check the address or link and network.";
+pub(crate) const ROOM_NOT_FOUND: &str = "Cluster room not found or expired. Request a new link.";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(4);
 const MAX_ADDRS: usize = 8;
+
+/// Adds 0–25% positive jitter to a reconnect backoff duration.
+pub(crate) fn jittered(base: Duration) -> Duration {
+    let extra_ms = u64::try_from(base.as_millis() / 4).unwrap_or(u64::MAX);
+    if extra_ms == 0 {
+        return base;
+    }
+    let jitter = RandomState::new().hash_one(extra_ms) % (extra_ms + 1);
+    base + Duration::from_millis(jitter)
+}
 
 #[derive(Debug)]
 pub(crate) enum Fault {
@@ -56,8 +69,15 @@ pub(crate) fn connect(url: &url::Url, poll: Duration) -> Result<Socket, Fault> {
         .max_frame_size(limit);
     // This handshake does not follow redirects. In particular, a bearer
     // credential can never be redirected to a different origin.
-    let (socket, _) = client_tls_with_config(url.as_str(), tcp, Some(config), None)
-        .map_err(|_| Fault::Offline)?;
+    let (socket, _) =
+        client_tls_with_config(url.as_str(), tcp, Some(config), None).map_err(|err| match err {
+            HandshakeError::Failure(Error::Http(resp))
+                if resp.status().as_u16() == 404 && url.path() == "/cluster/socket" =>
+            {
+                Fault::End(ROOM_NOT_FOUND)
+            }
+            _ => Fault::Offline,
+        })?;
     let stream = match socket.get_ref() {
         MaybeTlsStream::Plain(tcp) => tcp,
         MaybeTlsStream::Rustls(tls) => &tls.sock,
@@ -86,6 +106,7 @@ pub(crate) fn read<T: serde::de::DeserializeOwned>(
             send(socket, "pong")?;
             Ok(None)
         }
+        Ok(Message::Text(text)) if text == "pong" => Ok(None),
         Ok(Message::Text(text)) => serde_json::from_str(&text)
             .map(Some)
             .map_err(|_| Fault::End(INVALID)),
@@ -109,13 +130,48 @@ pub(crate) fn read<T: serde::de::DeserializeOwned>(
 
 #[cfg(test)]
 mod tests {
-    use super::{Fault, INVALID, MAX_ADDRS, connect, connect_tcp, read};
+    use super::{Fault, INVALID, MAX_ADDRS, ROOM_NOT_FOUND, connect, connect_tcp, read};
     use std::{
+        io::{Read as _, Write as _},
         net::{SocketAddr, TcpListener},
         thread,
         time::{Duration, Instant},
     };
     use tungstenite::{Message, accept};
+
+    #[test]
+    fn connect_maps_http_404_upgrade_rejection_to_permanent_end() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut tcp, _) = listener.accept().unwrap();
+            let mut buf = [0_u8; 1024];
+            let _ = tcp.read(&mut buf);
+            let _ = tcp.write_all(
+                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+        });
+        let url = url::Url::parse(&format!("ws://{addr}/cluster/socket?room=x")).unwrap();
+        let outcome = connect(&url, Duration::from_secs(1));
+        assert!(matches!(outcome, Err(Fault::End(msg)) if msg == ROOM_NOT_FOUND));
+        server.join().unwrap();
+
+        // Pool 404s are transient deployment/routing hiccups, not expired rooms.
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut tcp, _) = listener.accept().unwrap();
+            let mut buf = [0_u8; 1024];
+            let _ = tcp.read(&mut buf);
+            let _ = tcp.write_all(
+                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            );
+        });
+        let pool_url = url::Url::parse(&format!("ws://{addr}/cluster/pool")).unwrap();
+        let outcome = connect(&pool_url, Duration::from_secs(1));
+        assert!(matches!(outcome, Err(Fault::Offline)));
+        server.join().unwrap();
+    }
 
     #[test]
     fn connect_tcp_respects_expired_deadline_and_caps_address_count() {

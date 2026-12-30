@@ -51,7 +51,13 @@ beforeEach(() => {
   jest.useFakeTimers()
 })
 afterEach(() => {
-  act(() => root?.unmount())
+  act(() => {
+    root?.unmount()
+    // Flush Happy-DOM's batched 0ms timeout queue before leaving fake timers;
+    // otherwise its pending bucket stays non-null and wedges setTimeout(fn, 0)
+    // for the rest of the test process.
+    jest.advanceTimersByTime(0)
+  })
   jest.useRealTimers()
   Object.assign(globalThis, { IntersectionObserver: RealObserver })
   document.body.innerHTML = ''

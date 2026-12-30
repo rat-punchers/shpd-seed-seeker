@@ -62,6 +62,10 @@ use super::{
 /// The chip name of a row the codec could not read.
 pub const UNKNOWN_REQUIREMENT: &str = "Unknown requirement";
 
+const MAX_REQUEST_BYTES: usize = 256 * 1024;
+const MAX_ROWS: usize = 128;
+const MAX_EDITS: usize = 256;
+
 /// Answers a board request: runs its edits on its rows and returns the rows
 /// with everything the board draws.
 ///
@@ -131,6 +135,9 @@ impl Failure {
 /// Parses a request body, forgiving the byte-order mark some platform
 /// writers prepend.
 fn parse<T: for<'de> Deserialize<'de>>(text: &str) -> Result<T, Failure> {
+    if text.len() > MAX_REQUEST_BYTES {
+        return Err(Failure::new("request exceeds maximum supported size"));
+    }
     serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(text))
         .map_err(|error| Failure::new(format!("invalid request: {error}")))
 }
@@ -240,6 +247,9 @@ impl Entry {
 /// any passes 255 — an unreadable row's among them, so it keeps to the
 /// cluster it was written in; the flag says whether that happened.
 fn read_rows(values: Vec<Value>) -> Result<(Vec<Entry>, bool), Failure> {
+    if values.len() > MAX_ROWS {
+        return Err(Failure::new(format!("too many rows (limit {MAX_ROWS})")));
+    }
     let mut entries = Vec::with_capacity(values.len());
     let mut labels: Vec<Option<u64>> = Vec::with_capacity(values.len());
     for (index, value) in values.into_iter().enumerate() {
@@ -577,6 +587,9 @@ impl WireEdit {
 
 fn board(request: &str) -> Result<Value, Failure> {
     let request: BoardRequest = parse(request)?;
+    if request.edits.len() > MAX_EDITS {
+        return Err(Failure::new(format!("too many edits (limit {MAX_EDITS})")));
+    }
     let hint = request.next_key;
     let (mut entries, relabelled) = read_rows(request.rows)?;
     let edits = request

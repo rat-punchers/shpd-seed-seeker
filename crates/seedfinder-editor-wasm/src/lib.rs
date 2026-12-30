@@ -65,5 +65,26 @@ mod tests {
             let answer: Value = serde_json::from_str(&answer).unwrap();
             assert!(answer["error"].is_string(), "{answer}");
         }
+
+        // Oversized payloads, excessive rows, and excessive edits return JSON errors.
+        let oversized = format!(r#"{{"rows":[]{}}}"#, " ".repeat(256 * 1024 + 1));
+        let too_many_rows = json!({
+            "rows": (1..=129).map(|k| json!({"key": k, "kind": "ring"})).collect::<Vec<_>>()
+        })
+        .to_string();
+        let too_many_edits = json!({
+            "rows": [],
+            "edits": vec![json!({"type": "normalize"}); 257]
+        })
+        .to_string();
+        for answer in [
+            requirement_board(&oversized),
+            requirement_editor(&oversized),
+            requirement_board(&too_many_rows),
+            requirement_board(&too_many_edits),
+        ] {
+            let answer: Value = serde_json::from_str(&answer).unwrap();
+            assert!(answer["error"].is_string(), "{answer}");
+        }
     }
 }

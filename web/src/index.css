@@ -6,6 +6,8 @@
 @import "./sliders.css";
 @import "./requirements.css";
 @import "./workbench.css";
+@import "./community.css";
+@import "./seed-guild.css";
 @import "./braziers.css";
 @import "./results-tabs.css";
 @import "./results.css";
@@ -26,6 +28,16 @@
   --radius-md: 0px;
   --radius-lg: 0px;
   --radius-xl: 0px;
+}
+
+/* Preserve the original splash pixels even at fractional display scales. */
+.region-scene,
+.guild-scene,
+.guild-cover img {
+  image-rendering: pixelated;
+  @supports (image-rendering: crisp-edges) {
+    image-rendering: crisp-edges;
+  }
 }
 
 /* Keep the game's quantity and level readable over any sprite or theme. */

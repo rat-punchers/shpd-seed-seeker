@@ -155,7 +155,6 @@ impl Controller {
     ) -> Result<(Self, mpsc::Receiver<()>), &'static str> {
         let (url, token) = endpoint(link, "/", "host=")
             .map_err(|()| "Paste the private controller link printed by the cluster host.")?;
-        let hosting = hub.is_some();
         let origin = hub.as_ref().map_or_else(
             || url.origin().ascii_serialization().replacen("ws", "http", 1),
             |h| h.origin().to_owned(),
@@ -163,7 +162,7 @@ impl Controller {
         let shared = Arc::new(Shared(Mutex::new(App {
             view: View {
                 state: "connecting",
-                hosting,
+                hosting: hub.is_some(),
                 origin: Some(origin),
                 ..View::idle()
             },

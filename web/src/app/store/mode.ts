@@ -2,9 +2,9 @@ import { CONFIG } from '../../config'
 import { enumCodec, persistentStore } from '../../shared/store/persistent'
 
 /** The workspace selected in the site header. */
-export type AppMode = 'analyze' | 'find'
+export type AppMode = 'analyze' | 'find' | 'community'
 
-export const APP_MODES: readonly AppMode[] = ['analyze', 'find']
+export const APP_MODES: readonly AppMode[] = ['analyze', 'find', 'community']
 
 export const $mode = persistentStore<AppMode>(
   CONFIG.storageKeys.mode,
