@@ -1,14 +1,16 @@
-//! Headless native helper. Pairing and all network/engine work belong to the
-//! shared helper. The CLI only owns its lifetime and displays its snapshots.
+//! Headless native helper. Auto-discovers LAN/Tailnet controllers or joins
+//! an explicit `--host` address directly without invite links.
 
+use std::io::{self, IsTerminal as _};
 use std::time::{Duration, Instant};
 
 use shpd_seedfinder_cluster::{self as cluster, Snapshot};
 
-use super::cluster_input::{self, Event, Input, Role};
+use super::cluster_input::{self, Event, Input};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct Options {
+    host: Option<String>,
     name: String,
     capacity: usize,
 }
@@ -35,12 +37,21 @@ fn valid_name(name: &str) -> bool {
 pub(super) fn parse(arguments: &[String]) -> Result<Options, String> {
     let mut args = arguments.iter().map(String::as_str);
     let mut worker = false;
+    let mut host = None;
     let mut name = None;
     let mut workers = None;
     let max = cluster::MAX_WORKERS;
     while let Some(arg) = args.next() {
         match arg {
             "--cluster-worker" => super::parse_flag(&mut worker, arg)?,
+            "--host" if host.is_none() => {
+                let value = args
+                    .next()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && !s.starts_with('-'))
+                    .ok_or("--host requires a host address or origin")?;
+                host = Some(value.to_owned());
+            }
             "--name" if name.is_none() => {
                 let label = args.next().unwrap_or_default().trim();
                 if label.starts_with('-') || !valid_name(label) {
@@ -56,28 +67,80 @@ pub(super) fn parse(arguments: &[String]) -> Result<Options, String> {
                 }
                 workers = Some(count);
             }
-            // Avoid echoing arguments that may contain an invitation.
             _ => {
-                return Err("--cluster-worker accepts only one --name and one --workers".to_owned());
+                return Err(
+                    "--cluster-worker accepts only --host, --name and --workers once each"
+                        .to_owned(),
+                );
             }
         }
     }
     Ok(Options {
+        host,
         name: name.unwrap_or_else(default_name),
         capacity: workers.unwrap_or(1),
     })
 }
 
+fn resolve_target(options: &Options) -> Result<Option<(String, Input)>, String> {
+    if let Some(host) = &options.host {
+        let input = Input::for_hosted()?;
+        return Ok(Some((host.clone(), input)));
+    }
+    if !io::stdin().is_terminal() {
+        return cluster_input::prompt_address("Host address");
+    }
+    eprintln!("Searching for controllers on LAN and Tailnet…");
+    let hosts: Vec<_> = cluster::discover()
+        .into_iter()
+        .filter(|h| h.compatible)
+        .collect();
+    if hosts.len() == 1 {
+        let only = &hosts[0];
+        eprintln!(
+            "Found {} ({}, {}) — joining.",
+            only.name, only.origin, only.source
+        );
+        let input = Input::for_hosted()?;
+        return Ok(Some((only.origin.clone(), input)));
+    }
+    if hosts.len() > 1 {
+        eprintln!("Controllers found:");
+        for (i, host) in hosts.iter().enumerate() {
+            eprintln!(
+                "  {}. {} ({}, {})",
+                i + 1,
+                host.name,
+                host.origin,
+                host.source
+            );
+        }
+        let Some((choice, input)) =
+            cluster_input::prompt_address("Choose a number or enter a host address")?
+        else {
+            return Ok(None);
+        };
+        let trimmed = choice.trim();
+        if let Ok(index) = trimmed.parse::<usize>()
+            && let Some(selected) = index.checked_sub(1).and_then(|i| hosts.get(i))
+        {
+            return Ok(Some((selected.origin.clone(), input)));
+        }
+        return Ok(Some((trimmed.to_owned(), input)));
+    }
+    eprintln!("No controllers found automatically.");
+    cluster_input::prompt_address("Controller address (e.g. 192.168.1.20:46003)")
+}
+
 pub(super) fn run(options: &Options) -> Result<(), String> {
-    let Some((link, input)) = cluster_input::prompt(Role::Helper)? else {
+    let Some((address, input)) = resolve_target(options)? else {
         return Ok(());
     };
-    let first = cluster::join(link.trim(), &options.name, options.capacity);
-    drop(link);
+    let first = cluster::join(address.trim(), &options.name, options.capacity);
     if let Some(error) = first.error {
         return Err(error);
     }
-    eprintln!("Press Ctrl+C to stop and unpair.");
+    eprintln!("Press Ctrl+C to stop helping.");
     let result = monitor(first, &input);
     let _ = cluster::shutdown();
     result
@@ -130,7 +193,6 @@ fn monitor(mut view: Snapshot, input: &Input) -> Result<(), String> {
 }
 
 fn totals(view: &Snapshot, tested: u64, elapsed: Duration) -> String {
-    // A short assignment can finish before the shared helper samples its first rate.
     #[allow(clippy::cast_precision_loss)]
     let rate = if matches!(view.state, "ready" | "searching")
         && view.rate == 0.0
@@ -148,125 +210,4 @@ fn totals(view: &Snapshot, tested: u64, elapsed: Duration) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Duration, Options, Snapshot, cluster, totals, valid_name};
-    use crate::{Command, help, parse_args};
-
-    fn parse(args: &[&str]) -> Result<Command, String> {
-        parse_args(args.iter().copied().map(str::to_owned))
-    }
-
-    #[test]
-    fn reports_short_scans_before_the_first_rate_sample() {
-        let mut view = Snapshot {
-            state: "ready",
-            name: "Desk".to_owned(),
-            workers: 1,
-            capacity: 2,
-            active: 0,
-            tested: 132,
-            matches: 6,
-            rate: 0.0,
-            error: None,
-        };
-        assert_eq!(
-            totals(&view, 100, Duration::from_secs(2)),
-            "16.0 seeds/s · 132 tested · 6 matches"
-        );
-        view.rate = 19.5;
-        assert!(totals(&view, 100, Duration::from_secs(2)).starts_with("19.5 seeds/s"));
-        view.state = "disabled";
-        view.rate = 0.0;
-        assert!(totals(&view, 100, Duration::from_secs(2)).starts_with("0.0 seeds/s"));
-    }
-
-    #[test]
-    fn defaults_to_one_worker_and_accepts_options_in_any_order() {
-        let Ok(Command::ClusterWorker(default)) = parse(&["--cluster-worker"]) else {
-            panic!("expected a cluster worker");
-        };
-        assert_eq!(default.capacity, 1);
-        assert!(valid_name(&default.name));
-        let capacity = cluster::MAX_WORKERS;
-        let label = "🌱".repeat(20);
-        assert_eq!(
-            parse(&[
-                "--workers",
-                &capacity.to_string(),
-                "--cluster-worker",
-                "--name",
-                &format!(" {label} ")
-            ]),
-            Ok(Command::ClusterWorker(Options {
-                name: label,
-                capacity
-            }))
-        );
-        assert!(help().contains("--cluster-worker [--name LABEL] [--workers WORKERS]"));
-        assert!(help().contains("link from Environments on stdin"));
-    }
-
-    #[test]
-    fn rejects_invalid_labels_counts_and_conflicting_modes() {
-        assert!(parse(&["--name", "Desk"]).is_err());
-        for args in [
-            &["--cluster-worker"][..],
-            &["--name"],
-            &["--name", "   "],
-            &["--name", "two\nlines"],
-            &["--name", &"🌱".repeat(21)],
-            &["--name", "a", "--name", "b"],
-            &["--workers"],
-            &["--workers", "0"],
-            &["--workers", "+1"],
-            &["--workers", "1.5"],
-            &["--workers", "1025"],
-            &["--workers", "1", "--workers", "2"],
-            &["--daily"],
-            &["--scout", "ABC-DEF-GHI"],
-            &["--items", "query.json"],
-            &["--benchmark"],
-            &["--output", "file"],
-            &["--json"],
-            &["--random-start"],
-            &["--gpu"],
-            &["--no-gpu"],
-            &["--gpu-batch", "1"],
-            &["--gpu-info"],
-            &["-h"],
-            &["-V"],
-        ] {
-            let args = [&["--cluster-worker"][..], args].concat();
-            assert!(parse(&args).is_err(), "{args:?}");
-        }
-    }
-
-    #[test]
-    fn never_quotes_misplaced_links() {
-        let link = "http://127.0.0.1/join#join=private";
-        for args in [
-            vec![link],
-            vec!["--cluster-worker", link],
-            vec!["--cluster-worker", "--name", link],
-            vec!["--gpu", link, "--cluster-worker"],
-            vec!["--cluster-worker=private"],
-            vec!["--cluster-worker", "--link=private"],
-        ] {
-            let error = parse(&args).unwrap_err();
-            assert!(!error.contains("private"));
-        }
-    }
-
-    #[test]
-    fn stop_flag_preempts_worker_wait() {
-        use std::sync::{Arc, atomic::AtomicBool, mpsc};
-        let (sender, events) = mpsc::sync_channel(1);
-        sender
-            .try_send(super::Event::Line(Ok("ignored\n".to_owned())))
-            .unwrap();
-        let stopped = Arc::new(AtomicBool::new(true));
-        let input = super::Input::for_test(events, sender, stopped);
-        assert!(super::wait_for_stop(&input, Duration::from_secs(10)));
-        assert!(input.stopped());
-    }
-}
+mod tests;

@@ -1,4 +1,4 @@
-//! Handshake (`hello`) handling for host, join, and resume connections.
+//! Handshake (`hello`) handling for host, open join, and resume connections.
 
 use super::{
     state::{Action, ConnId, HubState, Member, Peer, deny, push_close, push_json},
@@ -8,27 +8,29 @@ use crate::wire::valid_token;
 use serde_json::{Value, json};
 
 impl HubState {
-    pub(super) fn hello(
-        &mut self,
-        conn: ConnId,
-        msg: &Value,
-        now_ms: u64,
-        actions: &mut Vec<Action>,
-    ) {
+    pub(super) fn hello(&mut self, conn: ConnId, msg: &Value, actions: &mut Vec<Action>) {
         if msg.get("version").and_then(Value::as_u64) != Some(VERSION)
             || msg.get("engine").and_then(Value::as_str) != Some(self.engine.as_str())
         {
             push_close(conn, 4004, "Engine or protocol mismatch", actions);
             return;
         }
-        let Some(token) = msg.get("token").and_then(Value::as_str) else {
-            deny(conn, actions);
-            return;
-        };
         match msg.get("role").and_then(Value::as_str) {
-            Some("host") => self.hello_host(conn, msg, token, actions),
-            Some("join") => self.hello_join(conn, msg, token, now_ms, actions),
-            Some("resume") => self.hello_resume(conn, token, actions),
+            Some("host") => {
+                let Some(token) = msg.get("token").and_then(Value::as_str) else {
+                    deny(conn, actions);
+                    return;
+                };
+                self.hello_host(conn, msg, token, actions);
+            }
+            Some("join") => self.hello_join(conn, msg, actions),
+            Some("resume") => {
+                let Some(token) = msg.get("token").and_then(Value::as_str) else {
+                    deny(conn, actions);
+                    return;
+                };
+                self.hello_resume(conn, token, actions);
+            }
             _ => deny(conn, actions),
         }
     }
@@ -70,23 +72,12 @@ impl HubState {
         self.send_roster(actions);
     }
 
-    fn hello_join(
-        &mut self,
-        conn: ConnId,
-        msg: &Value,
-        token: &str,
-        now_ms: u64,
-        actions: &mut Vec<Action>,
-    ) {
-        let valid_invite = self
-            .invite
-            .as_ref()
-            .is_some_and(|inv| inv.expires_at > now_ms && ct_eq(token, &inv.token));
+    fn hello_join(&mut self, conn: ConnId, msg: &Value, actions: &mut Vec<Action>) {
         let Some(device) = parse_device(msg) else {
             deny(conn, actions);
             return;
         };
-        if self.host.is_none() || !valid_invite {
+        if self.host.is_none() {
             deny(conn, actions);
             return;
         }
@@ -109,7 +100,6 @@ impl HubState {
             deny(conn, actions);
             return;
         }
-        self.revoke(actions);
         push_json(
             conn,
             &json!({"type": "paired", "peer": &peer, "token": &paired_token}),

@@ -48,8 +48,6 @@ describe('authenticated socket eviction and leave deadline', () => {
     host.events.length = 0
 
     const pair = (name: string) => {
-      hub.receive(host, JSON.stringify({ type: 'invite' }))
-      const inv = host.events.shift() as { invite: { token: string } }
       const sock = new MemorySocket()
       hub.receive(
         sock,
@@ -58,7 +56,6 @@ describe('authenticated socket eviction and leave deadline', () => {
           version: VERSION,
           engine: 'engine',
           role: 'join',
-          token: inv.invite.token,
           device: { name, capacity: 1, kind: 'headless' },
         })
       )
@@ -160,10 +157,6 @@ describe('authenticated socket eviction and leave deadline', () => {
           ['BinaryHelper', new Uint8Array([1, 2, 3])],
           ['JsonHelper', '{not-json'],
         ] as const) {
-          ctrl.ws.send(JSON.stringify({ type: 'invite' }))
-          const inv = await ctrl.next()
-          if (inv.type !== 'invitation' || !inv.invite)
-            throw new Error('Expected invite')
           const helper = await connect()
           helper.ws.send(
             JSON.stringify({
@@ -171,12 +164,10 @@ describe('authenticated socket eviction and leave deadline', () => {
               version: VERSION,
               engine,
               role: 'join',
-              token: inv.invite.token,
               device: { name, capacity: 1, kind: 'headless' },
             })
           )
           await helper.next()
-          await ctrl.next() // invitation null
           await ctrl.next() // roster online
           const closed = once(helper.ws, 'close')
           helper.ws.send(badFrame)

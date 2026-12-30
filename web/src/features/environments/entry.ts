@@ -5,7 +5,6 @@ import { claimHost, JOIN_PATH, validCount, validToken } from './protocol'
 
 export interface Enrollment {
   endpoint: Endpoint
-  invitation?: string
   resume?: { token: string; capacity: number }
 }
 
@@ -56,18 +55,14 @@ export function openCluster(url: URL): Enrollment | undefined {
   saveToken('host')
   const endpoint = { engine, origin: url.origin }
   const params = new URLSearchParams(url.hash.slice(1))
-  if (params.has('join') || params.has('host')) {
+  if (params.has('host')) {
     url.hash = ''
     history.replaceState(history.state, '', url)
   }
   if (url.pathname === JOIN_PATH) {
-    const hasJoin = params.has('join')
-    const invitation = params.get('join') || undefined
-    if (hasJoin) saveToken('helper')
     return {
       endpoint,
-      invitation,
-      resume: hasJoin ? undefined : readGrant(),
+      resume: readGrant(),
     }
   }
   const token = params.get('host')

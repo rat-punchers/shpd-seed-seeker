@@ -1,23 +1,28 @@
 //! Non-blocking WebSocket server backing the embedded cluster hub.
 
 use super::{
+    DISCOVERY_PORT,
     accept::{DeadlineStream, UpgradePolicy, accept_new},
+    default_host_name,
     io::{
         Client, ReadTail, apply_actions, close_client, drain_closing, is_would_block, read_frames,
     },
     parse_bind_host,
     state::{Action, ConnId, HubState},
+    suggested_host,
 };
+use crate::discovery::{HubInfo, spawn_responder};
+use crate::wire;
 use std::{
     collections::HashMap,
-    net::{IpAddr, TcpListener},
+    net::{IpAddr, Ipv4Addr, TcpListener},
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{self, Receiver, Sender},
     },
     thread::{self, JoinHandle},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 use tungstenite::WebSocket;
 
@@ -32,10 +37,11 @@ pub(crate) struct EmbeddedHub {
     host_link: String,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    beacon: Option<JoinHandle<()>>,
 }
 
 impl EmbeddedHub {
-    pub fn start(host: Option<&str>, port: u16) -> Result<Self, &'static str> {
+    pub fn start(host: Option<&str>, port: u16, name: Option<&str>) -> Result<Self, &'static str> {
         let ip = parse_bind_host(host)?;
         let listener = TcpListener::bind((ip, port))
             .map_err(|_| "Could not start the cluster host on that address and port.")?;
@@ -49,22 +55,49 @@ impl EmbeddedHub {
             return Err("Choose a LAN, loopback or tailnet IPv4 address and a valid port.");
         };
         let bound_port = local.port();
-        let default_port = bound_port == 80;
-        let expected_host = if default_port {
+        let display_ip = if bound_ip.is_unspecified() {
+            suggested_host()
+        } else {
+            bound_ip.to_string()
+        };
+        let display_host = if bound_port == 80 {
+            display_ip
+        } else {
+            format!("{display_ip}:{bound_port}")
+        };
+        let origin = format!("http://{display_host}");
+        let connect_host = if bound_ip.is_unspecified() {
+            format!("{}:{bound_port}", Ipv4Addr::LOCALHOST)
+        } else if bound_port == 80 {
             bound_ip.to_string()
         } else {
             format!("{bound_ip}:{bound_port}")
         };
-        let origin = format!("http://{expected_host}");
         let state = HubState::new()?;
-        let host_link = format!("{origin}/#host={}", state.host_token());
+        let host_link = format!("http://{connect_host}/#host={}", state.host_token());
+        let hub_name = name
+            .map(str::trim)
+            .filter(|s| wire::valid_name(s))
+            .map_or_else(default_host_name, str::to_owned);
+        let info = Arc::new(HubInfo::new(hub_name, wire::engine(), bound_port));
         let stop = Arc::new(AtomicBool::new(false));
-        let stop_flag = Arc::clone(&stop);
         let policy = Arc::new(UpgradePolicy {
-            origin: origin.clone(),
-            expected_host,
-            default_port,
+            origin: (!bound_ip.is_unspecified()).then(|| origin.clone()),
+            expected_host: (!bound_ip.is_unspecified()).then_some(display_host),
+            bound_port,
+            info: Arc::clone(&info),
         });
+        let beacon = if port != 0 && !bound_ip.is_loopback() {
+            spawn_responder(
+                Arc::clone(&info),
+                bound_ip,
+                DISCOVERY_PORT,
+                Arc::clone(&stop),
+            )
+        } else {
+            None
+        };
+        let stop_flag = Arc::clone(&stop);
         let handle = thread::Builder::new()
             .name("seed-hub".into())
             .spawn(move || run_loop(listener, state, &policy, &stop_flag))
@@ -74,6 +107,7 @@ impl EmbeddedHub {
             host_link,
             stop,
             thread: Some(handle),
+            beacon,
         })
     }
 
@@ -91,6 +125,9 @@ impl EmbeddedHub {
             handle.thread().unpark();
             let _ = handle.join();
         }
+        if let Some(beacon) = self.beacon.take() {
+            let _ = beacon.join();
+        }
     }
 }
 
@@ -98,16 +135,6 @@ impl Drop for EmbeddedHub {
     fn drop(&mut self) {
         self.stop();
     }
-}
-
-fn epoch_ms() -> u64 {
-    u64::try_from(
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis(),
-    )
-    .unwrap_or(u64::MAX)
 }
 
 fn run_loop(
@@ -129,8 +156,11 @@ fn run_loop(
         let mut active = accept_new(&listener, unauth, &in_flight, policy, stop, &tx);
         active |= drain_upgraded(&rx, &mut clients, &in_flight, &mut next_id);
         active |= poll_clients(&mut clients, &mut state);
+        policy.info.set_online(state.host_online());
+        policy.info.set_peers(state.online_peer_count());
         thread::park_timeout(if active { ACTIVE_SLEEP } else { IDLE_SLEEP });
     }
+    policy.info.set_online(false);
     drop(clients);
     drop(listener);
 }
@@ -165,7 +195,6 @@ fn drain_upgraded(
 
 fn poll_clients(clients: &mut HashMap<ConnId, Client>, state: &mut HubState) -> bool {
     let now = Instant::now();
-    let now_ms = epoch_ms();
     let ids: Vec<ConnId> = clients.keys().copied().collect();
     let mut active = false;
     let mut remove = Vec::new();
@@ -185,7 +214,7 @@ fn poll_clients(clients: &mut HashMap<ConnId, Client>, state: &mut HubState) -> 
         let (did_read, batch) = read_frames(client, now);
         active |= did_read;
         for text in batch.messages {
-            let (ok, actions) = state.receive(id, &text, now_ms);
+            let (ok, actions) = state.receive(id, &text);
             if let Some(c) = clients.get_mut(&id) {
                 let was_auth = c.authenticated;
                 c.authenticated = state.authenticated(id);

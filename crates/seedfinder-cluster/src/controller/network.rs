@@ -1,11 +1,7 @@
 //! Each WebSocket owns its complete set of remote leases. A reset withdraws
-//! those leases and clears pending invitations before another handshake.
+//! those leases before another handshake.
 
-use super::{
-    App, Shared,
-    scheduler::Scan,
-    view::{Invite, Peer},
-};
+use super::{App, Shared, scheduler::Scan, view::Peer};
 use crate::{
     transport::{self, Fault, INTERRUPTED, INVALID, Socket, TIMEOUT},
     wire,
@@ -22,17 +18,9 @@ use url::Url;
 const POLL: Duration = Duration::from_millis(20);
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Invitation {
-    token: String,
-    expires_at: u64,
-}
-
-#[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 enum Event {
     Roster { peers: Vec<Peer> },
-    Invitation { invite: Option<Invitation> },
     Report { id: String, report: Value },
 }
 
@@ -58,20 +46,6 @@ impl App {
                 view.state = "online";
             }
             _ if view.state != "online" => return Err(Fault::End(INVALID)),
-            Event::Invitation { invite } => {
-                view.invite = if let Some(invite) = invite {
-                    if !wire::valid_token(&invite.token) {
-                        return Err(Fault::End(INVALID));
-                    }
-                    let origin = view.origin.as_deref().ok_or(Fault::End(INVALID))?;
-                    Some(Invite {
-                        link: format!("{origin}/join#join={}", invite.token),
-                        expires_at: invite.expires_at,
-                    })
-                } else {
-                    None
-                };
-            }
             Event::Report { id, report } => {
                 if view
                     .peers

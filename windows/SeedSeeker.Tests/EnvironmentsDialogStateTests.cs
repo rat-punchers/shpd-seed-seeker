@@ -6,16 +6,6 @@ namespace SeedSeeker.Tests;
 
 public sealed class EnvironmentsDialogStateTests
 {
-    private const string Origin = "http://127.0.0.1:46003";
-    private const string InvitationLink = Origin + "/join#join=one_time";
-
-    private static ControllerSnapshot Snapshot(
-        string state = "online", ClusterInvitation? invite = null, int peerCount = 0) =>
-        new(
-            state, Origin, null, true, false, false, 0, 0, 0, 0, 0, 0, invite,
-            Enumerable.Range(0, peerCount).Select(i =>
-                new ClusterPeer($"p-{i}", "native", $"Node {i}", 1, 2, true, true, 0, 0, 0, 0, null)).ToArray());
-
     [Fact]
     public async Task DialogGateRejectsConcurrentCallBeforeRunningDelegate()
     {
@@ -80,72 +70,5 @@ public sealed class EnvironmentsDialogStateTests
         Assert.False(gate.IsOpen);
 
         Assert.True(await gate.TryRunAsync(() => Task.CompletedTask));
-    }
-
-    [Fact]
-    public void InviteTrackerPreservesPendingStateAcrossPollsUntilInviteArrives()
-    {
-        var tracker = new InviteRequestTracker();
-        var online = Snapshot("online");
-        const long start = 100_000;
-
-        Assert.True(tracker.Begin(online, start));
-        Assert.False(tracker.Begin(online, start + 100));
-
-        // 1-second polls while host hasn't replied keep Pair disabled and Pending true.
-        for (var elapsed = 1_000; elapsed <= 9_000; elapsed += 1_000)
-        {
-            var pending = tracker.Evaluate(online, start + elapsed);
-            Assert.True(pending.ShowPair);
-            Assert.False(pending.EnablePair);
-            Assert.False(pending.ShowActions);
-            Assert.True(pending.Pending);
-            Assert.Null(pending.ActiveInvite);
-        }
-
-        // Arriving invitation clears pending state and switches to Copy/Revoke actions.
-        var invite = new ClusterInvitation { Link = InvitationLink, ExpiresAt = start + 300_000 };
-        var arrived = tracker.Evaluate(Snapshot("online", invite), start + 9_500);
-        Assert.False(tracker.IsRequesting);
-        Assert.False(arrived.ShowPair);
-        Assert.True(arrived.ShowActions);
-        Assert.False(arrived.Pending);
-        Assert.Same(invite, arrived.ActiveInvite);
-    }
-
-    [Fact]
-    public void InviteTrackerClearsOnOfflineOrTimeoutAndAllowsManyHelpers()
-    {
-        var tracker = new InviteRequestTracker();
-        const long start = 200_000;
-
-        Assert.True(tracker.Begin(Snapshot("online"), start));
-        var offline = tracker.Evaluate(Snapshot("reconnecting"), start + 1_000);
-        Assert.False(tracker.IsRequesting);
-        Assert.False(offline.Pending);
-        Assert.False(offline.EnablePair);
-
-        Assert.True(tracker.Begin(Snapshot("online", peerCount: 20), start + 2_000));
-        var many = tracker.Evaluate(Snapshot("online", peerCount: 20), start + 3_000);
-        Assert.True(tracker.IsRequesting);
-        Assert.True(many.Pending);
-        Assert.False(many.EnablePair);
-
-        var expired = tracker.Evaluate(Snapshot("online", peerCount: 20), start + 2_000 + InviteRequestTracker.RequestTimeoutMs);
-        Assert.False(tracker.IsRequesting);
-        Assert.False(expired.Pending);
-        Assert.True(expired.EnablePair);
-    }
-
-    [Fact]
-    public void InviteTrackerRejectsBeginWhenUnavailableOrActive()
-    {
-        var tracker = new InviteRequestTracker();
-        const long now = 50_000;
-
-        Assert.False(tracker.Begin(Snapshot("reconnecting"), now));
-        Assert.False(tracker.Begin(Snapshot("online", new ClusterInvitation { Link = InvitationLink, ExpiresAt = now + 60_000 }), now));
-        Assert.False(tracker.IsRequesting);
-        Assert.True(tracker.Begin(Snapshot("online", peerCount: 20), now));
     }
 }

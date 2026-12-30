@@ -55,13 +55,14 @@ function HelperStats({ status }: { status: HelperStatus }) {
 }
 
 /** No CPU work starts until the operator explicitly joins from this tab. */
-export function JoinPage({ endpoint, invitation, resume }: Enrollment) {
+export function JoinPage({ endpoint, resume }: Enrollment) {
   const max = Math.max(
     1,
     Math.min(MAX_WORKERS, navigator.hardwareConcurrency || 1)
   )
   const [name, setName] = useState('My device')
   const [workers, setWorkers] = useState(1)
+  const [saved, setSaved] = useState(resume)
   const [status, setStatus] = useState<HelperStatus>()
   const [left, setLeft] = useState(false)
   const helper = useRef<Helper | undefined>(undefined)
@@ -115,20 +116,20 @@ export function JoinPage({ endpoint, invitation, resume }: Enrollment) {
   }, [helping])
 
   function join() {
-    if (helper.current || !(invitation || resume)) return
+    if (helper.current) return
+    const credentials = saved
+      ? {
+          role: 'resume' as const,
+          token: saved.token,
+          capacity: saved.capacity,
+        }
+      : {
+          role: 'join' as const,
+          device: { name, capacity: workers, kind: 'browser' as const },
+        }
     helper.current = new Helper(
       endpoint,
-      invitation
-        ? {
-            role: 'join',
-            token: invitation,
-            device: { name, capacity: workers, kind: 'browser' },
-          }
-        : {
-            role: 'resume',
-            token: resume?.token ?? '',
-            capacity: resume?.capacity ?? 1,
-          },
+      credentials,
       () =>
         new Worker(new URL('../search/worker.ts', import.meta.url), {
           type: 'module',
@@ -137,7 +138,7 @@ export function JoinPage({ endpoint, invitation, resume }: Enrollment) {
         if (token)
           saveToken(
             'helper',
-            JSON.stringify({ token, capacity: resume?.capacity ?? workers })
+            JSON.stringify({ token, capacity: saved?.capacity ?? workers })
           )
         else if (next.error) saveToken('helper')
         setStatus(next)
@@ -150,12 +151,20 @@ export function JoinPage({ endpoint, invitation, resume }: Enrollment) {
     helper.current?.close(true)
     helper.current = undefined
     saveToken('helper')
+    setSaved(undefined)
     setLeft(true)
   }
 
-  const error =
-    status?.error ??
-    (!invitation && !resume ? 'This page needs a pairing link.' : undefined)
+  function reset() {
+    helper.current?.close(false)
+    helper.current = undefined
+    saveToken('helper')
+    setSaved(undefined)
+    setStatus(undefined)
+    setLeft(false)
+  }
+
+  const error = status?.error
   return (
     <main className="dungeon grid min-h-svh place-items-center py-4">
       <div className="workbench sm:max-w-lg">
@@ -166,12 +175,14 @@ export function JoinPage({ endpoint, invitation, resume }: Enrollment) {
             <span className="truncate">{new URL(endpoint.origin).host}</span>
           </div>
           {left || error ? (
-            <div className="space-y-2">
+            <div className="space-y-3">
               <h1 className="text-lg font-semibold">
                 {left ? 'Disconnected' : 'Unable to join'}
               </h1>
               {error ? <p role="alert">{error}</p> : null}
-              <p>To join again, request a new link from Environments.</p>
+              <Button size="lg" onClick={reset}>
+                <PlugsConnectedIcon /> Join again
+              </Button>
             </div>
           ) : (
             <>
@@ -181,15 +192,15 @@ export function JoinPage({ endpoint, invitation, resume }: Enrollment) {
                 <>
                   <div className="space-y-1">
                     <h1 className="font-pixel text-px-1">
-                      {resume ? 'Reconnect this device' : 'Join as a helper'}
+                      {saved ? 'Reconnect this device' : 'Join as a helper'}
                     </h1>
                     <p>
                       Allow this host to run seed searches on your device and
                       receive matches.{' '}
-                      {resume ? `Your CPU limit is ${resume.capacity}.` : null}
+                      {saved ? `Your CPU limit is ${saved.capacity}.` : null}
                     </p>
                   </div>
-                  {!resume ? (
+                  {!saved ? (
                     <>
                       <label
                         htmlFor="device-name"
@@ -226,8 +237,12 @@ export function JoinPage({ endpoint, invitation, resume }: Enrollment) {
                   <LinkBreakIcon /> Stop helping
                 </Button>
               ) : (
-                <Button size="lg" onClick={join} disabled={!validName(name)}>
-                  <PlugsConnectedIcon /> {resume ? 'Reconnect' : 'Join cluster'}
+                <Button
+                  size="lg"
+                  onClick={join}
+                  disabled={!saved && !validName(name)}
+                >
+                  <PlugsConnectedIcon /> {saved ? 'Reconnect' : 'Join cluster'}
                 </Button>
               )}
             </>

@@ -68,7 +68,6 @@ describe('JoinPage wakeLock guard', () => {
       root?.render(
         <JoinPage
           endpoint={{ origin: 'http://127.0.0.1:46003', engine: 'e' }}
-          invitation={'a'.repeat(32)}
         />
       )
     })

@@ -55,8 +55,8 @@ fn switching_roles_clears_stale_errors_from_previous_role() {
     ws.send(Message::Binary(vec![0xff].into())).unwrap();
     wait_for("error");
 
-    let (ctrl_listener, ctrl_link) = listen();
-    let host_link = ctrl_link.replace("/join#join=", "/#host=");
+    let (ctrl_listener, ctrl_origin) = listen();
+    let host_link = format!("{ctrl_origin}/#host={INVITE}");
     let opened: Value = serde_json::from_slice(&command(
         json!({"type":"control","link":host_link})
             .to_string()

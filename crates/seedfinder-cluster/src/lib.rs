@@ -11,15 +11,17 @@ use std::time::Duration;
 
 mod connection;
 mod controller;
+mod discovery;
 pub mod hub;
 mod ranges;
 mod transport;
 pub use controller::{ClusterSearch, start_search, start_search_with_screener};
+pub use discovery::{DiscoveredHost, discover};
 mod scan;
 mod wire;
 pub use wire::MAX_WORKERS;
 
-use wire::Invitation;
+use wire::JoinTarget;
 
 /// Live helper counters since joining. Rate is measured in seeds per second.
 #[derive(Clone, Debug, Serialize)]
@@ -110,10 +112,10 @@ fn current() -> MutexGuard<'static, Lifecycle> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Join using a one-time helper link. If already helping, return the active
-/// snapshot without starting another connection or increasing the CPU limit.
+/// Join an open cluster by address or origin. If already helping, return the
+/// active snapshot without starting another connection or increasing CPU limit.
 #[must_use]
-pub fn join(link: &str, name: &str, capacity: usize) -> Snapshot {
+pub fn join(address: &str, name: &str, capacity: usize) -> Snapshot {
     let mut current = current();
     if current
         .controller
@@ -128,13 +130,13 @@ pub fn join(link: &str, name: &str, capacity: usize) -> Snapshot {
             return view.clone();
         }
     }
-    let invitation = match Invitation::new(link, name, capacity) {
-        Ok(invitation) => invitation,
+    let target = match JoinTarget::new(address, name, capacity) {
+        Ok(target) => target,
         Err(message) => return Snapshot::error(message),
     };
     let view = Snapshot {
         state: "connecting",
-        name: invitation.name.clone(),
+        name: target.name.clone(),
         capacity,
         workers: capacity,
         ..Snapshot::idle()
@@ -148,7 +150,7 @@ pub fn join(link: &str, name: &str, capacity: usize) -> Snapshot {
     let result = thread::Builder::new()
         .name("seed-cluster".into())
         .spawn(move || {
-            let failure = std::panic::catch_unwind(|| connection::run(&shared, invitation));
+            let failure = std::panic::catch_unwind(|| connection::run(&shared, target));
             if !shared.stopped() {
                 let message = failure.unwrap_or("The helper stopped unexpectedly.");
                 let mut view = shared.view();
@@ -209,10 +211,12 @@ pub fn shutdown() -> Snapshot {
 #[serde(tag = "type", rename_all = "camelCase")]
 enum Command {
     Join {
-        link: String,
+        #[serde(alias = "link")]
+        address: String,
         name: String,
         capacity: usize,
     },
+    Discover,
     Status,
     Leave,
     Shutdown,
@@ -225,7 +229,7 @@ fn is_helper_command(request: &[u8]) -> bool {
     };
     matches!(
         value.get("type").and_then(serde_json::Value::as_str),
-        Some("join" | "status" | "leave" | "shutdown")
+        Some("join" | "discover" | "status" | "leave" | "shutdown")
     )
 }
 
@@ -235,10 +239,14 @@ fn is_helper_command(request: &[u8]) -> bool {
 pub fn command(request: &[u8]) -> Vec<u8> {
     let view = match serde_json::from_slice(request) {
         Ok(Command::Join {
-            link,
+            address,
             name,
             capacity,
-        }) => join(&link, &name, capacity),
+        }) => join(&address, &name, capacity),
+        Ok(Command::Discover) => {
+            return serde_json::to_vec(&serde_json::json!({ "hosts": discover() }))
+                .unwrap_or_default();
+        }
         Ok(Command::Status) => status(),
         Ok(Command::Leave) => leave(),
         Ok(Command::Shutdown) => shutdown(),

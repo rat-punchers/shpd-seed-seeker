@@ -1,16 +1,18 @@
 use serde::Deserialize;
 use serde_json::json;
 use shpd_seedfinder_core::{SHPD_VERSION, seed::TOTAL_SEEDS};
+use std::net::Ipv4Addr;
 use url::{Host, Url};
+
+use crate::hub::{DEFAULT_PORT, is_private_ipv4};
 
 pub const MAX_WORKERS: usize = 1024;
 
-pub(crate) struct Invitation {
+pub(crate) struct JoinTarget {
     pub url: Url,
     pub name: String,
     pub capacity: usize,
-    token: String,
-    pub paired: bool,
+    token: Option<String>,
 }
 
 pub(crate) fn valid_token(token: &str) -> bool {
@@ -26,6 +28,15 @@ pub(crate) fn valid_name(name: &str) -> bool {
         && !name.chars().any(char::is_control)
 }
 
+fn ws_scheme(url: &Url) -> Result<&'static str, ()> {
+    match (url.scheme(), url.host()) {
+        ("https", Some(_)) => Ok("wss"),
+        ("http", Some(Host::Ipv4(ip))) if is_private_ipv4(ip) => Ok("ws"),
+        _ => Err(()),
+    }
+}
+
+/// Parse a private controller link (`http(s)://<host>/#host=<token>`).
 pub(crate) fn endpoint(link: &str, path: &str, prefix: &str) -> Result<(Url, String), ()> {
     if link.len() > 4096 {
         return Err(());
@@ -39,17 +50,7 @@ pub(crate) fn endpoint(link: &str, path: &str, prefix: &str) -> Result<(Url, Str
     {
         return Err(());
     }
-    let scheme = match (url.scheme(), url.host()) {
-        ("https", _) => "wss",
-        ("http", Some(Host::Ipv4(ip)))
-            if ip.is_loopback()
-                || ip.is_private()
-                || matches!(ip.octets(), [100, 64..=127, _, _]) =>
-        {
-            "ws"
-        }
-        _ => return Err(()),
-    };
+    let scheme = ws_scheme(&url)?;
     let token = url
         .fragment()
         .and_then(|s| s.strip_prefix(prefix))
@@ -62,12 +63,42 @@ pub(crate) fn endpoint(link: &str, path: &str, prefix: &str) -> Result<(Url, Str
     Ok((url, token))
 }
 
+/// Parse a helper target: `192.168.1.20`, `192.168.1.20:46003`,
+/// `http://192.168.1.20:46003[/join]`, or `https://host.ts.net[/join]`.
+pub(crate) fn join_endpoint(address: &str) -> Result<Url, ()> {
+    let trimmed = address.trim();
+    if trimmed.is_empty() || trimmed.len() > 4096 {
+        return Err(());
+    }
+    let candidate = if trimmed.contains("://") {
+        trimmed.to_owned()
+    } else if let Ok(ip) = trimmed.parse::<Ipv4Addr>() {
+        format!("http://{ip}:{DEFAULT_PORT}")
+    } else {
+        format!("http://{trimmed}")
+    };
+    let mut url = Url::parse(&candidate).map_err(|_| ())?;
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !matches!(url.path(), "" | "/" | "/join")
+        || url.host().is_none()
+    {
+        return Err(());
+    }
+    let scheme = ws_scheme(&url)?;
+    url.set_path("/cluster/socket");
+    url.set_scheme(scheme)?;
+    Ok(url)
+}
+
 pub(crate) fn engine() -> String {
     format!("native/{}/{SHPD_VERSION}", env!("CARGO_PKG_VERSION"))
 }
 
-impl Invitation {
-    pub fn new(link: &str, name: &str, capacity: usize) -> Result<Self, &'static str> {
+impl JoinTarget {
+    pub fn new(address: &str, name: &str, capacity: usize) -> Result<Self, &'static str> {
         let name = name.trim();
         if !(1..=MAX_WORKERS).contains(&capacity) {
             return Err("Choose a CPU limit between 1 and 1024.");
@@ -75,14 +106,14 @@ impl Invitation {
         if !valid_name(name) {
             return Err("Choose a device name of 1–40 characters on one line.");
         }
-        let (url, token) = endpoint(link, "/join", "join=")
-            .map_err(|()| "Check the helper link. Paste the original link from Pair device.")?;
+        let url = join_endpoint(address).map_err(
+            |()| "Enter a LAN or tailnet IPv4 address (e.g. 192.168.1.20:46003) or HTTPS origin.",
+        )?;
         Ok(Self {
             url,
-            token,
+            token: None,
             name: name.to_owned(),
             capacity,
-            paired: false,
         })
     }
 
@@ -90,22 +121,38 @@ impl Invitation {
         if !valid_token(&token) {
             return Err(());
         }
-        self.token = token;
-        self.paired = true;
+        self.token = Some(token);
         Ok(())
     }
 
+    pub fn is_paired(&self) -> bool {
+        self.token.is_some()
+    }
+
     pub fn hello(&self) -> String {
-        let mut message = json!({
-            "type":"hello", "version":1,
-            "engine":engine(),
-            "token":self.token,
-            "role":if self.paired { "resume" } else { "join" },
-        });
-        if !self.paired {
-            message["device"] = json!({"name":self.name,"kind":"native","capacity":self.capacity});
+        if let Some(token) = &self.token {
+            json!({
+                "type": "hello",
+                "version": 1,
+                "engine": engine(),
+                "role": "resume",
+                "token": token,
+            })
+            .to_string()
+        } else {
+            json!({
+                "type": "hello",
+                "version": 1,
+                "engine": engine(),
+                "role": "join",
+                "device": {
+                    "name": self.name,
+                    "kind": "native",
+                    "capacity": self.capacity,
+                },
+            })
+            .to_string()
         }
-        message.to_string()
     }
 }
 

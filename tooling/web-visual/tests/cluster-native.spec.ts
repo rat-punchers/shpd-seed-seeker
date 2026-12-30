@@ -2,13 +2,13 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { writeFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
-import { openPrivateLink, withCluster } from './helpers/cluster'
+import { withCluster } from './helpers/cluster'
 import { expect, test } from './helpers/test'
 
 // Keep grants out of test artifacts, including when a run fails.
 test.use({ trace: 'off', screenshot: 'off' })
 
-test('a native controller pairs a browser helper and receives its matches', async ({
+test('a native controller accepts a browser helper and receives its matches', async ({
   page,
 }, info) => {
   const cli = process.env.SEED_SEEKER_CLUSTER_CLI
@@ -30,19 +30,18 @@ test('a native controller pairs a browser helper and receives its matches', asyn
     ])
     const ended = once(controller, 'exit')
     const seeds: string[] = []
-    let invitation = ''
     let status = ''
     createInterface({ input: controller.stdout }).on('line', (code) => {
       seeds.push(code)
     })
     createInterface({ input: controller.stderr }).on('line', (line) => {
-      if (line.startsWith('Invitation: ')) invitation = line.slice(12)
-      else status += `\n${line}`
+      status += `\n${line}`
     })
     try {
-      controller.stdin.write(`${link}\ninvite\n`)
-      await expect.poll(() => Boolean(invitation)).toBe(true)
-      await openPrivateLink(page, invitation)
+      controller.stdin.write(`${link}\n`)
+      await expect.poll(() => status).toContain('Controller online')
+      const joinUrl = `${new URL(link).origin}/join`
+      await page.goto(joinUrl)
       await page.getByLabel('Device name').fill('Pocket')
       await page.getByRole('button', { name: 'Join cluster' }).click()
       await expect.poll(() => status).toContain('Pocket · online · enabled')

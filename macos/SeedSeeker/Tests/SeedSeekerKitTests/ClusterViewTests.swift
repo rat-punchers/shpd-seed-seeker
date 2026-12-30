@@ -9,6 +9,12 @@ import XCTest
 final class ClusterViewTests: XCTestCase {
     func testControllerAndHelperStatesAtMinimumWindowWidth() async throws {
         let commands = ClusterCommands()
+        commands.discoveredHosts = [
+            ClusterDiscoveredHost(name: "Desk", origin: "http://192.168.1.20:46003",
+                                  source: "lan", peers: 1, compatible: true),
+            ClusterDiscoveredHost(name: "Old Host", origin: "http://100.64.0.9:46003",
+                                  source: "tailnet", peers: 0, compatible: false),
+        ]
         let session = ClusterSession(deviceName: "Mac", command: commands.send)
 
         func image() throws -> Data {
@@ -29,6 +35,7 @@ final class ClusterViewTests: XCTestCase {
 
         let welcome = try image()
         session.select(.help)
+        await session.helper.discover()
         let help = try image()
         session.select(.control)
         commands.state = "online"
@@ -38,7 +45,6 @@ final class ClusterViewTests: XCTestCase {
         let hosting = try image()
         commands.hosting = false
         commands.searching = true
-        commands.expiry = UInt64(Date.now.addingTimeInterval(300).timeIntervalSince1970 * 1_000)
         session.refresh()
         let current = try image()
         XCTAssertEqual(Set([welcome, help, hosting, current]).count, 4)

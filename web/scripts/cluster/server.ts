@@ -1,19 +1,30 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { file, Glob, type ServerWebSocket, serve } from 'bun'
+import { file, type ServerWebSocket, serve } from 'bun'
 import { SHPD_VERSION } from '../../src/engine/constants'
 import {
   HEARTBEAT_MS,
+  INFO_PATH,
   JOIN_PATH,
   MAX_FRAME_BYTES,
   SOCKET_PATH,
   TIMEOUT_MS,
+  VERSION,
+  validName,
 } from '../../src/features/environments/protocol'
-import { privateAddress } from './address'
+import { bindAddress, privateAddress, suggestedAddress } from './address'
+import {
+  assetPaths,
+  matchesFixedHost,
+  matchesWildcardHost,
+  webBuild,
+  workspaceVersion,
+} from './assets'
+import { startBeacon } from './discovery'
 import { Hub } from './hub'
 
-declare const __CLUSTER_WORKSPACE_VERSION__: string | undefined
+export { assetPaths, webBuild, workspaceVersion }
 
 const MAX_PENDING = 16
 const HANDSHAKE_MS = 5_000
@@ -29,82 +40,18 @@ export interface HostOptions {
   host: string
   port: number
   origin?: string
+  name?: string
 }
 
-/** Reads the workspace version injected by pack.ts, or Cargo.toml in dev. */
-export function workspaceVersion() {
-  if (typeof __CLUSTER_WORKSPACE_VERSION__ === 'string')
-    return __CLUSTER_WORKSPACE_VERSION__
-  const manifest = readFileSync(
-    join(import.meta.dir, '../../../Cargo.toml'),
-    'utf8'
-  )
-  const section = manifest.match(
-    /\[workspace\.package\]([\s\S]*?)(?:\r?\n\[|$)/
-  )?.[1]
-  const version = section?.match(/^\s*version\s*=\s*"([^"]+)"/m)?.[1]
-  if (!version) throw new Error('Missing workspace version in Cargo.toml.')
-  return version
+function defaultHostName(explicit?: string) {
+  const candidate = explicit?.trim() || hostname().split('.')[0]?.trim() || ''
+  return validName(candidate) ? candidate : 'Seed Seeker'
 }
 
-function matchesHost(header: string | null, address: URL) {
-  if (!header) return false
-  const normalized = header.toLowerCase()
-  const defaultPort = address.protocol === 'https:' ? ':443' : ':80'
-  const stripped =
-    !address.port && normalized.endsWith(defaultPort)
-      ? normalized.slice(0, -defaultPort.length)
-      : normalized
-  return stripped === address.host.toLowerCase()
-}
-
-/** Archive entries and HTTP paths use relative names with forward slashes. */
-export function assetPaths(paths: Iterable<string>) {
-  const assets = new Set<string>()
-  for (const path of paths) {
-    const name = path.replaceAll('\\', '/')
-    if (
-      name
-        .split('/')
-        .some((part) => !part || part.startsWith('.') || part.includes(':'))
-    )
-      continue
-    assets.add(name)
-  }
-  return assets
-}
-
-/** Only the static build belongs in the archive or the HTTP asset list. */
-export async function webBuild() {
-  const source = import.meta.path.endsWith('.ts')
-  const dist = join(import.meta.dir, source ? '../../dist' : 'dist')
-  const missing = source
-    ? 'Build the web app first with bun run build:wasm and bun run build.'
-    : 'Missing web assets. Extract the entire host archive and keep dist beside host.js.'
-  if (!existsSync(dist)) throw new Error(missing)
-  const assets = assetPaths(
-    new Glob('**/*').scanSync({ cwd: dist, onlyFiles: true })
-  )
-  const wasm = [...assets].find((name) =>
-    /^assets\/seedfinder_bg-[\w-]+\.wasm$/.test(name)
-  )
-  if (!wasm || !assets.has('index.html') || !assets.has('_headers'))
-    throw new Error(missing)
-  const headers = await file(join(dist, '_headers')).text()
-  const csp = headers.match(/Content-Security-Policy: (.+)/)?.[1]?.trim()
-  if (!csp) throw new Error(`Missing web build CSP. ${missing}`)
-  return { dist, assets, wasm, csp }
-}
-
-export async function startServer({ host, port, origin }: HostOptions) {
-  if (
-    !privateAddress(host) ||
-    !Number.isInteger(port) ||
-    port < 0 ||
-    port > 65535
-  )
+export async function startServer({ host, port, origin, name }: HostOptions) {
+  if (!bindAddress(host) || !Number.isInteger(port) || port < 0 || port > 65535)
     throw new Error(
-      'Choose a LAN, loopback or tailnet IPv4 address and a valid port.'
+      'Choose a LAN, loopback or tailnet IPv4 address (or 0.0.0.0) and a valid port.'
     )
   if (
     origin !== undefined &&
@@ -120,9 +67,12 @@ export async function startServer({ host, port, origin }: HostOptions) {
   const engine = createHash('sha256')
     .update(await file(join(dist, wasm)).bytes())
     .digest('hex')
-  const hub = new Hub(engine, `native/${workspaceVersion()}/${SHPD_VERSION}`)
+  const nativeEngine = `native/${workspaceVersion()}/${SHPD_VERSION}`
+  const hostName = defaultHostName(name)
+  const hub = new Hub(engine, nativeEngine)
   const pending = new Set<ServerWebSocket<ClientData>>()
   const active = new Set<ServerWebSocket<ClientData>>()
+  const wildcard = host === '0.0.0.0'
   const evict = (ws: ServerWebSocket<ClientData>) => {
     hub.leave(ws)
     active.delete(ws)
@@ -135,17 +85,49 @@ export async function startServer({ host, port, origin }: HostOptions) {
     port,
     development: false,
     async fetch(req, server) {
-      const address = new URL(origin ?? server.url.origin)
-      const path = new URL(req.url).pathname
-      if (
-        !matchesHost(req.headers.get('host'), address) ||
-        req.method !== 'GET'
-      )
+      const boundPort = server.port ?? port
+      if (wildcard) {
+        const peer = server.requestIP(req)?.address
+        if (!peer || !privateAddress(peer))
+          return new Response('Forbidden', { status: 403 })
+      }
+      const hostHeader = req.headers.get('host')
+      const fixedAddress = wildcard
+        ? undefined
+        : new URL(origin ?? server.url.origin)
+      const validHost = fixedAddress
+        ? matchesFixedHost(hostHeader, fixedAddress)
+        : matchesWildcardHost(hostHeader, boundPort)
+      if (!validHost || req.method !== 'GET')
         return new Response('Forbidden', { status: 403 })
+      const requestOrigin = fixedAddress
+        ? fixedAddress.origin
+        : `http://${hostHeader}`
+      const path = new URL(req.url).pathname
+      if (path === INFO_PATH) {
+        return new Response(
+          JSON.stringify({
+            version: VERSION,
+            name: hostName,
+            engine,
+            nativeEngine,
+            port: boundPort,
+            peers: hub.onlinePeerCount,
+            online: hub.hostOnline,
+          }),
+          {
+            headers: {
+              'Content-Type': 'application/json',
+              'Cache-Control': 'no-store',
+            },
+          }
+        )
+      }
       if (path === SOCKET_PATH) {
         const source = req.headers.get('origin')
         if (
-          (source !== null && source !== address.origin) ||
+          (source !== null &&
+            source.toLowerCase() !== requestOrigin.toLowerCase()) ||
           pending.size >= MAX_PENDING
         )
           return new Response('Forbidden', { status: 403 })
@@ -184,7 +166,7 @@ export async function startServer({ host, port, origin }: HostOptions) {
             .replace(/\s+https:\/\/static\.cloudflareinsights\.com\b/g, '')
             .replace(
               /connect-src [^;]+/,
-              `connect-src 'self' ${address.origin.replace(/^http/, 'ws')}`
+              `connect-src 'self' ${requestOrigin.replace(/^http/, 'ws')}`
             ),
         },
       })
@@ -238,6 +220,18 @@ export async function startServer({ host, port, origin }: HostOptions) {
       },
     },
   })
+  const boundPort = server.port ?? port
+  const beacon =
+    port !== 0 && !host.startsWith('127.')
+      ? startBeacon(host, {
+          name: hostName,
+          engine,
+          nativeEngine,
+          port: boundPort,
+          isOnline: () => hub.hostOnline,
+          onlinePeers: () => hub.onlinePeerCount,
+        })
+      : undefined
   const pendingTimer = setInterval(() => {
     const now = Date.now()
     for (const ws of pending) {
@@ -260,9 +254,14 @@ export async function startServer({ host, port, origin }: HostOptions) {
       } else ws.send('ping')
     }
   }, HEARTBEAT_MS)
+  const displayOrigin =
+    origin ??
+    (wildcard ? `http://${suggestedAddress()}:${boundPort}` : server.url.origin)
   return {
-    url: `${origin ?? server.url.origin}/#host=${hub.hostToken}`,
+    url: `${displayOrigin}/#host=${hub.hostToken}`,
+    joinUrl: `${displayOrigin}${JOIN_PATH}`,
     async stop() {
+      beacon?.stop()
       clearInterval(pendingTimer)
       clearInterval(timer)
       await server.stop(true)

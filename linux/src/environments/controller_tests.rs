@@ -12,14 +12,21 @@ fn controller_requests_use_the_native_contract() {
         ),
         (
             Request::Host {
+                host: "0.0.0.0",
+                port: 46003,
+                name: None,
+            },
+            json!({"type":"host","host":"0.0.0.0","port":46003}),
+        ),
+        (
+            Request::Host {
                 host: "192.168.1.20",
                 port: 46003,
+                name: Some("Linux"),
             },
-            json!({"type":"host","host":"192.168.1.20","port":46003}),
+            json!({"type":"host","host":"192.168.1.20","port":46003,"name":"Linux"}),
         ),
         (Request::Controller, json!({"type":"controller"})),
-        (Request::Invite, json!({"type":"invite"})),
-        (Request::Revoke, json!({"type":"revoke"})),
         (
             Request::Local { enabled: false },
             json!({"type":"local","enabled":false}),
@@ -50,7 +57,7 @@ fn only_terminal_states_allow_changing_roles() {
             "state":state, "origin":null, "error":null, "local":true,
             "searching":true, "waiting":true, "tested":u64::MAX, "matches":3, "rate":0.0,
             "localTested":500, "localMatches":1, "localRate":0.0,
-            "peers":[], "invite":null
+            "peers":[]
         }))
         .unwrap();
         assert_eq!(view.state.active(), !matches!(state, "idle" | "error"));
@@ -70,15 +77,28 @@ fn invalid_controller_link_never_starts_a_session() {
 }
 
 #[test]
-fn invitations_are_unavailable_at_expiry() {
-    let invite: Invite = serde_json::from_value(json!({
-        "link":"one-use", "expiresAt":300_000
-    }))
-    .unwrap();
-    assert_eq!(invite.remaining(0), Some(("one-use", 300)));
-    assert_eq!(invite.remaining(299_999), Some(("one-use", 1)));
-    assert_eq!(invite.remaining(300_000), None);
-    assert_eq!(invite.remaining(u64::MAX), None);
+fn preview_shows_only_external_controller_origin() {
+    let preview = |host: &str| preview_origin(&format!(" {host}/#host=example "));
+    assert_eq!(
+        preview("http://192.168.0.5:46003").as_deref(),
+        Some("http://192.168.0.5:46003")
+    );
+    assert_eq!(
+        preview("https://example.test").as_deref(),
+        Some("https://example.test")
+    );
+    for bad in [
+        "https://user@host",
+        "https://host/?key=private",
+        "https://host/path",
+        "https://host#other",
+        "file://host",
+        "https://host%23token",
+        r"https://host\other",
+    ] {
+        assert!(preview(bad).is_none());
+    }
+    assert!(preview_origin("https://host/join#join=example").is_none());
 }
 
 #[test]
@@ -86,7 +106,7 @@ fn snapshot_hosting_defaults_false_and_formats_hosting_statuses() {
     let base = json!({
         "state":"online", "origin":"http://192.168.1.20:46003", "error":null, "local":true,
         "searching":false, "waiting":false, "tested":0, "matches":0, "rate":0.0,
-        "localTested":0, "localMatches":0, "localRate":0.0, "peers":[], "invite":null
+        "localTested":0, "localMatches":0, "localRate":0.0, "peers":[]
     });
     let omitted: Snapshot = serde_json::from_value(base.clone()).unwrap();
     assert!(!omitted.hosting);
@@ -146,14 +166,12 @@ fn snapshot_hosting_defaults_false_and_formats_hosting_statuses() {
 }
 
 #[test]
-fn suggest_host_returns_private_ipv4_and_default_port() {
-    let suggestion = suggest_host();
-    let ip: std::net::Ipv4Addr = suggestion.host.parse().expect("valid IPv4 address");
-    assert!(
-        ip.is_loopback() || ip.is_private() || matches!(ip.octets(), [100, 64..=127, _, _]),
-        "expected private IPv4, got {ip}"
-    );
-    assert_eq!(suggestion.port, DEFAULT_PORT);
+fn normalize_host_defaults_blank_to_all_interfaces() {
+    assert_eq!(normalize_host(""), DEFAULT_HOST);
+    assert_eq!(normalize_host("   "), DEFAULT_HOST);
+    assert_eq!(normalize_host(" 192.168.1.20 "), "192.168.1.20");
+    assert_eq!(DEFAULT_HOST, "0.0.0.0");
+    assert_eq!(DEFAULT_PORT, 46003);
 }
 
 #[test]

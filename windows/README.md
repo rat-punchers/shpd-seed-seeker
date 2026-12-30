@@ -25,18 +25,16 @@ Disconnect or stop helping before switching roles.
 ### Control searches
 
 1. Finish or cancel any local search first. For native helpers (desktop apps,
-   phones, or `seed-seeker --cluster-worker`), check or edit the suggested
-   LAN/tailnet IPv4 address and port (`46003`) and click **Start hosting** —
-   no Bun, WASM build, or `#host=` link copy-paste is needed. The embedded
-   Rust hub binds only private IPv4 addresses and keeps the controller
-   credential in memory. Alternatively, paste the private controller link
-   (`/#host=`) printed by an external Bun web host, check the origin and
+   phones, or `seed-seeker --cluster-worker`), leave **Bind IPv4** as `0.0.0.0`
+   (or blank) and port `46003` and click **Start hosting** — no Bun, WASM build,
+   or `#host=` link copy-paste is needed. The embedded Rust hub broadcasts on
+   your LAN and Tailnet, accepts only private IPv4 peers, and keeps the
+   controller credential in memory. Alternatively, paste the private controller
+   link (`/#host=`) printed by an external Bun web host, check the origin and
    choose **Connect** (taking control from any previous controller).
-2. Choose **Pair device**, then **Copy link**. Share the one-time
-   `http://<ip>:<port>/join#join=<token>` link with one trusted helper, which
-   will receive queries and seed ranges. The invitation works once, expires
-   after five minutes and can be cancelled with **Revoke link**. Windows
-   clipboard history and sync are disabled for this copy.
+2. Helpers on your LAN or Tailnet can discover this PC automatically under
+   **Nearby controllers**, or join directly with the displayed address
+   (**Copy address**).
 3. Choose **Back to search** and use **Start Search** as usual. When **Scan on
    this PC** is enabled, local scanning preserves local GPU Stage-A screening
    (using **Performance → GPU acceleration**) alongside local CPU workers from
@@ -46,10 +44,10 @@ Disconnect or stop helping before switching roles.
 4. Select the cluster status above the search button to reopen Environments.
    Check each device’s rate, seeds tested and matches. **Edit** lets you
    rename, enable or disable a helper and adjust workers up to its CPU limit,
-   even when it is offline. **Forget** removes its pairing.
+   even when it is offline. **Forget** removes it from the cluster.
 5. Turn off **Scan on this PC** to leave scanning to helpers and keep the local
    GPU completely idle. If no workers are available the search waits at zero
-   seeds per second until you enable a device or pair another helper.
+   seeds per second until you enable a device or another helper joins.
 
 Closing the panel keeps the controller connected. **Disconnect**, a controller
 error or a takeover stops the distributed search and any embedded hub, even
@@ -57,10 +55,10 @@ during preparation. Start again to resume from confirmed progress.
 
 ### Help another device
 
-On the controlling device (a native app, CLI host, or Bun web host), create a
-one-time helper link. In **Help** on Windows, paste the original
-`http://<ip>:<port>/join#join=<token>` link, verify the host, set a device name
-and CPU limit (one worker by default), then choose **Join as helper**. Helpers
+Open **Help** in **Environments**, set a device name and CPU limit (one worker
+by default), then pick a controller from **Nearby controllers** (use
+**Refresh** to scan LAN & Tailnet again) or enter a **Host address**
+(`192.168.1.20:46003` or `https://...`) and choose **Join as helper**. Helpers
 run CPU workers independently of local searches.
 
 Keep the panel open to see active workers, seeds tested, matches sent and

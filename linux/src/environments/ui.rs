@@ -4,21 +4,16 @@
 
 use adw::prelude::*;
 
-use super::helper;
+use super::controller;
 
-pub(super) fn preview(
-    link: &adw::PasswordEntryRow,
-    label: &gtk::Label,
-    button: &gtk::Button,
-    marker: &'static str,
-) {
+pub(super) fn preview(link: &adw::PasswordEntryRow, label: &gtk::Label, button: &gtk::Button) {
     label.set_visible(false);
     button.set_sensitive(false);
     let label = label.clone();
     let button = button.clone();
     link.connect_changed(move |entry| {
         let text = entry.text();
-        let origin = helper::preview_origin(&text, marker);
+        let origin = controller::preview_origin(&text);
         button.set_sensitive(origin.is_some());
         label.set_visible(!text.trim().is_empty());
         if let Some(origin) = origin {
@@ -26,11 +21,18 @@ pub(super) fn preview(
             label.set_label(&format!("Connect to {origin}"));
         } else {
             label.add_css_class("error");
-            label.set_label(
-                "Paste the original link for this role, including its private fragment.",
-            );
+            label.set_label("Paste the private controller link, including its #host= fragment.");
         }
     });
+}
+
+pub(super) fn toast(widget: &impl IsA<gtk::Widget>, title: &str) {
+    if let Some(dialog) = widget
+        .ancestor(adw::PreferencesDialog::static_type())
+        .and_downcast::<adw::PreferencesDialog>()
+    {
+        dialog.add_toast(adw::Toast::new(title));
+    }
 }
 
 pub(super) fn speed(rate: f64) -> String {

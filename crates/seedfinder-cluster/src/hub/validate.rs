@@ -1,13 +1,14 @@
 //! Validation and cryptographic helpers for the embedded cluster hub.
 
+use crate::hub::is_private_ipv4;
 use crate::wire::{MAX_WORKERS, valid_name};
 use serde_json::{Value, json};
 use shpd_seedfinder_core::seed::TOTAL_SEEDS;
 use std::fmt::Write as _;
+use std::net::Ipv4Addr;
 
 pub(super) const VERSION: u64 = 1;
 pub(super) const MAX_FRAME_BYTES: usize = 512 * 1024;
-pub(super) const INVITE_TTL_MS: u64 = 5 * 60_000;
 const MIN_SAFE_JOB: i64 = -9_007_199_254_740_991;
 const BASE64URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
@@ -209,15 +210,46 @@ pub(super) fn parse_report(message: &Value) -> Option<Value> {
     }
 }
 
-pub(super) fn matches_host(header: Option<&str>, expected_host: &str, default_port: bool) -> bool {
+pub(super) fn matches_host(
+    header: Option<&str>,
+    expected_host: Option<&str>,
+    bound_port: u16,
+) -> bool {
     let Some(raw) = header else {
         return false;
     };
     let normalized = raw.to_ascii_lowercase();
-    let stripped = if default_port {
+    let stripped = if bound_port == 80 {
         normalized.strip_suffix(":80").unwrap_or(&normalized)
     } else {
         &normalized
     };
-    stripped == expected_host
+    if let Some(expected) = expected_host {
+        return stripped == expected;
+    }
+    let (host_part, port) = match stripped.rsplit_once(':') {
+        Some((h, p)) => match p.parse::<u16>() {
+            Ok(port) => (h, port),
+            Err(_) => return false,
+        },
+        None => (stripped, 80),
+    };
+    if port != bound_port {
+        return false;
+    }
+    host_part == "localhost" || host_part.parse::<Ipv4Addr>().is_ok_and(is_private_ipv4)
+}
+
+pub(super) fn matches_origin(
+    origin: Option<&str>,
+    host_header: &str,
+    expected_origin: Option<&str>,
+) -> bool {
+    let Some(origin) = origin else {
+        return true;
+    };
+    if let Some(expected) = expected_origin {
+        return origin == expected;
+    }
+    origin.eq_ignore_ascii_case(&format!("http://{host_header}"))
 }

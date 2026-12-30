@@ -52,9 +52,6 @@ impl App {
             self.error_observed = true;
         }
         let view = &mut self.view;
-        if view.invite.as_ref().is_some_and(view::Invite::expired) {
-            view.invite = None;
-        }
         if self.stopped
             || matches!(
                 request,
@@ -74,14 +71,6 @@ impl App {
             return view.bytes();
         }
         self.outbox.push(match request {
-            Request::Invite => {
-                view.invite = None;
-                json!({"type":"invite"})
-            }
-            Request::Revoke => {
-                view.invite = None;
-                json!({"type":"revoke"})
-            }
             Request::Configure {
                 id,
                 name,
@@ -153,8 +142,9 @@ impl Controller {
     fn open_host(
         host: Option<&str>,
         port: Option<u16>,
+        name: Option<&str>,
     ) -> Result<(Self, mpsc::Receiver<()>), &'static str> {
-        let hub = EmbeddedHub::start(host, port.unwrap_or(hub::DEFAULT_PORT))?;
+        let hub = EmbeddedHub::start(host, port.unwrap_or(hub::DEFAULT_PORT), name)?;
         let link = hub.host_link().to_owned();
         Self::open(&link, Some(hub))
     }
@@ -226,13 +216,12 @@ enum Request {
     Host {
         host: Option<String>,
         port: Option<u16>,
+        name: Option<String>,
     },
     Controller,
     Local {
         enabled: bool,
     },
-    Invite,
-    Revoke,
     Configure {
         id: String,
         name: Option<String>,
@@ -276,7 +265,9 @@ pub(crate) fn command(bytes: &[u8]) -> Vec<u8> {
         if !current.controller.as_ref().is_some_and(Controller::active) {
             let opened = match &request {
                 Request::Control { link } => Controller::open(link, None),
-                Request::Host { host, port } => Controller::open_host(host.as_deref(), *port),
+                Request::Host { host, port, name } => {
+                    Controller::open_host(host.as_deref(), *port, name.as_deref())
+                }
                 _ => unreachable!(),
             };
             let (controller, finished) = match opened {

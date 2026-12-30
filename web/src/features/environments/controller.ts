@@ -6,16 +6,14 @@ import type {
   HostCredentials,
   HostEvent,
   HostRequest,
-  Invitation,
   Report,
 } from './protocol'
-import { parseReport, validPeer, validToken } from './protocol'
+import { parseReport, validPeer } from './protocol'
 
 interface HostState {
   status: 'standalone' | 'connecting' | 'online' | 'reconnecting' | 'closed'
   error?: string
   peers: Environment[]
-  invite?: Invitation
   local: boolean
 }
 
@@ -55,7 +53,6 @@ export class Controller extends AppStore<HostState> {
           ...state,
           status: error ? 'closed' : 'reconnecting',
           error,
-          invite: undefined,
           peers: state.peers.map((peer) => ({ ...peer, online: false })),
         }))
     )
@@ -72,22 +69,6 @@ export class Controller extends AppStore<HostState> {
       )
         return false
       this.report?.(message.id, report)
-      return true
-    }
-    if (message.type === 'invitation') {
-      if (
-        this.state.status !== 'online' ||
-        (message.invite !== null &&
-          (!message.invite ||
-            !validToken(message.invite.token) ||
-            !Number.isSafeInteger(message.invite.expiresAt) ||
-            message.invite.expiresAt < 0))
-      )
-        return false
-      this.setState((state) => ({
-        ...state,
-        invite: message.invite ?? undefined,
-      }))
       return true
     }
     if (

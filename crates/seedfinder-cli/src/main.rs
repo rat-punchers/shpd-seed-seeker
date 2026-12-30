@@ -291,9 +291,9 @@ fn parse_args(arguments: impl IntoIterator<Item = String>) -> Result<Command, St
     }
     if arguments
         .iter()
-        .any(|arg| arg.contains("#join=") || arg.starts_with("--cluster-worker="))
+        .any(|arg| arg.starts_with("--cluster-worker="))
     {
-        return Err("pass the helper link on stdin to --cluster-worker".to_owned());
+        return Err("use --cluster-worker [--host ADDRESS]".to_owned());
     }
     if arguments.iter().any(|arg| arg == "--cluster-worker") {
         return cluster_worker::parse(&arguments).map(Command::ClusterWorker);
@@ -523,19 +523,19 @@ fn help() -> &'static str {
         "  seed-seeker --scout CODE [--items FILE] [--output FILE]\n",
         "  seed-seeker --cluster-controller --items FILE [--workers WORKERS] [--seeds N] [--remote-only]\n",
         "  seed-seeker --cluster-controller --host <IPv4> [--port <PORT>] --items <FILE> [--workers WORKERS] [--seeds N] [--remote-only]\n",
-        "  seed-seeker --cluster-worker [--name LABEL] [--workers WORKERS]\n",
+        "  seed-seeker --cluster-worker [--host ADDRESS] [--name LABEL] [--workers WORKERS]\n",
         "  seed-seeker --gpu-info\n\n",
         "Options:\n",
-        "      --cluster-controller  Paste the private controller link on stdin\n",
-        "                            Type invite to pair a helper and start to search\n",
+        "      --cluster-controller  Host or control a cluster; type start to search\n",
+        "                            Without --host, paste an external controller link on stdin\n",
         "                            Prints seed codes and optional tab-separated trinket IDs\n",
         "                            Stops at 1024 matches, Ctrl+C or stdin EOF\n",
-        "      --host <IPv4>         Host a cluster directly in controller mode (no pasted link)\n",
-        "      --port <PORT>         Port for --host [default: 46003; 0 chooses an available port]\n",
+        "      --host <ADDR>         Controller bind IPv4 (0.0.0.0 for LAN+Tailnet) or worker target\n",
+        "      --port <PORT>         Port for controller --host [default: 46003; 0 picks a free port]\n",
         "      --seeds N             Controller scan length from AAA-AAA-AAA [default: all]\n",
         "      --remote-only         Disable local scanning in controller mode\n",
-        "      --cluster-worker      Help a search until Ctrl+C stops and unpairs\n",
-        "                            Paste a one-time link from Environments on stdin\n",
+        "      --cluster-worker      Auto-discover a LAN/Tailnet controller and help until Ctrl+C\n",
+        "                            Or pass --host ADDRESS (or pipe an address on stdin)\n",
         "      --name LABEL          Helper name [default: machine name]\n",
         "      --daily [YYYY-MM-DD]  Scout a daily run [default: today in UTC]\n",
         "      --scout CODE          Scout a nine-letter seed code\n",

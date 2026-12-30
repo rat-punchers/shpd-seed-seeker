@@ -40,18 +40,17 @@ internal static partial class EnvironmentsDialog
         {
             this.controller = controller;
             this.canStart = canStart;
-            var suggested = controller.SuggestHost();
             hostAddress = new TextBox
             {
                 Header = "Bind IPv4",
-                PlaceholderText = "192.168.1.20",
-                Text = suggested.Host,
+                PlaceholderText = "0.0.0.0 (LAN & Tailnet)",
+                Text = ClusterController.DefaultHostAddress,
             };
             hostPort = new TextBox
             {
                 Header = "Port",
                 PlaceholderText = HostSuggestion.DefaultPort.ToString(CultureInfo.InvariantCulture),
-                Text = suggested.Port.ToString(CultureInfo.InvariantCulture),
+                Text = HostSuggestion.DefaultPort.ToString(CultureInfo.InvariantCulture),
                 MaxLength = 5,
             };
 
@@ -68,7 +67,7 @@ internal static partial class EnvironmentsDialog
                 Children =
                 {
                     Heading("Host on this PC"),
-                    Caption("Host a private cluster on this PC so other native Seed Seeker apps or CLI workers on your LAN or tailnet can help."),
+                    Caption("Broadcast an open cluster on your LAN and Tailnet (private IPv4 peers only) so other Seed Seeker apps or CLI workers can discover and join it. Leave Bind IPv4 as 0.0.0.0 or blank for all private interfaces."),
                     bindRow,
                     hostHint,
                     startHosting,
@@ -120,13 +119,10 @@ internal static partial class EnvironmentsDialog
 
         private void Validate()
         {
-            var hostValid = !string.IsNullOrWhiteSpace(hostAddress.Text);
             var portValid = ClusterController.TryParsePort(hostPort.Text, out _);
-            hostHint.Text = !hostValid
-                ? "Enter a LAN, loopback, or tailnet IPv4 address."
-                : !portValid ? "Enter a port between 1 and 65535." : "";
-            hostHint.Visibility = Shown(!hostValid || !portValid);
-            startHosting.IsEnabled = enabled && hostValid && portValid;
+            hostHint.Text = portValid ? "" : "Enter a port between 1 and 65535.";
+            hostHint.Visibility = Shown(!portValid);
+            startHosting.IsEnabled = enabled && portValid;
 
             var text = link.Password.Trim();
             var origin = ClusterController.Destination(text);

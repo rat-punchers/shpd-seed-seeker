@@ -10,16 +10,15 @@ public final class ClusterSession {
     enum Role { case control, help }
 
     let helper: ClusterHelper
-    private let command: (Data) throws -> Data
+    private let command: @Sendable (Data) throws -> Data
     private var pending: ClusterLink?
     private(set) var role: Role = .control
     private(set) var status: ClusterControllerStatus?
     private(set) var error: String?
     private(set) var errorIsExternal = false
-    var hostAddress = ""
+    var hostAddress = "0.0.0.0"
     var hostPortText = "46003"
     private var isPanelOpen = false
-    private var requestedAt: ContinuousClock.Instant?
     private var connectionLost = false
     @ObservationIgnored private let polling = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
 
@@ -50,7 +49,7 @@ public final class ClusterSession {
         self.init(deviceName: deviceName, command: ClusterRequest.engineCommand)
     }
 
-    init(deviceName: String, command: @escaping (Data) throws -> Data) {
+    init(deviceName: String, command: @escaping @Sendable (Data) throws -> Data) {
         helper = ClusterHelper(name: deviceName, command: command)
         self.command = command
         helper.isBlocked = { [weak self] in
@@ -68,7 +67,6 @@ public final class ClusterSession {
 
     var canChangeRole: Bool { status == nil && helper.status == nil && distributedFinder == nil }
     var canConnect: Bool { role == .control && canChangeRole && !hasFinders && pending != nil }
-    var validHostAddress: Bool { !trimmedHostAddress.isEmpty }
     var parsedHostPort: UInt16? {
         let trimmed = hostPortText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.allSatisfy({ $0 >= "0" && $0 <= "9" }),
@@ -77,15 +75,13 @@ public final class ClusterSession {
     }
     var validHostPort: Bool { parsedHostPort != nil }
     var canStartHosting: Bool {
-        role == .control && canChangeRole && !hasFinders && validHostAddress && validHostPort
+        role == .control && canChangeRole && !hasFinders && validHostPort
     }
     private var trimmedHostAddress: String { hostAddress.trimmingCharacters(in: .whitespacesAndNewlines) }
     var origin: String? { pending?.origin ?? ClusterLink.sanitizedOrigin(status?.origin) }
     var online: Bool { status?.state == .online }
     public var isDistributed: Bool { distributedFinder != nil || status != nil }
     public var isDisconnected: Bool { connectionLost }
-
-    var requestingInvite: Bool { requestedAt != nil }
 
     public var finderTitle: String? {
         if connectionLost { return "Environments · Disconnected" }
@@ -101,14 +97,14 @@ public final class ClusterSession {
         helper.stop()
         connectionLost = false
         self.role = role
-        if isPanelOpen && role == .control { suggestHostIfNeeded() }
+        if isPanelOpen && role == .help { helper.refreshDiscovery() }
     }
 
     func openPanel() {
         isPanelOpen = true
         guard helper.status == nil else { return }
         refresh()
-        suggestHostIfNeeded()
+        if role == .help && status == nil { helper.refreshDiscovery() }
     }
 
     func closePanel() {
@@ -125,27 +121,18 @@ public final class ClusterSession {
         }
     }
 
-    func suggestHostIfNeeded() {
-        guard status == nil, helper.status == nil, role == .control, trimmedHostAddress.isEmpty else { return }
-        if let data = try? command(JSONEncoder().encode(ClusterRequest(type: "suggestHost"))),
-           let suggestion = try? JSONDecoder().decode(ClusterHostSuggestion.self, from: data) {
-            let suggested = suggestion.host.trimmingCharacters(in: .whitespacesAndNewlines)
-            hostAddress = suggested.isEmpty ? "127.0.0.1" : suggested
-            if suggestion.port > 0,
-               hostPortText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hostPortText == "46003" {
-                hostPortText = String(suggestion.port)
-            }
-        } else {
-            hostAddress = "127.0.0.1"
-        }
-    }
-
     func startHosting() {
         guard canStartHosting, let port = parsedHostPort else { return }
         pending = nil
         connectionLost = false
         errorIsExternal = false
-        update(ClusterRequest(type: "host", host: trimmedHostAddress, port: port))
+        let bind = trimmedHostAddress.isEmpty ? nil : trimmedHostAddress
+        update(ClusterRequest(
+            type: "host",
+            host: bind,
+            port: port,
+            name: ClusterDeviceName.validated(helper.name)
+        ))
     }
 
     func paste(_ text: String) {
@@ -166,31 +153,6 @@ public final class ClusterSession {
     func refresh() {
         guard helper.status == nil else { return }
         update(ClusterRequest(type: "controller"))
-    }
-
-    func invite() {
-        guard online, !requestingInvite, invitation == nil else { return }
-        requestedAt = .now
-        update(ClusterRequest(type: "invite"))
-    }
-
-    var invitation: ClusterControllerStatus.Invitation? {
-        guard online, let invite = status?.invite, invite.expiration > Date.now else { return nil }
-        return invite
-    }
-
-    func copyInvitation(to pasteboard: (String, Date) -> Bool) -> Bool {
-        guard let previous = invitation else { return false }
-        // A helper can claim the invitation between the last poll and Copy.
-        guard update(ClusterRequest(type: "controller")),
-              let invite = invitation, invite.link == previous.link,
-              let link = ClusterLink(invite.link, kind: .join) else { return false }
-        return pasteboard(link.value, invite.expiration)
-    }
-
-    func revoke() {
-        guard invitation != nil else { return }
-        update(ClusterRequest(type: "revoke"))
     }
 
     func setLocal(_ enabled: Bool) {
@@ -242,7 +204,6 @@ public final class ClusterSession {
             $0 = nil
         }
         status = nil
-        requestedAt = nil
     }
 
     @discardableResult
@@ -265,10 +226,6 @@ public final class ClusterSession {
             errorIsExternal = false
             role = .control
             status = next
-            if !online || invitation != nil || error != nil
-                || requestedAt.map({ $0.duration(to: .now) > .seconds(10) }) == true {
-                requestedAt = nil
-            }
             if polling.withLock({ $0 == nil }) {
                 let task = Task { [weak self] in
                     while !Task.isCancelled {
@@ -285,7 +242,6 @@ public final class ClusterSession {
             if request.type == "control" || request.type == "host" {
                 _ = try? command(JSONEncoder().encode(ClusterRequest(type: "disconnect")))
             }
-            requestedAt = nil
             self.error = "Couldn’t read the controller status. Try again."
             return false
         }

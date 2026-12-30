@@ -1,30 +1,54 @@
 # Cluster protocol v1
 
-A cluster host authenticates a single controller and any number of helpers
-(bounded by the 512 KiB roster frame) and routes messages. Find in the controlling native app, CLI or browser assigns
-the work. Each helper opens one outbound connection; no helper opens a port or
-accepts executable code.
+A cluster host authenticates a single controller and accepts any number of
+helpers on a private LAN or Tailnet (bounded by the 512 KiB roster frame). Find
+in the controlling native app, CLI or browser assigns the work. Each helper
+opens one outbound connection; no helper opens a port or accepts executable
+code.
 
 Two compatible hosts implement protocol v1:
 
 - **Embedded Rust hub** (`shpd-seedfinder-cluster`) — runs directly inside
   native app controllers (desktop and mobile: macOS, Linux, Windows, Android,
-  iOS) and `seed-seeker --cluster-controller [--host <IPv4> [--port <PORT>]] --items <FILE>`
-  (when `--host <IPv4>` is supplied).
-  Binds only private IPv4 (`127/8`, `10/8`, `172.16/12`, `192.168/16`,
-  `100.64/10`), refuses `0.0.0.0` and public IPs, validates `Host`/`Origin`,
-  keeps the controller credential private in memory, and accepts native
-  clients matching `native/<version>/<SHPD_VERSION>`.
+  iOS) and `seed-seeker --cluster-controller --host <IPv4> [--port <PORT>] --items <FILE>`.
+  Binds `0.0.0.0` (wildcard LAN & Tailnet) or a single private IPv4 (`127/8`,
+  `10/8`, `172.16/12`, `192.168/16`, `100.64/10`), rejects public peer IPs on
+  accept, validates `Host`/`Origin` and engine/version headers, broadcasts UDP
+  discovery beacons on port `46003`, serves `GET /cluster/info`, keeps the
+  controller credential private in memory, and accepts native clients matching
+  `native/<version>/<SHPD_VERSION>`.
 - **Optional Bun web host** (`web/scripts/cluster/`) — serves the browser UI
   and coordinates browser controllers/helpers or mixed browser + native
-  clusters. Accepts both browser (WASM SHA-256) and native engine identifiers.
+  clusters. Defaults to `0.0.0.0:46003` with the same private-IPv4 peer check,
+  UDP beacon, and `GET /cluster/info`, and accepts both browser (WASM SHA-256)
+  and native engine identifiers.
+
+## Discovery
+
+1. **LAN UDP discovery (port `46003`)**:
+   - Hosts bound to a non-loopback address on a non-ephemeral port listen on
+     UDP `46003`, broadcast an `announce` packet every 2 seconds while a
+     controller is online, and reply to `{"type":"discover","version":1}`
+     probes from private IPv4 peers:
+     `{"type":"announce","version":1,"name":"<label>","engine":"...","nativeEngine":"...","port":46003,"peers":0}`.
+   - Helpers send `discover` to `255.255.255.255:46003` and `127.0.0.1:46003`
+     over a ~350 ms window and build `http://<src_ip>:<port>` from each
+     responder's source IP and announced port.
+2. **Tailnet HTTP discovery (`GET /cluster/info`)**:
+   - Both hubs answer plain HTTP `GET /cluster/info` with:
+     `{"version":1,"name":"<label>","engine":"...","nativeEngine":"...","port":46003,"peers":0,"online":true}`.
+   - Desktop and CLI helpers enumerate online `100.64.0.0/10` peers via
+     `tailscale status --json` and probe `GET /cluster/info` on port `46003`
+     in parallel.
 
 ## Native frontend contract
 
 Every native client uses the same process-wide controller and helper in
-`shpd-seedfinder-cluster`. Normal UI calls return immediately. Network and
-engine work happens on background threads. Choose one role at a time. Never
-save or log a link. Preview only its origin before connecting.
+`shpd-seedfinder-cluster`. Normal UI calls return immediately (except
+`discover`, which performs a ~350 ms network probe and should be called on a
+background thread). Network and engine work happens on background threads.
+Choose one role at a time. Never save or log an external `#host=` controller
+link; preview only its origin before connecting.
 
 | Platform | API |
 | --- | --- |
@@ -34,11 +58,14 @@ save or log a link. Preview only its origin before connecting.
 
 Each call accepts one UTF-8 JSON object.
 
-### Host discovery
+### Host discovery & address suggestion
 
+- `{"type":"discover"}` probes LAN (UDP `46003`) and Tailnet (`tailscale status
+  --json` + `GET /cluster/info`) and returns:
+  `{"hosts":[{"name":"Desk","origin":"http://192.168.1.20:46003","source":"lan","peers":0,"compatible":true}]}`.
+  It does not change controller or helper state.
 - `{"type":"suggestHost"}` returns `{"host":"<private-ipv4>","port":46003}`
-  using a non-packet route probe (falling back to `127.0.0.1`). It does not
-  change controller or helper state.
+  using a non-packet route probe (falling back to `127.0.0.1`).
 
 ### Control searches
 
@@ -49,28 +76,25 @@ rotation or temporary inactivity. On desktop, shutdown on process exit.
 Attaching a controller applies to the next search started here; existing local
 searches are unaffected. Disconnecting stops any embedded hub and cancels a
 distributed run. Only one controller can own a host; opening an external
-private link displaces the previous controller. Automatic retries only resume
-the current owner.
+private `#host=` link displaces the previous controller. Automatic retries only
+resume the current owner.
 
-- `{"type":"host","host":"192.168.1.20","port":46003}` to start the embedded
-  Rust hub and connect in memory (`host` and `port` are both optional; omitted
-  or empty `host` defaults to `127.0.0.1`, omitted `port` defaults to `46003`).
-  Returns a controller snapshot with `"hosting": true`.
+- `{"type":"host","host":"0.0.0.0","port":46003,"name":"Desk"}` to start the
+  embedded Rust hub and connect in memory (`host`, `port`, and `name` are all
+  optional; omitted/empty `host` defaults to `0.0.0.0`, omitted `port` defaults
+  to `46003`). Returns a controller snapshot with `"hosting": true` and a
+  reachable `origin`.
 - `{"type":"control","link":"http://<address>:46003/#host=<token>"}` to
-  connect to an external host (`"hosting": false`)
-- `{"type":"controller"}` to read status on open and poll once per second
-- `{"type":"invite"}` to issue a one-time link, then copy it once available
-- `{"type":"revoke"}` to invalidate the outstanding invitation
-- `{"type":"local","enabled":false}` to let helpers handle all scans
+  connect to an external Bun host (`"hosting": false`).
+- `{"type":"controller"}` to read status on open and poll once per second.
+- `{"type":"local","enabled":false}` to let helpers handle all scans.
 - `{"type":"configure","id":"…","name":"Desk","workers":1,"enabled":true}`
-  to update any helper, including offline ones. Send the settings you edited.
-  The host applies them in order and preserves any omitted settings.
-- `{"type":"forget","id":"…"}` to unpair a helper
+  to update any helper, including offline ones. Send only the edited fields.
+- `{"type":"forget","id":"…"}` to remove a helper.
 - `{"type":"disconnect"}` to stop controlling (and stop any embedded hub) and
-  forget the host link
+  forget any external host link.
 
-All the above commands return this controller snapshot. Commands that use the
-network return before the server replies. Poll for the updated state.
+All controller commands return this snapshot:
 
 ```json
 {
@@ -78,88 +102,73 @@ network return before the server replies. Poll for the updated state.
   "local":true, "searching":true, "waiting":false,
   "tested":1500, "matches":3, "rate":420.5,
   "localTested":500, "localMatches":1, "localRate":120.5,
-  "invite":{"link":"http://192.168.1.20:46003/join#join=<token>","expiresAt":1893456000000},
   "peers":[{"id":"…","kind":"native","name":"Desk","workers":1,"capacity":2,
     "enabled":true,"online":true,"active":1,"tested":1000,"matches":2,"rate":300.0,"error":null}]
 }
 ```
 
 `state` is `idle`, `connecting`, `online`, `reconnecting` or `error`. Only
-idle and error allow a new connection, starting a host, or changing role.
+`idle` and `error` allow a new connection, starting a host, or changing role.
 `hosting` is `true` when running the embedded Rust hub and `false` when
-connected to an external host or idle. `origin`, `error`, `invite` and peer
-`error` can be null. While `online`, top-level `error` can also carry a
-local-worker error (cleared when local scans are disabled or on search
-finish). Invitations expire after five minutes (Unix milliseconds), on use,
-revocation or controller disconnection. `kind` is `browser`, `native` or
-`headless` (accepted protocol value). Helper IDs are opaque. Counts are
-nonnegative 64-bit integers. Rate is in seeds/s. Metrics cover the current or
-last run. `waiting` indicates a run that needs an enabled worker.
+connected to an external host or idle. `origin`, `error`, and peer `error` can
+be null. While `online`, top-level `error` can carry a local-worker error.
+`kind` is `browser`, `native` or `headless`. Helper IDs are opaque. Counts are
+nonnegative 64-bit integers. Rate is in seeds/s. `waiting` indicates a run that
+needs an enabled worker.
 
 When `local` is `true`, native **app** controllers preserve local GPU Stage-A
-screening (using the device's GPU setting) alongside local CPU workers taken
-from normal search settings, and keep the local GPU idle when `local` is
-`false`. CLI `--cluster-controller` and all helpers run CPU workers only. The
-normal results, progress, stop and resume APIs still apply.
+screening alongside local CPU workers, and keep the local GPU idle when
+`local` is `false`. CLI `--cluster-controller` and all helpers run CPU workers
+only.
 
 ### Help another controller
 
-The UI owns the helper for the lifetime of its **Environments** panel.
-Stop helping on dismissal, on exit and on mobile backgrounding.
-Pick one worker by default and offer up to the available logical CPU count
-(at most 1,024). The device name must be 1–40 UTF-16 code units
-after trimming.
+The UI owns the helper for the lifetime of its **Environments** panel. Stop
+helping on dismissal, on exit and on mobile backgrounding. Pick one worker by
+default and offer up to the available logical CPU count (at most 1,024). The
+device name must be 1–40 UTF-16 code units after trimming.
 
-- `{"type":"join","link":"http://<address>:46003/join#join=<token>","name":"Desk","capacity":1}`
-- `{"type":"status"}` to poll, typically once per second while connected
-- `{"type":"leave"}` to cancel and forget the helper credential
-- `{"type":"shutdown"}` on desktop process exit to allow up to 250 ms for
-  a pending leave to reach the host. This also disconnects a controller and
-  stops any embedded hub.
+- `{"type":"join","address":"192.168.1.20:46003","name":"Desk","capacity":1}`
+  (`address` accepts `IPv4`, `IPv4:port`, `http://<private-ipv4>[:port][/join]`,
+  or `https://<host>[:port][/join]`; `"link"` is accepted as an alias).
+- `{"type":"status"}` to poll, typically once per second while connected.
+- `{"type":"leave"}` to cancel and disconnect.
+- `{"type":"shutdown"}` on desktop process exit to allow up to 250 ms for a
+  pending leave to reach the host. This also disconnects a controller and stops
+  any embedded hub.
 
-Each returns a UTF-8 JSON snapshot with all these keys.
+Each returns a UTF-8 JSON snapshot:
 
 ```json
 {"state":"searching","name":"Desk","workers":1,"capacity":2,"active":1,"tested":500,"matches":3,"rate":250.5,"error":null}
 ```
 
-`state` is one of `idle`, `connecting`, `ready`, `searching`, `disabled`,
-`reconnecting` and `error`. Only idle and error allow joining. `error` is
-either null or user-facing text. Name is a string. Worker counts are
-nonnegative integers. Tested and matches are cumulative 64-bit counts for this
-pairing and rate is a nonnegative number in seeds per second. Renaming,
-disabling and changing the worker count within the approved capacity are
-controller actions. Display the current values from status.
+`state` is `idle`, `connecting`, `ready`, `searching`, `disabled`,
+`reconnecting`, or `error`. Only `idle` and `error` allow joining.
 
 ## WebSocket messages
 
 The shared TypeScript definitions in
-[protocol.ts](../web/src/features/environments/protocol.ts) define the
-wire format. Connect at the origin of the pairing URL, with path
-`/cluster/socket`, using WS for HTTP and WSS for HTTPS. Never send the
-fragment in a URL request. Messages are UTF-8 JSON text, except for a
-literal `ping` every five seconds that requires a literal `pong`. Drop the
-connection after 20 seconds without a heartbeat. Limit frames to 512 KiB.
+[protocol.ts](../web/src/features/environments/protocol.ts) define the wire
+format. Connect at the host origin with path `/cluster/socket`, using WS for
+HTTP and WSS for HTTPS. Messages are UTF-8 JSON text, except for a literal
+`ping` every five seconds that requires a literal `pong`. Drop the connection
+after 20 seconds without a heartbeat. Limit frames to 512 KiB.
 
-1. Send `hello` with `version: 1`, `role: "join"`, invitation `token`,
-   `device: {name, capacity, kind}` and `engine`. Native clients use
-   `kind: "native"` and `engine: "native/<version>/<SHPD_VERSION>"`. Browser
-   clients use the SHA-256 of the built WASM. The embedded Rust hub accepts
-   only native clients matching its `native/<version>/<SHPD_VERSION>` string;
-   the optional Bun web host accepts both browser (WASM hash) and native
-   engine strings. Controllers use `role: "host"` and their own engine
-   identifier.
-   - On an explicit open, send the private link `token` and a fresh
-     `generation` (16 cryptographically random bytes as 32 hex digits). The
-     host replaces its previous generation and sends a `roster`. (The embedded
-     Rust hub keeps the controller token in memory.)
-   - On every retry, even after a lost first roster, send `resume: true`
-     and the generation as `token`. Omit `generation`. A stale generation
-     gets 4002 even when the replacement is offline. Never fall back to the
-     private link. Keep this credential in memory on native clients. Browser
-     tabs keep only the generation in `sessionStorage` for reloads.
-2. `paired` returns the helper's `peer` and a fresh token. Resume with
-   `hello`, `role: "resume"`, that token and the same version and engine.
+1. Send `hello` with `version: 1`, `engine`, and credentials:
+   - **Open helper join**: `role: "join"`, `device: {name, capacity, kind}` (no
+     invite token). Accepted whenever a controller is online and the version
+     and engine match. Native clients use `kind: "native"` and
+     `engine: "native/<version>/<SHPD_VERSION>"`. Browser clients use the
+     SHA-256 of the built WASM.
+   - **Helper resume**: `role: "resume"`, `token` (the 32-char session token
+     returned by `paired`). Preserves peer ID and controller settings across
+     transient disconnects.
+   - **Controller host**: `role: "host"`, private `token`, and fresh 32-hex
+     `generation` on explicit open (or `resume: true` + `token: generation` on
+     reconnect). A stale generation gets 4002 even when the replacement is
+     offline.
+2. `paired` returns the helper's `peer` and a fresh session token for `resume`.
    `settings` replaces the peer. Never exceed the original CPU limit.
 3. `scan` assigns one slot a distinct negative safe integer `job`, a query
    string `queryJson` and a half-open `range: {startSeed, endSeedExclusive}`.
@@ -168,10 +177,9 @@ connection after 20 seconds without a heartbeat. Limit frames to 512 KiB.
    including explicit null. The final prefix ends at `endSeedExclusive`.
    On failure send `failed` with the job. A `stop` cancels the specified
    zero-based slot, or all slots if omitted. Between controller and hub,
-   commands are wrapped in `{type: "send", id, command}`, helper reports
-   arrive in `{type: "report", id, report}`, and invitation updates arrive
-   in `{type: "invitation", invite}` (`{token, expiresAt}` or `null`).
+   commands are wrapped in `{type: "send", id, command}` and helper reports
+   arrive in `{type: "report", id, report}`.
 4. Drop assignments on disconnect. Never retry a report. The controller
    reissues unconfirmed tails under fresh job IDs. Retry transient disconnects
    (including close code `4000`, indicating backpressure/overload) with
-   backoff. Codes 4001–4004 end the pairing. Send `leave` when stopping.
+   backoff. Codes 4001–4004 end the session. Send `leave` when stopping.

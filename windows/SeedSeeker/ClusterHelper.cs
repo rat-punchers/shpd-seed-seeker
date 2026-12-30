@@ -2,6 +2,21 @@
 
 namespace SeedSeeker;
 
+internal sealed record DiscoveredHost(
+    string Name, string Origin, string Source, int Peers, bool Compatible)
+{
+    public string SourceLabel => Source switch
+    {
+        "lan" => "LAN",
+        "tailnet" => "Tailnet",
+        _ => Source,
+    };
+
+    public string PeerSummary => Peers == 1 ? "1 helper" : $"{Peers} helpers";
+}
+
+internal sealed record DiscoveryResponse(DiscoveredHost[]? Hosts);
+
 internal sealed record ClusterSnapshot(
     string State, string Name, int Workers, int Capacity, int Active,
     ulong Tested, ulong Matches, double Rate, string? Error)
@@ -21,15 +36,21 @@ internal sealed record ClusterSnapshot(
 }
 
 /// <summary>One Environments dialog owns the process-wide helper. The Rust
-/// engine handles all network activity, including reconnects and credentials.</summary>
+/// engine handles all network activity, including discovery and reconnects.</summary>
 internal sealed class ClusterHelper : IDisposable
 {
     private readonly ClusterCommand command;
     private bool disposed;
+    private int discoveryGeneration;
 
     public const int NameLimit = 40;
     public int WorkerLimit { get; }
     public ClusterSnapshot Status { get; private set; }
+    public IReadOnlyList<DiscoveredHost> DiscoveredHosts { get; private set; } = [];
+    public bool Discovering { get; private set; }
+    public string Address { get; set; } = "";
+    public string DeviceName { get; set; } = ClusterController.DefaultDeviceName();
+    public int Capacity { get; set; } = 1;
 
     public ClusterHelper() : this(NativeEngine.AvailableWorkers, ClusterCommand.NativeCommand) { }
 
@@ -40,17 +61,53 @@ internal sealed class ClusterHelper : IDisposable
         Status = ReadStatus();
     }
 
-    public static string? Destination(string link) => ClusterCommand.Destination(link, "/join#join=");
+    public static string? Destination(string address) => ClusterCommand.JoinDestination(address);
 
     public static bool ValidName(string name) =>
         name.Trim() is { Length: > 0 and <= NameLimit } trimmed && !trimmed.Any(char.IsControl);
 
-    public void Join(string link, string name, int capacity)
+    public async Task<IReadOnlyList<DiscoveredHost>> DiscoverAsync(CancellationToken cancellationToken = default)
     {
-        link = link.Trim();
-        if (disposed || !Status.CanJoin || Destination(link) is null || !ValidName(name)
+        if (disposed || Discovering) return DiscoveredHosts;
+        var generation = ++discoveryGeneration;
+        Discovering = true;
+        try
+        {
+            var response = await Task.Run(command.Discover, cancellationToken);
+            if (disposed || generation != discoveryGeneration || cancellationToken.IsCancellationRequested)
+                return DiscoveredHosts;
+            DiscoveredHosts = (response?.Hosts ?? [])
+                .Where(h => h is not null && !string.IsNullOrWhiteSpace(h.Name) &&
+                            ClusterCommand.Origin(h.Origin) is not null &&
+                            !string.IsNullOrWhiteSpace(h.Source) && h.Peers >= 0)
+                .Select(h => h with
+                {
+                    Name = h.Name.Trim(),
+                    Origin = ClusterCommand.Origin(h.Origin)!,
+                    Source = h.Source.Trim(),
+                })
+                .ToArray();
+            return DiscoveredHosts;
+        }
+        catch (OperationCanceledException)
+        {
+            return DiscoveredHosts;
+        }
+        finally
+        {
+            if (generation == discoveryGeneration) Discovering = false;
+        }
+    }
+
+    public void Join(string? addressOverride = null) =>
+        Join(addressOverride ?? Address, DeviceName, Capacity);
+
+    public void Join(string address, string name, int capacity)
+    {
+        address = address.Trim();
+        if (disposed || !Status.CanJoin || Destination(address) is null || !ValidName(name)
             || capacity < 1 || capacity > WorkerLimit) return;
-        Status = Send(new { type = "join", link, name = name.Trim(), capacity }) ?? DisconnectOnFailure();
+        Status = Validate(command.Join(address, name.Trim(), capacity)) ?? DisconnectOnFailure();
     }
 
     public void Poll()
@@ -65,6 +122,8 @@ internal sealed class ClusterHelper : IDisposable
 
     public void Dispose()
     {
+        discoveryGeneration++;
+        Discovering = false;
         Stop();
         disposed = true;
     }
@@ -82,10 +141,9 @@ internal sealed class ClusterHelper : IDisposable
         return Unavailable;
     }
 
-    private ClusterSnapshot? Send(object request)
-    {
-        var snapshot = command.Read<ClusterSnapshot>(request);
-        return snapshot?.State is "idle" or "error" or "connecting" or "ready" or "searching"
+    private ClusterSnapshot? Send(object request) => Validate(command.Read<ClusterSnapshot>(request));
+
+    private static ClusterSnapshot? Validate(ClusterSnapshot? snapshot) =>
+        snapshot?.State is "idle" or "error" or "connecting" or "ready" or "searching"
             or "disabled" or "reconnecting" ? snapshot : null;
-    }
 }

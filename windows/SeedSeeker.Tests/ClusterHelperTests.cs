@@ -6,7 +6,8 @@ namespace SeedSeeker.Tests;
 
 public sealed class ClusterHelperTests
 {
-    private const string Link = "http://127.0.0.1:46003/join#join=sample";
+    private const string HostAddress = "192.168.1.20:46003";
+    private const string HostOrigin = "http://192.168.1.20:46003";
     private static readonly byte[] Idle = Snapshot("idle");
     private static byte[] Snapshot(string state) => JsonSerializer.SerializeToUtf8Bytes(new
     {
@@ -15,15 +16,22 @@ public sealed class ClusterHelperTests
     });
 
     [Fact]
-    public void ShowsOnlyTheOriginOfAHelperLink()
+    public void NormalizesOpenHelperAddressesAndRejectsMalformedTargets()
     {
-        Assert.Equal("http://127.0.0.1:46003", ClusterHelper.Destination(Link));
-        Assert.Equal("https://host.test", ClusterHelper.Destination("https://host.test/join#join=example"));
+        Assert.Equal(HostOrigin, ClusterHelper.Destination("192.168.1.20"));
+        Assert.Equal(HostOrigin, ClusterHelper.Destination(HostAddress));
+        Assert.Equal(HostOrigin, ClusterHelper.Destination(HostOrigin));
+        Assert.Equal(HostOrigin, ClusterHelper.Destination(HostOrigin + "/join"));
+        Assert.Equal("https://host.test", ClusterHelper.Destination("https://host.test"));
+        Assert.Equal("https://host.test:8443", ClusterHelper.Destination("https://host.test:8443/join"));
+        Assert.Null(ClusterHelper.Destination("http://127.0.0.1:46003/join#join=sample"));
         Assert.Null(ClusterHelper.Destination("https://host.test/#host=example"));
-        Assert.Null(ClusterHelper.Destination("https://name:password@host.test/join#join=example"));
-        Assert.Null(ClusterHelper.Destination("https://host.test/join?token=example#join=example"));
-        Assert.Null(ClusterHelper.Destination("https://host.test/join#join="));
-        Assert.Null(ClusterHelper.Destination("not a link"));
+        Assert.Null(ClusterHelper.Destination("https://name:password@host.test/join"));
+        Assert.Null(ClusterHelper.Destination("https://host.test/join?token=example"));
+        Assert.Null(ClusterHelper.Destination("http://example.com:46003"));
+        Assert.Null(ClusterHelper.Destination("192.168.1.20:0"));
+        Assert.Null(ClusterHelper.Destination("not a host"));
+        Assert.Null(ClusterHelper.Destination(""));
     }
 
     [Theory]
@@ -31,7 +39,7 @@ public sealed class ClusterHelperTests
     [InlineData(8, 8)]
     [InlineData(64, 64)]
     [InlineData(2048, 1024)]
-    public void RejectsInvalidNamesAndLimitsBeforeSending(int processors, int limit)
+    public void RejectsInvalidNamesAddressesAndLimitsBeforeSending(int processors, int limit)
     {
         using var helper = new ClusterHelper(processors, request =>
         {
@@ -41,19 +49,19 @@ public sealed class ClusterHelperTests
         Assert.Equal(limit, helper.WorkerLimit);
         var forty = new string('a', 38) + "🌱";
         Assert.True(ClusterHelper.ValidName($"  {forty}  "));
-        helper.Join(Link, " ", 1);
-        helper.Join(Link, forty + "b", 1);
-        helper.Join(Link, "Desk", 0);
-        helper.Join(Link, "Desk", limit + 1);
+        helper.Join(HostAddress, " ", 1);
+        helper.Join(HostAddress, forty + "b", 1);
+        helper.Join(HostAddress, "Desk", 0);
+        helper.Join(HostAddress, "Desk", limit + 1);
         helper.Join("invalid", "Desk", 1);
+        helper.Join("http://127.0.0.1:46003/join#join=legacy", "Desk", 1);
         Assert.True(helper.Status.CanJoin);
     }
 
     [Fact]
-    public void ReadsControllerChangesAndSendsTheLinkOnlyOnce()
+    public void JoinsWithAddressAndReadsControllerChanges()
     {
         var calls = new List<string>();
-        byte[]? join = null;
         var helper = new ClusterHelper(8, request =>
         {
             using var doc = JsonDocument.Parse(request);
@@ -62,8 +70,7 @@ public sealed class ClusterHelperTests
             calls.Add(type);
             if (type == "join")
             {
-                join = request;
-                Assert.Equal(Link, root.GetProperty("link").GetString());
+                Assert.Equal(HostAddress, root.GetProperty("address").GetString());
                 Assert.Equal("Desk 🌱", root.GetProperty("name").GetString());
                 Assert.Equal(2, root.GetProperty("capacity").GetInt32());
                 return Snapshot("connecting");
@@ -78,10 +85,12 @@ public sealed class ClusterHelperTests
             };
         });
         helper.Poll();
-        helper.Join($" {Link} ", "  Desk 🌱 ", 2);
-        Assert.All(Assert.IsType<byte[]>(join), b => Assert.Equal(0, b));
+        helper.Address = $" {HostAddress} ";
+        helper.DeviceName = "  Desk 🌱 ";
+        helper.Capacity = 2;
+        helper.Join();
         Assert.Equal("connecting", helper.Status.State);
-        helper.Join(Link, "Second", 3);
+        helper.Join(HostOrigin);
         helper.Poll();
         Assert.Equal(new ClusterSnapshot("searching", "Renamed", 1, 2, 1, ulong.MaxValue, 5_000_000_000, 250.5, null), helper.Status);
         helper.Poll();
@@ -92,12 +101,55 @@ public sealed class ClusterHelperTests
         helper.Dispose();
         helper.Dispose();
         helper.Poll();
-        helper.Join(Link, "Closed", 1);
+        helper.Join(HostAddress, "Closed", 1);
         Assert.Equal(["status", "join", "status", "status", "status", "leave"], calls);
     }
 
     [Fact]
-    public void UnreadableStatusStopsTheHelperAndAllowsAnotherPairing()
+    public async Task DiscoversNearbyHostsOffTheCallingThreadAndFiltersMalformedEntries()
+    {
+        var gate = new ManualResetEventSlim();
+        var calls = 0;
+        using var helper = new ClusterHelper(4, request =>
+        {
+            using var doc = JsonDocument.Parse(request);
+            var type = doc.RootElement.GetProperty("type").GetString()!;
+            if (type == "status" || type == "leave") return Idle;
+            Assert.Equal("discover", type);
+            Interlocked.Increment(ref calls);
+            gate.Wait(TimeSpan.FromSeconds(5));
+            return JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                hosts = new object[]
+                {
+                    new { name = " Desk ", origin = HostOrigin, source = "lan", peers = 1, compatible = true },
+                    new { name = "Mac", origin = "http://100.64.0.2:46003", source = "tailnet", peers = 3, compatible = false },
+                    new { name = "", origin = HostOrigin, source = "lan", peers = 0, compatible = true },
+                    new { name = "BadOrigin", origin = "file:///tmp", source = "lan", peers = 0, compatible = true },
+                },
+            });
+        });
+
+        var pending = helper.DiscoverAsync();
+        Assert.True(helper.Discovering);
+        // Overlapping discover returns immediately without firing a second probe.
+        Assert.Empty(await helper.DiscoverAsync());
+        gate.Set();
+        var hosts = await pending;
+
+        Assert.False(helper.Discovering);
+        Assert.Equal(1, calls);
+        Assert.Equal(2, hosts.Count);
+        Assert.Equal(new DiscoveredHost("Desk", HostOrigin, "lan", 1, true), hosts[0]);
+        Assert.Equal("LAN", hosts[0].SourceLabel);
+        Assert.Equal("1 helper", hosts[0].PeerSummary);
+        Assert.Equal(new DiscoveredHost("Mac", "http://100.64.0.2:46003", "tailnet", 3, false), hosts[1]);
+        Assert.Equal("Tailnet", hosts[1].SourceLabel);
+        Assert.Equal("3 helpers", hosts[1].PeerSummary);
+    }
+
+    [Fact]
+    public void UnreadableStatusStopsTheHelperAndAllowsRejoining()
     {
         var commands = new List<string>();
         using var helper = new ClusterHelper(2, request =>
@@ -108,28 +160,27 @@ public sealed class ClusterHelperTests
             if (type == "join") return Snapshot("ready");
             return commands.Count == 3 ? "invalid"u8.ToArray() : Idle;
         });
-        helper.Join(Link, "Desk", 1);
+        helper.Join(HostOrigin);
         Assert.Equal("Ready for searches", helper.Status.Description);
         helper.Poll();
         Assert.True(helper.Status.CanJoin);
         Assert.NotNull(helper.Status.Error);
         Assert.Equal(["status", "join", "status", "leave"], commands);
-        helper.Join(Link, "Desk", 1);
+        helper.Join(HostAddress, "Desk", 1);
         helper.Stop();
         Assert.Equal("idle", helper.Status.State);
         Assert.Equal(["status", "join", "status", "leave", "join", "leave"], commands);
     }
 
     [Fact]
-    public void NativeBridgeRejectsMalformedTokenWithoutConnecting()
+    public void NativeBridgeRejectsPublicHttpAddressWithoutConnecting()
     {
         using var helper = new ClusterHelper();
         Assert.Equal("idle", helper.Status.State);
-        helper.Join(Link, "Desk", 1);
+        helper.Join("http://8.8.8.8:46003", "Desk", 1);
         Assert.Equal("error", helper.Status.State);
         Assert.True(helper.Status.CanJoin);
         Assert.NotNull(helper.Status.Error);
-        Assert.DoesNotContain("sample", helper.Status.Error);
         helper.Stop();
         Assert.Equal("idle", helper.Status.State);
     }

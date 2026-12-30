@@ -50,17 +50,18 @@ Run searches directly at
 
 Use **Environments** to share a search across desktops, phones, and VPSes with combined
 seeds/s and one match list. All native apps (macOS, Linux, Windows, Android, iOS) host
-directly via **Environments → Control → Host on this device → Start hosting**, or from CLI:
+directly via **Environments → Control → Host on this device → Start hosting** — helpers on
+your LAN or Tailnet discover and join immediately without pairing codes. Or from CLI:
 
 ```sh
-seed-seeker --cluster-controller --host 192.168.1.20 --items query.json
-seed-seeker --cluster-worker --name VPS --workers 2   # on each headless/VPS helper
+seed-seeker --cluster-controller --host 0.0.0.0 --items query.json
+seed-seeker --cluster-worker --name VPS --workers 2   # auto-discovers, or pass --host IP
 ```
 
 Native app controllers keep local GPU Stage-A screening when local scanning is on (idle
 when off); CLI `--cluster-controller` and all helpers run CPU workers only. For browser
-helpers or controllers, run the optional Bun web host (`bun run cluster -- --host 192.168.1.20`
-or `seed-seeker-host.tar.gz`). See [docs/cluster.md](docs/cluster.md) for setup details.
+helpers or controllers, run the optional Bun web host (`bun run cluster` or
+`seed-seeker-host.tar.gz`). See [docs/cluster.md](docs/cluster.md) for setup details.
 
 ### Download a release
 

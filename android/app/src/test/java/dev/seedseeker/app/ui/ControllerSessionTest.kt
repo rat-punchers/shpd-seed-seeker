@@ -2,7 +2,6 @@
 package dev.seedseeker.app.ui
 
 import dev.seedseeker.app.ui.FakeController.Companion.HOST
-import dev.seedseeker.app.ui.FakeController.Companion.INVITE
 import dev.seedseeker.app.ui.FakeController.Companion.ORIGIN
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -14,9 +13,13 @@ class ControllerSessionTest {
     private val draft = HostLink()
 
     @Test fun pastePreviewsOnlyASafeHostAndReplacesThePreviousCredential() {
-        for (bad in listOf(null, "", "bad", INVITE, "https://host/#host=", "file:///host/#host=secret",
-            "https://user:secret@host/#host=secret", "http://host/?key=secret#host=secret", "//host/#host=secret",
-            "http://host/path#host=secret", "https://host/#host=" + "a".repeat(4096))) {
+        for (bad in listOf(
+            null, "", "bad", "$ORIGIN/join#join=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "https://host/#host=", "file:///host/#host=secret",
+            "https://user:secret@host/#host=secret", "http://host/?key=secret#host=secret",
+            "//host/#host=secret", "http://host/path#host=secret",
+            "https://host/#host=" + "a".repeat(4096),
+        )) {
             draft.paste(HOST)
             assertEquals(ORIGIN, draft.origin)
             draft.paste(bad)
@@ -34,7 +37,6 @@ class ControllerSessionTest {
         assertEquals(ControllerState.CONNECTING, controller.status.state)
         draft.paste(HOST)
         controller.connect(draft)
-        controller.invite()
         controller.disconnect()
         controller.disconnect()
         assertEquals(listOf("control", "disconnect"), fake.types)
@@ -94,45 +96,12 @@ class ControllerSessionTest {
         assertEquals(total, controller.status.total)
     }
 
-    @Test fun asynchronousInvitesCannotBeCopiedWhileRevokingOrAfterExpiry() {
-        var now = 0L
-        val session = ControllerSession(now = { now }, command = fake::command)
-        fake.state = "online"
-        session.poll()
-        session.invite()
-        session.invite()
-        assertTrue(session.invitationPending)
-        assertNull(session.invitationToCopy())
-        fake.issue(300_000)
-        session.poll()
-        assertEquals(INVITE, session.invitationToCopy())
-        assertFalse(session.status.toString().contains("#join="))
-        session.revoke()
-        session.revoke()
-        session.poll()
-        assertTrue(session.invitationPending)
-        assertNull(session.invitationToCopy())
-        fake.invite = null
-        session.poll()
-        assertFalse(session.invitationPending)
-        assertEquals(1, fake.types.count { it == "invite" })
-        assertEquals(1, fake.types.count { it == "revoke" })
-        fake.issue(300_000)
-        session.poll()
-        now = 300_000
-        assertNull(session.invitationToCopy())
-        session.poll()
-        assertNull(session.status.invite)
-    }
-
     @Test fun reconnectingKeepsTheRunAndTerminalFailureStopsItOnce() {
         fake.state = "online"
-        fake.issue()
         controller.poll()
         fake.state = "reconnecting"
         controller.poll()
         assertTrue(controller.status.active)
-        assertNull(controller.invitationToCopy())
         assertEquals(0, fake.cancelled)
         fake.state = "error"
         fake.error = "Check $HOST"
@@ -173,7 +142,6 @@ class ControllerSessionTest {
         failDecode = false
         session.poll()
         assertEquals(ControllerState.ERROR, session.status.state)
-        assertEquals("Could not read controller status. Reconnect to try again.", session.status.error)
         session.disconnect()
         assertEquals(ControllerState.IDLE, session.status.state)
         assertEquals("disconnect", fake.types.last())
@@ -206,11 +174,11 @@ class ControllerSessionTest {
         assertTrue(reverted.enabled)
     }
 
-    @Test fun decodeReadsOptionalHostingFlagAndUpdatesSummary() {
+    @Test fun decodeReadsControllerStatusWithoutInviteAndUpdatesSummary() {
         val base = """{"state":"online","origin":"http://192.168.1.20:46003","error":null,
             "local":true,"searching":false,"waiting":false,
             "tested":0,"matches":0,"rate":0.0,"localTested":0,"localMatches":0,"localRate":0.0,
-            "invite":null,"peers":[]}"""
+            "peers":[]}"""
         val omitted = ControllerStatus.decode(base.encodeToByteArray())
         assertFalse(omitted.hosting)
         assertEquals("Connected", omitted.summary)
@@ -224,10 +192,18 @@ class ControllerSessionTest {
         assertEquals("Starting host…", hosting.copy(state = ControllerState.CONNECTING).summary)
     }
 
-    @Test fun hostDraftRequiresStrictAsciiDigitsInRange() {
-        val draft = HostDraft("192.168.1.20", 46003)
+    @Test fun hostDraftDefaultsToAllInterfacesAllowsBlankAndValidatesPort() {
+        val draft = HostDraft()
+        assertEquals("0.0.0.0", draft.host)
         assertEquals(46003, draft.port)
         assertTrue(draft.canHost)
+        draft.host = "   "
+        assertTrue(draft.validHost)
+        assertTrue(draft.canHost)
+        draft.host = "bad\nhost"
+        assertFalse(draft.validHost)
+        assertFalse(draft.canHost)
+        draft.host = "0.0.0.0"
         for (bad in listOf("", " ", "0", "65536", "-1", "+46003", "٤٦٠٠٣", "４６００３", "46003a")) {
             draft.portText = bad
             assertNull("port '$bad' should be rejected", draft.port)
@@ -239,33 +215,18 @@ class ControllerSessionTest {
         assertTrue(draft.canHost)
     }
 
-    @Test fun suggestHostParsesResponseAndFallsBackOnError() {
-        fake.suggestedHost = "192.168.1.20"
-        fake.suggestedPort = 47000
-        assertEquals("192.168.1.20" to 47000, controller.suggestHost())
-        assertEquals(listOf("suggestHost"), fake.types)
-
-        val throwing = ControllerSession { error("JNI unavailable") }
-        assertEquals("127.0.0.1" to 46003, throwing.suggestHost())
-
-        val malformed = ControllerSession { "not json".encodeToByteArray() }
-        assertEquals("127.0.0.1" to 46003, malformed.suggestHost())
-
-        val invalidValues = ControllerSession { """{"host":"   ","port":70000}""".encodeToByteArray() }
-        assertEquals("127.0.0.1" to 46003, invalidValues.suggestHost())
-    }
-
-    @Test fun hostValidatesInputsSendsExactJsonAndCleansUpOnDecodeFailure() {
-        for (badPort in listOf(-1, 0, 65536)) controller.host("192.168.1.20", badPort)
-        controller.host("   ", 46003)
+    @Test fun hostDefaultsBlankToAllInterfacesSendsNameAndCleansUpOnDecodeFailure() {
+        for (badPort in listOf(-1, 0, 65536)) controller.host("0.0.0.0", badPort)
+        controller.host("bad\nhost", 46003)
         assertTrue(fake.calls.isEmpty())
 
-        controller.host("  192.168.1.20  ", 46003)
+        controller.host("   ", 46003)
         val sent = fake.calls.single()
-        assertEquals(setOf("type", "host", "port"), sent.keys().asSequence().toSet())
+        assertEquals(setOf("type", "host", "port", "name"), sent.keys().asSequence().toSet())
         assertEquals("host", sent.getString("type"))
-        assertEquals("192.168.1.20", sent.getString("host"))
+        assertEquals("0.0.0.0", sent.getString("host"))
         assertEquals(46003, sent.getInt("port"))
+        assertEquals("Pixel", sent.getString("name"))
         assertTrue(controller.status.hosting)
         assertTrue(controller.status.online)
         assertEquals("http://192.168.1.20:46003", controller.status.origin)
@@ -284,5 +245,26 @@ class ControllerSessionTest {
         failing.host("192.168.1.20", 46003)
         assertEquals(ControllerState.ERROR, failing.status.state)
         assertEquals(listOf("host", "disconnect", "disconnect"), calls)
+    }
+
+    @Test fun parseDiscoveredHostsParsesValidHostsAndSkipsInvalidEntries() {
+        val json = """{
+            "hosts": [
+                {"name":"Desk","origin":"http://192.168.1.20:46003","source":"lan","peers":2,"compatible":true},
+                {"name":"  ","origin":"http://100.64.0.9:46003","source":"Tailnet","peers":-1,"compatible":false},
+                {"name":"Bad","origin":"javascript:alert(1)","source":"lan","peers":0,"compatible":true},
+                {"name":"Bad2","origin":"http://user:pass@192.168.1.20:46003","source":"lan","peers":0,"compatible":true}
+            ]
+        }"""
+        val hosts = parseDiscoveredHosts(json)
+        assertEquals(
+            listOf(
+                DiscoveredHost("Desk", "http://192.168.1.20:46003", "lan", 2, true),
+                DiscoveredHost("http://100.64.0.9:46003", "http://100.64.0.9:46003", "tailnet", 0, false),
+            ),
+            hosts,
+        )
+        assertEquals(emptyList<DiscoveredHost>(), parseDiscoveredHosts("not json"))
+        assertEquals(emptyList<DiscoveredHost>(), parseDiscoveredHosts("{}"))
     }
 }

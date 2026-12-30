@@ -11,13 +11,11 @@ internal class FakeController {
     var state = "idle"
     var hosting = false
     var origin = ORIGIN
-    var suggestedHost = "192.168.0.2"
-    var suggestedPort = 46003
     var searching = false
     var waiting = false
     var local = true
     var error: String? = null
-    var invite: JSONObject? = null
+    var discoveredHosts = JSONArray()
     var peer: JSONObject? = JSONObject(
         """{"id":"k:🥔","kind":"native","name":"Kitchen","workers":1,"capacity":4,
         "enabled":true,"online":true,"active":1,"tested":5429503678976,"matches":4000000000,
@@ -30,15 +28,14 @@ internal class FakeController {
     }
 
     var cancelled = 0
-    val session = ControllerSession(onDisconnect = { cancelled++ }, command = ::command)
+    val session = ControllerSession(onDisconnect = { cancelled++ }, deviceName = { "Pixel" }, command = ::command)
 
     fun command(bytes: ByteArray): ByteArray {
         val request = JSONObject(bytes.decodeToString())
         calls += request
         when (request.getString("type")) {
-            "suggestHost" -> return JSONObject()
-                .put("host", suggestedHost).put("port", suggestedPort).toString().encodeToByteArray()
-            "controller", "invite", "revoke" -> Unit // Simulate the asynchronous host response in the test.
+            "discover" -> return JSONObject().put("hosts", discoveredHosts).toString().encodeToByteArray()
+            "controller" -> Unit
             "control" -> {
                 state = "connecting"
                 hosting = false
@@ -47,17 +44,18 @@ internal class FakeController {
             "host" -> {
                 state = "online"
                 hosting = true
-                origin = "http://${request.getString("host")}:${request.getInt("port")}"
+                val requestedHost = (request.opt("host") as? String)?.trim().orEmpty()
+                val advertiseHost = if (requestedHost.isEmpty() || requestedHost == "0.0.0.0") "192.168.1.20" else requestedHost
+                origin = "http://$advertiseHost:${request.getInt("port")}"
             }
             "disconnect" -> {
                 state = "idle"
                 hosting = false
-                invite = null
             }
             "local" -> local = request.getBoolean("enabled")
             "configure" -> if (!deferSettings) acknowledgeSettings(types.count { it == "configure" } - 1)
             "forget" -> peer = null
-            else -> error("Unexpected command")
+            else -> error("Unexpected command: ${request.getString("type")}")
         }
         return JSONObject().put("state", state)
             .put("hosting", hosting)
@@ -67,16 +65,11 @@ internal class FakeController {
             .put("tested", 5429503679476L).put("matches", 4000000001L).put("rate", 442.75)
             .put("localTested", 500).put("localMatches", 1).put("localRate", 120.25)
             .put("peers", JSONArray().apply { if (state == "online") peer?.let { put(it) } })
-            .put("invite", invite ?: JSONObject.NULL).toString().encodeToByteArray()
-    }
-
-    fun issue(expiresAt: Long = System.currentTimeMillis() + 300_000) {
-        invite = JSONObject().put("link", INVITE).put("expiresAt", expiresAt)
+            .toString().encodeToByteArray()
     }
 
     companion object {
         const val ORIGIN = "http://192.168.0.2:46003"
         const val HOST = "$ORIGIN/#host=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-        const val INVITE = "$ORIGIN/join#join=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
 }

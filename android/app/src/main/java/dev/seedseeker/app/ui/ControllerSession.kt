@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.seedseeker.app.ui
 
+import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.seedseeker.app.BuildConfig
 import dev.seedseeker.app.engine.JniBindings
 import org.json.JSONObject
+
+internal fun defaultDeviceName(): String {
+    val model = runCatching { Build.MODEL?.trim() }.getOrNull()
+    return if (model != null && validDeviceName(model)) model else "Android"
+}
 
 /** Panel-local draft. Never put the controller credential into a field or saved state. */
 internal class HostLink {
@@ -30,12 +36,15 @@ internal class HostLink {
     }
 }
 
-internal class HostDraft(initialHost: String, initialPort: Int) {
+internal class HostDraft(
+    initialHost: String = ControllerSession.DEFAULT_HOST,
+    initialPort: Int = ControllerSession.DEFAULT_PORT,
+) {
     var host by mutableStateOf(initialHost)
     var portText by mutableStateOf(initialPort.toString())
     val port get() = portText.trim().takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }
         ?.toIntOrNull()?.takeIf { it in 1..65535 }
-    val validHost get() = host.trim().isNotEmpty()
+    val validHost get() = host.none(Char::isISOControl)
     val validPort get() = port != null
     val canHost get() = validHost && validPort
 }
@@ -45,6 +54,7 @@ internal class ControllerSession(
     private val onDisconnect: () -> Unit = {},
     val distributesSearches: Boolean = !BuildConfig.USE_DEMO_ENGINE,
     private val now: () -> Long = System::currentTimeMillis,
+    private val deviceName: () -> String = ::defaultDeviceName,
     private val command: (ByteArray) -> ByteArray = { JniBindings.cluster(it) },
 ) {
     // Each new ownership interval gets a distinct identity, including reconnects
@@ -53,10 +63,6 @@ internal class ControllerSession(
         private set
     var status by mutableStateOf(ControllerStatus())
         private set
-    var invitationPending by mutableStateOf(false)
-        private set
-    private var requestedAt = 0L
-    private var revoking = false
     private var previousCounts: ClusterCounts? = null
     private data class Settings(val name: String, val workers: Int, val enabled: Boolean, val requestedAt: Long) {
         fun matches(peer: ClusterPeer) = name == peer.name && workers == peer.workers && enabled == peer.enabled
@@ -95,20 +101,13 @@ internal class ControllerSession(
         poll()
     }
 
-    fun suggestHost(): Pair<String, Int> = runCatching {
-        val json = JSONObject(command("""{"type":"suggestHost"}""".encodeToByteArray()).decodeToString())
-        val host = (json.opt("host") as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_HOST
-        val port = (json.opt("port") as? Number)?.toInt()?.takeIf { it in 1..65535 } ?: DEFAULT_PORT
-        host to port
-    }.getOrDefault(DEFAULT_HOST to DEFAULT_PORT)
-
-    fun host(address: String, port: Int) {
-        if (status.active) return
-        val trimmed = address.trim()
-        if (trimmed.isEmpty() || port !in 1..65535) return
+    fun host(address: String = DEFAULT_HOST, port: Int = DEFAULT_PORT) {
+        if (status.active || port !in 1..65535 || address.any(Char::isISOControl)) return
+        val resolved = address.trim().ifEmpty { DEFAULT_HOST }
         request("host") {
-            put("host", trimmed)
+            put("host", resolved)
             put("port", port)
+            put("name", deviceName())
         }
     }
 
@@ -124,29 +123,6 @@ internal class ControllerSession(
 
     fun setLocal(enabled: Boolean) {
         if (status.active) request("local") { put("enabled", enabled) }
-    }
-
-    fun invite() {
-        if (!status.online || invitationPending || status.invite != null) return
-        pending(revoke = false)
-        request("invite")
-    }
-
-    fun revoke() {
-        if (!status.online || invitationPending || status.invite == null) return
-        pending(revoke = true)
-        request("revoke")
-    }
-
-    private fun pending(revoke: Boolean) {
-        requestedAt = now()
-        revoking = revoke
-        invitationPending = true
-    }
-
-    fun invitationToCopy(): String? {
-        if (!status.online || invitationPending) return null
-        return status.invite?.takeIf { it.expiresAt > now() }?.link
     }
 
     fun configure(id: String, name: String, workers: Int, enabled: Boolean? = null) {
@@ -176,11 +152,8 @@ internal class ControllerSession(
         }
         connection = if (next.active) connection ?: Any() else null
         if (previous.active && !next.active) onDisconnect()
-        val invite = next.invite?.takeIf { next.online && it.expiresAt > now() }
-        val answered = if (revoking) invite == null else invite != null
-        if (answered || !next.online || next.error != null || now() - requestedAt >= PENDING_TIMEOUT_MS) invitationPending = false
         if (!next.active) previousCounts = null
-        status = withPendingSettings(previousCounts?.addTo(next) ?: next).copy(invite = invite)
+        status = withPendingSettings(previousCounts?.addTo(next) ?: next)
     }
 
     fun disconnect() {
@@ -191,7 +164,6 @@ internal class ControllerSession(
             onDisconnect()
         }
         if (status.state != ControllerState.IDLE) stopNative()
-        invitationPending = false
         previousCounts = null
         pendingSettings.clear()
         status = ControllerStatus()
@@ -203,9 +175,9 @@ internal class ControllerSession(
         }
     }
 
-    private companion object {
-        const val PENDING_TIMEOUT_MS = 10_000L
-        const val DEFAULT_HOST = "127.0.0.1"
-        const val DEFAULT_PORT = 46003
+    companion object {
+        private const val PENDING_TIMEOUT_MS = 10_000L
+        internal const val DEFAULT_HOST = "0.0.0.0"
+        internal const val DEFAULT_PORT = 46003
     }
 }

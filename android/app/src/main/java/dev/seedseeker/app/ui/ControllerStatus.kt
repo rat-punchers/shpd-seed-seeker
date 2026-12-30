@@ -39,8 +39,13 @@ internal data class ClusterPeer(
     val updating: Boolean = false,
 )
 
-// Neither a data class nor a string in UI state. Even a snapshot's toString omits the link.
-internal class HelperInvite(val link: String, val expiresAt: Long)
+internal data class DiscoveredHost(
+    val name: String,
+    val origin: String,
+    val source: String,
+    val peers: Int,
+    val compatible: Boolean,
+)
 
 internal data class ControllerStatus(
     val state: ControllerState = ControllerState.IDLE,
@@ -52,7 +57,6 @@ internal data class ControllerStatus(
     val waiting: Boolean = false,
     val total: ScanMetrics = ScanMetrics(),
     val device: ScanMetrics = ScanMetrics(),
-    val invite: HelperInvite? = null,
     val peers: List<ClusterPeer> = emptyList(),
 ) {
     val active get() = state != ControllerState.IDLE && state != ControllerState.ERROR
@@ -72,12 +76,6 @@ internal data class ControllerStatus(
                 waiting = getBoolean("waiting"),
                 total = metrics(),
                 device = ScanMetrics(getLong("localTested"), getLong("localMatches"), getDouble("localRate")),
-                invite = optJSONObject("invite")?.let {
-                    val link = it.getString("link")
-                    if (origin != null && clusterOrigin(link, "join") == origin) {
-                        HelperInvite(link, it.getLong("expiresAt"))
-                    } else null
-                },
                 peers = List(peers.length()) { index ->
                     with(peers.getJSONObject(index)) {
                         ClusterPeer(
@@ -95,8 +93,23 @@ internal data class ControllerStatus(
     }
 }
 
+internal fun parseDiscoveredHosts(json: String): List<DiscoveredHost> = runCatching {
+    val hosts = JSONObject(json).optJSONArray("hosts") ?: return emptyList()
+    buildList(hosts.length()) {
+        for (index in 0 until hosts.length()) {
+            val item = hosts.optJSONObject(index) ?: continue
+            val origin = (item.opt("origin") as? String)?.let { clusterOrigin(it) } ?: continue
+            val name = (item.opt("name") as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: origin
+            val source = (item.opt("source") as? String)?.trim()?.lowercase().orEmpty()
+            val peers = (item.opt("peers") as? Number)?.toInt()?.coerceAtLeast(0) ?: 0
+            val compatible = item.optBoolean("compatible", true)
+            add(DiscoveredHost(name = name, origin = origin, source = source, peers = peers, compatible = compatible))
+        }
+    }
+}.getOrDefault(emptyList())
+
 internal fun JSONObject.clusterError() = (opt("error") as? String)?.let {
-    if ("#join=" in it || "#host=" in it) "Check the private link and try again." else it
+    if ("#host=" in it) "Check the private link and try again." else it
 }
 
 internal fun validDeviceName(value: String) = value.trim().let { it.length in 1..40 && it.none(Char::isISOControl) }
@@ -110,9 +123,9 @@ internal fun clusterOrigin(text: String, role: String? = null): String? {
     if (role == null) {
         if (uri.rawPath !in setOf("", "/") || uri.rawFragment != null) return null
     } else {
-        val path = if (role == "host") "/" else "/join"
+        if (role != "host") return null
         val fragment = uri.rawFragment ?: return null
-        if (uri.rawPath != path || !fragment.startsWith("$role=") || fragment.length <= role.length + 1) return null
+        if (uri.rawPath != "/" || !fragment.startsWith("host=") || fragment.length <= 5) return null
     }
     return "${uri.scheme}://${uri.rawAuthority}"
 }

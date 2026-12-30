@@ -1,4 +1,9 @@
-import { CaretRightIcon, NetworkIcon } from '@phosphor-icons/react'
+import {
+  BroadcastIcon,
+  CaretRightIcon,
+  CopyIcon,
+  NetworkIcon,
+} from '@phosphor-icons/react'
 import { Button } from '@seed-seeker/design/ui/button'
 import {
   Dialog,
@@ -8,12 +13,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@seed-seeker/design/ui/dialog'
+import { Input } from '@seed-seeker/design/ui/input'
 import { useStore } from '@tanstack/react-store'
-import type { ReactNode } from 'react'
+import { type ReactNode, useRef, useState } from 'react'
 import { CONFIG } from '../../config'
 import { $contributions, controller } from './controller'
 import { EnvironmentRow } from './EnvironmentRow'
-import { PairDevice } from './PairDevice'
+import { JOIN_PATH } from './protocol'
 
 function useSummary() {
   const { status, peers, local } = useStore(controller)
@@ -101,11 +107,84 @@ export function EnvironmentDialog({ children }: { children: ReactNode }) {
                 turn it off and on.
               </p>
             ) : null}
-            <PairDevice />
+            <ShareHost />
           </>
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+function ShareHost() {
+  const { status, error } = useStore(controller)
+  const field = useRef<HTMLInputElement>(null)
+  const [copy, setCopy] = useState('Copy')
+  if (status !== 'online')
+    return (
+      <p role="status" className="text-warning">
+        {error ?? 'Connecting to the cluster…'}
+      </p>
+    )
+  const link = new URL(JOIN_PATH, location.origin).href
+  const host = location.hostname.toLowerCase()
+  const loopback =
+    host.startsWith('127.') ||
+    host === 'localhost' ||
+    host === '::1' ||
+    host === '[::1]'
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(link)
+      setCopy('Copied')
+    } catch {
+      field.current?.focus()
+      field.current?.select()
+      let copied = false
+      try {
+        copied = document.execCommand('copy')
+      } catch {
+        copied = false
+      }
+      setCopy(copied ? 'Copied' : 'Selected')
+    }
+  }
+
+  return (
+    <section aria-label="Add helpers" className="grid min-w-0 gap-3">
+      <div className="flex items-center gap-2">
+        <BroadcastIcon aria-hidden className="size-5 text-primary" />
+        <h3 className="font-semibold">
+          {loopback ? 'Local only' : 'Broadcasting on LAN & tailnet'}
+        </h3>
+      </div>
+      {loopback ? (
+        <p className="text-warning">
+          Only this computer can reach this address. Restart the host without{' '}
+          <code>--host 127.0.0.1</code> to broadcast to other devices.
+        </p>
+      ) : (
+        <p>
+          Other Seed Seeker apps and <code>seed-seeker --cluster-worker</code>{' '}
+          on your LAN or tailnet discover this host automatically. Browser
+          helpers can open:
+        </p>
+      )}
+      <div className="flex min-w-0 gap-2">
+        <Input
+          ref={field}
+          readOnly
+          value={link}
+          aria-label="Helper join URL"
+          onFocus={(event) => event.target.select()}
+          className="h-10 min-w-0 flex-1 font-mono text-xs"
+        />
+        <Button onClick={copyLink}>
+          <CopyIcon aria-hidden />
+          {copy}
+        </Button>
+      </div>
+    </section>
   )
 }
 
@@ -117,16 +196,14 @@ function Setup() {
         checkout on a computer you trust.
       </p>
       <code className="wrap-anywhere border bg-card p-3">
-        bun seed-seeker-host/host.js --host &lt;private IP&gt;
+        bun seed-seeker-host/host.js
       </code>
       <p className="text-xs text-muted-foreground">
-        From a built checkout, run{' '}
-        <code>bun run cluster --host &lt;private IP&gt;</code>.
+        From a built checkout, run <code>bun run cluster</code>.
       </p>
       <p>
-        Open the private link it prints, then choose{' '}
-        <strong>Environments</strong> and <strong>Pair device</strong>. Your
-        saved searches stay on this site.
+        Open the private controller link it prints. Helpers on your LAN or
+        tailnet can discover and join it immediately — no pairing code needed.
       </p>
       <a
         className="font-semibold text-primary underline underline-offset-4"

@@ -2,19 +2,29 @@
 package dev.seedseeker.app.ui
 
 import dev.seedseeker.app.engine.JniBindings
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
-private const val LINK = "http://192.168.0.4:46003/join#join=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+private const val ADDRESS = "192.168.0.4:46003"
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class HelperSessionTest {
     private val calls = mutableListOf<JSONObject>()
     private var response = snapshot("connecting")
+    private var discoveryResponse = """{"hosts":[]}""".encodeToByteArray()
 
-    private fun session(cores: Int = 8) = HelperSession(cores) { request ->
-        calls += JSONObject(request.decodeToString())
-        response
+    private fun session(
+        cores: Int = 8,
+        ioDispatcher: CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+    ) = HelperSession(cores, ioDispatcher = ioDispatcher, initialName = "Android") { request ->
+        val json = JSONObject(request.decodeToString())
+        calls += json
+        if (json.getString("type") == "discover") discoveryResponse else response
     }
 
     private fun snapshot(state: String, error: String? = null) = JSONObject()
@@ -24,7 +34,7 @@ class HelperSessionTest {
 
     private fun commands() = calls.map { it.getString("type") }
 
-    @Test fun joinValidatesTrimmedUtf16NameAndCapsWorkersWithoutChangingLocalSearchSettings() {
+    @Test fun joinValidatesAddressTrimmedUtf16NameAndCapsWorkers() {
         assertEquals(1, session(0).ceiling)
         assertEquals(64, session(64).ceiling)
         assertEquals(1024, session(2000).ceiling)
@@ -32,8 +42,12 @@ class HelperSessionTest {
         assertEquals(1, helper.capacity)
         assertEquals(3, helper.ceiling)
         assertFalse(helper.canJoin)
-        helper.paste("  $LINK\n")
-        assertEquals("http://192.168.0.4:46003", helper.origin)
+        for (invalidAddr in listOf("", "   ", "192.168.0.4\n:46003")) {
+            helper.address = invalidAddr
+            assertFalse(helper.canJoin)
+            helper.join()
+        }
+        helper.address = "  $ADDRESS  "
         val valid = "🎲".repeat(19) + "é\""
         for (invalid in listOf("  ", valid + "a", "A\nB")) {
             helper.name = invalid
@@ -51,62 +65,73 @@ class HelperSessionTest {
         helper.join()
         helper.join()
         assertEquals(listOf("join"), commands())
-        assertEquals(LINK, calls.single().getString("link"))
+        assertEquals(setOf("type", "address", "name", "capacity"), calls.single().keys().asSequence().toSet())
+        assertEquals(ADDRESS, calls.single().getString("address"))
         assertEquals(valid, calls.single().getString("name"))
         assertEquals(3, calls.single().getInt("capacity"))
+        assertEquals(ADDRESS, helper.origin)
         assertFalse(helper.canJoin)
         helper.stop()
         assertNull(helper.origin)
-        helper.join()
+        assertTrue(helper.canJoin)
         assertEquals(listOf("join", "leave"), commands())
     }
 
-    @Test fun badClipboardReplacesAnyInvitationWithoutExposingItsContents() {
-        val helper = session()
-        for (bad in listOf(null, "", "bad text", "//host/join#join=secret", "http://user@host/join#join=secret",
-            "https://host/join#join=", "https://host/#host=secret", "file:///join#join=secret")) {
-            helper.paste(LINK)
-            assertTrue(helper.canJoin)
-            helper.paste(bad)
-            assertNull(helper.origin)
-            assertFalse(helper.canJoin)
-            assertFalse(helper.status.error.orEmpty().contains("secret"))
-            helper.join()
-        }
-        assertTrue(calls.isEmpty())
+    @Test fun refreshDiscoveryRunsOnIoDispatcherAndPopulatesHosts() = runTest {
+        val ioDispatcher = StandardTestDispatcher(testScheduler)
+        discoveryResponse = """{"hosts":[
+            {"name":"Desk","origin":"http://192.168.1.20:46003","source":"lan","peers":2,"compatible":true},
+            {"name":"Old","origin":"http://100.64.0.5:46003","source":"tailnet","peers":0,"compatible":false}
+        ]}""".encodeToByteArray()
+        val helper = session(ioDispatcher = ioDispatcher)
+        helper.refreshDiscovery()
+        assertFalse(helper.discovering)
+        assertEquals(listOf("discover"), commands())
+        assertEquals(2, helper.discovered.size)
+        val lan = helper.discovered[0]
+        val incompatible = helper.discovered[1]
+        assertTrue(helper.canJoinHost(lan))
+        assertFalse(helper.canJoinHost(incompatible))
+
+        helper.join(lan.origin)
+        assertEquals(listOf("discover", "join"), commands())
+        assertEquals(lan.origin, calls.last().getString("address"))
+        assertEquals(lan.origin, helper.address)
     }
 
-    @Test fun reportsControllerChangesUntilTerminalErrorAndAllowsFreshPairing() {
+    @Test fun reportsControllerChangesUntilTerminalErrorAndAllowsRejoining() {
         val helper = session()
-        helper.paste(LINK)
+        helper.address = ADDRESS
         helper.join()
         for (state in listOf("ready", "searching", "disabled", "reconnecting")) {
             response = snapshot(state)
             helper.poll()
-            assertEquals(HelperStatus(HelperState.valueOf(state.uppercase()), "Renamed", 2, 3, 1,
-                5_429_503_678_976L, 4_000_000_000L, 250.5), helper.status)
+            assertEquals(
+                HelperStatus(
+                    HelperState.valueOf(state.uppercase()), "Renamed", 2, 3, 1,
+                    5_429_503_678_976L, 4_000_000_000L, 250.5,
+                ),
+                helper.status,
+            )
             assertFalse(helper.canJoin)
         }
-        response = snapshot("error", "Link expired.")
+        response = snapshot("error", "Controller disconnected.")
         helper.poll()
-        assertEquals("Link expired.", helper.status.error)
-        assertFalse(helper.canJoin)
+        assertEquals("Controller disconnected.", helper.status.error)
         assertNull(helper.origin)
+        assertTrue(helper.canJoin)
         helper.poll()
         assertEquals("leave", commands().last())
-        helper.paste(LINK)
-        assertTrue(helper.canJoin)
     }
 
     @Test fun stalePanelCallbacksCannotJoinOrStopANewSession() {
         val first = session()
-        first.paste(LINK)
+        first.address = ADDRESS
         first.join()
         first.close()
         val next = session()
-        next.paste(LINK)
+        next.address = ADDRESS
         next.join()
-        first.paste(LINK)
         first.join()
         first.poll()
         first.stop()
@@ -119,14 +144,15 @@ class HelperSessionTest {
 
     @Test fun unreadableJoinResponseStillCancelsTheNativeHelper() {
         val helper = session()
-        helper.paste(LINK)
+        helper.address = ADDRESS
         response = byteArrayOf()
         helper.join()
         assertEquals(HelperState.ERROR, helper.status.state)
+        assertEquals("Could not read helper status. Try rejoining.", helper.status.error)
         assertEquals(listOf("join", "leave"), commands())
     }
 
-    private fun failFirstLeave() = HelperSession(4) { request ->
+    private fun failFirstLeave() = HelperSession(4, initialName = "Android") { request ->
         calls += JSONObject(request.decodeToString())
         if (calls.size == 2) error("Temporary failure")
         snapshot("ready")
@@ -134,7 +160,7 @@ class HelperSessionTest {
 
     @Test fun failedStopKeepsControlsAvailableAndRetriesBeforePolling() {
         val helper = failFirstLeave()
-        helper.paste(LINK)
+        helper.address = ADDRESS
         helper.join()
         helper.stop()
         assertTrue(helper.status.helping)
@@ -146,7 +172,7 @@ class HelperSessionTest {
 
     @Test fun closingRetriesAFailedLeaveBeforeDisposal() {
         val helper = failFirstLeave()
-        helper.paste(LINK)
+        helper.address = ADDRESS
         helper.join()
         helper.close()
         assertEquals(listOf("join", "leave", "leave"), commands())
@@ -156,13 +182,12 @@ class HelperSessionTest {
         assertFalse(helper.status.helping)
     }
 
-    @Test fun nativeBridgeRejectsAnInvalidTokenWithoutOpeningAConnection() {
+    @Test fun nativeBridgeRejectsPublicHttpAddressWithoutOpeningAConnection() {
         val helper = HelperSession()
-        helper.paste("http://127.0.0.1/join#join=invalid")
+        helper.address = "http://8.8.8.8:46003"
         helper.join()
         assertEquals(HelperState.ERROR, helper.status.state)
         assertFalse(helper.status.error.isNullOrBlank())
-        assertFalse(helper.status.error.orEmpty().contains("#join="))
         assertEquals(HelperStatus(), HelperStatus.decode(JniBindings.cluster("""{"type":"status"}""".encodeToByteArray())))
     }
 }

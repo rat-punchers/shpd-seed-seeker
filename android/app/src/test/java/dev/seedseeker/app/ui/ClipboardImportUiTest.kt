@@ -55,10 +55,8 @@ class ClipboardImportUiTest {
         compose.onNodeWithText("Import from clipboard").performClick()
     }
 
-    @Test fun finderForgetsAnUnsubmittedHelperLinkWhenThePanelCloses() {
+    @Test fun finderForgetsAnUnsubmittedHelperAddressWhenThePanelCloses() {
         show()
-        val link = "http://192.168.0.2:46003/join#join=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-        compose.runOnIdle { clipboard.setPrimaryClip(ClipData.newPlainText("Invitation", link)) }
         fun openPanel() {
             compose.onNodeWithContentDescription("More options").performClick()
             compose.onNodeWithText("Environments").performClick()
@@ -66,12 +64,12 @@ class ClipboardImportUiTest {
             compose.onNodeWithText("Join as helper").assertIsNotEnabled()
         }
         openPanel()
-        compose.onNodeWithText("Paste helper link").performClick()
+        compose.onNodeWithText("Host address").performScrollTo().performTextReplacement("192.168.0.2:46003")
         compose.onNodeWithText("Join as helper").assertIsEnabled()
         compose.onNodeWithContentDescription("Close").performClick()
         openPanel()
-        compose.onNodeWithText("Host ·", substring = true).assertDoesNotExist()
-        compose.runOnIdle { assertFalse(preferences.all.toString().contains("#join=")) }
+        compose.onNodeWithText("192.168.0.2:46003").assertDoesNotExist()
+        compose.runOnIdle { assertFalse(preferences.all.toString().contains("192.168.0.2")) }
     }
 
     @Test fun finderKeepsControllerAccessDuringSearchAndDoesNotStoreTheCredential() {

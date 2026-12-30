@@ -83,18 +83,24 @@ fn spawn_hosted_controller(query_path: &Path) -> Process {
     )
 }
 
-fn spawn_native_worker(link: &str) -> Process {
-    let mut worker = Process(
+fn spawn_native_worker(address: &str) -> Process {
+    Process(
         Command::new(env!("CARGO_BIN_EXE_seed-seeker"))
-            .args(["--cluster-worker", "--name", "NativeTest", "--workers", "1"])
-            .stdin(Stdio::piped())
+            .args([
+                "--cluster-worker",
+                "--host",
+                address,
+                "--name",
+                "NativeTest",
+                "--workers",
+                "1",
+            ])
+            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .unwrap(),
-    );
-    writeln!(worker.0.stdin.take().unwrap(), "{link}").unwrap();
-    worker
+    )
 }
 
 fn stop_worker_cleanly(worker: &mut Process) {
@@ -157,23 +163,16 @@ fn hosted_controller_and_native_worker_complete_remote_only_search() {
         all
     });
 
-    let ctrl_in = controller.0.stdin.as_mut().unwrap();
-    writeln!(ctrl_in, "invite").unwrap();
-    ctrl_in.flush().unwrap();
-
     let hosting_line = wait_line(&rx, |line| line.starts_with("Hosting on http://127.0.0.1:"));
     let origin = hosting_line
         .strip_prefix("Hosting on ")
         .unwrap()
-        .split(" · ")
+        .split_whitespace()
         .next()
         .unwrap()
         .to_owned();
-    let invitation = wait_line(&rx, |line| line.starts_with("Invitation: "));
-    let link = invitation.strip_prefix("Invitation: ").unwrap().to_owned();
-    assert!(link.starts_with(&format!("{origin}/join#join=")));
 
-    let mut worker = spawn_native_worker(&link);
+    let mut worker = spawn_native_worker(&origin);
     wait_line(&rx, |line| {
         line.contains("NativeTest") && line.contains("online")
     });

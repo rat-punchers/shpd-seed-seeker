@@ -7,11 +7,13 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::glib;
 
-use super::super::controller::{Request, parse_port, suggest_host};
+use super::super::controller::{DEFAULT_HOST, DEFAULT_PORT, Request, normalize_host, parse_port};
+use super::super::helper::valid_name;
 use super::super::{Monitor, button, note, preview};
 
-const HOST_DESCRIPTION: &str = "Host a private cluster on this computer so other native Seed \
-    Seeker apps or CLI workers on your LAN or tailnet can help.";
+const HOST_DESCRIPTION: &str = "Host an open cluster on this computer so other Seed Seeker \
+    devices on your LAN or Tailnet discover and join it automatically. Leave Bind IPv4 as \
+    0.0.0.0 or blank to listen on LAN and Tailnet.";
 const CONNECT_DESCRIPTION: &str = "Paste the private controller link printed by an external \
     cluster host. Connecting replaces any other controller.";
 const HOST_LOCKED: &str =
@@ -27,19 +29,21 @@ pub(super) struct Setup {
 
 impl Setup {
     pub(super) fn new(page: &adw::PreferencesPage, monitor: &Rc<Monitor>) -> Self {
-        let suggestion = suggest_host();
         let host_group = adw::PreferencesGroup::builder()
             .title("Host on this computer")
             .description(HOST_DESCRIPTION)
             .build();
         let bind_host = adw::EntryRow::builder()
             .title("Bind IPv4")
-            .text(&suggestion.host)
+            .text(DEFAULT_HOST)
             .build();
         let port = adw::EntryRow::builder()
             .title("Port")
-            .text(suggestion.port.to_string())
+            .text(DEFAULT_PORT.to_string())
             .input_purpose(gtk::InputPurpose::Digits)
+            .build();
+        let name = adw::EntryRow::builder()
+            .title("Host name (optional)")
             .build();
         let error = note("");
         error.add_css_class("error");
@@ -47,11 +51,12 @@ impl Setup {
         let start_hosting = button("Start Hosting", "suggested-action");
         host_group.add(&bind_host);
         host_group.add(&port);
+        host_group.add(&name);
         host_group.add(&error);
         host_group.add(&start_hosting);
         page.add(&host_group);
 
-        wire_host_form(&bind_host, &port, &start_hosting, monitor);
+        wire_host_form(&bind_host, &port, &name, &start_hosting, monitor);
 
         let connect_group = adw::PreferencesGroup::builder()
             .title("Connect to external host")
@@ -66,7 +71,7 @@ impl Setup {
         connect_group.add(&destination);
         connect_group.add(&note(
             "Use a trusted private network. The host and helpers receive your search. \
-             Keep this link private and invite helpers separately.",
+             Keep this controller link private.",
         ));
         let connect = gtk::Button::builder()
             .label("Connect")
@@ -74,7 +79,7 @@ impl Setup {
             .halign(gtk::Align::Center)
             .margin_top(18)
             .build();
-        preview(&link, &destination, &connect, "/#host=");
+        preview(&link, &destination, &connect);
         connect_group.add(&connect);
         page.add(&connect_group);
 
@@ -133,29 +138,39 @@ impl Setup {
 fn wire_host_form(
     bind_host: &adw::EntryRow,
     port: &adw::EntryRow,
+    name: &adw::EntryRow,
     start_hosting: &gtk::Button,
     monitor: &Rc<Monitor>,
 ) {
     let update_host_ready = {
-        let bind_host = bind_host.downgrade();
         let port = port.downgrade();
+        let name = name.downgrade();
         let start_hosting = start_hosting.downgrade();
         move || {
-            let (Some(bind_host), Some(port), Some(start_hosting)) =
-                (bind_host.upgrade(), port.upgrade(), start_hosting.upgrade())
+            let (Some(port), Some(name), Some(start_hosting)) =
+                (port.upgrade(), name.upgrade(), start_hosting.upgrade())
             else {
                 return;
             };
-            let ready = !bind_host.text().trim().is_empty() && parse_port(&port.text()).is_some();
-            start_hosting.set_sensitive(ready);
+            let text = name.text();
+            let trimmed = text.trim();
+            let name_ok = trimmed.is_empty() || valid_name(trimmed);
+            if name_ok {
+                name.remove_css_class("error");
+                name.set_title("Host name (optional)");
+            } else {
+                name.add_css_class("error");
+                name.set_title("Choose 1–40 characters. Emoji may count twice.");
+            }
+            start_hosting.set_sensitive(parse_port(&port.text()).is_some() && name_ok);
         }
     };
     update_host_ready();
-    bind_host.connect_changed({
+    port.connect_changed({
         let update_host_ready = update_host_ready.clone();
         move |_| update_host_ready()
     });
-    port.connect_changed(move |_| update_host_ready());
+    name.connect_changed(move |_| update_host_ready());
     start_hosting.connect_clicked(glib::clone!(
         #[weak]
         monitor,
@@ -163,13 +178,22 @@ fn wire_host_form(
         bind_host,
         #[weak]
         port,
+        #[weak]
+        name,
         move |_| {
-            let host = bind_host.text();
-            let host = host.trim();
-            if !host.is_empty()
-                && let Some(port) = parse_port(&port.text())
+            let raw_host = bind_host.text();
+            let host = normalize_host(&raw_host);
+            let raw_name = name.text();
+            let trimmed_name = raw_name.trim();
+            let host_name = (!trimmed_name.is_empty()).then_some(trimmed_name);
+            if let Some(port) = parse_port(&port.text())
+                && host_name.is_none_or(valid_name)
             {
-                monitor.send(Request::Host { host, port });
+                monitor.send(Request::Host {
+                    host,
+                    port,
+                    name: host_name,
+                });
             }
         }
     ));

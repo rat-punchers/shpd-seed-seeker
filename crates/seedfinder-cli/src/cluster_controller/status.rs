@@ -1,12 +1,10 @@
-//! Display only public snapshot fields. Invitations are shown separately on request.
+//! Display public controller snapshot fields and parse interactive commands.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::fmt::Write as _;
-use std::time::{Duration, Instant};
 
-pub(super) const COMMANDS: &str = "Commands: invite, revoke, list, enable ID|local, disable ID|local, workers ID N, forget ID, start, stop (or Ctrl+C)";
-pub(super) const INVITE_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const COMMANDS: &str = "Commands: list, enable ID|local, disable ID|local, workers ID N, forget ID, start, stop (or Ctrl+C)";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,13 +20,7 @@ pub(super) struct Snapshot {
     matches: u64,
     rate: f64,
     local_rate: f64,
-    pub invite: Option<Invitation>,
     peers: Vec<Peer>,
-}
-
-#[derive(Deserialize)]
-pub(super) struct Invitation {
-    pub link: String,
 }
 
 #[derive(Deserialize)]
@@ -66,7 +58,7 @@ impl Snapshot {
     pub fn summary(&self) -> String {
         let origin = self.origin.as_deref().unwrap_or_default();
         let header = if self.hosting && self.state == "online" {
-            format!("Hosting on {origin}")
+            format!("Hosting on {origin} (broadcasting on LAN)")
         } else {
             format!("Controller {} · {origin}", self.state)
         };
@@ -101,27 +93,9 @@ impl Snapshot {
         text
     }
 
-    pub fn poll_invite(&self, requested_at: &mut Option<Instant>, now: Instant) -> Option<String> {
-        let since = (*requested_at)?;
-        if let Some(invite) = &self.invite {
-            *requested_at = None;
-            return Some(format!("Invitation: {}", invite.link));
-        }
-        if self.state != "online" {
-            *requested_at = None;
-            return None;
-        }
-        if now.saturating_duration_since(since) >= INVITE_TIMEOUT {
-            *requested_at = None;
-            return Some("Invitation request timed out.".to_owned());
-        }
-        None
-    }
-
     pub fn action(&self, command: &str) -> Result<Value, &'static str> {
         let args: Vec<_> = command.split_whitespace().collect();
         let id = match args.as_slice() {
-            [action @ ("invite" | "revoke")] => return Ok(json!({"type":action})),
             [action @ ("enable" | "disable"), "local"] => {
                 return Ok(json!({"type":"local","enabled":*action == "enable"}));
             }

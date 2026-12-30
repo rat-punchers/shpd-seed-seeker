@@ -24,16 +24,13 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ControllerHostUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    private val fake = FakeController().apply {
-        suggestedHost = "192.168.1.20"
-        suggestedPort = 46003
-    }
+    private val fake = FakeController()
     private lateinit var panel: MutableState<HelperSession?>
     private lateinit var session: ControllerSession
     private var searching by mutableStateOf(false)
     private val content: @Composable () -> Unit = {
         SeedSeekerTheme {
-            session = retain { ControllerSession(command = fake::command) }
+            session = retain { ControllerSession(deviceName = { "Pixel" }, command = fake::command) }
             ControllerLifecycle(session)
             panel = retainHelperPanel()
             panel.value?.let {
@@ -45,14 +42,14 @@ class ControllerHostUiTest {
     private fun openSheet() {
         compose.activityRule.scenario.onActivity { it.setContent(content = content) }
         compose.waitForIdle()
-        compose.runOnIdle { panel.value = HelperSession(4, fake::command) }
+        compose.runOnIdle { panel.value = HelperSession(4, command = fake::command) }
     }
 
-    @Test fun directHostingPrefillsAddressStartsHostAndShowsGpuCopy() {
+    @Test fun directHostingDefaultsToAllInterfacesAndSupportsCustomPortOverride() {
         openSheet()
         compose.onNodeWithText("Host on this device").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Or connect to an external host").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("192.168.1.20").assertExists()
+        compose.onNodeWithText("0.0.0.0").assertExists()
         compose.onNodeWithText("46003").assertExists()
 
         compose.onNodeWithText("46003").performScrollTo().performTextReplacement("+46003")
@@ -64,16 +61,31 @@ class ControllerHostUiTest {
 
         compose.onNodeWithText("Hosting cluster").assertIsDisplayed()
         compose.onNodeWithText("http://192.168.1.20:46009").assertIsDisplayed()
+        compose.onNodeWithText("Broadcasting on LAN and tailnet").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Workers and GPU from Search settings").performScrollTo().assertIsDisplayed()
         compose.runOnIdle {
             val hostCall = fake.calls.last { it.getString("type") == "host" }
-            assertEquals("192.168.1.20", hostCall.getString("host"))
+            assertEquals("0.0.0.0", hostCall.getString("host"))
             assertEquals(46009, hostCall.getInt("port"))
+            assertEquals("Pixel", hostCall.getString("name"))
             assertTrue(session.status.hosting)
         }
         compose.onNodeWithText("Stop hosting").performClick()
         compose.onNodeWithText("Host on this device").performScrollTo().assertIsDisplayed()
         compose.runOnIdle { assertFalse(session.status.hosting) }
+    }
+
+    @Test fun blankBindAddressStillHostsOnAllInterfaces() {
+        openSheet()
+        compose.onNodeWithText("0.0.0.0").performScrollTo().performTextReplacement("")
+        compose.onNodeWithText("Start hosting").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithText("Hosting cluster").assertIsDisplayed()
+        compose.runOnIdle {
+            val hostCall = fake.calls.last { it.getString("type") == "host" }
+            assertEquals("0.0.0.0", hostCall.getString("host"))
+            assertEquals(46003, hostCall.getInt("port"))
+            assertEquals("Pixel", hostCall.getString("name"))
+        }
     }
 
     @Test fun hostingShowsStartingHostAndConfirmsStopHostingWhileSearching() {

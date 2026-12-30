@@ -12,8 +12,8 @@ use tungstenite::{
 
 pub(crate) type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(20);
-pub(crate) const INVALID: &str = "Invalid cluster response. Check the host and pair again.";
-pub(crate) const INTERRUPTED: &str = "Could not reach the cluster. Check the link and network.";
+pub(crate) const INVALID: &str = "Invalid cluster response. Check the host and try again.";
+pub(crate) const INTERRUPTED: &str = "Could not reach the cluster. Check the address and network.";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(4);
 const MAX_ADDRS: usize = 8;
 
@@ -93,7 +93,7 @@ pub(crate) fn read<T: serde::de::DeserializeOwned>(
         Ok(Message::Close(Some(reason))) => Err(match u16::from(reason.code) {
             4001 => Fault::End(INVALID),
             4002 => Fault::End("This environment connected in another tab or app."),
-            4003 => Fault::End("Pairing expired or revoked. Request a new link."),
+            4003 => Fault::End("Disconnected by controller or host unavailable."),
             4004 => Fault::End("Engine or protocol mismatch. Use the same Seed Seeker release."),
             _ => Fault::Offline,
         }),

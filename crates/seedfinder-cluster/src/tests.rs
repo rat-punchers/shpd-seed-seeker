@@ -1,4 +1,4 @@
-use crate::{command, join, leave, shutdown, status, wire::Invitation};
+use crate::{command, join, leave, shutdown, status, wire::JoinTarget};
 use serde_json::{Value, json};
 use shpd_seedfinder_core::seed::DungeonSeed;
 use std::{
@@ -22,38 +22,46 @@ fn session() -> MutexGuard<'static, ()> {
 }
 
 #[test]
-fn validates_one_time_links_and_never_puts_the_token_in_the_socket_url() {
-    for origin in [
-        "http://10.0.0.8:46003",
-        "http://100.99.1.9",
-        "https://host.test",
+fn validates_helper_addresses_and_accepts_plain_ip_or_origin() {
+    for (address, expected) in [
+        ("10.0.0.8", "ws://10.0.0.8:46003/cluster/socket"),
+        ("10.0.0.8:46003", "ws://10.0.0.8:46003/cluster/socket"),
+        (
+            "http://10.0.0.8:46003",
+            "ws://10.0.0.8:46003/cluster/socket",
+        ),
+        (
+            "http://10.0.0.8:46003/join",
+            "ws://10.0.0.8:46003/cluster/socket",
+        ),
+        ("http://100.99.1.9", "ws://100.99.1.9/cluster/socket"),
+        ("https://host.test", "wss://host.test/cluster/socket"),
+        ("https://host.test/join", "wss://host.test/cluster/socket"),
     ] {
-        let link = format!("{origin}/join#join={INVITE}");
-        let invitation = Invitation::new(&link, "Phone", 1).unwrap();
-        assert_eq!(
-            invitation.url.as_str(),
-            format!("{}/cluster/socket", origin.replacen("http", "ws", 1))
-        );
-        assert!(Invitation::new(&link, "", 1).is_err());
-        assert!(Invitation::new(&link, "Phone", 0).is_err());
+        let target = JoinTarget::new(address, "Phone", 1).unwrap();
+        assert_eq!(target.url.as_str(), expected);
+        assert!(JoinTarget::new(address, "", 1).is_err());
+        assert!(JoinTarget::new(address, "Phone", 0).is_err());
         // Accepting up to MAX_WORKERS even when above transient available_parallelism()
         // prevents Android cpuset transitions (/top-app -> /foreground) from rejecting full-core joins.
         assert_eq!(
-            Invitation::new(&link, "Phone", crate::wire::MAX_WORKERS)
+            JoinTarget::new(address, "Phone", crate::wire::MAX_WORKERS)
                 .unwrap()
                 .capacity,
             crate::wire::MAX_WORKERS
         );
-        assert!(Invitation::new(&link, "Phone", crate::wire::MAX_WORKERS + 1).is_err());
+        assert!(JoinTarget::new(address, "Phone", crate::wire::MAX_WORKERS + 1).is_err());
     }
-    for link in [
-        "http://8.8.8.8/join#join=",
-        "https://user:pass@host.test/join#join=",
-        "http://127.0.0.1/join?x=y#join=",
-        "http://127.0.0.1/#host=",
-        "file:///join#join=",
+    for address in [
+        "8.8.8.8",
+        "http://8.8.8.8",
+        "https://user:pass@host.test",
+        "http://127.0.0.1/join?x=y",
+        "http://127.0.0.1/#host=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "http://127.0.0.1/other",
+        "file:///join",
     ] {
-        assert!(Invitation::new(&format!("{link}{INVITE}"), "Phone", 1).is_err());
+        assert!(JoinTarget::new(address, "Phone", 1).is_err(), "{address}");
     }
 }
 
@@ -62,11 +70,8 @@ type Socket = WebSocket<TcpStream>;
 fn listen() -> (TcpListener, String) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     listener.set_nonblocking(true).unwrap();
-    let link = format!(
-        "http://{}/join#join={INVITE}",
-        listener.local_addr().unwrap()
-    );
-    (listener, link)
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    (listener, origin)
 }
 
 fn accept_stream(listener: &TcpListener) -> TcpStream {
@@ -107,10 +112,9 @@ fn wait_for(state: &str) {
 #[test]
 fn joins_scans_resumes_without_replay_and_honors_local_capacity() {
     let _session = session();
-    let (listener, link) = listen();
-    let request = json!({"type":"join","link":link,"name":"Native","capacity":1});
+    let (listener, origin) = listen();
+    let request = json!({"type":"join","address":origin,"name":"Native","capacity":1});
     let result = String::from_utf8(command(request.to_string().as_bytes())).unwrap();
-    assert!(!result.contains(INVITE));
     assert_eq!(
         serde_json::from_str::<Value>(&result).unwrap()["state"],
         "connecting"
@@ -118,7 +122,7 @@ fn joins_scans_resumes_without_replay_and_honors_local_capacity() {
     let mut ws = connect(&listener);
     let hello = receive(&mut ws);
     assert_eq!(hello["role"], "join");
-    assert_eq!(hello["token"], INVITE);
+    assert!(hello.get("token").is_none());
     assert_eq!(hello["device"]["kind"], "native");
     assert_eq!(hello["version"], 1);
     let peer = json!({
@@ -128,7 +132,7 @@ fn joins_scans_resumes_without_replay_and_honors_local_capacity() {
     let paired = json!({"type":"paired","peer":peer,"token":RESUME});
     send(&mut ws, &paired);
     wait_for("ready");
-    assert_eq!(join(&link, "Second", 1).name, "Native");
+    assert_eq!(join(&origin, "Second", 1).name, "Native");
     ws.send(Message::text("ping")).unwrap();
     assert_eq!(ws.read().unwrap().into_text().unwrap(), "pong");
     let mut task = json!({
@@ -181,7 +185,7 @@ fn joins_scans_resumes_without_replay_and_honors_local_capacity() {
     );
     assert_eq!(leave().state, "idle");
 
-    assert_eq!(join(&link, "Desk", 1).state, "connecting");
+    assert_eq!(join(&origin, "Desk", 1).state, "connecting");
     let mut ws = connect(&listener);
     assert_eq!(receive(&mut ws)["role"], "join");
     send(&mut ws, &paired);
@@ -254,5 +258,6 @@ fn reports_a_required_automatic_trinket_and_leaves_on_shutdown() {
 
 mod audit;
 mod controller;
+mod discovery;
 mod hub;
 mod screener;

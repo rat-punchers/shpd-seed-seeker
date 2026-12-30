@@ -4,6 +4,7 @@ import SwiftUI
 struct ClusterControlView: View {
     let session: ClusterSession
     @State private var confirmDisconnect = false
+    @State private var copiedOrigin = false
 
     var body: some View {
         if let status = session.status {
@@ -24,7 +25,7 @@ struct ClusterControlView: View {
                         Text("Local scans use the worker count and GPU setting in search settings.")
                     }
                 }
-                ClusterInvitationView(session: session, count: status.peers.count)
+                helpersSection(status)
                 ForEach(status.peers) { peer in
                     ClusterPeerSection(session: session, peer: peer)
                 }
@@ -36,10 +37,10 @@ struct ClusterControlView: View {
 
     @ViewBuilder private var setup: some View {
         Section {
-            Text("Host a private cluster on this device so other native Seed Seeker apps or CLI workers on your LAN or tailnet can help.")
+            Text("Host a cluster on this device so other Seed Seeker apps or CLI workers on your LAN or tailnet can discover it and help.")
                 .fixedSize(horizontal: false, vertical: true)
             LabeledContent("Bind IPv4") {
-                TextField("127.0.0.1", text: Binding(
+                TextField("0.0.0.0", text: Binding(
                     get: { session.hostAddress },
                     set: { session.hostAddress = $0 }
                 ))
@@ -83,7 +84,7 @@ struct ClusterControlView: View {
         } header: {
             Text("Host on this device")
         } footer: {
-            Text("Use a private LAN, tailnet, or loopback IPv4 address. Invite only trusted helpers.")
+            Text("Use 0.0.0.0 (all LAN and tailnet interfaces) or enter a specific private IPv4 address. Only private-network helpers can connect.")
         }
 
         Section {
@@ -101,8 +102,56 @@ struct ClusterControlView: View {
         } header: {
             Text("Or connect to an external host")
         } footer: {
-            Text("Check the host before connecting. This replaces any other controller. Keep the controller link private and invite only trusted helpers.")
+            Text("Check the host before connecting. This replaces any other controller. Keep the controller link private.")
         }
+    }
+
+    private func helpersSection(_ status: ClusterControllerStatus) -> some View {
+        Section {
+            if status.hosting {
+                Text("Helpers on your LAN or tailnet discover this host automatically, or can connect using the address below.")
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Helpers on your LAN or tailnet can connect to this host using the address below.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let origin = session.origin {
+                HStack {
+                    Text(verbatim: origin)
+                        .font(.callout.monospaced())
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button(action: { copyOrigin(origin) }) {
+                        Label(copiedOrigin ? "Copied" : "Copy address",
+                              systemImage: copiedOrigin ? "checkmark" : "doc.on.doc")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+        } header: {
+            Text("Helpers (\(status.peers.count))")
+        } footer: {
+            if status.peers.isEmpty {
+                Text("Helpers receive the search query and send matching seeds back. Only host on trusted private networks.")
+            }
+        }
+        .task(id: copiedOrigin) {
+            guard copiedOrigin else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            copiedOrigin = false
+        }
+    }
+
+    private func copyOrigin(_ origin: String) {
+        #if os(iOS)
+        UIPasteboard.general.string = origin
+        #else
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(origin, forType: .string)
+        #endif
+        copiedOrigin = true
     }
 
     @ViewBuilder private func destination(hosting: Bool) -> some View {
@@ -169,80 +218,5 @@ struct ClusterControlView: View {
             }
             #endif
         }
-    }
-}
-
-private struct ClusterInvitationView: View {
-    let session: ClusterSession
-    let count: Int
-    @State private var copied: Bool?
-
-    var body: some View {
-        Section {
-            if let invite = session.invitation {
-                LabeledContent("Link expires in") {
-                    Text(invite.expiration, style: .timer)
-                        .monospacedDigit()
-                        .accessibilityLabel("Time until link expires")
-                }
-                #if os(macOS)
-                HStack {
-                    copyButton
-                    Spacer()
-                    revokeButton
-                }
-                #else
-                copyButton
-                revokeButton
-                #endif
-                if copied == false {
-                    Text("Couldn’t copy the link. Try again.").foregroundStyle(.orange)
-                }
-            } else if session.requestingInvite {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text("Requesting link…")
-                }
-            } else {
-                Button("Invite helper", systemImage: "person.badge.plus", action: session.invite)
-                    .disabled(!session.online)
-            }
-        } header: {
-            Text("Helpers (\(count))")
-        } footer: {
-            if count == 0 || session.invitation != nil {
-                Text("Each link works once and expires after five minutes. Helpers receive the search query and send matches back.")
-            }
-        }
-        .onChange(of: session.invitation?.expiresAt) { copied = nil }
-        .task(id: copied) {
-            guard copied == true else { return }
-            do { try await Task.sleep(for: .seconds(2)) } catch { return }
-            copied = nil
-        }
-    }
-
-    private var copyButton: some View {
-        Button(action: { copied = session.copyInvitation(to: copy) }) {
-            Label(copied == true ? "Copied" : "Copy helper link",
-                  systemImage: copied == true ? "checkmark" : "doc.on.doc")
-        }
-    }
-
-    private var revokeButton: some View {
-        Button("Revoke link", role: .destructive, action: session.revoke)
-    }
-
-    private func copy(_ link: String, expiration: Date) -> Bool {
-        #if os(iOS)
-        UIPasteboard.general.setItems([["public.utf8-plain-text": link]], options: [.expirationDate: expiration])
-        return true
-        #else
-        let item = NSPasteboardItem()
-        item.setString(link, forType: .string)
-        item.setData(Data(), forType: .init("org.nspasteboard.ConcealedType"))
-        NSPasteboard.general.clearContents()
-        return NSPasteboard.general.writeObjects([item])
-        #endif
     }
 }

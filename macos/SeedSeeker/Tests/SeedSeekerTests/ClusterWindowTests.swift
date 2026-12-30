@@ -12,7 +12,7 @@ final class ClusterWindowTests: XCTestCase {
             Data("""
             {"state":"online","origin":null,"error":null,"local":true,"searching":false,
              "waiting":false,"tested":0,"matches":0,"rate":0,"localTested":0,"localMatches":0,
-             "localRate":0,"invite":null,"peers":[]}
+             "localRate":0,"peers":[]}
             """.utf8)
         }
         cluster.openPanel()
