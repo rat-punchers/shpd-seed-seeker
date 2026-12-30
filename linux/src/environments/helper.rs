@@ -26,6 +26,10 @@ impl Request<'_> {
     }
 }
 
+pub(super) fn send(request: Request<'_>) -> serde_json::Result<Snapshot> {
+    request.send()
+}
+
 #[derive(Deserialize)]
 struct DiscoverResponse {
     hosts: Vec<DiscoveredHost>,
