@@ -1,6 +1,7 @@
 import {
   ArrowLeftIcon,
   BinocularsIcon,
+  LightningIcon,
   WarningCircleIcon,
 } from '@phosphor-icons/react'
 import { PixelPause } from '@seed-seeker/design/spd/pixel-icons'
@@ -19,6 +20,12 @@ import type { QueryState } from '../../engine/types'
 import { probabilityLabel } from '../../shared/format'
 import { modifierKey } from '../../shared/keyboard'
 import { usePublishedHeight } from '../../shared/ui/use-published-height'
+import { controller } from '../environments/controller'
+import {
+  $communityBoost,
+  $poolBoostStatus,
+  setCommunityBoost,
+} from '../environments/pool-boost'
 import { hasRequirements, validateQuery } from '../query/validation'
 import type { SearchStatus } from '../search/coordinator-state'
 import { searchStore } from '../search/store'
@@ -88,6 +95,12 @@ export function RunControls({
 }) {
   const analysis = useStore($analysis)
   const starting = useStore($starting)
+  const boost = useStore($communityBoost)
+  const boostStatus = useStore($poolBoostStatus)
+  const clustered = useStore(
+    controller,
+    (state) => state.status !== 'standalone'
+  )
   const live = useStore(resultsTabsStore, searchingTabId)
   const active = useStore(resultsTabsStore, (state) => state.activeId)
   const hasResults = useStore(
@@ -129,7 +142,49 @@ export function RunControls({
         ) : (
           <QueryEstimate blocked={blocked} />
         )}
-        {!running ? <HistoryButtons /> : null}
+        {!running ? (
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              type="button"
+              variant={!clustered && boost ? 'secondary' : 'ghost'}
+              size="sm"
+              disabled={clustered}
+              className={cn(
+                'h-6 gap-1 px-1.5 text-xs sm:h-7 sm:px-2',
+                !clustered && boost ? 'text-primary' : 'text-muted-foreground'
+              )}
+              aria-label="Community boost"
+              aria-pressed={!clustered && boost}
+              title={
+                clustered
+                  ? 'Community boost is disabled while a cluster session is active'
+                  : 'Opt in to share your search with always-on Seed Guild volunteers'
+              }
+              onClick={() => !clustered && setCommunityBoost(!boost)}
+            >
+              <LightningIcon
+                weight={!clustered && boost ? 'fill' : 'regular'}
+                className="size-3.5"
+                aria-hidden
+              />
+              <span className="hidden sm:inline">Community boost</span>
+              <span className="hidden min-[360px]:inline sm:hidden">Boost</span>
+            </Button>
+            <HistoryButtons />
+          </div>
+        ) : boostStatus.phase !== 'idle' ? (
+          <span
+            className="inline-flex shrink-0 items-center gap-1 text-xs text-primary tabular-nums"
+            title={boostStatus.error}
+          >
+            <LightningIcon weight="fill" className="size-3.5" aria-hidden />
+            {boostStatus.phase === 'active'
+              ? `${boostStatus.helpers} pool`
+              : boostStatus.phase === 'error'
+                ? 'Pool offline'
+                : 'Joining pool…'}
+          </span>
+        ) : null}
       </div>
       <div className="flex gap-2 sm:min-w-60">
         {hasResults ? (

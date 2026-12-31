@@ -37,55 +37,143 @@ internal sealed class ClusterCommand(Func<byte[], byte[]?> send)
         Read<ControllerSnapshot>(new { type = "host", host, port, name });
 
     // Only the origin belongs in UI, even if the pasted link is malformed.
-    // Rust checks token length and enforces network restrictions before use.
-    public static string? HostLink(string link)
+    // Mirrors Rust wire.rs, Android ControllerStatus.kt, and Apple ClusterLink.swift.
+    public static string? HostLink(string link) => Destination(link, "/#host=");
+
+    public static string? Destination(string link, string marker)
     {
-        const string marker = "/#host=";
-        var index = link.IndexOf(marker, StringComparison.Ordinal);
-        if (index < 1 || link[index - 1] == '/' || link.Length > 4096 || index + marker.Length == link.Length ||
-            !link[(index + marker.Length)..].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')) return null;
-        return Origin(link[..index]);
+        if (link.Length > 4096 || link.Any(char.IsWhiteSpace) || link.Contains('\\')) return null;
+        var hash = marker.IndexOf('#');
+        if (hash < 0) return null;
+        var path = marker[..hash];
+        var fragmentPrefix = marker[hash..];
+        var linkHash = link.IndexOf('#');
+        if (linkHash < 1 || !link[linkHash..].StartsWith(fragmentPrefix, StringComparison.Ordinal)) return null;
+        var token = link[(linkHash + fragmentPrefix.Length)..];
+        if (!ValidToken(token)) return null;
+
+        var beforeHash = link[..linkHash];
+        var queryIndex = beforeHash.IndexOf('?');
+        string beforeQuery;
+        if (queryIndex >= 0)
+        {
+            var query = beforeHash[(queryIndex + 1)..];
+            if (!query.StartsWith("room=", StringComparison.Ordinal)) return null;
+            if (!ValidRoom(query[5..])) return null;
+            beforeQuery = beforeHash[..queryIndex];
+        }
+        else beforeQuery = beforeHash;
+
+        if (!beforeQuery.EndsWith(path, StringComparison.Ordinal)) return null;
+        var origin = beforeQuery[..^path.Length];
+        if (origin.Length == 0 || origin[^1] == '/') return null;
+        return Origin(origin);
     }
 
-    // Accepts 192.168.1.20, 192.168.1.20:46003, http://<ipv4>[:port][/join], or https://<host>[:port][/join].
-    // Rust enforces private-IPv4 restrictions for HTTP targets.
+    public static bool ValidToken(string token) => token.Length == 32 && token.All(IsTokenChar);
+    public static bool ValidRoom(string room) => room.Length == 24 && room.All(IsTokenChar);
+
+    private static bool IsTokenChar(char c) => char.IsAsciiLetterOrDigit(c) || c is '-' or '_';
+
+    private static bool IsLocalHttpIpv4(string host)
+    {
+        var parts = host.Split('.');
+        if (parts.Length != 4) return false;
+        Span<int> octets = stackalloc int[4];
+        for (var i = 0; i < 4; i++)
+        {
+            var part = parts[i];
+            if (part.Length is 0 or > 3 || (part.Length > 1 && part[0] == '0')) return false;
+            if (!part.All(char.IsAsciiDigit)) return false;
+            var value = int.Parse(part, NumberStyles.None, CultureInfo.InvariantCulture);
+            if (value is < 0 or > 255) return false;
+            octets[i] = value;
+        }
+        var (o0, o1) = (octets[0], octets[1]);
+        return o0 == 127
+            || o0 == 10
+            || (o0 == 172 && o1 is >= 16 and <= 31)
+            || (o0 == 192 && o1 == 168)
+            || (o0 == 100 && o1 is >= 64 and <= 127);
+    }
+
+    // Accepts open LAN/Tailnet addresses (192.168.1.20, 192.168.1.20:46003,
+    // http://<local-ipv4>[:port][/join], https://<host>[:port][/join]) and
+    // tokenized join links (https://<host>/join[?room=<id>]#join=<token>).
     public static string? JoinDestination(string address)
     {
         var trimmed = address.Trim();
         if (trimmed.Length is 0 or > 4096 || trimmed.Any(char.IsWhiteSpace) || trimmed.Contains('\\'))
             return null;
+        if (trimmed.Contains('#'))
+            return Destination(trimmed, "/join#join=");
         var candidate = trimmed.Contains("://", StringComparison.Ordinal)
             ? trimmed
-            : IsDottedIpv4(trimmed)
+            : IsLocalHttpIpv4(trimmed)
                 ? $"http://{trimmed}:{HostSuggestion.DefaultPort}"
                 : $"http://{trimmed}";
-        if (!Uri.TryCreate(candidate, UriKind.Absolute, out var uri) ||
-            uri.Scheme is not ("http" or "https") || uri.UserInfo != "" || uri.Query != "" ||
-            uri.Fragment != "" || uri.AbsolutePath is not ("/" or "/join") ||
-            string.IsNullOrEmpty(uri.Host) || uri.Port is < 1 or > 65535)
+        if (candidate.EndsWith("/join", StringComparison.Ordinal) &&
+            candidate.Length > 5 && candidate[^6] != '/')
         {
-            return null;
+            candidate = candidate[..^5];
         }
-        if (uri.Scheme == "http" && (uri.HostNameType != UriHostNameType.IPv4 || !IsDottedIpv4(uri.Host)))
-            return null;
-        return uri.GetLeftPart(UriPartial.Authority);
+        return Origin(candidate);
     }
 
     public static string? Origin(string? origin)
     {
-        if (origin is null || origin.Any(char.IsWhiteSpace) || origin.Contains('\\') ||
-            !Uri.TryCreate(origin, UriKind.Absolute, out var uri) ||
-            uri.Scheme is not ("http" or "https") || uri.UserInfo != "" || uri.Query != "" ||
-            uri.AbsolutePath != "/" || uri.Fragment != "") return null;
-        return uri.GetLeftPart(UriPartial.Authority);
-    }
+        if (origin is null || origin.Length > 4096 || origin.Any(char.IsWhiteSpace) || origin.Contains('\\'))
+            return null;
+        var sep = origin.IndexOf("://", StringComparison.Ordinal);
+        if (sep <= 0) return null;
+        var scheme = origin[..sep].ToLowerInvariant();
+        if (scheme is not ("http" or "https")) return null;
 
-    private static bool IsDottedIpv4(string value)
-    {
-        var parts = value.Split('.');
-        return parts.Length == 4 && parts.All(p =>
-            p.Length is > 0 and <= 3 && (p.Length == 1 || p[0] != '0') &&
-            byte.TryParse(p, NumberStyles.None, CultureInfo.InvariantCulture, out _));
+        var authority = origin[(sep + 3)..];
+        if (authority.EndsWith('/')) authority = authority[..^1];
+        if (authority.Length == 0 || authority.IndexOfAny(['/', '?', '#', '@', '%']) >= 0) return null;
+
+        string rawHost;
+        string? rawPort = null;
+        if (authority[0] == '[')
+        {
+            var close = authority.IndexOf(']');
+            if (close < 0) return null;
+            rawHost = authority[..(close + 1)];
+            var rest = authority[(close + 1)..];
+            if (rest.Length > 0)
+            {
+                if (rest[0] != ':') return null;
+                rawPort = rest[1..];
+            }
+        }
+        else
+        {
+            var colon = authority.IndexOf(':');
+            if (colon >= 0)
+            {
+                if (authority.LastIndexOf(':') != colon) return null;
+                rawHost = authority[..colon];
+                rawPort = authority[(colon + 1)..];
+            }
+            else rawHost = authority;
+        }
+
+        if (rawHost.Length == 0) return null;
+        if (rawPort is not null)
+        {
+            if (rawPort.Length == 0 || !rawPort.All(char.IsAsciiDigit)
+                || !int.TryParse(rawPort, NumberStyles.None, CultureInfo.InvariantCulture, out var port)
+                || port is < 1 or > 65535)
+                return null;
+        }
+        if (scheme == "http" && !IsLocalHttpIpv4(rawHost)) return null;
+
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("http" or "https") || uri.UserInfo != "" || uri.Query != "" ||
+            uri.AbsolutePath != "/" || uri.Fragment != "" || string.IsNullOrEmpty(uri.Host))
+            return null;
+        return uri.GetLeftPart(UriPartial.Authority);
     }
 
     // Also lets a pending leave reach the host after the panel has closed.

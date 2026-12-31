@@ -22,6 +22,12 @@ use crate::quests::WandmakerQuestType;
 /// Deepest floor a query may be limited to: the main dungeon ends at 24.
 pub const MAX_SEARCH_DEPTH: u8 = 24;
 
+/// Maximum number of item rows, counting each alternative separately.
+pub const MAX_REQUIREMENTS: usize = 64;
+
+/// Maximum size of a query document, including whitespace.
+pub const MAX_QUERY_JSON_BYTES: usize = 65_536;
+
 /// Inclusive tier range an exact tier filter accepts. Tier 1 equipment is
 /// starting gear the generator never places.
 pub const EXACT_TIER_MIN: u8 = 2;
@@ -657,6 +663,10 @@ impl SearchQuery {
     /// depth is outside the main dungeon, a requirement is inconsistent, or a
     /// cross-requirement group disagrees with itself.
     pub fn validate(&self) -> Result<(), QueryError> {
+        // The flat representation includes every member of every any_of.
+        if self.requirements.len() > MAX_REQUIREMENTS {
+            return Err(QueryError::TooManyRequirements);
+        }
         if self
             .requirements
             .iter()
@@ -678,6 +688,9 @@ impl SearchQuery {
         }
         let mut seen = [false; 25];
         for floor in &self.floor_requirements {
+            if !floor.room_counts_valid() {
+                return Err(QueryError::TooManyRooms);
+            }
             if !(1..=self.max_depth).contains(&floor.depth) || floor.depth % 5 == 0 {
                 return Err(QueryError::InvalidFloorRequirement);
             }
@@ -782,10 +795,24 @@ impl SearchQuery {
     /// and mutually exclusive quest/chest reward branches.
     #[must_use]
     pub fn matches(&self, world: &GeneratedWorld) -> bool {
-        if !self
-            .floor_requirements
-            .iter()
-            .all(|floor| floor.matches(world))
+        self.matches_with_gate(world, None)
+    }
+
+    /// A scan already compiled this query's room lists once in its gate.
+    /// Still check the final world, including generators that ignore gates.
+    pub(crate) fn matches_with_gate(
+        &self,
+        world: &GeneratedWorld,
+        gate: Option<&dyn crate::search::FloorGate>,
+    ) -> bool {
+        if self.requirements.len() > MAX_REQUIREMENTS
+            || !self.floor_requirements.iter().all(|floor| {
+                gate.and_then(|gate| gate.floor_requirement(floor.depth))
+                    .map_or_else(
+                        || floor.matches(world),
+                        |compiled| compiled.matches(floor.depth, world),
+                    )
+            })
         {
             return false;
         }
@@ -818,10 +845,11 @@ impl SearchQuery {
                 .iter()
                 .filter(|slot| !slot.optional && slot.gated.is_none())
                 .any(|slot| slot.candidates.is_empty())
+            || !assignment.has_sufficient_candidates()
         {
             return false;
         }
-        assignment.fills_every_slot(0)
+        assignment.fills_every_slot(0, 0)
     }
 }
 
@@ -1011,11 +1039,11 @@ impl SumGroup {
     /// this tighter bound is what validation holds a total to.
     #[must_use]
     pub fn attainable_capacity(&self) -> u16 {
-        let generated = u16::from(MAX_GENERATED_UPGRADE + 1)
-            + self
-                .members
+        let generated = u16::from(MAX_GENERATED_UPGRADE + 1).saturating_add(
+            self.members
                 .saturating_sub(1)
-                .saturating_mul(u16::from(MAX_STANDARD_RING_UPGRADE + 1));
+                .saturating_mul(u16::from(MAX_STANDARD_RING_UPGRADE + 1)),
+        );
         self.capacity.min(generated)
     }
 }
@@ -1041,6 +1069,11 @@ struct SumProgress {
     spent_capacity: u16,
 }
 
+/// Upper bound on recursive backtracking steps in [`Assignment::fills_every_slot`].
+/// High enough that no legitimate SHPD query ever hits it, while guaranteeing
+/// worst-case bounded time per seed on adversarial multi-slot queries.
+const MAX_ASSIGNMENT_STEPS: usize = 50_000;
+
 /// One resolved slot: its candidate matches, and whether it may stay empty
 /// (a combined-level member is optional — the rest of its group can carry
 /// the total).
@@ -1056,6 +1089,39 @@ struct Slot<'query> {
     /// stack's label: the copy is waived once a member without the label
     /// fills the group. Such slots are visited after every gate.
     gated: Option<(u8, u8)>,
+    /// Whether this slot is completely interchangeable with the preceding slot,
+    /// allowing symmetry breaking to enforce strictly increasing candidate indices.
+    same_as_prev: bool,
+    /// Number of consecutive interchangeable slots starting here (at least 1).
+    same_run_remaining: usize,
+}
+
+fn slots_equivalent(left: &Slot<'_>, right: &Slot<'_>) -> bool {
+    left.allow_extra_copies == right.allow_extra_copies
+        && left.optional == right.optional
+        && left.gate.is_none()
+        && right.gate.is_none()
+        && left.gated == right.gated
+        && left.candidates.len() == right.candidates.len()
+        && left.candidates.iter().zip(&right.candidates).all(|(a, b)| {
+            a.0 == b.0
+                && a.1 == b.1
+                && a.3 == b.3
+                && Requirement {
+                    alternative_group: None,
+                    ..*a.2
+                } == Requirement {
+                    alternative_group: None,
+                    ..*b.2
+                }
+        })
+}
+
+fn distinct_candidate_items(candidates: &[SlotCandidate<'_>]) -> usize {
+    let mut indices: Vec<usize> = candidates.iter().map(|&(index, _, _, _)| index).collect();
+    indices.sort_unstable();
+    indices.dedup();
+    indices.len()
 }
 
 /// Query slots resolved against one world's items: alternatives collapse to
@@ -1073,6 +1139,8 @@ struct Assignment<'query> {
     blankets: Vec<Vec<usize>>,
     /// Lower bound after pairing flexible slots with mandatory copies.
     minimum_items: usize,
+    /// Remaining recursive step budget for [`Self::fills_every_slot`].
+    remaining_steps: usize,
     /// Assigned copies still available for one standalone wand.
     available_copies: Vec<bool>,
     used: Vec<bool>,
@@ -1226,6 +1294,8 @@ impl<'query> Assignment<'query> {
                 optional,
                 gate,
                 gated,
+                same_as_prev: false,
+                same_run_remaining: 1,
             });
         }
         let sum_groups = query.level_sum_groups();
@@ -1239,12 +1309,43 @@ impl<'query> Assignment<'query> {
                 slot.candidates.len(),
             )
         });
+        // Group interchangeable slots contiguously within each size bucket so
+        // symmetry breaking collapses k! permutations to C(n, k).
+        let mut i = 0;
+        while i < slots.len() {
+            let mut insert = i + 1;
+            for j in (i + 1)..slots.len() {
+                if slots[i].allow_extra_copies != slots[j].allow_extra_copies
+                    || slots[i].gated.is_some() != slots[j].gated.is_some()
+                    || slots[i].candidates.len() != slots[j].candidates.len()
+                {
+                    break;
+                }
+                if slots_equivalent(&slots[i], &slots[j]) {
+                    slots.swap(insert, j);
+                    insert += 1;
+                }
+            }
+            i = insert;
+        }
+        for idx in 1..slots.len() {
+            slots[idx].same_as_prev = slots_equivalent(&slots[idx - 1], &slots[idx]);
+        }
+        for idx in (0..slots.len()).rev() {
+            slots[idx].same_run_remaining = if idx + 1 < slots.len() && slots[idx + 1].same_as_prev
+            {
+                slots[idx + 1].same_run_remaining + 1
+            } else {
+                1
+            };
+        }
         Self {
             artifact_outcomes,
             artifact_start,
             conflicts,
             resin: resin::ResinSupply::prepare(query, &world.items),
             minimum_items: mandatory - copies.min(flexible),
+            remaining_steps: MAX_ASSIGNMENT_STEPS,
             available_copies: if sharing {
                 vec![false; items.len()]
             } else {
@@ -1282,10 +1383,68 @@ impl<'query> Assignment<'query> {
         Some(group)
     }
 
+    /// Cheap Hall's-condition cardinality prechecks before DFS:
+    /// 1. Every group of `m` identical mandatory non-sharing slots must have at
+    ///    least `m` distinct candidate items.
+    /// 2. Every prefix of mandatory non-sharing slots (ordered tightest first)
+    ///    must have a candidate union at least as large as the prefix length.
+    fn has_sufficient_candidates(&self) -> bool {
+        if self.slots.len() <= 1 {
+            return true;
+        }
+        for slot in &self.slots {
+            if slot.same_as_prev || slot.optional || slot.gated.is_some() || slot.allow_extra_copies
+            {
+                continue;
+            }
+            let needed = slot.same_run_remaining;
+            if slot.candidates.len() < needed
+                || (needed > 1 && distinct_candidate_items(&slot.candidates) < needed)
+            {
+                return false;
+            }
+        }
+        let mut stack_bits = [0_u64; 4];
+        let mut heap_bits = if self.items.len() > 256 {
+            vec![0_u64; self.items.len().div_ceil(64)]
+        } else {
+            Vec::new()
+        };
+        let bits = if heap_bits.is_empty() {
+            &mut stack_bits[..]
+        } else {
+            &mut heap_bits[..]
+        };
+        let mut union_count = 0;
+        let mut required_count = 0;
+        for slot in &self.slots {
+            if slot.optional || slot.gated.is_some() || slot.allow_extra_copies {
+                continue;
+            }
+            for &(item_index, _, _, _) in &slot.candidates {
+                let mask = 1_u64 << (item_index & 63);
+                let word = &mut bits[item_index >> 6];
+                if *word & mask == 0 {
+                    *word |= mask;
+                    union_count += 1;
+                }
+            }
+            required_count += 1;
+            if union_count < required_count {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Depth-first assignment requiring every mandatory slot to hold a
     /// distinct item, every combined-level group to reach its total, and
     /// every blanket to match an assigned item or a selected resin donor.
-    fn fills_every_slot(&mut self, slot: usize) -> bool {
+    fn fills_every_slot(&mut self, slot: usize, min_candidate: usize) -> bool {
+        if self.remaining_steps == 0 {
+            return false;
+        }
+        self.remaining_steps -= 1;
         if slot == self.slots.len() {
             return self.level_sums_satisfied()
                 && self
@@ -1297,6 +1456,7 @@ impl<'query> Assignment<'query> {
                         &self.scenarios,
                         &self.blankets,
                         true,
+                        &mut self.remaining_steps,
                     )
                     .is_some();
         }
@@ -1306,16 +1466,30 @@ impl<'query> Assignment<'query> {
         }
         // A waived copy takes no item.
         if self.waived(slot) {
-            return self.fills_every_slot(slot + 1);
+            return self.fills_every_slot(slot + 1, 0);
         }
-        for candidate in 0..self.slots[slot].candidates.len() {
+        let start = if self.slots[slot].same_as_prev {
+            min_candidate
+        } else {
+            0
+        };
+        let candidates_len = self.slots[slot].candidates.len();
+        let end = if self.slots[slot].optional {
+            candidates_len
+        } else {
+            candidates_len.saturating_sub(self.slots[slot].same_run_remaining - 1)
+        };
+        for candidate in start..end {
+            if self.remaining_steps == 0 {
+                return false;
+            }
             let (item_index, identity, requirement, kept_wand) =
                 self.slots[slot].candidates[candidate];
             let Some(undo) = self.assign(item_index, identity, requirement, kept_wand) else {
                 continue;
             };
             let gate = self.fill_gate(slot, requirement);
-            if self.fills_every_slot(slot + 1) {
+            if self.fills_every_slot(slot + 1, candidate + 1) {
                 return true;
             }
             if let Some(group) = gate {
@@ -1324,8 +1498,9 @@ impl<'query> Assignment<'query> {
             self.unassign(undo);
         }
         // A combined-level slot may stay empty: the rest of its group can
-        // carry the total.
-        self.slots[slot].optional && self.fills_every_slot(slot + 1)
+        // carry the total. If skipped, identical subsequent optional slots must
+        // also skip to preserve canonical ordering.
+        self.slots[slot].optional && self.fills_every_slot(slot + 1, candidates_len)
     }
 
     /// Whether every combined-level group's assigned members reach its total.
@@ -1397,13 +1572,17 @@ impl<'query> Assignment<'query> {
             let group = self.sum_groups.get(&sum.group).copied().unwrap_or_default();
             let previous = self.sums.get(&sum.group).copied().unwrap_or_default();
             let progress = SumProgress {
-                total: previous.total + u16::from(self.items[item_index].upgrade) + 1,
-                spent_capacity: previous.spent_capacity + u16::from(requirement.maximum_level()),
+                total: previous
+                    .total
+                    .saturating_add(u16::from(self.items[item_index].upgrade) + 1),
+                spent_capacity: previous
+                    .spent_capacity
+                    .saturating_add(u16::from(requirement.maximum_level())),
             };
             // Prune once even the unassigned members at their caps cannot
             // lift the total to the target.
             let reachable = group.capacity.saturating_sub(progress.spent_capacity);
-            if progress.total + reachable < group.minimum_total {
+            if progress.total.saturating_add(reachable) < group.minimum_total {
                 self.unassign(undo);
                 return None;
             }
@@ -1533,7 +1712,7 @@ pub fn scout_matches(world: &GeneratedWorld, query: &SearchQuery) -> ScoutMatche
         best_resin: Vec::new(),
         best_conditions: 0,
     };
-    search.visit(0);
+    search.visit(0, 0);
     let mut matched = vec![false; world.items.len()];
     let mut resin_donors = vec![false; world.items.len()];
     for &index in &search.best_resin {
@@ -1592,93 +1771,123 @@ struct BestSubset<'query> {
 }
 
 impl BestSubset<'_> {
-    fn visit(&mut self, slot: usize) {
-        if slot == self.assignment.slots.len() {
-            // Items serving a group short of its total do not count and are
-            // not highlighted; a satisfied group counts once, however many
-            // items carried it.
-            let failed = self.assignment.failed_sum_groups();
-            let mut items: Vec<usize> = Vec::new();
-            let mut satisfied_groups: Vec<u8> = Vec::new();
-            let mut conditions = self.waived;
-            let mut resin_donors = Vec::new();
-            for &(item_index, sum_group) in &self.selected {
-                match sum_group {
-                    None => {
-                        conditions += 1;
-                        items.push(item_index);
-                    }
-                    Some(group) if !failed.contains(&group) => {
-                        if !satisfied_groups.contains(&group) {
-                            satisfied_groups.push(group);
-                            conditions += 1;
-                        }
-                        items.push(item_index);
-                    }
-                    Some(_) => {}
-                }
-            }
-            if self.assignment.resin.enabled() {
-                // An item assigned to an incomplete combined-level group
-                // remains reserved but cannot witness a Scout blanket.
-                let blankets: Vec<_> = self
-                    .assignment
-                    .blankets
-                    .iter()
-                    .map(|indices| {
-                        indices
-                            .iter()
-                            .copied()
-                            .filter(|&index| !self.assignment.used[index] || items.contains(&index))
-                            .collect()
-                    })
-                    .collect();
-                if let Some(resin_items) = self.assignment.resin.select_with_blankets(
-                    &self.assignment.items,
-                    &self.assignment.used,
-                    self.assignment.resin_cost,
-                    &self.assignment.scenarios,
-                    &blankets,
-                    false,
-                ) {
+    fn record_leaf(&mut self) {
+        // Items serving a group short of its total do not count and are
+        // not highlighted; a satisfied group counts once, however many
+        // items carried it.
+        let failed = self.assignment.failed_sum_groups();
+        let mut items: Vec<usize> = Vec::new();
+        let mut satisfied_groups: Vec<u8> = Vec::new();
+        let mut conditions = self.waived;
+        let mut resin_donors = Vec::new();
+        for &(item_index, sum_group) in &self.selected {
+            match sum_group {
+                None => {
                     conditions += 1;
-                    items.extend(&resin_items);
-                    resin_donors = resin_items;
+                    items.push(item_index);
                 }
+                Some(group) if !failed.contains(&group) => {
+                    if !satisfied_groups.contains(&group) {
+                        satisfied_groups.push(group);
+                        conditions += 1;
+                    }
+                    items.push(item_index);
+                }
+                Some(_) => {}
             }
-            conditions += self
+        }
+        if self.assignment.resin.enabled() {
+            // An item assigned to an incomplete combined-level group
+            // remains reserved but cannot witness a Scout blanket.
+            let blankets: Vec<_> = self
                 .assignment
                 .blankets
                 .iter()
-                .filter(|indices| indices.iter().any(|index| items.contains(index)))
-                .count();
-            if conditions > self.best_conditions {
-                self.best_conditions = conditions;
-                self.best = items;
-                self.best_resin = resin_donors;
+                .map(|indices| {
+                    indices
+                        .iter()
+                        .copied()
+                        .filter(|&index| !self.assignment.used[index] || items.contains(&index))
+                        .collect()
+                })
+                .collect();
+            if let Some(resin_items) = self.assignment.resin.select_with_blankets(
+                &self.assignment.items,
+                &self.assignment.used,
+                self.assignment.resin_cost,
+                &self.assignment.scenarios,
+                &blankets,
+                false,
+                &mut self.assignment.remaining_steps,
+            ) {
+                conditions += 1;
+                items.extend(&resin_items);
+                resin_donors = resin_items;
             }
+        }
+        conditions += self
+            .assignment
+            .blankets
+            .iter()
+            .filter(|indices| indices.iter().any(|index| items.contains(index)))
+            .count();
+        if conditions > self.best_conditions {
+            self.best_conditions = conditions;
+            self.best = items;
+            self.best_resin = resin_donors;
+        }
+    }
+
+    fn visit(&mut self, slot: usize, min_candidate: usize) {
+        if self.assignment.remaining_steps == 0 {
             return;
         }
+        self.assignment.remaining_steps -= 1;
+        if slot == self.assignment.slots.len() {
+            self.record_leaf();
+            return;
+        }
+        // A waived copy is satisfied without an item, and cannot take one.
+        if self.assignment.waived(slot) {
+            if self.selected.len()
+                + self.waived
+                + (self.assignment.slots.len() - slot)
+                + self.assignment.blankets.len()
+                + usize::from(self.assignment.resin.enabled())
+                <= self.best_conditions
+            {
+                return;
+            }
+            self.waived += 1;
+            self.visit(slot + 1, 0);
+            self.waived -= 1;
+            return;
+        }
+        let start = if self.assignment.slots[slot].same_as_prev {
+            min_candidate
+        } else {
+            0
+        };
+        let candidates_len = self.assignment.slots[slot].candidates.len();
+        let run = self.assignment.slots[slot].same_run_remaining;
+        let fillable_here = run.min(candidates_len.saturating_sub(start));
+        let max_remaining_slots = fillable_here + (self.assignment.slots.len() - slot - run);
         // The remaining slots bound what this branch can still add: each
         // selected item and each remaining slot satisfies at most one
         // condition.
         if self.selected.len()
             + self.waived
-            + (self.assignment.slots.len() - slot)
+            + max_remaining_slots
             + self.assignment.blankets.len()
             + usize::from(self.assignment.resin.enabled())
             <= self.best_conditions
         {
             return;
         }
-        // A waived copy is satisfied without an item, and cannot take one.
-        if self.assignment.waived(slot) {
-            self.waived += 1;
-            self.visit(slot + 1);
-            self.waived -= 1;
-            return;
-        }
-        for candidate in 0..self.assignment.slots[slot].candidates.len() {
+        for candidate in start..candidates_len {
+            if self.assignment.remaining_steps == 0 {
+                return;
+            }
             let (item_index, identity, requirement, kept_wand) =
                 self.assignment.slots[slot].candidates[candidate];
             let Some(undo) = self
@@ -1690,7 +1899,7 @@ impl BestSubset<'_> {
             let gate = self.assignment.fill_gate(slot, requirement);
             self.selected
                 .push((item_index, requirement.level_sum.map(|sum| sum.group)));
-            self.visit(slot + 1);
+            self.visit(slot + 1, candidate + 1);
             self.selected.pop();
             if let Some(group) = gate {
                 self.assignment.gates.remove(&group);
@@ -1698,12 +1907,15 @@ impl BestSubset<'_> {
             self.assignment.unassign(undo);
         }
         // Skipping this slot keeps the rest of the selection available.
-        self.visit(slot + 1);
+        // Identical subsequent slots must also skip to preserve canonical order.
+        self.visit(slot + 1, candidates_len);
     }
 }
 /// Invalid user query.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum QueryError {
+    TooManyRequirements,
+    TooManyRooms,
     InvalidFloorRequirement,
     Empty,
     InvalidDepth,
@@ -1771,6 +1983,19 @@ impl fmt::Display for QueryError {
             _ => {}
         }
         let message = match self {
+            Self::TooManyRequirements => {
+                return write!(
+                    formatter,
+                    "query has too many requirements (limit {MAX_REQUIREMENTS})"
+                );
+            }
+            Self::TooManyRooms => {
+                return write!(
+                    formatter,
+                    "too many entries in floor room list (limit {})",
+                    crate::floor_filters::RoomType::ALL.len()
+                );
+            }
             Self::InvalidFloorRequirement => {
                 "floor requirements need unique regular floors within the floor limit and a feeling or room filter"
             }
@@ -3999,5 +4224,268 @@ mod tests {
         }
         // Both outcomes occur, or the agreement proves little.
         assert!((100..900).contains(&failures), "{failures} failures");
+    }
+
+    #[test]
+    fn adversarial_many_slot_queries_do_not_trigger_exponential_backtracking() {
+        use std::time::{Duration, Instant};
+
+        let make_weapon = |depth: u8, accessibility: Accessibility| WorldItem {
+            item: ItemId::Sword,
+            upgrade: 0,
+            effect: None,
+            cursed: false,
+            depth,
+            source: ItemSource::Heap,
+            accessibility,
+            secret: false,
+        };
+        let make_world = |items: Vec<WorldItem>| GeneratedWorld {
+            floor_rooms: Vec::new(),
+            artifact_decks: Vec::new(),
+            feelings: Vec::new(),
+            quests: crate::quests::QuestSummary::default(),
+            seed: DungeonSeed::MIN,
+            items,
+            ring_gems: RingGems::UNSHUFFLED,
+        };
+        let make_query = |requirements: Vec<Requirement>| SearchQuery {
+            floor_requirements: Vec::new(),
+            auto_apply_trinket: false,
+            arcane_resin_filter: crate::query::ArcaneResinFilter::default(),
+            arcane_resin_auto: false,
+            arcane_resin: 0,
+            requirements,
+            max_depth: 24,
+            challenges: crate::challenges::Challenges::NONE,
+            require_blacksmith: false,
+            exclude_blacksmith_rewards: false,
+            wandmaker_quest: None,
+        };
+
+        // 1. 18 identical weapon requirements against 15..=17 weapons: fails fast,
+        //    and succeeds cleanly once 18 weapons exist.
+        let identical = make_query(vec![Requirement::any(ItemKind::Weapon); 18]);
+        for count in 15..=17 {
+            let world = make_world(
+                (0..count)
+                    .map(|_| make_weapon(1, Accessibility::Independent))
+                    .collect(),
+            );
+            let started = Instant::now();
+            assert!(!identical.matches(&world));
+            assert!(
+                started.elapsed() < Duration::from_millis(100),
+                "18 identical slots vs {count} weapons took {:?}",
+                started.elapsed()
+            );
+        }
+        let eighteen = make_world(
+            (0..18)
+                .map(|_| make_weapon(1, Accessibility::Independent))
+                .collect(),
+        );
+        assert!(identical.matches(&eighteen));
+
+        // 2. 18 distinct-depth weapon requirements against 17 weapons: fails fast via union check.
+        let staggered = make_query(
+            (1_u8..=18)
+                .map(|depth| Requirement {
+                    max_depth: Some(depth),
+                    ..Requirement::any(ItemKind::Weapon)
+                })
+                .collect(),
+        );
+        let seventeen = make_world(
+            (0..17)
+                .map(|_| make_weapon(1, Accessibility::Independent))
+                .collect(),
+        );
+        let started = Instant::now();
+        assert!(!staggered.matches(&seventeen));
+        assert!(started.elapsed() < Duration::from_millis(100));
+
+        // 3. 18 non-identical slots vs 18 weapons where two items are mutually exclusive:
+        //    passes Hall's check, bounded by step budget without hanging.
+        let mut conflicting_items: Vec<_> = (0..16)
+            .map(|_| make_weapon(1, Accessibility::Independent))
+            .collect();
+        conflicting_items.push(make_weapon(
+            1,
+            Accessibility::Scenarios {
+                group: 1,
+                mask: 0b01,
+            },
+        ));
+        conflicting_items.push(make_weapon(
+            1,
+            Accessibility::Scenarios {
+                group: 1,
+                mask: 0b10,
+            },
+        ));
+        let conflicting = make_world(conflicting_items);
+        let started = Instant::now();
+        assert!(!staggered.matches(&conflicting));
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "conflicting 18-slot query took {:?}",
+            started.elapsed()
+        );
+        // Same conflicting world with identical slots collapses to C(18, 18) = 1.
+        let started = Instant::now();
+        assert!(!identical.matches(&conflicting));
+        assert!(started.elapsed() < Duration::from_millis(100));
+    }
+
+    #[test]
+    fn scout_matches_many_identical_slots_finishes_fast_and_accurately() {
+        use std::time::{Duration, Instant};
+
+        let make_weapon = || WorldItem {
+            item: ItemId::Sword,
+            upgrade: 0,
+            effect: None,
+            cursed: false,
+            depth: 1,
+            source: ItemSource::Heap,
+            accessibility: Accessibility::Independent,
+            secret: false,
+        };
+        let query = SearchQuery {
+            floor_requirements: Vec::new(),
+            auto_apply_trinket: false,
+            arcane_resin_filter: crate::query::ArcaneResinFilter::default(),
+            arcane_resin_auto: false,
+            arcane_resin: 0,
+            requirements: vec![Requirement::any(ItemKind::Weapon); 24],
+            max_depth: 24,
+            challenges: crate::challenges::Challenges::NONE,
+            require_blacksmith: false,
+            exclude_blacksmith_rewards: false,
+            wandmaker_quest: None,
+        };
+        for (weapon_count, expected) in [(15, 15), (24, 24), (28, 24)] {
+            let world = GeneratedWorld {
+                floor_rooms: Vec::new(),
+                artifact_decks: Vec::new(),
+                feelings: Vec::new(),
+                quests: crate::quests::QuestSummary::default(),
+                seed: DungeonSeed::MIN,
+                items: (0..weapon_count).map(|_| make_weapon()).collect(),
+                ring_gems: RingGems::UNSHUFFLED,
+            };
+            let started = Instant::now();
+            let result = scout_matches(&world, &query);
+            assert_eq!(result.matched_requirements, expected);
+            assert!(
+                started.elapsed() < Duration::from_millis(200),
+                "scout_matches with 24 identical weapon slots vs {weapon_count} took {:?}",
+                started.elapsed()
+            );
+        }
+    }
+
+    #[test]
+    fn staggered_weapons_with_resin_and_blanket_respects_step_budget() {
+        use std::time::{Duration, Instant};
+
+        let mut requirements: Vec<Requirement> = (15_u8..=24)
+            .map(|depth| Requirement {
+                max_depth: Some(depth),
+                ..Requirement::any(ItemKind::Weapon)
+            })
+            .collect();
+        // Multiple blanket wand requirements with mutually exclusive donor scenarios
+        // force repeated leaf calls into BlanketDonors::visit.
+        for _ in 0..8 {
+            requirements.push(Requirement {
+                blanket: true,
+                upgrade: UpgradeRequirement::AtLeast(1),
+                ..Requirement::any(ItemKind::Wand)
+            });
+        }
+        let query = SearchQuery {
+            floor_requirements: Vec::new(),
+            auto_apply_trinket: false,
+            arcane_resin_filter: crate::query::ArcaneResinFilter::default(),
+            arcane_resin_auto: false,
+            arcane_resin: 1,
+            requirements,
+            max_depth: 24,
+            challenges: crate::challenges::Challenges::NONE,
+            require_blacksmith: false,
+            exclude_blacksmith_rewards: false,
+            wandmaker_quest: None,
+        };
+        let mut items: Vec<WorldItem> = (0..14)
+            .map(|_| WorldItem {
+                item: ItemId::Sword,
+                upgrade: 0,
+                effect: None,
+                cursed: false,
+                depth: 1,
+                source: ItemSource::Heap,
+                accessibility: Accessibility::Independent,
+                secret: false,
+            })
+            .collect();
+        // Add +1 wands that cannot simultaneously satisfy all scenarios/resin, plus
+        // one unsatisfiable blanket scenario so leaves fail after backtracking.
+        for i in 0..10 {
+            items.push(WorldItem {
+                item: ItemId::WandFrost,
+                upgrade: 1,
+                effect: None,
+                cursed: false,
+                depth: 1,
+                source: ItemSource::Heap,
+                accessibility: Accessibility::Scenarios {
+                    group: 1,
+                    mask: 1 << (i % 4),
+                },
+                secret: false,
+            });
+        }
+        // Extra blanket requiring a +3 wand that isn't present in any compatible scenario.
+        let mut impossible_query = query.clone();
+        impossible_query.requirements.push(Requirement {
+            blanket: true,
+            upgrade: UpgradeRequirement::Exact(3),
+            ..Requirement::any(ItemKind::Wand)
+        });
+        items.push(WorldItem {
+            item: ItemId::WandFireblast,
+            upgrade: 3,
+            effect: None,
+            cursed: true,
+            depth: 1,
+            source: ItemSource::Heap,
+            accessibility: Accessibility::Independent,
+            secret: false,
+        });
+        let world = GeneratedWorld {
+            floor_rooms: Vec::new(),
+            artifact_decks: Vec::new(),
+            feelings: Vec::new(),
+            quests: crate::quests::QuestSummary::default(),
+            seed: DungeonSeed::MIN,
+            items,
+            ring_gems: RingGems::UNSHUFFLED,
+        };
+        let started = Instant::now();
+        assert!(!impossible_query.matches(&world));
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "staggered weapon + resin + blanket match took {:?}",
+            started.elapsed()
+        );
+        let started = Instant::now();
+        let _ = scout_matches(&world, &impossible_query);
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "staggered weapon + resin + blanket scout took {:?}",
+            started.elapsed()
+        );
     }
 }

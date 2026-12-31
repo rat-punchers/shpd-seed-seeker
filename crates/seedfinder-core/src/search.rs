@@ -277,7 +277,7 @@ pub fn search_parallel<G: WorldGenerator>(
                         let Some(world) = world else {
                             continue;
                         };
-                        if query.matches(&world) {
+                        if query.matches_with_gate(&world, Some(&plan)) {
                             let prior = result_count.fetch_add(1, Ordering::AcqRel);
                             if prior < max_results {
                                 local_results.push(world);
@@ -986,7 +986,7 @@ fn streaming_seed_range<G: WorldGenerator>(
         }
         local_tested += 1;
         if let Some(world) = world {
-            if query.matches(&world) {
+            if query.matches_with_gate(&world, Some(plan)) {
                 if shared.accepted.fetch_add(1, Ordering::AcqRel) + 1 >= shared.max_results {
                     saturated = true;
                 }

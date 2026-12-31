@@ -1,4 +1,5 @@
 import type { QueryDocument } from '../../engine/types'
+import { initEngine } from '../../engine/wasm'
 import { controller } from '../environments/controller'
 import type { CoordinatorState } from './coordinator-state'
 import { fanOutFilter, filterChunkCount, poolBySource } from './filter'
@@ -15,9 +16,14 @@ export async function verifyRetained(
   workerCount: number,
   sameQuery: boolean
 ) {
-  const { local } = controller.state
-  if (!local && sameQuery) return previous.matches
-  const parts = await Promise.all(
+  const { status, local } = controller.state
+  // Ensure the local WASM engine is ready to re-verify remote helper matches.
+  const engineReady = status !== 'standalone' ? initEngine() : undefined
+  if (!local && sameQuery) {
+    await engineReady
+    return previous.matches
+  }
+  const filtering = Promise.all(
     [...poolBySource(previous.target, query)].map(([source, entries]) =>
       fanOutFilter(
         pool.ensure(filterChunkCount(entries.length, local ? workerCount : 1)),
@@ -27,5 +33,6 @@ export async function verifyRetained(
       )
     )
   )
+  const [parts] = await Promise.all([filtering, engineReady])
   return parts.flat().sort((a, b) => a.value - b.value)
 }

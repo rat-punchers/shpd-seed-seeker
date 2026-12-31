@@ -71,9 +71,12 @@ private final class CheckForUpdatesViewModel: ObservableObject {
     }
 }
 
+private enum WorkspaceTab: Hashable { case finder, community }
+
 private struct ContentView: View {
     let cluster: ClusterSession
     @Environment(\.openWindow) private var openWindow
+    @State private var workspaceTab: WorkspaceTab = .finder
     @AppStorage("savedQuery") private var savedQueryJSON = ""
     @AppStorage("savedPresets") private var savedPresetsJSON = ""
     @AppStorage("challenges") private var challenges = 0
@@ -122,36 +125,41 @@ private struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // The query pane is where the work happens now that requirements
-            // are a board of chips, so it is a sidebar in look only: it starts
-            // at two fifths of the default window and may grow to most of it,
-            // rather than being dealt the drawer's usual share.
-            NavigationSplitView {
-                QueryView(requirements: $requirements, floorRequirements: $floorRequirements, maximumDepth: $maximumDepth, autoApplyTrinket: $autoApplyTrinket, arcaneResin: $arcaneResin, arcaneResinFilter: $arcaneResinFilter, arcaneResinAuto: $arcaneResinAuto,
-                          requireBlacksmith: $requireBlacksmith,
-                          excludeBlacksmithRewards: $excludeBlacksmithRewards,
-                          wandmakerQuest: $wandmakerQuest,
-                          challenges: $challenges,
-                          userPresets: userPresets,
-                          onApplyPreset: apply,
-                          onSavePreset: savePreset,
-                          onDeletePreset: deletePreset,
-                          controller: controller)
-                    .navigationSplitViewColumnWidth(min: 440, ideal: 540, max: 900)
-                    // A sidebar column is hosted in Tahoe's concentric glass,
-                    // which paints a hard specular streak across the pane —
-                    // a highlight Finder and System Settings do not show. The
-                    // results column escapes it because its List brings an
-                    // opaque background of its own; the query pane is a plain
-                    // ScrollView, so it has to supply one.
-                    .background(Color(nsColor: .windowBackgroundColor))
-            } content: {
-                ResultsView(controller: controller) { seed in scoutResult(seed) }
-                    .navigationSplitViewColumnWidth(min: 300, ideal: 380)
-            } detail: {
-                SeedDetailView(model: scout, requirements: requirements, onScoutSeed: scoutResult,
-                               resultPosition: resultPosition, onNavigateResult: { _ = navigateResult($0) })
-                    .navigationSplitViewColumnWidth(min: 380, ideal: 440)
+            if workspaceTab == .community {
+                CommunityView(cluster: cluster, onOpenEnvironments: { openWindow(id: "environments") })
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                // The query pane is where the work happens now that requirements
+                // are a board of chips, so it is a sidebar in look only: it starts
+                // at two fifths of the default window and may grow to most of it,
+                // rather than being dealt the drawer's usual share.
+                NavigationSplitView {
+                    QueryView(requirements: $requirements, floorRequirements: $floorRequirements, maximumDepth: $maximumDepth, autoApplyTrinket: $autoApplyTrinket, arcaneResin: $arcaneResin, arcaneResinFilter: $arcaneResinFilter, arcaneResinAuto: $arcaneResinAuto,
+                              requireBlacksmith: $requireBlacksmith,
+                              excludeBlacksmithRewards: $excludeBlacksmithRewards,
+                              wandmakerQuest: $wandmakerQuest,
+                              challenges: $challenges,
+                              userPresets: userPresets,
+                              onApplyPreset: apply,
+                              onSavePreset: savePreset,
+                              onDeletePreset: deletePreset,
+                              controller: controller)
+                        .navigationSplitViewColumnWidth(min: 440, ideal: 540, max: 900)
+                        // A sidebar column is hosted in Tahoe's concentric glass,
+                        // which paints a hard specular streak across the pane —
+                        // a highlight Finder and System Settings do not show. The
+                        // results column escapes it because its List brings an
+                        // opaque background of its own; the query pane is a plain
+                        // ScrollView, so it has to supply one.
+                        .background(Color(nsColor: .windowBackgroundColor))
+                } content: {
+                    ResultsView(controller: controller) { seed in scoutResult(seed) }
+                        .navigationSplitViewColumnWidth(min: 300, ideal: 380)
+                } detail: {
+                    SeedDetailView(model: scout, requirements: requirements, onScoutSeed: scoutResult,
+                                   resultPosition: resultPosition, onNavigateResult: { _ = navigateResult($0) })
+                        .navigationSplitViewColumnWidth(min: 380, ideal: 440)
+                }
             }
             Divider()
             // One permanent bottom bar for attribution, transient search
@@ -257,6 +265,15 @@ private struct ContentView: View {
     /// The results' file actions, in the window toolbar: import, export,
     /// clear, and copies of the query being edited (a link, or its JSON).
     @ToolbarContentBuilder private var toolbarItems: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            Picker("Workspace", selection: $workspaceTab) {
+                Text("Find").tag(WorkspaceTab.finder)
+                Text("Community").tag(WorkspaceTab.community)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 200)
+        }
         ToolbarActionBubble {
             Menu {
                 Button("From File…", systemImage: "doc") { showingImporter = true }

@@ -52,6 +52,9 @@ pub const URI_SCHEME: &str = "seedseeker";
 const VERSION: u8 = 4;
 /// Requirement-count field width; far above anything the UIs produce.
 const MAX_REQUIREMENTS: usize = 63;
+/// Largest share link or code [`decode`] / [`decode_text`] accepts before
+/// base64url decoding.
+pub const MAX_SHARE_TEXT_BYTES: usize = 16 * 1024;
 /// Effect-set mask width: the weapon family has 27 effects, with room to
 /// spare. Frozen by a test.
 const EFFECT_MASK_BITS: u32 = 32;
@@ -269,6 +272,9 @@ pub fn encode_link(query: &SearchQuery) -> Result<String, String> {
 /// unsupported codes and for payloads that fail query validation.
 #[allow(clippy::too_many_lines)] // Read each versioned field in wire order.
 pub fn decode(code: &str) -> Result<SearchQuery, String> {
+    if code.len() > MAX_SHARE_TEXT_BYTES {
+        return Err("share code exceeds maximum supported length".to_owned());
+    }
     let bytes = base64url_decode(code.trim())?;
     let mut bits = BitReader::new(&bytes);
     let version = bits.pull(4)?;
@@ -460,6 +466,9 @@ pub fn extract_code(text: &str) -> Option<&str> {
 ///
 /// Returns a message when no code is present or the code fails to decode.
 pub fn decode_text(text: &str) -> Result<SearchQuery, String> {
+    if text.len() > MAX_SHARE_TEXT_BYTES {
+        return Err("share link exceeds maximum supported length".to_owned());
+    }
     let code = extract_code(text).ok_or_else(|| "the text contains no share code".to_owned())?;
     decode(code)
 }
@@ -1775,5 +1784,12 @@ mod tests {
                 "{error}"
             );
         }
+    }
+
+    #[test]
+    fn oversized_share_text_is_rejected_before_decoding() {
+        let oversized = "A".repeat(super::MAX_SHARE_TEXT_BYTES + 1);
+        assert!(decode(&oversized).is_err());
+        assert!(super::decode_text(&oversized).is_err());
     }
 }

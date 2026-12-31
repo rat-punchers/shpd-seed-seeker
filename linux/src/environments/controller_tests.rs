@@ -87,6 +87,14 @@ fn preview_shows_only_external_controller_origin() {
         preview("https://example.test").as_deref(),
         Some("https://example.test")
     );
+    assert_eq!(
+        preview_origin(
+            "https://example.test/?room=AbCdEfGhIjKlMnOpQrStUvWx#host=0123456789abcdef0123456789abcdef"
+        )
+        .as_deref(),
+        Some("https://example.test")
+    );
+    assert!(preview_origin("https://example.test/?room=short#host=example").is_none());
     for bad in [
         "https://user@host",
         "https://host/?key=private",

@@ -13,6 +13,7 @@ mod gpu_search;
 #[cfg(feature = "gpu")]
 mod gpu_window;
 mod json_output;
+mod pool_volunteer;
 mod scout;
 
 use std::collections::hash_map::RandomState;
@@ -59,6 +60,7 @@ enum Command {
     Benchmark(BenchmarkOptions),
     ClusterController(cluster_controller::Options),
     ClusterWorker(cluster_worker::Options),
+    Volunteer(pool_volunteer::Options),
     Search {
         items: PathBuf,
         workers: Option<NonZeroUsize>,
@@ -209,6 +211,7 @@ fn main() -> ExitCode {
             cluster_exit("controller", cluster_controller::run(&options))
         }
         Command::ClusterWorker(options) => cluster_exit("worker", cluster_worker::run(&options)),
+        Command::Volunteer(options) => cluster_exit("volunteer", pool_volunteer::run(&options)),
         Command::Search {
             items,
             workers,
@@ -294,6 +297,12 @@ fn parse_args(arguments: impl IntoIterator<Item = String>) -> Result<Command, St
         .any(|arg| arg.starts_with("--cluster-worker="))
     {
         return Err("use --cluster-worker [--host ADDRESS]".to_owned());
+    }
+    if arguments
+        .first()
+        .is_some_and(|arg| arg == "volunteer" || arg == "--volunteer")
+    {
+        return pool_volunteer::parse(&arguments).map(Command::Volunteer);
     }
     if arguments.iter().any(|arg| arg == "--cluster-worker") {
         return cluster_worker::parse(&arguments).map(Command::ClusterWorker);
@@ -524,6 +533,7 @@ fn help() -> &'static str {
         "  seed-seeker --cluster-controller --items FILE [--workers WORKERS] [--seeds N] [--remote-only]\n",
         "  seed-seeker --cluster-controller --host <IPv4> [--port <PORT>] --items <FILE> [--workers WORKERS] [--seeds N] [--remote-only]\n",
         "  seed-seeker --cluster-worker [--host ADDRESS] [--name LABEL] [--workers WORKERS]\n",
+        "  seed-seeker volunteer [--workers WORKERS] [--url URL]\n",
         "  seed-seeker --gpu-info\n\n",
         "Options:\n",
         "      --cluster-controller  Host or control a cluster; type start to search\n",
@@ -535,8 +545,8 @@ fn help() -> &'static str {
         "      --seeds N             Controller scan length from AAA-AAA-AAA [default: all]\n",
         "      --remote-only         Disable local scanning in controller mode\n",
         "      --cluster-worker      Auto-discover a LAN/Tailnet controller and help until Ctrl+C\n",
-        "                            Or pass --host ADDRESS (or pipe an address on stdin)\n",
-        "      --name LABEL          Helper name [default: machine name]\n",
+        "                            Or pass --host ADDRESS (or pipe an address or cloud link on stdin)\n",
+        "      --name LABEL          Helper name [default: Seed Seeker]\n",
         "      --daily [YYYY-MM-DD]  Scout a daily run [default: today in UTC]\n",
         "      --scout CODE          Scout a nine-letter seed code\n",
         "  -b, --benchmark [SEEDS]  Benchmark a seed search\n",

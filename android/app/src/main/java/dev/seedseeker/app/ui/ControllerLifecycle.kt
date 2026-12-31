@@ -38,6 +38,26 @@ internal fun ControllerLifecycle(controller: ControllerSession) {
     }
 }
 
+// Install above top-level screens so switching tabs keeps an active helper alive.
+@Composable
+internal fun HelperLifecycle(helper: HelperSession) {
+    val activity = LocalActivity.current
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (activity?.isChangingConfigurations != true) {
+            if (helper.status.helping) helper.stop() else helper.clearDraft()
+        }
+    }
+    RetainedEffect(helper) { onRetire { helper.close() } }
+    val helping = helper.status.helping
+    if (helping) KeepScreenAwake()
+    LaunchedEffect(helper, helping) {
+        while (helper.status.helping) {
+            delay(1_000)
+            if (helper.status.helping) helper.poll()
+        }
+    }
+}
+
 @Composable
 internal fun KeepScreenAwake() {
     val view = LocalView.current

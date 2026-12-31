@@ -228,6 +228,8 @@ describe('authenticated socket eviction and leave deadline', () => {
       expect(closed).toBe(true)
     } finally {
       Object.assign(globalThis, { WebSocket: savedWs })
+      jest.advanceTimersByTime(0)
+      jest.useRealTimers()
     }
   })
 })

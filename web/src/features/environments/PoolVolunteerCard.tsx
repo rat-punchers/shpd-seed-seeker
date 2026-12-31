@@ -1,0 +1,191 @@
+import { LightningIcon, StopIcon } from '@phosphor-icons/react'
+import { Button } from '@seed-seeker/design/ui/button'
+import { Dialog, DialogTrigger } from '@seed-seeker/design/ui/dialog'
+import { useStore } from '@tanstack/react-store'
+import { useEffect, useRef, useState } from 'react'
+import outdoors from '../../art/splashes/outdoors.webp'
+import { compactNumber, formatRate } from '../../shared/format'
+import { plainError } from './client-frames'
+import { GuildSignup } from './GuildSignup'
+import type { PoolStatusSnapshot } from './pool-protocol'
+import {
+  $poolVolunteer,
+  fetchPoolStatus,
+  type PoolVolunteerState,
+  poolVolunteer,
+} from './pool-volunteer'
+import { WorkerSelect } from './WorkerSelect'
+
+const VISIBILITY_COOLDOWN_MS = 10_000
+
+function GuildActivity({ paused }: { paused: boolean }) {
+  const [snapshot, setSnapshot] = useState<PoolStatusSnapshot | null>(null)
+  const lastFetch = useRef(0)
+
+  useEffect(() => {
+    if (paused) return
+    const controller = new AbortController()
+    const poll = async () => {
+      if (document.hidden) return
+      lastFetch.current = Date.now()
+      const next = await fetchPoolStatus(location.origin, controller.signal)
+      if (!controller.signal.aborted) setSnapshot(next)
+    }
+    const onVisibility = () => {
+      if (
+        document.hidden ||
+        Date.now() - lastFetch.current < VISIBILITY_COOLDOWN_MS
+      )
+        return
+      void poll()
+    }
+    if (Date.now() - lastFetch.current >= VISIBILITY_COOLDOWN_MS) void poll()
+    const timer = setInterval(poll, 30_000)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      controller.abort()
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [paused])
+
+  const { volunteers, searches } = snapshot ?? {}
+  if (!volunteers && !searches) return <span>Guests welcome</span>
+  return (
+    <span className="grid gap-0.5 tabular-nums">
+      {volunteers ? (
+        <span className="flex items-center gap-1.5 text-[#b9f5bd]">
+          <span className="size-1.5 shrink-0 rounded-full bg-[#91ef98]" />
+          {volunteers} {volunteers === 1 ? 'volunteer' : 'volunteers'} online
+        </span>
+      ) : null}
+      {searches ? (
+        <span>
+          {searches} {volunteers ? 'boosted' : 'waiting'}{' '}
+          {searches === 1 ? 'search' : 'searches'}
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+function GuildStatus({ vol }: { vol: PoolVolunteerState }) {
+  const status = {
+    idle: '',
+    connecting: 'Connecting…',
+    working: 'Boosting searches',
+    standby: 'Waiting for the next search',
+    paused: 'Paused until your Find search ends',
+    error: plainError(vol.error),
+  }
+  return (
+    <div className="grid min-w-0 gap-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h3 className="flex items-center gap-1.5 font-pixel text-px-1">
+          <LightningIcon
+            weight="fill"
+            className="size-5 text-primary"
+            aria-hidden
+          />
+          Seed Guild
+        </h3>
+        <span role="status" className="wrap-anywhere text-sm font-medium">
+          {status[vol.status]}
+        </span>
+      </div>
+      <p className="text-sm text-muted-foreground tabular-nums">
+        {vol.status === 'working' && vol.rate > 0 && (
+          <>{formatRate(vol.rate)} · </>
+        )}
+        {compactNumber(vol.tested)} tested · {compactNumber(vol.matches)}{' '}
+        {vol.matches === 1 ? 'match' : 'matches'}
+      </p>
+    </div>
+  )
+}
+
+export function PoolVolunteerCard({
+  paused = false,
+}: {
+  paused?: boolean
+} = {}) {
+  const vol = useStore($poolVolunteer)
+  const [signupOpen, setSignupOpen] = useState(false)
+  const max = Math.max(1, Math.min(32, navigator.hardwareConcurrency ?? 4))
+  const action = useRef<HTMLButtonElement>(null)
+  const focusAction = () => action.current?.focus({ preventScroll: true })
+
+  return (
+    <section aria-label="Seed Guild" className="guild">
+      {vol.active ? (
+        <div className="community-panel stone flex flex-wrap items-center justify-between gap-3 bg-card">
+          <GuildStatus vol={vol} />
+          <div className="flex flex-wrap items-center gap-2">
+            <WorkerSelect
+              label="Volunteer workers"
+              max={max}
+              value={vol.workers}
+              onChange={(n) => poolVolunteer.setWorkers(n)}
+            />
+            <Button
+              ref={action}
+              variant="outline"
+              onClick={() => {
+                poolVolunteer.stop()
+                requestAnimationFrame(focusAction)
+              }}
+            >
+              <StopIcon weight="fill" aria-hidden /> Stop
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="guild-invite">
+          <img
+            className="guild-scene"
+            alt=""
+            src={outdoors}
+            width="800"
+            height="450"
+          />
+          <div className="guild-copy">
+            <h3 className="font-pixel">
+              Join the <span>Seed Guild</span>
+            </h3>
+            <p>
+              Help players find rare seeds with your spare CPU.{' '}
+              <span className="min-[864px]:block">
+                We’ll pause while you search.
+              </span>
+            </p>
+            <div className="guild-actions">
+              <Dialog onOpenChange={setSignupOpen}>
+                <DialogTrigger asChild>
+                  <Button ref={action} size="lg">
+                    <LightningIcon weight="fill" aria-hidden /> Volunteer
+                  </Button>
+                </DialogTrigger>
+                <GuildSignup
+                  workers={vol.workers}
+                  max={max}
+                  onStarted={focusAction}
+                />
+              </Dialog>
+              <GuildActivity paused={paused || signupOpen} />
+            </div>
+            {vol.status === 'error' ? (
+              <p role="alert" className="mt-2 wrap-anywhere text-[#ffbd85]">
+                {plainError(vol.error)}
+              </p>
+            ) : vol.tested > 0 ? (
+              <p role="status" className="mt-2">
+                Thanks! You tested {compactNumber(vol.tested)} seeds in this
+                tab.
+              </p>
+            ) : null}
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}

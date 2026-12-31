@@ -12,6 +12,10 @@ use shpd_seedfinder_core::seed::TOTAL_SEEDS;
 pub const PROBE_WINDOW_SEEDS: u32 = 32_768;
 /// Highest survival rate, in percent, at which GPU screening is worth using.
 pub const MAX_SURVIVAL_PERCENT: u64 = 3;
+/// Largest query JSON [`compile_web_query`] accepts.
+pub const MAX_QUERY_BYTES: usize = 64 * 1024;
+/// Most requirements a GPU-screened query may carry.
+pub const MAX_REQUIREMENTS: usize = 64;
 
 /// Returns the `gpu_info` document: `ready`, or `failed` when there is a `failure`.
 #[must_use]
@@ -60,7 +64,18 @@ impl PreparedQuery {
 /// # Errors
 /// Returns an error string when `query_json` is malformed or invalid.
 pub fn compile_web_query(query_json: &str) -> Result<Option<PreparedQuery>, String> {
-    let query = json_query::decode(query_json)?;
+    if query_json.len() > MAX_QUERY_BYTES {
+        return Err("query exceeds maximum supported size".to_owned());
+    }
+    let query = json_query::decode_unvalidated(query_json)?;
+    if query.requirements.len() > MAX_REQUIREMENTS {
+        return Err(format!(
+            "query has too many requirements (limit {MAX_REQUIREMENTS})"
+        ));
+    }
+    query
+        .validate()
+        .map_err(|error| format!("invalid query: {error}"))?;
     let plan = QueryPlan::analyze(&query);
     if plan.is_unsatisfiable() {
         return Ok(None);
@@ -161,6 +176,17 @@ mod tests {
         let eligible = r#"{"requirements":[{"item":"mimic_tooth"}]}"#;
         assert!(compile_web_query(eligible).unwrap().is_some());
         assert!(compile_web_query("not json").is_err());
+
+        let oversized = format!(
+            r#"{{"requirements":[{{"item":"mimic_tooth"}}]{}}}"#,
+            " ".repeat(super::MAX_QUERY_BYTES + 1)
+        );
+        assert!(compile_web_query(&oversized).is_err());
+        let too_many = json!({
+            "requirements": vec![json!({"kind": "ring"}); super::MAX_REQUIREMENTS + 1]
+        })
+        .to_string();
+        assert!(compile_web_query(&too_many).is_err());
     }
 
     #[test]

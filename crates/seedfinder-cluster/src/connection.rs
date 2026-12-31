@@ -1,19 +1,34 @@
 //! An ordered WebSocket session with open enrollment and bounded retries.
 //! The controller alone owns checkpoints. No work survives a broken socket.
 
-use crate::transport::{Fault, INTERRUPTED, INVALID, Socket, TIMEOUT, connect, read, send};
+use crate::transport::{
+    Fault, INTERRUPTED, INVALID, Socket, TIMEOUT, connect, jittered, read, send,
+};
 use crate::{
     Control,
-    scan::Pool,
+    scan::{CLOUD_FLUSH_INTERVAL, LOCAL_FLUSH_INTERVAL, Pool},
     wire::{Event, JoinTarget, Peer},
 };
 use std::time::{Duration, Instant};
+
+const CLOUD_PING_INTERVAL: Duration = Duration::from_secs(12);
+const MAX_RECONNECT_DELAY: Duration = Duration::from_secs(60);
+const MAX_PRE_HANDSHAKE_RETRIES: u32 = 10;
 
 struct Session {
     pool: Pool,
     peer: Option<Peer>,
     sampled: Instant,
     count: u64,
+}
+
+fn helper_pool(target: &JoinTarget) -> Pool {
+    let flush = if target.is_cloud() {
+        CLOUD_FLUSH_INTERVAL
+    } else {
+        LOCAL_FLUSH_INTERVAL
+    };
+    Pool::with_flush_interval(target.capacity, flush)
 }
 
 impl Session {
@@ -26,6 +41,11 @@ impl Session {
         match event {
             Event::Paired { peer, token } if self.peer.is_none() && peer.valid(target.capacity) => {
                 target.paired(token).map_err(|()| Fault::End(INVALID))?;
+                // Pin the negotiated limit for settings, stops and future resumes.
+                if peer.capacity != target.capacity {
+                    target.capacity = peer.capacity;
+                    self.pool = helper_pool(target);
+                }
                 self.peer = Some(peer);
             }
             Event::Settings { peer }
@@ -33,6 +53,7 @@ impl Session {
                     .peer
                     .as_ref()
                     .is_some_and(|current| current.id == peer.id)
+                    && peer.capacity == target.capacity
                     && peer.valid(target.capacity) =>
             {
                 self.pool.limit(if peer.enabled { peer.workers } else { 0 });
@@ -61,6 +82,7 @@ impl Session {
         let Some(peer) = &self.peer else { return };
         let mut view = control.view();
         view.name.clone_from(&peer.name);
+        view.capacity = peer.capacity;
         view.workers = peer.workers;
         view.active = self.pool.active();
         let next = if !peer.enabled {
@@ -88,22 +110,30 @@ impl Session {
     }
 }
 
-fn serve(control: &Control, target: &mut JoinTarget) -> Result<(), Fault> {
+fn serve(control: &Control, target: &mut JoinTarget, handshaked: &mut bool) -> Result<(), Fault> {
     let mut socket = connect(&target.url, Duration::from_millis(50))?;
     if control.stopped() {
         return Ok(());
     }
     send(&mut socket, target.hello())?;
+    let is_cloud = target.is_cloud();
     let mut session = Session {
-        pool: Pool::new(target.capacity),
+        pool: helper_pool(target),
         peer: None,
         sampled: Instant::now(),
         count: control.view().tested,
     };
     let mut last = Instant::now();
+    let mut last_ping = Instant::now();
     while !control.stopped() {
         if last.elapsed() > TIMEOUT {
             return Err(Fault::Offline);
+        }
+        // Cloud rooms use Cloudflare edge auto-response for client "ping" -> "pong"
+        // so idle sockets refresh `last` at 0 DO cost instead of timing out at 20s.
+        if is_cloud && last_ping.elapsed() >= CLOUD_PING_INTERVAL {
+            send(&mut socket, "ping")?;
+            last_ping = Instant::now();
         }
         // A busy scan cannot starve incoming stops or settings.
         for _ in 0..2 * target.capacity {
@@ -121,6 +151,7 @@ fn serve(control: &Control, target: &mut JoinTarget) -> Result<(), Fault> {
                 last = Instant::now();
                 if let Some(event) = event {
                     session.event(event, target, &mut socket)?;
+                    *handshaked = true;
                 }
             }
             Err(Fault::Timeout) => {}
@@ -135,27 +166,36 @@ fn serve(control: &Control, target: &mut JoinTarget) -> Result<(), Fault> {
 
 pub(crate) fn run(control: &Control, mut target: JoinTarget) -> &'static str {
     let mut delay = Duration::from_millis(500);
+    let mut consecutive_pre_handshake = 0_u32;
     let started = Instant::now();
     while !control.stopped() {
         let connected = Instant::now();
-        match serve(control, &mut target) {
+        let mut handshaked = false;
+        match serve(control, &mut target, &mut handshaked) {
             Ok(()) => break,
             Err(Fault::End(message)) => return message,
-            Err(Fault::Offline) if !target.is_paired() && started.elapsed() > TIMEOUT => {
-                return INTERRUPTED;
-            }
             Err(Fault::Offline | Fault::Timeout) => {
+                if !handshaked {
+                    consecutive_pre_handshake = consecutive_pre_handshake.saturating_add(1);
+                    if !target.is_paired()
+                        && (started.elapsed() > TIMEOUT
+                            || consecutive_pre_handshake >= MAX_PRE_HANDSHAKE_RETRIES)
+                    {
+                        return INTERRUPTED;
+                    }
+                }
                 let mut view = control.view();
                 view.state = "reconnecting";
                 view.active = 0;
                 view.rate = 0.0;
             }
         }
-        if connected.elapsed() >= TIMEOUT {
+        if handshaked && connected.elapsed() >= TIMEOUT {
             delay = Duration::from_millis(500);
+            consecutive_pre_handshake = 0;
         }
-        std::thread::park_timeout(delay);
-        delay = (2 * delay).min(Duration::from_secs(10));
+        std::thread::park_timeout(jittered(delay));
+        delay = (2 * delay).min(MAX_RECONNECT_DELAY);
     }
     INTERRUPTED
 }
@@ -182,7 +222,7 @@ mod tests {
             stopped: false.into(),
             view: Snapshot::idle().into(),
         };
-        session.pool.mark_active_for_test(0, -1);
+        session.pool.mark_active_for_test(0, 1);
         session.publish(&control, start);
         assert_eq!(control.view().state, "searching");
         assert!(control.view().rate.abs() < f64::EPSILON);
@@ -198,7 +238,7 @@ mod tests {
         assert!(control.view().rate.abs() < f64::EPSILON);
 
         // Resuming search starts a fresh rate window.
-        session.pool.mark_active_for_test(0, -2);
+        session.pool.mark_active_for_test(0, 2);
         session.publish(&control, start + Duration::from_millis(1500));
         assert_eq!(control.view().state, "searching");
         assert!(control.view().rate.abs() < f64::EPSILON);

@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test'
+import { Controller } from '../../../src/features/environments/controller'
 import {
   Helper,
   type HelperStatus,
 } from '../../../src/features/environments/helper'
-import type {
-  Environment,
-  Hello,
+import {
+  type Environment,
+  type Hello,
+  MAX_FRAME_BYTES,
 } from '../../../src/features/environments/protocol'
 
 const token = 'a'.repeat(32)
@@ -23,7 +25,7 @@ const scan = {
   slot: 0,
   job: -1,
   range: { startSeed: 0, endSeedExclusive: 32 },
-  queryJson: '{}',
+  queryJson: '{"requirements":[{"kind":"ring"}]}',
 }
 
 class Socket {
@@ -135,4 +137,29 @@ it('drops late commands after leaving and rejects work while disabled', () => {
   socket.receive({ type: 'paired', token, peer })
   socket.receive(scan)
   expect(started).toBe(1)
+})
+
+it('closes malformed cluster frames and rosters before accepting reports', () => {
+  const host = new Controller()
+  for (const event of [
+    null,
+    { type: 'roster', peers: [peer], padding: 'é'.repeat(MAX_FRAME_BYTES / 2) },
+    {
+      type: 'roster',
+      peers: Array.from({ length: 257 }, (_, i) => ({
+        ...peer,
+        id: String(i),
+      })),
+    },
+    { type: 'report', id: 'bad/id', report: { type: 'failed', job: -1 } },
+  ]) {
+    host.connect(
+      { origin: 'https://example.test', engine: 'e' },
+      { role: 'host', token, resume: true }
+    )
+    Socket.current.receive({ type: 'roster', peers: [peer] })
+    Socket.current.receive(event)
+    expect(host.state.status).toBe('closed')
+  }
+  host.disconnect()
 })

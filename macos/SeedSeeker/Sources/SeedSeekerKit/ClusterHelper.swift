@@ -2,6 +2,9 @@
 import Foundation
 import Observation
 import os
+#if os(iOS)
+import UIKit
+#endif
 
 struct ClusterStatus: Decodable {
     enum State: String, Decodable {
@@ -16,8 +19,8 @@ struct ClusterStatus: Decodable {
     let error: String?
 }
 
-/// One Environments panel owns the process-wide helper. Leave returns
-/// immediately, even as iOS suspends the app.
+/// Process-wide helper owned by `ClusterSession` across tab switches and panels.
+/// Leave returns immediately, even as iOS suspends the app.
 @MainActor @Observable
 final class ClusterHelper {
     private let command: @Sendable (Data) throws -> Data
@@ -27,12 +30,18 @@ final class ClusterHelper {
     private(set) var host: String?
     private(set) var status: ClusterStatus?
     private(set) var error: String?
+    var activeTitle: String?
+    var communityWorkers: Int?
     var name: String
     var capacity = 1
     let maxWorkers: Int
     var isBlocked: @MainActor () -> Bool = { false }
     private var discoveryGeneration = 0
     @ObservationIgnored private let discoveryTask = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
+    @ObservationIgnored private let polling = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
+    #if os(iOS)
+    @ObservationIgnored private let previousIdleTimer = OSAllocatedUnfairLock<Bool?>(initialState: nil)
+    #endif
 
     init(name: String, availableWorkers: Int = EngineInfo.availableWorkers,
          command: @escaping @Sendable (Data) throws -> Data = ClusterRequest.engineCommand) {
@@ -46,6 +55,15 @@ final class ClusterHelper {
             $0?.cancel()
             $0 = nil
         }
+        polling.withLock {
+            $0?.cancel()
+            $0 = nil
+        }
+        #if os(iOS)
+        if let previous = previousIdleTimer.withLock({ let p = $0; $0 = nil; return p }) {
+            Task { @MainActor in UIApplication.shared.isIdleTimerDisabled = previous }
+        }
+        #endif
     }
 
     var trimmedAddress: String { address.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -90,6 +108,21 @@ final class ClusterHelper {
         await task?.value
     }
 
+    /// Stops background discovery and clears transient state without stopping an active helper.
+    func clearDraft() {
+        guard status == nil else { return }
+        cancelDiscovery()
+        host = nil
+        error = nil
+    }
+
+    func failDraft(_ message: String) {
+        guard status == nil else { return }
+        activeTitle = nil
+        host = nil
+        error = message
+    }
+
     func join() {
         join(address: address)
     }
@@ -98,7 +131,7 @@ final class ClusterHelper {
         let cleaned = target.trimmingCharacters(in: .whitespacesAndNewlines)
         guard canQuickJoin, !cleaned.isEmpty, let trimmedName = ClusterDeviceName.validated(name) else { return }
         cancelDiscovery()
-        host = cleaned
+        host = ClusterLink.displayHost(for: cleaned)
         update(ClusterRequest(type: "join", address: cleaned, name: trimmedName, capacity: capacity))
     }
 
@@ -110,6 +143,7 @@ final class ClusterHelper {
     func stop() {
         cancelDiscovery()
         error = nil
+        activeTitle = nil
         if status != nil { leave() }
         else { host = nil }
     }
@@ -132,11 +166,51 @@ final class ClusterHelper {
     private func leave(type: String = "leave") {
         do {
             _ = try command(JSONEncoder().encode(ClusterRequest(type: type)))
+            stopPolling()
             status = nil
             host = nil
+            activeTitle = nil
         } catch {
             self.error = "Couldn’t confirm that helping stopped. Try again or quit Seed Seeker to disconnect."
         }
+    }
+
+    private func startPollingIfNeeded() {
+        keepAwake(true)
+        if polling.withLock({ $0 == nil }) {
+            let task = Task { [weak self] in
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                    guard let self else { return }
+                    self.poll()
+                }
+            }
+            polling.withLock { $0 = task }
+        }
+    }
+
+    private func stopPolling() {
+        polling.withLock {
+            $0?.cancel()
+            $0 = nil
+        }
+        keepAwake(false)
+    }
+
+    private func keepAwake(_ awake: Bool) {
+        #if os(iOS)
+        let app = UIApplication.shared
+        if awake {
+            let alreadySet = previousIdleTimer.withLock { previous -> Bool in
+                if previous != nil { return true }
+                previous = app.isIdleTimerDisabled
+                return false
+            }
+            if !alreadySet { app.isIdleTimerDisabled = true }
+        } else if let previous = previousIdleTimer.withLock({ let p = $0; $0 = nil; return p }) {
+            app.isIdleTimerDisabled = previous
+        }
+        #endif
     }
 
     private func update(_ request: ClusterRequest) {
@@ -146,11 +220,14 @@ final class ClusterHelper {
             error = next.error
             switch next.state {
             case .idle, .error:
+                stopPolling()
                 status = nil
                 host = nil
+                activeTitle = nil
                 if error == nil { error = "Disconnected from the controller." }
             default:
                 status = next
+                startPollingIfNeeded()
             }
         } catch {
             // A join can succeed even when we cannot decode its response.

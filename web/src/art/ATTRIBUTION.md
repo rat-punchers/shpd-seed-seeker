@@ -10,9 +10,22 @@ the GNU General Public License v3.0 or later.
   are arranged in single rows and losslessly encoded at their original
   sizes of 61×61 and 47×47 pixels.
 - `arches.png` is a cropped, recolored tile from `splashes/title/archs.png`.
-- The five WebPs in `splashes/` are [Aleksandar Komitov](https://www.alekskomitov.com/)'s
+- `characters.png` packs one idle frame per hero, subclass, NPC, ally, mob,
+  boss, and quest creature from `sprites/*.png` (reproducible via
+  `scripts/generate-character-sprites.py`), with game-matching tinting for
+  allies such as Shadow Rogue, Light Ally, Mirror/Prismatic Image, Summoned
+  Guardian, and Necromancer's Skeleton.
+- The five 432×243 WebPs in `splashes/` are [Aleksandar Komitov](https://www.alekskomitov.com/)'s
   region loading screens. They were resized from the game's 800×450 JPEGs
-  in `splashes/` to 432×243 with their original names and proportions.
+  in `splashes/` with their original names and proportions.
+- `splashes/outdoors.webp` is a new 800×450 illustration for Seed Seeker.
+  It combines original drawing with adapted portions of the game's Caves,
+  Sewers, Duelist, Warrior, Rogue and Huntress splash screens, including the
+  bats and cooking fire from Caves. The Rogue, Huntress, Warrior and
+  Spirit Bow were drawn by hand using their splash portraits as color
+  and design references. The posing and cloth studies informed the
+  drawing. See `tooling/seed-guild-art/` for layers, measurements and
+  the compositor.
 
 The stone bowls, chipped frame, masonry and granite textures were created
 for Seed Seeker. The switch and slider handle are original Blender Cycles

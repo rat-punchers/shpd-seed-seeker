@@ -16,6 +16,7 @@ use std::{
 use url::Url;
 
 const POLL: Duration = Duration::from_millis(20);
+const CLOUD_PING_INTERVAL: Duration = Duration::from_secs(12);
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -139,8 +140,14 @@ impl Session {
             return Ok(());
         }
         transport::send(&mut socket, self.hello(token)?)?;
+        let is_cloud = url.query().is_some();
         let mut last = Instant::now();
+        let mut last_ping = Instant::now();
         'serve: loop {
+            if is_cloud && last_ping.elapsed() >= CLOUD_PING_INTERVAL {
+                transport::send(&mut socket, "ping")?;
+                last_ping = Instant::now();
+            }
             let message = match transport::read::<Event>(&mut socket) {
                 Ok(event) => {
                     last = Instant::now();
@@ -213,23 +220,16 @@ mod tests {
     use serde_json::json;
 
     fn peer(online: bool, enabled: bool) -> Peer {
-        serde_json::from_value(json!({
-            "id": "p1",
-            "name": "Desk",
-            "kind": "native",
-            "enabled": enabled,
-            "online": online,
-            "capacity": 2,
-            "workers": 1
-        }))
-        .unwrap()
+        let v = json!({"id":"p1","name":"Desk","kind":"native","enabled":enabled,"online":online,"capacity":2,"workers":1});
+        serde_json::from_value(v).unwrap()
     }
 
     #[test]
-    fn roster_clears_peer_error_on_reconnect_or_toggle_while_idle() {
+    fn roster_clears_peer_error_on_reconnect_or_toggle() {
         let mut app = App {
             view: View {
                 state: "online",
+                origin: Some("https://ex.test".into()),
                 peers: vec![peer(false, true)],
                 ..View::idle()
             },
@@ -239,20 +239,13 @@ mod tests {
             error_observed: false,
             hub: None,
         };
-        app.view.peers[0].stats.error = Some("No progress");
-        // Reconnecting (!old.online && peer.online) clears error while idle.
-        app.receive(Event::Roster {
-            peers: vec![peer(true, true)],
-        })
-        .unwrap();
-        assert_eq!(app.view.peers[0].stats.error, None);
-
-        // Toggling enabled (old.enabled != peer.enabled) clears error while idle.
-        app.view.peers[0].stats.error = Some("Invalid progress");
-        app.receive(Event::Roster {
-            peers: vec![peer(true, false)],
-        })
-        .unwrap();
-        assert_eq!(app.view.peers[0].stats.error, None);
+        for (err, next) in [
+            ("No progress", peer(true, true)),
+            ("Invalid progress", peer(true, false)),
+        ] {
+            app.view.peers[0].stats.error = Some(err);
+            app.receive(Event::Roster { peers: vec![next] }).unwrap();
+            assert_eq!(app.view.peers[0].stats.error, None);
+        }
     }
 }

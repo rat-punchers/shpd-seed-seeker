@@ -50,6 +50,33 @@ pub const MAX_FILE_BYTES: usize = 2 * 1024 * 1024;
 /// `maxResults` in `engine_info` so no frontend keeps a copy.
 pub const MAX_RESULTS: usize = 1_024;
 
+/// Most seeds [`encode_document`] accepts in one export request. Above
+/// [`MAX_RESULTS`] so cross-platform tests can build over-cap fixtures to
+/// verify [`decode`]'s dedupe-and-cap step, while still bounding allocation.
+pub const MAX_ENCODE_SEEDS: usize = 16_384;
+
+/// Largest query JSON accepted by results-file and query-document codecs.
+pub const MAX_QUERY_BYTES: usize = 64 * 1024;
+
+/// Most requirements a results-file or query-document query may carry.
+pub const MAX_REQUIREMENTS: usize = 64;
+
+fn decode_bounded_query(query_json: &str) -> Result<SearchQuery, String> {
+    if query_json.len() > MAX_QUERY_BYTES {
+        return Err("query exceeds maximum supported size".to_owned());
+    }
+    let query = json_query::decode_unvalidated(query_json)?;
+    if query.requirements.len() > MAX_REQUIREMENTS {
+        return Err(format!(
+            "query has too many requirements (limit {MAX_REQUIREMENTS})"
+        ));
+    }
+    query
+        .validate()
+        .map_err(|error| format!("invalid query: {error}"))?;
+    Ok(query)
+}
+
 /// One decoded results file.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResultsFile {
@@ -130,7 +157,7 @@ pub fn decode(contents: &str) -> Result<ResultsFile, String> {
         .as_object()
         .ok_or_else(|| format!("{NOT_IMPORTABLE}: expected a JSON object"))?;
     if !document.contains_key("format") && document.contains_key("requirements") {
-        let query = json_query::decode(contents)
+        let query = decode_bounded_query(contents)
             .map_err(|error| format!("this search query is not usable: {error}"))?;
         check_editor_groups(&query)?;
         return Ok(ResultsFile {
@@ -151,7 +178,7 @@ pub fn decode(contents: &str) -> Result<ResultsFile, String> {
         .get("query")
         .filter(|value| value.is_object())
         .ok_or("this results file is missing its \"query\" object")?;
-    let query = json_query::decode(&query_value.to_string())
+    let query = decode_bounded_query(&query_value.to_string())
         .map_err(|error| format!("the query in this results file is not usable: {error}"))?;
     check_editor_groups(&query)?;
     let results = document
@@ -164,11 +191,21 @@ pub fn decode(contents: &str) -> Result<ResultsFile, String> {
         .map(|(index, entry)| decode_result_seed(index, entry))
         .collect::<Result<Vec<_>, _>>()?;
     let plan = QueryPlan::analyze(&query);
-    let recipes = seeds
-        .iter()
-        .zip(results)
-        .map(|(&seed, entry)| {
-            let trinket = match entry.get("trinket") {
+    let mut unique = std::collections::HashSet::new();
+    let mut kept_indices = Vec::with_capacity(seeds.len().min(MAX_RESULTS));
+    for (index, &seed) in seeds.iter().enumerate() {
+        if kept_indices.len() == MAX_RESULTS {
+            break;
+        }
+        if unique.insert(seed) {
+            kept_indices.push(index);
+        }
+    }
+    let recipes = kept_indices
+        .into_iter()
+        .map(|index| {
+            let seed = seeds[index];
+            let trinket = match results[index].get("trinket") {
                 None => plan.selected_trinket(seed),
                 Some(value) => decode_trinket(seed, value)?,
             };
@@ -224,7 +261,7 @@ fn check_editor_groups(query: &SearchQuery) -> Result<(), String> {
 /// Returns a human-readable message for an invalid query, or one whose
 /// groups the editors cannot express.
 pub fn encode_query_document(query_json: &str) -> Result<String, String> {
-    let query = json_query::decode(query_json)?;
+    let query = decode_bounded_query(query_json)?;
     check_editor_groups(&query)?;
     Ok(serde_json::to_string_pretty(&json_query::encode(&query)).unwrap_or_default())
 }
@@ -260,17 +297,26 @@ pub fn dedupe_and_cap(seeds: &[DungeonSeed], limit: usize) -> (Vec<DungeonSeed>,
 /// Returns a human-readable message for a malformed request, an invalid
 /// query, or a seed code that is not in the canonical `XXX-XXX-XXX` form.
 pub fn encode_document(request_json: &str) -> Result<String, String> {
+    if request_json.len() > MAX_FILE_BYTES {
+        return Err("results request exceeds maximum supported size".to_owned());
+    }
     let request: Value = serde_json::from_str(request_json)
         .map_err(|error| format!("invalid results request JSON: {error}"))?;
     let query_value = request
         .get("query")
         .filter(|value| value.is_object())
         .ok_or("the results request is missing its \"query\" object")?;
-    let query = json_query::decode(&query_value.to_string())?;
-    let seeds = request
+    let query = decode_bounded_query(&query_value.to_string())?;
+    let raw_seeds = request
         .get("seeds")
         .and_then(Value::as_array)
-        .ok_or("the results request is missing its \"seeds\" list")?
+        .ok_or("the results request is missing its \"seeds\" list")?;
+    if raw_seeds.len() > MAX_ENCODE_SEEDS {
+        return Err(format!(
+            "results request has too many seeds (limit {MAX_ENCODE_SEEDS})"
+        ));
+    }
+    let seeds = raw_seeds
         .iter()
         .enumerate()
         .map(|(index, entry)| request_seed(index, entry))
@@ -848,5 +894,26 @@ mod tests {
 
         assert!(encode_document("not json").is_err());
         assert!(encode_document(r#"{"seeds":[]}"#).is_err());
+
+        // Enforce MAX_REQUIREMENTS, MAX_QUERY_BYTES, and MAX_RESULTS on encode/decode.
+        let too_many_reqs = json!({
+            "requirements": vec![json!({"kind": "ring"}); super::MAX_REQUIREMENTS + 1]
+        });
+        assert!(encode_query_document(&too_many_reqs.to_string()).is_err());
+        assert!(
+            encode_document(&json!({"query": too_many_reqs, "seeds": []}).to_string()).is_err()
+        );
+        assert!(
+            decode(
+                &json!({"format": "seed-seeker-results", "query": too_many_reqs, "results": []})
+                    .to_string()
+            )
+            .is_err()
+        );
+        let too_many_seeds = json!({
+            "query": {"requirements": [{"item": "sword"}]},
+            "seeds": vec!["AAA-AAA-AAB"; super::MAX_ENCODE_SEEDS + 1],
+        });
+        assert!(encode_document(&too_many_seeds.to_string()).is_err());
     }
 }

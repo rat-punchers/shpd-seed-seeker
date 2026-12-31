@@ -182,7 +182,7 @@ impl QueryPlan {
             let earliest = slot
                 .iter()
                 .filter_map(|p| {
-                    (p.max_depth + 1..=24).find(|&depth| {
+                    (p.max_depth.saturating_add(1)..=24).find(|&depth| {
                         ALL_SOURCES.iter().any(|&source| {
                             !(query.exclude_blacksmith_rewards
                                 && source == ItemSource::BlacksmithReward)

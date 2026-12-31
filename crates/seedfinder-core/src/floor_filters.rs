@@ -191,30 +191,49 @@ pub struct FloorRequirement {
     pub feeling: Option<Feeling>,
     #[cfg_attr(
         feature = "json-query",
-        serde(default, skip_serializing_if = "Vec::is_empty")
+        serde(
+            default,
+            deserialize_with = "room_list",
+            skip_serializing_if = "Vec::is_empty"
+        )
     )]
     pub rooms: Vec<RoomType>,
     #[cfg_attr(
         feature = "json-query",
-        serde(default, skip_serializing_if = "Vec::is_empty")
+        serde(
+            default,
+            deserialize_with = "room_list",
+            skip_serializing_if = "Vec::is_empty"
+        )
     )]
     pub any_rooms: Vec<RoomType>,
 }
+
+#[cfg(feature = "json-query")]
+fn room_list<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<RoomType>, D::Error> {
+    let mut rooms: Vec<RoomType> = serde::Deserialize::deserialize(deserializer)?;
+    if rooms.len() > RoomType::ALL.len() {
+        return Err(serde::de::Error::custom(
+            crate::query::QueryError::TooManyRooms,
+        ));
+    }
+    let mut seen = RoomSet::default();
+    rooms.retain(|&room| {
+        let fresh = !seen.contains(room);
+        seen.0 |= 1 << room as u8;
+        fresh
+    });
+    Ok(rooms)
+}
+
 impl FloorRequirement {
+    pub(crate) fn room_counts_valid(&self) -> bool {
+        self.rooms.len() <= RoomType::ALL.len() && self.any_rooms.len() <= RoomType::ALL.len()
+    }
+
     #[must_use]
     pub fn matches(&self, world: &GeneratedWorld) -> bool {
-        world.feelings.iter().any(|floor| {
-            floor.depth == self.depth && self.feeling.is_none_or(|wanted| floor.feeling == wanted)
-        }) && (self.rooms.is_empty() && self.any_rooms.is_empty()
-            || world.floor_rooms.iter().any(|floor| {
-                floor.depth == self.depth
-                    && self.rooms.iter().all(|room| floor.rooms.contains(*room))
-                    && (self.any_rooms.is_empty()
-                        || self
-                            .any_rooms
-                            .iter()
-                            .any(|room| floor.rooms.contains(*room)))
-            }))
+        self.compile().matches(self.depth, world)
     }
     #[must_use]
     pub fn compile(&self) -> CompiledFloorRequirement {
@@ -233,6 +252,18 @@ pub struct CompiledFloorRequirement {
     pub any_rooms: RoomSet,
 }
 impl CompiledFloorRequirement {
+    pub(crate) fn matches(&self, depth: u8, world: &GeneratedWorld) -> bool {
+        world
+            .feelings
+            .iter()
+            .any(|floor| floor.depth == depth && self.matches_feeling(floor.feeling))
+            && ((self.rooms.0 | self.any_rooms.0) == 0
+                || world
+                    .floor_rooms
+                    .iter()
+                    .any(|floor| floor.depth == depth && self.matches_rooms(floor.rooms)))
+    }
+
     #[must_use]
     pub fn matches_feeling(&self, feeling: Feeling) -> bool {
         self.feeling.is_none_or(|wanted| wanted == feeling)

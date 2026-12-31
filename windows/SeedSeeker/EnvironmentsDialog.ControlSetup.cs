@@ -97,6 +97,7 @@ internal static partial class EnvironmentsDialog
             link.PasswordChanged += (_, _) => Validate();
             startHosting.Click += (_, _) =>
             {
+                ClearSecrets();
                 if (this.canStart() && ClusterController.TryParsePort(hostPort.Text, out var port))
                     this.controller.Host(hostAddress.Text, port);
             };

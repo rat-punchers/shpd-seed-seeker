@@ -200,6 +200,7 @@ impl ResinSupply {
     /// Choose donors together with blanket witnesses, backtracking over loot
     /// choices. Scout may keep the selection satisfying the most blankets;
     /// the full matcher requires all of them.
+    #[allow(clippy::too_many_arguments)]
     pub fn select_with_blankets(
         &self,
         items: &[WorldItem],
@@ -208,6 +209,7 @@ impl ResinSupply {
         scenarios: &BTreeMap<u16, u64>,
         blankets: &[Vec<usize>],
         require_all: bool,
+        remaining_steps: &mut usize,
     ) -> Option<Vec<usize>> {
         if blankets
             .iter()
@@ -233,6 +235,7 @@ impl ResinSupply {
             require_all,
             best: None,
             best_count: 0,
+            remaining_steps,
         };
         search.visit(0, &mut Vec::new(), &mut scenarios.clone());
         search.best
@@ -309,6 +312,7 @@ struct BlanketDonors<'a> {
     require_all: bool,
     best: Option<Vec<usize>>,
     best_count: usize,
+    remaining_steps: &'a mut usize,
 }
 
 impl BlanketDonors<'_> {
@@ -320,6 +324,10 @@ impl BlanketDonors<'_> {
         required: &mut Vec<usize>,
         scenarios: &mut BTreeMap<u16, u64>,
     ) -> bool {
+        if *self.remaining_steps == 0 {
+            return false;
+        }
+        *self.remaining_steps -= 1;
         let Some(selected) =
             self.supply
                 .select_required(self.items, self.used, scenarios, self.minimum, required)
@@ -349,6 +357,9 @@ impl BlanketDonors<'_> {
             return self.visit(slot + 1, required, scenarios);
         }
         for &index in self.blankets[slot] {
+            if *self.remaining_steps == 0 {
+                return false;
+            }
             if self.used[index]
                 || !self
                     .supply

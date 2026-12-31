@@ -8,10 +8,10 @@ use super::{
     view::{Stats, View},
 };
 use crate::{
-    ranges::{INITIAL_SIZE, Lease, Outcome, Ranges},
+    ranges::{INITIAL_SIZE, Lease, MAX_LEASE_DURATION, Outcome, Ranges, next_lease_size},
     transport::TIMEOUT,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 use shpd_seedfinder_core::{results_export::MAX_RESULTS, search::StreamingSearchState as State};
 use std::{
     collections::{HashMap, HashSet},
@@ -25,6 +25,7 @@ pub(super) struct Scan {
     local: Stats,
     ranges: Ranges,
     sizes: HashMap<(String, usize), u64>,
+    quarantined: HashMap<String, &'static str>,
 }
 
 impl Drop for Scan {
@@ -41,6 +42,7 @@ impl Scan {
             ranges: Ranges::new(run.start, run.len),
             local: Stats::default(),
             sizes: HashMap::new(),
+            quarantined: HashMap::new(),
             run,
         }
     }
@@ -91,11 +93,23 @@ impl Scan {
         Some(old)
     }
 
-    fn stats<'a>(&'a mut self, view: &'a mut View, id: &str) -> Option<&'a mut Stats> {
-        if id == LOCAL {
-            Some(&mut self.local)
-        } else {
-            view.peer_stats_mut(id)
+    fn quarantine(
+        &mut self,
+        view: &mut View,
+        id: &str,
+        reason: &'static str,
+        out: &mut Vec<Value>,
+    ) {
+        self.quarantined.insert(id.to_owned(), reason);
+        view.set_error(id, &mut self.local, reason);
+        let active: Vec<_> = self
+            .ranges
+            .active()
+            .filter(|l| l.id == id)
+            .cloned()
+            .collect();
+        for lease in active {
+            self.withdraw(&lease, out);
         }
     }
 
@@ -107,22 +121,28 @@ impl Scan {
         now: Instant,
         out: &mut Vec<Value>,
     ) {
-        if !self.run.running() {
+        if !self.run.running() || (id != LOCAL && self.quarantined.contains_key(id)) {
+            return;
+        }
+        if id != LOCAL && self.ranges.exceeds_remote_velocity(id, report, now) {
+            self.quarantine(view, id, "Invalid progress", out);
             return;
         }
         let limit = self.ranges.match_budget(report, MAX_RESULTS - view.matches);
-        let outcome = self.ranges.commit(id, report, now, limit, |recipe| {
-            id == LOCAL || self.run.verify_match(recipe)
-        });
-        match outcome {
+        match self.ranges.commit(id, report, now, limit, |r| {
+            id == LOCAL || self.run.verify_match(r)
+        }) {
             Outcome::Stale => {}
             outcome @ (Outcome::Invalid | Outcome::Failed) => {
-                if let Some(stats) = self.stats(view, id) {
-                    stats.error = Some(if matches!(outcome, Outcome::Invalid) {
-                        "Invalid progress"
-                    } else {
-                        "Scan failed"
-                    });
+                let reason = if matches!(outcome, Outcome::Invalid) {
+                    "Invalid progress"
+                } else {
+                    "Scan failed"
+                };
+                if id != LOCAL && matches!(outcome, Outcome::Invalid) {
+                    self.quarantine(view, id, reason, out);
+                } else {
+                    view.set_error(id, &mut self.local, reason);
                 }
                 if id == LOCAL && !view.has_healthy_peer() {
                     self.run.finish(State::Failed);
@@ -133,32 +153,17 @@ impl Scan {
                 tested,
                 matches,
             } => {
-                let count = matches.len();
-                let prefix = self.ranges.prefix();
+                let (count, prefix) = (matches.len(), self.ranges.prefix());
                 if !self.run.record(prefix, tested, matches) {
                     return;
                 }
-                view.tested += tested;
-                view.matches += count;
-                if let Some(stats) = self.stats(view, id) {
-                    stats.tested += tested;
-                    stats.matches += count;
-                }
-                if id == LOCAL {
-                    view.local_tested = self.local.tested;
-                    view.local_matches = self.local.matches;
-                }
+                view.record_progress(id, &mut self.local, tested, count);
                 if view.matches == MAX_RESULTS || prefix == self.run.len {
                     self.run.finish(State::Completed);
                 } else if report["to"] != lease.cursor {
-                    // The opening block still owns the remaining result slots.
-                    // Retire this job before it reports beyond our saved cursor.
                     self.withdraw(&lease, out);
                 } else if lease.cursor == lease.end {
-                    // Target about two seconds of work per round trip.
-                    let elapsed = now.duration_since(lease.started).as_millis().max(1);
-                    let estimate = u128::from(lease.end - lease.start) * 2000 / elapsed;
-                    let size = u64::try_from(estimate.clamp(8, 16_777_216)).unwrap_or(INITIAL_SIZE);
+                    let size = next_lease_size(id == LOCAL, &lease, now);
                     self.sizes.insert((id.to_owned(), lease.slot), size);
                 }
             }
@@ -182,21 +187,29 @@ impl Scan {
         let expired: Vec<_> = self
             .ranges
             .active()
-            .filter(|l| now.duration_since(l.updated) > TIMEOUT)
-            .map(|l| l.id.clone())
+            .filter_map(|l| {
+                let hard = l.id != LOCAL && now.duration_since(l.started) > MAX_LEASE_DURATION;
+                (hard || now.duration_since(l.updated) > TIMEOUT).then(|| (l.id.clone(), hard))
+            })
             .collect();
         let mut local_expired = false;
-        for id in expired {
+        for (id, hard) in expired {
             local_expired |= id == LOCAL;
-            if let Some(stats) = self.stats(view, &id) {
-                stats.error = Some("No progress");
+            if hard {
+                self.quarantine(view, &id, "No progress", out);
+            } else {
+                view.set_error(&id, &mut self.local, "No progress");
             }
         }
         if local_expired && !view.has_healthy_peer() {
             self.run.finish(State::Failed);
             return;
         }
-        let slots = view.ready_slots(&mut self.local, self.pool.slot_count(self.run.workers));
+        let slots = view.ready_slots(
+            &mut self.local,
+            self.pool.slot_count(self.run.workers),
+            &mut self.quarantined,
+        );
         self.reconcile(&slots, now, out, MAX_RESULTS - view.matches);
         if self.run.running() {
             self.publish(view, now);
@@ -208,9 +221,7 @@ impl Scan {
         if lease.id == LOCAL {
             self.pool.stop(Some(lease.slot));
         } else {
-            out.push(
-                json!({"type":"send","id":lease.id,"command":{"type":"stop","slot":lease.slot}}),
-            );
+            out.push(View::stop_slot(&lease.id, lease.slot));
         }
     }
 
@@ -221,8 +232,7 @@ impl Scan {
         out: &mut Vec<Value>,
         available: usize,
     ) {
-        let mut busy = HashSet::new();
-        let mut withdrawn = Vec::new();
+        let (mut busy, mut withdrawn) = (HashSet::new(), Vec::new());
         for lease in self.ranges.active() {
             if slots
                 .iter()
@@ -237,54 +247,36 @@ impl Scan {
             self.withdraw(&lease, out);
         }
         self.sizes
-            .retain(|(id, slot), _| slots.iter().any(|(key, n)| id == key && slot < n));
+            .retain(|(id, slot), _| slots.iter().any(|(k, n)| id == k && slot < n));
         for (id, count) in slots {
             for slot in 0..*count {
                 let key = (id.clone(), slot);
                 if busy.contains(&key) {
                     continue;
                 }
-                // Do not clone a large query for every remote slot at once.
-                // The next network tick picks up any remaining idle slots.
-                if id != LOCAL && (out.len() + 1) * self.run.query.len() > 1024 * 1024 {
+                if (id != LOCAL && (out.len() + 1) * self.run.query.len() > 1024 * 1024)
+                    || !self.ranges.can_assign(available)
+                {
                     return;
                 }
-                if !self.ranges.can_assign(available) {
-                    return;
-                }
-                let size = self.sizes.get(&key).copied().unwrap_or_else(|| {
-                    if id == LOCAL {
-                        self.pool.initial_size()
-                    } else {
-                        INITIAL_SIZE
-                    }
-                });
+                let default_size = if id == LOCAL {
+                    self.pool.initial_size()
+                } else {
+                    INITIAL_SIZE
+                };
+                let size = self.sizes.get(&key).copied().unwrap_or(default_size);
                 let Some(lease) = self.ranges.take(id, slot, size, now) else {
                     return;
                 };
-                if !self.assign(&lease, out) {
+                if lease.id != LOCAL {
+                    out.push(View::scan_command(&lease, &self.run.query));
+                } else if self.pool.start_lease(&self.run.query, &lease).is_err() {
+                    self.ranges.release(lease.job);
+                    self.run.finish(State::Failed);
                     return;
                 }
             }
         }
-    }
-
-    fn assign(&mut self, lease: &Lease, out: &mut Vec<Value>) -> bool {
-        if lease.id == LOCAL {
-            if self.pool.start_lease(&self.run.query, lease).is_err() {
-                self.ranges.release(lease.job);
-                self.run.finish(State::Failed);
-                return false;
-            }
-        } else {
-            out.push(json!({
-                "type":"send","id":lease.id,
-                "command":{"type":"scan","slot":lease.slot,"job":lease.job,
-                    "queryJson":self.run.query,
-                    "range":{"startSeed":lease.start,"endSeedExclusive":lease.end}}
-            }));
-        }
-        true
     }
 
     fn publish(&mut self, view: &mut View, now: Instant) {

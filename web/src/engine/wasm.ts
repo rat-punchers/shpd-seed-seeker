@@ -6,6 +6,7 @@ import init, {
   encode_results_file,
   encode_share_link,
   engine_info,
+  filter_seeds,
   format_seed_code,
   parse_seed_code,
   seed_report,
@@ -124,4 +125,24 @@ export async function seedReport(
 ): Promise<SeedReport> {
   await initEngine()
   return JSON.parse(seed_report(JSON.stringify(request))) as SeedReport
+}
+
+/**
+ * Re-verifies candidate matches reported by a remote helper against the
+ * current query using the authoritative WASM matcher.
+ *
+ * Synchronous. Callers must have awaited `initEngine()`.
+ */
+export function verifyMatchesSync(
+  queryJson: string,
+  matches: ParsedSeed[]
+): ParsedSeed[] {
+  if (!matches.length) return matches
+  const seeds = new Float64Array(matches.map((match) => match.value))
+  const trinkets = JSON.stringify(
+    matches.map((match) => match.selectedTrinket ?? null)
+  )
+  return JSON.parse(
+    filter_seeds(queryJson, seeds, trinkets, undefined)
+  ) as ParsedSeed[]
 }

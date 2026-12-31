@@ -7,8 +7,10 @@ namespace SeedSeeker.Tests;
 public sealed class ClusterControllerTests
 {
     private const string Origin = "http://127.0.0.1:46003";
-    private const string Link = Origin + "/#host=private_sample";
-    private const string JoinFragment = Origin + "/join#join=legacy_token";
+    private const string HostToken = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    private const string JoinToken = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    private const string Link = Origin + "/#host=" + HostToken;
+    private const string JoinFragment = Origin + "/join#join=" + JoinToken;
 
     private static byte[] Snapshot(string state, bool searching = false, bool waiting = false,
         bool local = true, string? error = null, string origin = Origin) =>
@@ -30,15 +32,20 @@ public sealed class ClusterControllerTests
     public void PreviewsOnlyTheOriginOfAnExternalControllerLink()
     {
         Assert.Equal(Origin, ClusterController.Destination(Link));
-        Assert.Equal("https://host.test", ClusterController.Destination("https://host.test/#host=example"));
+        Assert.Equal("https://host.test", ClusterController.Destination($"https://host.test/#host={HostToken}"));
+        Assert.Equal("https://host.test", ClusterController.Destination($"https://host.test/?room=AbCdEfGhIjKlMnOpQrStUvWx#host={HostToken}"));
+        Assert.Null(ClusterController.Destination($"https://host.test/?room=short#host={HostToken}"));
         Assert.Null(ClusterController.Destination(JoinFragment));
         Assert.Null(ClusterController.Destination(Origin + "/#host="));
-        Assert.Null(ClusterController.Destination(Origin + "//#host=example"));
-        Assert.Null(ClusterController.Destination(Origin + "/#host=example#join=another"));
-        Assert.Null(ClusterController.Destination("https://name:password@host.test/#host=example"));
-        Assert.Null(ClusterController.Destination("https://host.test/path/#host=example"));
-        Assert.Null(ClusterController.Destination("https://host.test/?token=secret/#host=example"));
-        Assert.Null(ClusterController.Destination("file:///tmp/#host=example"));
+        Assert.Null(ClusterController.Destination(Origin + "/#host=short"));
+        Assert.Null(ClusterController.Destination(Origin + $"//#host={HostToken}"));
+        Assert.Null(ClusterController.Destination(Origin + $"/#host={HostToken}#join={JoinToken}"));
+        Assert.Null(ClusterController.Destination($"https://name:password@host.test/#host={HostToken}"));
+        Assert.Null(ClusterController.Destination($"https://host.test/path/#host={HostToken}"));
+        Assert.Null(ClusterController.Destination($"https://host.test/?token=secret/#host={HostToken}"));
+        Assert.Null(ClusterController.Destination($"http://localhost:46003/#host={HostToken}"));
+        Assert.Null(ClusterController.Destination($"http://8.8.8.8:46003/#host={HostToken}"));
+        Assert.Null(ClusterController.Destination($"file:///tmp/#host={HostToken}"));
         Assert.Null(ClusterController.Destination("not a link"));
     }
 
@@ -160,10 +167,17 @@ public sealed class ClusterControllerTests
         var controller = new ClusterController();
         controller.Poll();
         Assert.Equal("idle", controller.Status.State);
-        controller.Connect(Link);
-        Assert.Equal("error", controller.Status.State);
-        Assert.NotNull(controller.Status.Error);
-        Assert.DoesNotContain("private_sample", controller.Status.Error);
+        controller.Connect(Origin + "/#host=private_sample");
+        Assert.Equal("idle", controller.Status.State);
+        var native = new ClusterCommand(ClusterCommand.NativeCommand).Read<ControllerSnapshot>(new
+        {
+            type = "control",
+            link = Origin + "/#host=private_sample",
+        });
+        Assert.NotNull(native);
+        Assert.Equal("error", native.State);
+        Assert.NotNull(native.Error);
+        Assert.DoesNotContain("private_sample", native.Error);
         controller.Disconnect();
         Assert.Equal("idle", controller.Status.State);
     }

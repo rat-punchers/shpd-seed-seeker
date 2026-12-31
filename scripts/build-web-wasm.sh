@@ -58,6 +58,11 @@ cp "$repo_root/NOTICE" "$app_dir/public/licenses/NOTICE.txt"
 
 python3 "$repo_root/scripts/generate-sprite-bounds.py"
 
+wasm_sha=$(python3 -c 'import hashlib, pathlib, sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "$wasm_package/seedfinder_bg.wasm")
+workspace_version=$(python3 -c 'import pathlib, re, sys; text = pathlib.Path(sys.argv[1]).read_text(); section = re.search(r"\[workspace\.package\]([\s\S]*?)(?:\r?\n\[|$)", text).group(1); print(re.search(r"^\s*version\s*=\s*\"([^\"]+)\"", section, re.M).group(1))' "$repo_root/Cargo.toml")
+shpd_version=$(python3 -c 'import pathlib, re, sys; text = pathlib.Path(sys.argv[1]).read_text(); print(re.search(r"SHPD_VERSION\s*=\s*\x27([^\x27]+)\x27", text).group(1))' "$app_dir/src/engine/constants.ts")
+printf '{"wasm":"%s","native":"native/%s/%s"}\n' "$wasm_sha" "$workspace_version" "$shpd_version" > "$app_dir/src/generated/cluster-engine.json"
+
 echo "Built browser WASM package in $wasm_package"
 echo "Built browser requirement-editor WASM package in $editor_package"
 echo "Built browser WebGPU WASM package in $gpu_package"

@@ -91,6 +91,23 @@ bun run test:visual     # build, then Playwright in tooling/web-visual
 Run `bun run build:wasm` again after engine changes. The preview server
 (`vite preview`, port 46001) is started by the browser tests.
 
+## Community
+
+The web app uses the existing cloud room and lobby Durable Objects. Browsing
+`/community` fetches one snapshot for public searches, new seed codes,
+search speed and the all-time helper ranking. The lobby archives shared codes
+for the exact Shattered Pixel Dungeon version. Even a game patch resets the
+archive. **Load older finds** fetches another page. The list refreshes
+every 30 seconds while visible and stops polling in the background or while
+hosting or joining through a dialog. Filtering, code recovery and the chart
+run locally. A static preview without the relay shows an unavailable message.
+
+See the [community guide](../docs/cluster.md#community-on-the-web) for
+hosting, CPU limits and privacy, and the
+[protocol](../docs/cluster-protocol.md#optional-cloud-community-messages)
+for optional messages and retention. Browser tests use a controlled lobby
+response and run a short Find search with the real engine.
+
 ## Private clusters
 
 For native-only clusters, all native apps (desktop and mobile) and
@@ -105,13 +122,13 @@ native direct hosting, CLI helpers (`seed-seeker --cluster-worker`), portable
 web hosting and HTTPS.
 
 The private host marks the entry page. `src/main.tsx` consumes any `#host=`
-controller fragment first, then opens either the open `/join` helper page or
-the normal app via `src/start.tsx`. The public build opens no cluster
-connections. `scripts/cluster/` serves the static files, LAN discovery beacon,
-`/cluster/info`, and WebSocket routing. `src/features/environments/` owns
-controller/helper sessions, worker limits, range assignment and progress. Find
-keeps the checkpoints in the ordinary results tabs. See the
-[wire format](../docs/cluster-protocol.md).
+or cloud `#join=` fragment first, then opens either the `/join` helper page or
+the normal app via `src/start.tsx`. Cloud connections start when hosting,
+resuming a room, or confirming a join. `scripts/cluster/` serves the static
+files, LAN discovery beacon, `/cluster/info`, and WebSocket routing.
+`src/features/environments/` owns controller/helper sessions, worker limits,
+range assignment and progress. Find keeps the checkpoints in the ordinary
+results tabs. See the [wire format](../docs/cluster-protocol.md).
 
 ## Loading and search
 

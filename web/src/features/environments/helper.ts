@@ -15,14 +15,17 @@ import {
   validPeer,
   validSlot,
 } from './protocol'
+import { canonicalizeClusterQuery } from './query-canonical'
 
 const MAX_REPORT_BYTES = 400 * 1024
 const REPORT_OVERHEAD_BYTES = 160
+const CLOUD_FLUSH_MS = 2_000
+export const TASK_WATCHDOG_MS = 5 * 60_000
 const utf8 = new TextEncoder()
 
 type HelperCredentials =
   | Extract<Credentials, { role: 'join' }>
-  | { role: 'resume'; token: string; capacity: number }
+  | { role: 'resume'; token: string; capacity: number; proof?: string }
 
 export interface HelperStatus extends Activity {
   peer?: Environment
@@ -31,16 +34,21 @@ export interface HelperStatus extends Activity {
 }
 
 interface Slot {
+  runId: number
   worker: Worker
   assignment?: Assignment
   cursor: number
+  sentCursor: number
+  lastSent: number
+  watchdog?: ReturnType<typeof setTimeout>
 }
 
 /** Both a phone and the headless client run the same real Find scan worker.
  * No Find tab, saved query or result file is shared from the helper. */
 export class Helper {
   private connection: Connection<HelperEvent>
-  private readonly capacity: number
+  private capacity: number
+  private readonly batchCloud: boolean
   private peer?: Environment
   private slots = new Map<number, Slot>()
   private meter = new Meter()
@@ -53,6 +61,7 @@ export class Helper {
     private readonly createWorker: () => Worker,
     private readonly changed: (status: HelperStatus, token?: string) => void
   ) {
+    this.batchCloud = Boolean(endpoint.room)
     this.capacity =
       credentials.role === 'join'
         ? credentials.device.capacity
@@ -61,7 +70,11 @@ export class Helper {
       endpoint,
       credentials.role === 'join'
         ? credentials
-        : { role: 'resume', token: credentials.token },
+        : {
+            role: 'resume',
+            token: credentials.token,
+            proof: credentials.proof,
+          },
       (event) => this.receive(event),
       (error) => {
         this.peer = undefined
@@ -92,11 +105,14 @@ export class Helper {
     if (event.type === 'paired' || event.type === 'settings') {
       if (
         !validPeer(event.peer) ||
-        event.peer.capacity !== this.capacity ||
+        event.peer.capacity > this.capacity ||
         (event.type === 'paired' && this.peer !== undefined) ||
-        (event.type === 'settings' && this.peer?.id !== event.peer.id)
+        (event.type === 'settings' &&
+          (this.peer?.id !== event.peer.id ||
+            this.capacity !== event.peer.capacity))
       )
         return false
+      this.capacity = event.peer.capacity
       this.peer = event.peer
       for (const index of this.slots.keys()) {
         if (!event.peer.enabled || index >= event.peer.workers) this.stop(index)
@@ -105,57 +121,100 @@ export class Helper {
       return true
     }
     if (event.type === 'stop') {
-      if (
-        !this.peer ||
-        (event.slot !== undefined && !validSlot(event.slot, this.capacity))
-      )
-        return false
+      if (!this.peer) return false
+      if (event.slot !== undefined && !validSlot(event.slot, this.capacity))
+        return true
       this.stop(event.slot)
       return true
     }
-    if (
-      event.type !== 'scan' ||
-      !this.peer?.enabled ||
-      !validAssignment(event, this.peer.workers)
-    )
-      return false
+    if (event.type !== 'scan' || !this.peer?.enabled) return false
+    // Ignore malformed commands before touching any current assignment.
+    if (!validAssignment(event, this.peer.workers)) return true
+    const query = canonicalizeClusterQuery(event.queryJson)
+    if (!query.ok) return true
+    const {
+      job,
+      slot: index,
+      range: { startSeed, endSeedExclusive },
+    } = event
+    const task: Assignment = {
+      type: 'scan',
+      job,
+      slot: index,
+      range: { startSeed, endSeedExclusive },
+      queryJson: query.queryJson,
+    }
     try {
-      const slot = this.slots.get(event.slot) ?? this.open(event.slot)
-      slot.cursor = event.range.startSeed
-      slot.assignment = event
+      const slot = this.slots.get(index) ?? this.open(index)
+      clearTimeout(slot.watchdog)
+      slot.cursor = slot.sentCursor = startSeed
+      slot.lastSent = performance.now()
+      slot.assignment = task
+      slot.watchdog = setTimeout(() => {
+        if (slot.assignment === task) this.failed(task)
+      }, TASK_WATCHDOG_MS)
+      // The host may reuse job IDs. Worker messages belong to one execution.
       slot.worker.postMessage({
         type: 'search:start',
-        sessionId: event.job,
-        segments: [event.range],
-        queryJson: event.queryJson,
+        sessionId: --slot.runId,
+        segments: [task.range],
+        queryJson: task.queryJson,
       } satisfies SearchWorkerRequest)
       this.publish()
     } catch {
-      this.failed(event)
+      this.failed(task)
     }
     return true
   }
 
   private open(index: number) {
     const worker = this.createWorker()
-    const slot: Slot = { worker, cursor: 0 }
+    const slot: Slot = {
+      worker,
+      runId: 0,
+      cursor: 0,
+      sentCursor: 0,
+      lastSent: 0,
+    }
     this.slots.set(index, slot)
     worker.onerror = () => {
       if (slot.assignment) this.failed(slot.assignment)
     }
     worker.onmessage = ({ data }: MessageEvent<SearchWorkerResponse>) => {
       const task = slot.assignment
-      if (!task || !('sessionId' in data) || task.job !== data.sessionId) return
-      if (data.type === 'search:error' || data.type === 'search:done')
+      if (!task || !('sessionId' in data) || slot.runId !== data.sessionId)
+        return
+      if (
+        data.type === 'search:error' ||
+        data.type === 'search:done' ||
+        data.type === 'search:stopped'
+      )
         return this.failed(task)
       if (data.type !== 'search:progress') return
       const from = slot.cursor
       const to = task.range.startSeed + (data.scanned[0] ?? 0)
+      if (!Number.isSafeInteger(to) || to > task.range.endSeedExclusive)
+        return this.failed(task)
       if (to <= from) return
       this.meter.add(to - from, data.matches.length)
-      this.sendProgress(task.job, from, to, data.matches)
       slot.cursor = to
-      if (to === task.range.endSeedExclusive) slot.assignment = undefined
+      const now = performance.now()
+      const finished = to === task.range.endSeedExclusive
+      if (
+        !this.batchCloud ||
+        finished ||
+        data.matches.length > 0 ||
+        now - slot.lastSent >= CLOUD_FLUSH_MS
+      ) {
+        this.sendProgress(task.job, slot.sentCursor, to, data.matches)
+        slot.sentCursor = to
+        slot.lastSent = now
+      }
+      if (finished) {
+        clearTimeout(slot.watchdog)
+        slot.watchdog = undefined
+        slot.assignment = undefined
+      }
     }
     return slot
   }
@@ -213,6 +272,8 @@ export class Helper {
   private stop(index?: number) {
     for (const [id, slot] of this.slots) {
       if (index !== undefined && index !== id) continue
+      clearTimeout(slot.watchdog)
+      slot.watchdog = undefined
       slot.assignment = undefined
       slot.worker.terminate()
       this.slots.delete(id)

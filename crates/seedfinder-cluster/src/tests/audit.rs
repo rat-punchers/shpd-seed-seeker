@@ -165,3 +165,90 @@ fn helper_enforces_stop_and_peer_protocol_parity() {
     assert_eq!(shutdown().state, "idle");
     let _ = INVITE;
 }
+
+#[test]
+fn community_pairing_pins_the_relay_capacity_for_settings_and_stops() {
+    let _session = session();
+    for invalid in ["settings", "stop"] {
+        let (listener, link) = listen();
+        assert_eq!(join(&link, "Desk", 128).state, "connecting");
+        let mut ws = connect(&listener);
+        assert_eq!(receive(&mut ws)["device"]["capacity"], 128);
+        let mut peer = valid_peer("p1");
+        peer["capacity"] = json!(64);
+        peer["workers"] = json!(64);
+        send(
+            &mut ws,
+            &json!({"type":"paired","peer":peer,"token":RESUME}),
+        );
+        wait_for("ready");
+        let view = status();
+        assert_eq!((view.capacity, view.workers), (64, 64));
+        peer["enabled"] = json!(false);
+        send(&mut ws, &json!({"type":"settings","peer":peer}));
+        wait_for("disabled");
+        if invalid == "settings" {
+            peer["capacity"] = json!(128);
+            send(&mut ws, &json!({"type":"settings","peer":peer}));
+        } else {
+            send(&mut ws, &json!({"type":"stop","slot":64}));
+        }
+        wait_for("error");
+        assert_eq!(shutdown().state, "idle");
+    }
+}
+
+#[test]
+fn pool_retries_sanitized_error_and_forgets_queries_but_stops_on_mismatch() {
+    use crate::pool::{PoolConfig, run_volunteer};
+    use std::sync::{Arc, atomic::AtomicBool, mpsc};
+
+    let (listener, origin) = listen();
+    let (done, result) = mpsc::channel();
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&stop);
+    let volunteer = std::thread::spawn(move || {
+        let config = PoolConfig {
+            origin,
+            workers: 1,
+            proof: None,
+        };
+        let mut errors = Vec::new();
+        let outcome = run_volunteer(&config, &flag, |stats| {
+            if let Some(error) = &stats.error {
+                errors.push(error.clone());
+            }
+        });
+        let _ = done.send((outcome, errors));
+    });
+
+    let mut ws = connect(&listener);
+    assert_eq!(receive(&mut ws)["type"], "volunteer");
+    let mut work = json!({
+        "type":"work","jobId":"j","leaseId":1,"startSeed":0,"endSeedExclusive":1,
+        "queryJson":r#"{"max_depth":1,"requirements":[{"kind":"ring"}]}"#,
+    });
+    send(&mut ws, &work);
+    assert_eq!(receive(&mut ws)["type"], "done");
+    send(
+        &mut ws,
+        &json!({"type":"error","message":"\x1b[31mbusy\r\n\u{202e}"}),
+    );
+    let mut retry = connect(&listener);
+    assert_eq!(receive(&mut retry)["type"], "volunteer");
+    work.as_object_mut().unwrap().remove("queryJson");
+    send(&mut retry, &work);
+    assert_eq!(receive(&mut retry)["type"], "failed");
+    retry
+        .close(Some(CloseFrame {
+            code: CloseCode::from(4004),
+            reason: "mismatch".into(),
+        }))
+        .unwrap();
+    let reported = result.recv_timeout(super::WAIT);
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    volunteer.join().unwrap();
+    let (outcome, errors) = reported.unwrap();
+    assert!(outcome.unwrap_err().contains("mismatch"));
+    assert_eq!(errors, ["busy"]);
+}

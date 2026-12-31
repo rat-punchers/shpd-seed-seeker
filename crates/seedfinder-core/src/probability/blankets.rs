@@ -47,10 +47,15 @@ pub(super) fn probability(query: &SearchQuery, profile: Profile) -> f64 {
             }
         })
         .collect();
-    let unconstrained = branches
-        .iter()
-        .map(|branch| branch.chance(query, profile))
-        .fold(0.0_f64, f64::max);
+    // min/max would silently turn an unknown branch into a finite estimate.
+    let mut unconstrained = 0.0_f64;
+    for branch in &branches {
+        let chance = branch.chance(query, profile);
+        if !chance.is_finite() {
+            return f64::NAN;
+        }
+        unconstrained = unconstrained.max(chance);
+    }
     if unconstrained <= 0.0 {
         return 0.0;
     }
@@ -84,9 +89,14 @@ pub(super) fn probability(query: &SearchQuery, profile: Profile) -> f64 {
             }
         }
         branches = next;
-        let missed = branches.iter().fold(1.0, |missed, branch| {
-            missed * (1.0 - (branch.chance(query, profile) / unconstrained).clamp(0.0, 1.0))
-        });
+        let mut missed = 1.0;
+        for branch in &branches {
+            let chance = branch.chance(query, profile);
+            if !chance.is_finite() {
+                return f64::NAN;
+            }
+            missed *= 1.0 - (chance / unconstrained).clamp(0.0, 1.0);
+        }
         estimate = estimate.min(base * (1.0 - missed));
     }
     // Optional combined-level members omitted by the existing approximation
@@ -217,6 +227,9 @@ fn predicate_branch_covers(broad: &[Predicate], narrow: &[Predicate]) -> bool {
             }
         }
         false
+    }
+    if broad == narrow {
+        return true;
     }
     let mut owners = vec![None; narrow.len()];
     broad.len() <= narrow.len()

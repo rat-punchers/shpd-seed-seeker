@@ -29,6 +29,7 @@
       "appPermissions": {
         "entitlements": [],
         "privacy": {
+          "NSCameraUsageDescription": "Scan a Seed Seeker QR code to join a shared search.",
           "NSLocalNetworkUsageDescription": "Connect to a Seed Seeker host on your local network to share seed searches and matches across devices."
         }
       }

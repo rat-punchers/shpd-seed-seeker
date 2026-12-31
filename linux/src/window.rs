@@ -74,11 +74,39 @@ pub fn present(app: &adw::Application) {
         .max_sidebar_width(420.0)
         .sidebar_width_fraction(0.3)
         .build();
-    toasts.set_child(Some(&crate::environments::finder(
-        app,
-        &outer_split,
-        &results,
-    )));
+    let finder_view = crate::environments::finder(app, &outer_split, &results);
+    let community_view = crate::environments::community();
+    let view_stack = adw::ViewStack::new();
+    view_stack.add_titled_with_icon(
+        &finder_view,
+        Some("finder"),
+        "Finder",
+        "system-search-symbolic",
+    );
+    view_stack.add_titled_with_icon(
+        &community_view,
+        Some("community"),
+        "Community",
+        "system-users-symbolic",
+    );
+
+    let view_switcher = adw::ViewSwitcher::builder()
+        .stack(&view_stack)
+        .policy(adw::ViewSwitcherPolicy::Wide)
+        .build();
+    let window_title = adw::WindowTitle::new(APP_NAME, "");
+    let top_header = adw::HeaderBar::builder()
+        .title_widget(&view_switcher)
+        .build();
+    let switcher_bar = adw::ViewSwitcherBar::builder()
+        .stack(&view_stack)
+        .reveal(false)
+        .build();
+    let main_toolbar = adw::ToolbarView::new();
+    main_toolbar.add_top_bar(&top_header);
+    main_toolbar.set_content(Some(&view_stack));
+    main_toolbar.add_bottom_bar(&switcher_bar);
+    toasts.set_child(Some(&main_toolbar));
 
     let window = adw::ApplicationWindow::builder()
         .application(app)
@@ -104,6 +132,8 @@ pub fn present(app: &adw::Application) {
     ));
     narrow.add_setter(&inner_split, "collapsed", Some(&true.to_value()));
     narrow.add_setter(&outer_split, "collapsed", Some(&true.to_value()));
+    narrow.add_setter(&top_header, "title-widget", Some(&window_title.to_value()));
+    narrow.add_setter(&switcher_bar, "reveal", Some(&true.to_value()));
     window.add_breakpoint(narrow);
 
     // Actions and cross-pane wiring.
@@ -347,7 +377,11 @@ pub fn present(app: &adw::Application) {
         let detail = Rc::clone(&detail);
         let inner_split = inner_split.clone();
         let outer_split = outer_split.clone();
+        let view_stack = view_stack.clone();
         move |_, key, _, modifiers| {
+            if view_stack.visible_child_name().as_deref() != Some("finder") {
+                return glib::Propagation::Proceed;
+            }
             let delta = match key {
                 gdk::Key::j | gdk::Key::J => 1,
                 gdk::Key::k | gdk::Key::K => -1,
@@ -559,6 +593,7 @@ pub fn present(app: &adw::Application) {
         let results = Rc::clone(&results);
         let refresh_all = Rc::clone(&refresh_all);
         let toasts = toasts.clone();
+        let view_stack = view_stack.clone();
         move |_, parameter| {
             let Some(text) = parameter.and_then(glib::Variant::str) else {
                 return;
@@ -571,6 +606,7 @@ pub fn present(app: &adw::Application) {
                 Ok(query) => {
                     *state.borrow_mut() = AppState::load(&query);
                     refresh_all();
+                    view_stack.set_visible_child_name("finder");
                     toasts.add_toast(adw::Toast::new("Search loaded from link"));
                 }
                 Err(message) => {

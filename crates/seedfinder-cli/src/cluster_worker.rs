@@ -16,18 +16,7 @@ pub(super) struct Options {
 }
 
 fn default_name() -> String {
-    let host = std::process::Command::new("hostname")
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .and_then(|output| String::from_utf8(output.stdout).ok())
-        .unwrap_or_default();
-    let name = host.trim().split('.').next().unwrap_or_default();
-    if valid_name(name) {
-        name.to_owned()
-    } else {
-        "Seed Seeker".to_owned()
-    }
+    "Seed Seeker".to_owned()
 }
 
 fn valid_name(name: &str) -> bool {

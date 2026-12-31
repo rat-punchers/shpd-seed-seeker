@@ -10,7 +10,70 @@ use crate::query::{
 };
 use crate::quests::WandmakerQuestType;
 use serde::Deserialize;
+use serde::de::{DeserializeSeed, Error, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value, json};
+
+pub use crate::query::{MAX_QUERY_JSON_BYTES, MAX_REQUIREMENTS};
+
+// Check names before serde_json::Value can silently replace earlier fields.
+// Compare decoded strings (including Unicode escapes) in each object's own
+// scope. Even an any_of member's nested filters fit well within 16 levels.
+#[derive(Clone, Copy)]
+struct CheckKeys(u8);
+
+impl<'de> DeserializeSeed<'de> for CheckKeys {
+    type Value = ();
+
+    fn deserialize<D: serde::Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        if self.0 == 0 {
+            return Err(D::Error::custom("query nesting too deep"));
+        }
+        deserializer.deserialize_any(Self(self.0 - 1))
+    }
+}
+
+impl<'de> Visitor<'de> for CheckKeys {
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("JSON with unique object keys")
+    }
+
+    fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<(), M::Error> {
+        let mut keys = std::collections::HashSet::new();
+        while let Some(key) = map.next_key::<String>()? {
+            if let Some(duplicate) = keys.replace(key) {
+                return Err(M::Error::custom(format!("duplicate key {duplicate:?}")));
+            }
+            map.next_value_seed(self)?;
+        }
+        Ok(())
+    }
+
+    fn visit_seq<S: SeqAccess<'de>>(self, mut seq: S) -> Result<(), S::Error> {
+        while seq.next_element_seed(self)?.is_some() {}
+        Ok(())
+    }
+
+    fn visit_unit<E>(self) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_str<E>(self, _: &str) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_u64<E>(self, _: u64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_i64<E>(self, _: i64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_f64<E>(self, _: f64) -> Result<(), E> {
+        Ok(())
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -383,6 +446,12 @@ pub fn decode(contents: &str) -> Result<SearchQuery, String> {
 /// Returns a human-readable message for malformed JSON, unknown items,
 /// effects, upgrade modes, or challenge names.
 pub fn decode_unvalidated(contents: &str) -> Result<SearchQuery, String> {
+    if contents.len() > MAX_QUERY_JSON_BYTES {
+        return Err("query exceeds maximum supported size".to_owned());
+    }
+    CheckKeys(16)
+        .deserialize(&mut serde_json::Deserializer::from_str(contents))
+        .map_err(|error| format!("invalid JSON: {error}"))?;
     let document: QueryDocument =
         serde_json::from_str(contents).map_err(|error| format!("invalid JSON: {error}"))?;
     let mut requirements = Vec::new();

@@ -6,7 +6,9 @@
 use crate::catalog::{Effect, ItemId, ItemKind};
 use crate::feasibility::QueryPlan;
 use crate::model::{GeneratedWorld, WorldItem};
-use crate::probability::cached_equipment_probability as equipment_probability;
+use crate::probability::{
+    cached_equipment_probability as equipment_probability, trinket_profile_scorer,
+};
 use crate::probability_tables::trinkets::Profile;
 use crate::query::{EffectRequirement, SearchQuery};
 use crate::quests::QuestSummary;
@@ -14,7 +16,7 @@ use crate::search::{FloorGate, WorldGenerator};
 use crate::seed::DungeonSeed;
 use crate::trinkets::{initial_offers, trinket_order};
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Reproducible world conditions for a result, independent of editor changes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -252,7 +254,7 @@ fn match_batch<G: WorldGenerator>(
                         || gate.selected_trinket(world.seed).is_none_or(|chosen| {
                             preserves_required_offers(query, chosen, &initial_offers(world.seed))
                         });
-                    safe && query.matches(world)
+                    safe && query.matches_with_gate(world, Some(gate))
                 })
                 .map(|world| TrinketSearchMatch {
                     recipe: SeedRecipe {
@@ -296,28 +298,36 @@ pub struct AutoTrinketPolicy {
 // especially with automatic resin. Keep a small, process-local cache shared by
 // those workers. Complete query equality prevents stale choices after edits.
 const POLICY_CACHE_CAPACITY: usize = 8;
-static POLICY_CACHE: Mutex<PolicyCache> = Mutex::new(PolicyCache(VecDeque::new()));
+static POLICY_CACHE: PolicyCache = PolicyCache(Mutex::new(VecDeque::new()));
 
-struct PolicyCache(VecDeque<(SearchQuery, AutoTrinketPolicy)>);
+type PolicyEntry = (SearchQuery, Arc<OnceLock<AutoTrinketPolicy>>);
+struct PolicyCache(Mutex<VecDeque<PolicyEntry>>);
 
 impl PolicyCache {
     fn get_or_prepare(
-        &mut self,
+        &self,
         query: &SearchQuery,
         prepare: impl FnOnce() -> AutoTrinketPolicy,
     ) -> AutoTrinketPolicy {
-        let entry = self
-            .0
-            .iter()
-            .position(|(cached, _)| cached == query)
-            .and_then(|index| self.0.remove(index))
-            .unwrap_or_else(|| (query.clone(), prepare()));
-        let policy = entry.1.clone();
-        self.0.push_back(entry);
-        if self.0.len() > POLICY_CACHE_CAPACITY {
-            self.0.pop_front();
-        }
-        policy
+        let policy = {
+            let mut entries = self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let entry = entries
+                .iter()
+                .position(|(cached, _)| cached == query)
+                .and_then(|index| entries.remove(index))
+                .unwrap_or_else(|| (query.clone(), Arc::new(OnceLock::new())));
+            let policy = Arc::clone(&entry.1);
+            entries.push_back(entry);
+            if entries.len() > POLICY_CACHE_CAPACITY {
+                entries.pop_front();
+            }
+            policy
+        };
+        // Only workers ranking this exact query wait for its calculation.
+        policy.get_or_init(prepare).clone()
     }
 }
 
@@ -329,15 +339,7 @@ impl AutoTrinketPolicy {
         if !enabled(query) {
             return None;
         }
-        // Hold the lock during preparation so concurrent native workers do not
-        // all repeat the same expensive cold calculation. Generation never
-        // holds this lock.
-        Some(
-            POLICY_CACHE
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .get_or_prepare(query, || Self::prepare_uncached(query)),
-        )
+        Some(POLICY_CACHE.get_or_prepare(query, || Self::prepare_uncached(query)))
     }
 
     fn prepare_uncached(query: &SearchQuery) -> Self {
@@ -359,25 +361,30 @@ impl AutoTrinketPolicy {
             .requirements
             .retain(|r| r.kind != ItemKind::Trinket);
         let query = &item_query;
-        let baseline = equipment_probability(query, Profile::None);
         let forbids_parchment = query.requirements.iter().any(|r| match r.effect {
             EffectRequirement::OneOf(set) => set.effects().any(Effect::is_curse),
             EffectRequirement::Any => false,
         });
-        let mut scores: Vec<_> = CANDIDATES
+        let candidates = CANDIDATES
             .into_iter()
-            .filter(|&id| id != ItemId::ParchmentScrap || !forbids_parchment)
-            .map(|id| (id, equipment_probability(query, Profile::of(id))))
+            .filter(|&id| id != ItemId::ParchmentScrap || !forbids_parchment);
+        let score = trinket_profile_scorer(query, 1 + candidates.clone().count());
+        let baseline = score(Profile::None);
+        if !baseline.is_finite() {
+            return Self {
+                requested,
+                preferred: Vec::new(),
+            };
+        }
+        let mut scores: Vec<_> = candidates
+            .map(|id| (id, score(Profile::of(id))))
+            .filter(|(_, p)| p.is_finite() && *p > baseline * 1.05)
             .collect();
         // Stable sorting gives a fixed tie-break, independent of offer order.
-        scores.sort_by(|a, b| finite_score(b.1).total_cmp(&finite_score(a.1)));
+        scores.sort_by(|a, b| b.1.total_cmp(&a.1));
         Self {
             requested,
-            preferred: scores
-                .iter()
-                .filter(|(_, p)| baseline.is_finite() && p.is_finite() && *p > baseline * 1.05)
-                .map(|&(id, _)| id)
-                .collect(),
+            preferred: scores.into_iter().map(|(id, _)| id).collect(),
         }
     }
 
@@ -420,10 +427,6 @@ impl AutoTrinketPolicy {
     }
 }
 
-fn finite_score(score: f64) -> f64 {
-    if score.is_finite() { score } else { 0.0 }
-}
-
 /// Whether the requested setting applies to this query.
 #[must_use]
 pub fn enabled(query: &SearchQuery) -> bool {
@@ -441,7 +444,16 @@ pub(crate) fn probability(query: &SearchQuery, policy: &AutoTrinketPolicy) -> f6
         return crate::probability::trinket_deck::probability(query, Some(policy));
     }
     let baseline = equipment_probability(query, Profile::None);
-    let scores = CANDIDATES.map(|id| equipment_probability(query, Profile::of(id)));
+    if !baseline.is_finite() {
+        return f64::NAN;
+    }
+    let scores = CANDIDATES.map(|id| {
+        if policy.preferred.contains(&id) {
+            equipment_probability(query, Profile::of(id))
+        } else {
+            baseline
+        }
+    });
     let identities = trinket_order(DungeonSeed::MIN);
     let mut sum = 0.0;
     let mut count = 0_u32;
@@ -488,7 +500,7 @@ mod tests {
         ).unwrap();
         // Model another worker preparing a costly resin/blanket policy. A UI
         // feasibility probe must not acquire this lock or rank any profiles.
-        let scoring = POLICY_CACHE.lock().unwrap();
+        let scoring = POLICY_CACHE.0.lock().unwrap();
         let (sender, receiver) = std::sync::mpsc::channel();
         let check = std::thread::spawn(move || {
             sender.send(QueryPlan::check_impossibility(&query)).unwrap();
@@ -507,14 +519,14 @@ mod tests {
     #[test]
     fn filtering_workers_rank_an_unchanged_query_only_once_across_batches() {
         let query = query(r#"[{"item":"runic_blade","upgrade":1,"effect":"Grim"}]"#);
-        let cache = Mutex::new(PolicyCache(VecDeque::new()));
+        let cache = PolicyCache(Mutex::new(VecDeque::new()));
         let preparations = AtomicUsize::new(0);
         std::thread::scope(|scope| {
             for _ in 0..8 {
                 scope.spawn(|| {
                     // The Android controller checks 1,024 saved seeds in 43 batches.
                     for _ in 0..43 {
-                        let policy = cache.lock().unwrap().get_or_prepare(&query, || {
+                        let policy = cache.get_or_prepare(&query, || {
                             preparations.fetch_add(1, Ordering::Relaxed);
                             AutoTrinketPolicy::prepare_uncached(&query)
                         });
@@ -528,18 +540,24 @@ mod tests {
 
     #[test]
     fn cached_policies_follow_query_edits_and_have_a_bounded_lifetime() {
-        let mut cache = PolicyCache(VecDeque::new());
+        let cache = PolicyCache(Mutex::new(VecDeque::new()));
         let base = query(r#"[{"kind":"armor","upgrade":1}]"#);
         for depth in 1..=24 {
             let mut edited = base.clone();
             edited.max_depth = depth;
             let expected = AutoTrinketPolicy::prepare_uncached(&edited);
-            assert_eq!(cache.get_or_prepare(&edited, || expected.clone()), expected);
+            assert_eq!(
+                cache.get_or_prepare(&edited, || {
+                    assert!(cache.0.try_lock().is_ok(), "scoring held the cache mutex");
+                    expected.clone()
+                }),
+                expected
+            );
             assert_eq!(
                 cache.get_or_prepare(&edited, || panic!("cached query reranked")),
                 expected
             );
-            assert!(cache.0.len() <= POLICY_CACHE_CAPACITY);
+            assert!(cache.0.lock().unwrap().len() <= POLICY_CACHE_CAPACITY);
         }
         let mut edited = base;
         edited.requirements.push(edited.requirements[0]);

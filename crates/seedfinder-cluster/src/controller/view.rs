@@ -1,7 +1,9 @@
 //! User-facing controller snapshot. The controller credential never enters it.
 
+use crate::ranges::{Lease, MAX_REMOTE_SLOTS};
 use crate::wire::{MAX_WORKERS, valid_name};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -152,13 +154,44 @@ impl View {
             .map(|p| &mut p.stats)
     }
 
-    pub fn stop_peers(&self, out: &mut Vec<serde_json::Value>) {
-        for peer in self.peers.iter().filter(|p| p.online) {
-            out.push(serde_json::json!({"type":"send","id":peer.id,"command":{"type":"stop"}}));
+    pub fn record_progress(&mut self, id: &str, local: &mut Stats, tested: u64, matches: usize) {
+        self.tested += tested;
+        self.matches += matches;
+        if id == super::LOCAL {
+            local.tested += tested;
+            local.matches += matches;
+            self.local_tested = local.tested;
+            self.local_matches = local.matches;
+        } else if let Some(stats) = self.peer_stats_mut(id) {
+            stats.tested += tested;
+            stats.matches += matches;
         }
     }
 
-    pub fn ready_slots(&mut self, local: &mut Stats, workers: usize) -> Vec<(String, usize)> {
+    pub fn stop_peers(&self, out: &mut Vec<Value>) {
+        for peer in self.peers.iter().filter(|p| p.online) {
+            out.push(json!({"type":"send","id":peer.id,"command":{"type":"stop"}}));
+        }
+    }
+
+    pub fn stop_slot(id: &str, slot: usize) -> Value {
+        json!({"type":"send","id":id,"command":{"type":"stop","slot":slot}})
+    }
+
+    pub fn scan_command(lease: &Lease, query: &str) -> Value {
+        json!({
+            "type":"send","id":lease.id,
+            "command":{"type":"scan","slot":lease.slot,"job":lease.job,"queryJson":query,
+                "range":{"startSeed":lease.start,"endSeedExclusive":lease.end}}
+        })
+    }
+
+    pub fn ready_slots(
+        &mut self,
+        local: &mut Stats,
+        workers: usize,
+        quarantined: &mut HashMap<String, &'static str>,
+    ) -> Vec<(String, usize)> {
         let mut slots = Vec::new();
         if !self.local {
             local.error = None;
@@ -166,10 +199,15 @@ impl View {
             slots.push((super::LOCAL.to_owned(), workers));
         }
         for peer in &mut self.peers {
-            if !peer.online || !peer.enabled {
+            if !peer.enabled {
+                quarantined.remove(&peer.id);
+                peer.stats.error = None;
+            } else if let Some(&reason) = quarantined.get(&peer.id) {
+                peer.stats.error = Some(reason);
+            } else if !peer.online {
                 peer.stats.error = None;
             } else if peer.stats.error.is_none() {
-                slots.push((peer.id.clone(), peer.workers));
+                slots.push((peer.id.clone(), peer.workers.min(MAX_REMOTE_SLOTS)));
             }
         }
         slots
@@ -216,6 +254,20 @@ impl View {
             edit["enabled"] = serde_json::json!(enabled);
         }
         Some(edit)
+    }
+
+    pub fn set_error(&mut self, id: &str, local: &mut Stats, reason: &'static str) {
+        let stats = if id == super::LOCAL {
+            Some(local)
+        } else {
+            self.peers
+                .iter_mut()
+                .find(|p| p.id == id)
+                .map(|p| &mut p.stats)
+        };
+        if let Some(stats) = stats {
+            stats.error = Some(reason);
+        }
     }
 
     pub fn bytes(&self) -> Vec<u8> {

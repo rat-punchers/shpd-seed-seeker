@@ -172,25 +172,45 @@ fn remote_reports_reject_false_positives_and_trinket_policy_violations() {
 }
 
 #[test]
-fn roster_reconnect_clears_peer_error_while_idle() {
+fn roster_reconnect_preserves_quarantine_during_search_and_clears_transient_failure() {
     let _session = session();
     let (_listener, mut ws) = open();
     roster(&mut ws, true);
     request(&json!({"type":"local","enabled":false}));
 
-    // Trigger an error on peer "p", then disconnect & reconnect peer while run is waiting.
+    // 1. A non-quarantined Scan failed error clears on disconnect & reconnect and resumes.
     let search = start_search(&ring(), 0, 16, 1).unwrap().unwrap();
     let task = receive(&mut ws)["command"].clone();
-    progress(&mut ws, &task["job"], 1, 16, &json!([]));
+    send(
+        &mut ws,
+        &json!({"type":"report","id":"p","report":{"type":"failed","job":task["job"]}}),
+    );
+    let view = wait_until(|v| v["peers"][0]["error"] == "Scan failed");
+    assert_eq!(view["waiting"], true);
+    let _ = receive(&mut ws); // stop
+    roster(&mut ws, false);
+    roster(&mut ws, true);
+    let retry = next_scan(&mut ws);
+    assert_eq!(retry["type"], "scan");
+    let view = wait_until(|v| v["peers"][0]["error"].is_null());
+    assert!(view["peers"][0]["error"].is_null());
+
+    // 2. An Invalid progress error quarantines the peer for the active search:
+    // disconnect & reconnect MUST NOT clear the error or re-issue a lease.
+    progress(&mut ws, &retry["job"], 1, 16, &json!([]));
     let view = wait_until(|v| v["peers"][0]["error"] == "Invalid progress");
     assert_eq!(view["waiting"], true);
     let _ = receive(&mut ws); // stop
-
-    // Going offline and coming back online clears the error and resumes the run.
     roster(&mut ws, false);
+    wait_until(|v| v["peers"][0]["online"] == false);
     roster(&mut ws, true);
-    let view = wait_until(|v| v["peers"][0]["error"].is_null());
-    assert!(view["peers"][0]["error"].is_null());
+    let view = wait_until(|v| v["peers"][0]["online"] == true);
+    assert_eq!(view["peers"][0]["error"], "Invalid progress");
+    assert_eq!(view["waiting"], true);
+
+    // Finishing the run clears the peer error while idle.
     search.cancel();
+    let view = wait_until(|v| v["searching"] == false);
+    assert!(view["peers"][0]["error"].is_null());
     assert_eq!(shutdown().state, "idle");
 }

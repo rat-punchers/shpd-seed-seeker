@@ -1,14 +1,40 @@
-# Cloudflare Worker serving the web app's build as static assets; no Worker code.
+# Cloudflare Worker serving the web app's static assets and the Durable Objects
+# cluster relay for cloud and community seed searches.
 # Deploy: `bun run deploy` in web/ after `bun run build` (the Release
 # workflow does both when a v* tag is pushed). Credentials: `bun run deploy:setup` at the repo root.
 name = "shpd-seed-seeker-v2"
+main = "./worker/index.ts"
 compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
 workers_dev = false
 
 [assets]
 directory = "./dist"
+binding = "ASSETS"
 # Screen routes resolve to their HTML assets. Other navigations use index.html.
 not_found_handling = "single-page-application"
+# Only cluster API/WebSocket paths invoke the Worker; static assets serve free.
+run_worker_first = ["/cluster/*"]
+
+[[durable_objects.bindings]]
+name = "CLUSTER_ROOM"
+class_name = "ClusterRoom"
+
+[[durable_objects.bindings]]
+name = "CLUSTER_LOBBY"
+class_name = "ClusterLobby"
+
+[[durable_objects.bindings]]
+name = "CLUSTER_POOL"
+class_name = "PoolHub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ClusterRoom", "ClusterLobby"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["PoolHub"]
 
 [[routes]]
 pattern = "seedseeker.nerdcoder.xyz"

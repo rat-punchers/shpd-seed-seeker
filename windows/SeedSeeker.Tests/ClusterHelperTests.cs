@@ -8,6 +8,9 @@ public sealed class ClusterHelperTests
 {
     private const string HostAddress = "192.168.1.20:46003";
     private const string HostOrigin = "http://192.168.1.20:46003";
+    private const string Room = "AbCdEfGhIjKlMnOpQrStUvWx";
+    private const string Token = "0123456789abcdef0123456789abcdef";
+    private const string Link = "http://127.0.0.1:46003/join#join=" + Token;
     private static readonly byte[] Idle = Snapshot("idle");
     private static byte[] Snapshot(string state) => JsonSerializer.SerializeToUtf8Bytes(new
     {
@@ -22,14 +25,40 @@ public sealed class ClusterHelperTests
         Assert.Equal(HostOrigin, ClusterHelper.Destination(HostAddress));
         Assert.Equal(HostOrigin, ClusterHelper.Destination(HostOrigin));
         Assert.Equal(HostOrigin, ClusterHelper.Destination(HostOrigin + "/join"));
+        Assert.Equal("http://100.64.1.2:46003", ClusterHelper.Destination("http://100.64.1.2:46003"));
         Assert.Equal("https://host.test", ClusterHelper.Destination("https://host.test"));
         Assert.Equal("https://host.test:8443", ClusterHelper.Destination("https://host.test:8443/join"));
-        Assert.Null(ClusterHelper.Destination("http://127.0.0.1:46003/join#join=sample"));
+        Assert.Equal("http://127.0.0.1:46003", ClusterHelper.Destination(Link));
+        Assert.Equal("http://10.0.0.5:46003", ClusterHelper.Destination($"http://10.0.0.5:46003/join#join={Token}"));
+        Assert.Equal("http://172.16.0.1:46003", ClusterHelper.Destination($"http://172.16.0.1:46003/join#join={Token}"));
+        Assert.Equal(HostOrigin, ClusterHelper.Destination($"{HostOrigin}/join#join={Token}"));
+        Assert.Equal("http://100.64.1.2:46003", ClusterHelper.Destination($"http://100.64.1.2:46003/join#join={Token}"));
+        Assert.Equal("https://host.test", ClusterHelper.Destination($"https://host.test/join#join={Token}"));
+        Assert.Equal("https://host.test", ClusterHelper.Destination($"https://host.test/join?room={Room}#join={Token}"));
+        Assert.Null(ClusterHelper.Destination($"https://host.test/join?room={Room}"));
+        Assert.Null(ClusterHelper.Destination($"https://host.test/join?room=short#join={Token}"));
+        Assert.Null(ClusterHelper.Destination($"https://host.test/join?room={Room}&extra=1#join={Token}"));
+        Assert.Null(ClusterHelper.Destination($"https://host.test/#host={Token}"));
         Assert.Null(ClusterHelper.Destination("https://host.test/#host=example"));
         Assert.Null(ClusterHelper.Destination("https://name:password@host.test/join"));
+        Assert.Null(ClusterHelper.Destination($"https://name:password@host.test/join#join={Token}"));
         Assert.Null(ClusterHelper.Destination("https://host.test/join?token=example"));
+        Assert.Null(ClusterHelper.Destination($"https://host.test/join?token={Token}#join={Token}"));
+        Assert.Null(ClusterHelper.Destination("http://127.0.0.1:46003/join#join=sample"));
+        Assert.Null(ClusterHelper.Destination("https://host.test/join#join=short"));
+        Assert.Null(ClusterHelper.Destination($"https://host.test/join#join={Token}x"));
+        Assert.Null(ClusterHelper.Destination("https://host.test/join#join="));
         Assert.Null(ClusterHelper.Destination("http://example.com:46003"));
+        Assert.Null(ClusterHelper.Destination("http://8.8.8.8:46003"));
+        Assert.Null(ClusterHelper.Destination($"http://localhost:46003/join#join={Token}"));
+        Assert.Null(ClusterHelper.Destination($"http://[::1]:46003/join#join={Token}"));
+        Assert.Null(ClusterHelper.Destination($"http://8.8.8.8:46003/join#join={Token}"));
+        Assert.Null(ClusterHelper.Destination($"http://example.com/join#join={Token}"));
+        Assert.Null(ClusterHelper.Destination($"http://0127.0.0.1:46003/join#join={Token}"));
+        Assert.Null(ClusterHelper.Destination($"http://172.32.0.1:46003/join#join={Token}"));
+        Assert.Null(ClusterHelper.Destination($"http://100.128.0.1:46003/join#join={Token}"));
         Assert.Null(ClusterHelper.Destination("192.168.1.20:0"));
+        Assert.Null(ClusterHelper.Destination($"{HostOrigin}//join"));
         Assert.Null(ClusterHelper.Destination("not a host"));
         Assert.Null(ClusterHelper.Destination(""));
     }
@@ -178,9 +207,30 @@ public sealed class ClusterHelperTests
         using var helper = new ClusterHelper();
         Assert.Equal("idle", helper.Status.State);
         helper.Join("http://8.8.8.8:46003", "Desk", 1);
-        Assert.Equal("error", helper.Status.State);
-        Assert.True(helper.Status.CanJoin);
-        Assert.NotNull(helper.Status.Error);
+        Assert.Equal("idle", helper.Status.State);
+        helper.Join("http://127.0.0.1:46003/join#join=sample", "Desk", 1);
+        Assert.Equal("idle", helper.Status.State);
+        var publicHttp = new ClusterCommand(ClusterCommand.NativeCommand).Read<ClusterSnapshot>(new
+        {
+            type = "join",
+            address = "http://8.8.8.8:46003",
+            name = "Desk",
+            capacity = 1,
+        });
+        Assert.NotNull(publicHttp);
+        Assert.Equal("error", publicHttp.State);
+        Assert.NotNull(publicHttp.Error);
+        var malformed = new ClusterCommand(ClusterCommand.NativeCommand).Read<ClusterSnapshot>(new
+        {
+            type = "join",
+            link = "http://127.0.0.1:46003/join#join=sample",
+            name = "Desk",
+            capacity = 1,
+        });
+        Assert.NotNull(malformed);
+        Assert.Equal("error", malformed.State);
+        Assert.NotNull(malformed.Error);
+        Assert.DoesNotContain("sample", malformed.Error);
         helper.Stop();
         Assert.Equal("idle", helper.Status.State);
     }

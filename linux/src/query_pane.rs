@@ -371,7 +371,10 @@ impl QueryPane {
             .action_name("win.show-results")
             .visible(false)
             .build();
-        let header_bar = adw::HeaderBar::new();
+        let header_bar = adw::HeaderBar::builder()
+            .show_start_title_buttons(false)
+            .show_end_title_buttons(false)
+            .build();
         header_bar.pack_start(&results_button);
         header_bar.pack_end(&menu_button);
 

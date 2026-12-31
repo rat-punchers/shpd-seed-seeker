@@ -1,0 +1,190 @@
+.guild {
+  margin: 1.25rem 1.5rem 0;
+}
+
+.guild-invite {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-items: center;
+  min-height: clamp(13rem, 20vw, 15.25rem);
+  border: 1px solid #847347;
+  box-shadow:
+    0 0 0 2px #0a100f,
+    0 3px 0 #ffffff29,
+    inset 0 0 0 2px #0d1215;
+  background:
+    radial-gradient(ellipse at left top, #28403f70, transparent 61%),
+    linear-gradient(110deg, #152126a6, #0b131db5 50%),
+    #10191e var(--granite);
+  background-blend-mode: normal, normal, soft-light;
+  color: #e1e6e3;
+  --ring: #9cef9d;
+}
+
+.guild-scene {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 auto;
+  height: 100%;
+  width: 57%;
+  object-fit: cover;
+  object-position: 64% 43%;
+  mask-image: linear-gradient(90deg, transparent, black 28%);
+}
+
+.guild-invite::before,
+.guild-invite::after {
+  content: "";
+  position: absolute;
+  inset: -1px auto -1px -1px;
+  pointer-events: none;
+  width: 12px;
+  background:
+    linear-gradient(#ffe7a0, #b48a46) left top / 12px 3px,
+    linear-gradient(#ecbd67, #77552f) left top / 3px 12px,
+    linear-gradient(#f7d488, #8c5c31) left bottom / 12px 3px,
+    linear-gradient(#cfa65a, #6c4a25) left bottom / 3px 12px;
+  background-repeat: no-repeat;
+}
+
+.guild-invite::after {
+  inset: -1px -1px -1px auto;
+  transform: scaleX(-1);
+}
+
+.guild-copy {
+  width: 48%;
+  padding: 1.5rem 0 1.5rem clamp(1.25rem, 2.5vw, 2rem);
+  font-size: clamp(0.9375rem, 1.4vw, 1rem);
+  text-shadow: 0 1px 3px #080c0f;
+}
+
+.guild-copy h3,
+.guild-cover [data-slot="dialog-title"] {
+  font-size: clamp(1.625rem, 3vw, 2.125rem);
+  line-height: 1.2;
+  color: #f1f0db;
+  text-shadow:
+    0 2px #655c47,
+    0 4px #080c0f;
+}
+
+.guild-copy h3 span,
+.guild-cover [data-slot="dialog-title"] {
+  color: #ffda7a;
+  text-shadow:
+    0 2px #8c5324,
+    0 4px #080c0f;
+}
+
+.guild-copy > p {
+  margin-top: 0.625rem;
+  max-width: 25.5rem;
+  text-wrap: pretty;
+}
+
+.guild-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  margin-top: 1.25rem;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  color: #ced7db;
+}
+
+.guild-cover {
+  display: grid;
+  align-items: end;
+  background-color: #0b1219;
+}
+
+.guild-cover img,
+.guild-cover [data-slot="dialog-title"] {
+  grid-area: 1 / 1;
+}
+
+.guild-cover img {
+  width: 100%;
+  height: auto;
+  mask-image: linear-gradient(black 70%, transparent);
+}
+
+.guild-cover [data-slot="dialog-title"] {
+  position: relative;
+  padding: 0.75rem 1.25rem;
+  font-size: clamp(1.375rem, 6vw, 1.875rem);
+}
+
+.guild-signup > [data-slot="dialog-close"] {
+  background-color: #0b1219cf;
+  color: #fff;
+  &:hover {
+    background-color: #28323a;
+  }
+}
+
+@media (width < 54rem) {
+  .guild-copy {
+    width: 55%;
+    padding-block: 1.25rem;
+  }
+  .guild-scene {
+    width: 55%;
+    mask-image: linear-gradient(90deg, transparent, black 31%);
+    object-position: 62% 52%;
+  }
+  .guild-actions {
+    gap: 0.625rem;
+    font-size: 0.8125rem;
+  }
+  .guild-actions button {
+    padding-inline: 0.875rem;
+    font-size: 0.9375rem;
+  }
+}
+
+@media (width < 40rem) {
+  .guild {
+    margin: 0.875rem 1rem 0.5rem;
+  }
+  .guild-invite {
+    padding-top: clamp(6rem, 36vw, 12rem);
+  }
+  .guild-scene {
+    width: 100%;
+    height: clamp(9rem, 49vw, 16rem);
+    object-position: 60% 48%;
+    mask-image: linear-gradient(black 65%, transparent);
+  }
+  .guild-copy {
+    width: 100%;
+    padding: 0.25rem 1rem 1rem;
+    font-size: 0.875rem;
+  }
+  .guild-copy h3 {
+    font-size: clamp(1.375rem, 6.7vw, 1.75rem);
+  }
+  .guild-copy > p {
+    margin-top: 0.4375rem;
+  }
+  .guild-actions {
+    margin-top: 0.875rem;
+    gap: 0.625rem 1rem;
+  }
+}
+
+@media (width < 360px) {
+  .guild {
+    margin-inline: 0.8rem;
+  }
+  .guild-actions {
+    gap: 0.5rem;
+    font-size: 0.75rem;
+  }
+  .guild-copy {
+    padding-inline: 0.75rem;
+  }
+}

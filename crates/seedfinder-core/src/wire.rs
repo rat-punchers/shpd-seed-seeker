@@ -14,7 +14,7 @@ use crate::floor_filters::{FloorRooms, RoomSet, RoomType};
 use crate::level_prelude::Feeling;
 use crate::model::{Accessibility, FloorFeeling, GeneratedWorld, ItemSource, WorldItem};
 #[cfg(feature = "json-query")]
-use crate::query::SearchQuery;
+use crate::query::{MAX_QUERY_JSON_BYTES, QueryError, SearchQuery};
 use crate::quests::{
     BlacksmithQuestType, GhostQuestType, ImpQuestType, QuestSummary, ScheduledQuest,
     WandmakerQuestType,
@@ -102,10 +102,6 @@ const SCOUT_RESULT_MAGIC_V6: &[u8; 4] = b"SSC6";
 const SCOUT_RESULT_MAGIC_V7: &[u8; 4] = b"SSC7";
 const SCOUT_RESULT_MAGIC_V9: &[u8; 4] = b"SSC9";
 const SCOUT_RESULT_MAGIC_V8: &[u8; 4] = b"SSC8";
-/// Requirement ceiling of a bridge request; far above anything the UIs
-/// produce, and what the retired binary layout's count field could hold.
-#[cfg(feature = "json-query")]
-const MAX_REQUIREMENTS: usize = 64;
 
 /// Decodes a search request: the canonical JSON query document of
 /// [`crate::json_query`], which frontends already build for share links and
@@ -123,13 +119,20 @@ const MAX_REQUIREMENTS: usize = 64;
 /// user which requirement or field is wrong.
 #[cfg(feature = "json-query")]
 pub fn decode_query(packet: &[u8]) -> Result<SearchQuery, WireError> {
+    if packet.len() > MAX_QUERY_JSON_BYTES {
+        return Err(WireError::InvalidQueryDocument(
+            "query exceeds maximum supported size".to_owned(),
+        ));
+    }
     let document = packet.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(packet);
     let document = document.trim_ascii_start();
     let contents = std::str::from_utf8(document).map_err(|_| WireError::InvalidUtf8)?;
-    let query = crate::json_query::decode(contents).map_err(WireError::InvalidQueryDocument)?;
-    if query.requirements.len() > MAX_REQUIREMENTS {
-        return Err(WireError::InvalidRequirementCount);
-    }
+    let query =
+        crate::json_query::decode_unvalidated(contents).map_err(WireError::InvalidQueryDocument)?;
+    query.validate().map_err(|error| match error {
+        QueryError::TooManyRequirements => WireError::InvalidRequirementCount,
+        other => WireError::InvalidQueryDocument(format!("invalid query: {other}")),
+    })?;
     Ok(query)
 }
 /// Encodes the seed-only `SSR1` result batch consumed by Android.

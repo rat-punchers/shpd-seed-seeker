@@ -82,7 +82,12 @@ test('the GitHub star switches between rendered motion and a still in place', as
 
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 844 })
-    // Wait for the resized header to settle before measuring motion changes.
+    // A trial click can succeed while the previous breakpoint is still painted.
+    const starWidth = width === 390 ? '18px' : '30px'
+    await expect(star).toHaveCSS('width', starWidth)
+    await expect(link.locator('[data-slot="github-star-count"]')).toHaveCount(
+      width === 390 ? 0 : 1
+    )
     await link.click({ trial: true })
     const box = await link.boundingBox()
     for (const motion of ['no-preference', 'reduce'] as const) {
@@ -95,7 +100,7 @@ test('the GitHub star switches between rendered motion and a still in place', as
             : /github-star(@2x)?\.webp$/
         )
       await star.evaluate((image: HTMLImageElement) => image.decode())
-      await expect(star).toHaveCSS('width', width === 390 ? '18px' : '30px')
+      await expect(star).toHaveCSS('width', starWidth)
       expect(await link.boundingBox()).toEqual(box)
     }
   }

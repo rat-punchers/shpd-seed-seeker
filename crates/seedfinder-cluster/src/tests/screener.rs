@@ -124,6 +124,15 @@ impl Screener for MockScreener {
     }
 }
 
+fn wait_screener_end(screener: &MockScreener) {
+    let start = Instant::now();
+    while screener.end_calls.load(Ordering::Relaxed) == 0 {
+        assert!(start.elapsed() < WAIT, "screener did not finish");
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(screener.end_calls.load(Ordering::Relaxed), 1);
+}
+
 #[test]
 fn local_gpu_screener_matches_standalone_cpu_including_auto_trinkets_and_ends_once() {
     let _session = session();
@@ -148,7 +157,7 @@ fn local_gpu_screener_matches_standalone_cpu_including_auto_trinkets_and_ends_on
     assert_eq!(actual, expected_ring);
     assert_eq!(search.state(), State::Completed);
     assert!(screener.screen_calls.load(Ordering::Relaxed) > 0);
-    assert_eq!(screener.end_calls.load(Ordering::Relaxed), 1);
+    wait_screener_end(&screener);
 
     // 2. Auto-applied trinket query preserves exact recipes (including parchment_scrap).
     let target_seed = DungeonSeed::from_code("SRU-YSU-QHS").unwrap().value();
@@ -176,7 +185,7 @@ fn local_gpu_screener_matches_standalone_cpu_including_auto_trinkets_and_ends_on
     actual_grim.sort_by_key(|r| r.seed);
     assert_eq!(actual_grim, expected_grim);
     assert!(grim_screener.screen_calls.load(Ordering::Relaxed) > 0);
-    assert_eq!(grim_screener.end_calls.load(Ordering::Relaxed), 1);
+    wait_screener_end(&grim_screener);
 
     // 3. ScreenOutcome::Fallback falls back cleanly and calls on_search_end once.
     let fb_screener = MockScreener::fallback(64);
@@ -188,7 +197,7 @@ fn local_gpu_screener_matches_standalone_cpu_including_auto_trinkets_and_ends_on
     actual_fb.sort_by_key(|r| r.seed);
     assert_eq!(actual_fb, standalone_recipes(&ring, 0, 256));
     assert!(fb_screener.screen_calls.load(Ordering::Relaxed) > 0);
-    assert_eq!(fb_screener.end_calls.load(Ordering::Relaxed), 1);
+    wait_screener_end(&fb_screener);
 
     assert_eq!(shutdown().state, "idle");
 }
@@ -225,7 +234,7 @@ fn remote_only_search_never_touches_screener_and_tracks_local_enabled_toggles() 
     assert_eq!(view["localTested"], 0);
     assert_eq!(screener.screen_calls.load(Ordering::Relaxed), 0);
     assert_eq!(screener.next_window_calls.load(Ordering::Relaxed), 0);
-    assert_eq!(screener.end_calls.load(Ordering::Relaxed), 1);
+    wait_screener_end(&screener);
 
     let mut actual = search.drain_recipes(1024);
     actual.sort_by_key(|r| r.seed);
@@ -253,7 +262,7 @@ fn remote_only_search_never_touches_screener_and_tracks_local_enabled_toggles() 
     assert!(search.local_enabled());
     wait_controller(|v| v["searching"] == false);
     assert!(toggle_screener.screen_calls.load(Ordering::Relaxed) > 0);
-    assert_eq!(toggle_screener.end_calls.load(Ordering::Relaxed), 1);
+    wait_screener_end(&toggle_screener);
 
     assert_eq!(shutdown().state, "idle");
 }

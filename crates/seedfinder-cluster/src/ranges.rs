@@ -12,9 +12,32 @@ use std::hash::{BuildHasher, RandomState};
 use std::ops::Range;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub(crate) const INITIAL_SIZE: u64 = 256;
+pub(crate) const MAX_REMOTE_SLOTS: usize = 64;
+const MAX_LOCAL_LEASE_SIZE: u64 = 16_777_216;
+pub(crate) const MAX_REMOTE_LEASE_SIZE: u64 = 131_072;
+pub(crate) const MAX_REMOTE_GROWTH: u64 = 4;
+pub(crate) const MAX_LEASE_DURATION: Duration = Duration::from_secs(120);
+pub(crate) const MIN_VELOCITY_CHECK_SEEDS: u64 = 4_096;
+pub(crate) const MAX_REMOTE_SEEDS_PER_SEC: u64 = 5_000_000;
+
+/// Computes the next lease size targeting ~2s per round trip while clamping
+/// remote growth and maximum lease size so a lying helper cannot blackhole work.
+pub(crate) fn next_lease_size(is_local: bool, lease: &Lease, now: Instant) -> u64 {
+    let prev = lease.end - lease.start;
+    let elapsed = now.duration_since(lease.started).as_millis().max(1);
+    let estimate = u128::from(prev) * 2000 / elapsed;
+    let max = if is_local {
+        MAX_LOCAL_LEASE_SIZE
+    } else {
+        prev.saturating_mul(MAX_REMOTE_GROWTH)
+            .min(MAX_REMOTE_LEASE_SIZE)
+    }
+    .max(8);
+    u64::try_from(estimate.clamp(8, u128::from(max))).unwrap_or(INITIAL_SIZE)
+}
 
 // Keep jobs distinct across runs, and randomize the starting point so delayed
 // reports are unlikely to alias a job after a controller restart.
@@ -36,6 +59,7 @@ pub(crate) struct Lease {
     pub start: u64,
     pub end: u64,
     pub cursor: u64,
+    pub matches: usize,
     pub started: Instant,
     pub updated: Instant,
 }
@@ -92,6 +116,7 @@ impl Ranges {
             start,
             end,
             cursor: start,
+            matches: 0,
             started: now,
             updated: now,
         };
@@ -160,6 +185,31 @@ impl Ranges {
         true
     }
 
+    pub(crate) fn exceeds_remote_velocity(&self, id: &str, report: &Value, now: Instant) -> bool {
+        let Some(lease) = report["job"]
+            .as_i64()
+            .and_then(|job| self.active.get(&job))
+            .filter(|lease| lease.id == id)
+        else {
+            return false;
+        };
+        if report["type"].as_str() != Some("progress") {
+            return false;
+        }
+        let (Some(to), Some(rows)) = (report["to"].as_u64(), report["matches"].as_array()) else {
+            return false;
+        };
+        if to <= lease.cursor || to > lease.end {
+            return false;
+        }
+        let claimed = to - lease.start;
+        if claimed < MIN_VELOCITY_CHECK_SEEDS || lease.matches.saturating_add(rows.len()) > 0 {
+            return false;
+        }
+        let elapsed_ms = now.duration_since(lease.started).as_millis();
+        u128::from(claimed) * 1000 > u128::from(MAX_REMOTE_SEEDS_PER_SEC) * elapsed_ms
+    }
+
     pub(crate) fn commit(
         &mut self,
         id: &str,
@@ -191,6 +241,7 @@ impl Ranges {
         }
         let tested = to - lease.cursor;
         lease.cursor = to;
+        lease.matches += matches.len();
         lease.updated = now;
         let lease = lease.clone();
         if lease.cursor == lease.end {

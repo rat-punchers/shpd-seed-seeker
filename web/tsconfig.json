@@ -12,6 +12,7 @@
     "src",
     "tests",
     "scripts",
+    "worker",
     "vite",
     "vite.config.ts",
     "package.json"

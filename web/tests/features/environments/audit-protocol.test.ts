@@ -29,7 +29,7 @@ class MemorySocket implements Socket {
 }
 
 describe('hub frame limits and auth return values', () => {
-  it('rejects >512 KiB wrapped reports and malformed report shapes with 4001', () => {
+  it('rejects >512 KiB frames and malformed report shapes with 4001', () => {
     const hub = new Hub('engine')
     const send = (sock: Socket, msg: unknown) =>
       hub.receive(sock, JSON.stringify(msg))
@@ -74,24 +74,12 @@ describe('hub frame limits and auth return values', () => {
     }
 
     const helper = pair('  Desk  ')
-    // Raw report just under 512 KiB with valid match objects whose wrapped
-    // HostEvent exceeds 512 KiB.
-    const matches: { code: string; value: number; selectedTrinket: null }[] = []
-    let raw = ''
-    for (let i = 0; i < 15_000; i++) {
-      matches.push({ code: 'AAA-AAA-AAA', value: i, selectedTrinket: null })
-      const candidate = JSON.stringify({
-        type: 'progress',
-        job: -1,
-        from: 0,
-        to: 15_000,
-        matches,
-      })
-      if (Buffer.byteLength(candidate, 'utf8') > MAX_FRAME_BYTES) break
-      raw = candidate
-    }
-    expect(Buffer.byteLength(raw, 'utf8')).toBeLessThanOrEqual(MAX_FRAME_BYTES)
-    expect(hub.receive(helper, raw)).toBe(false)
+    const report = JSON.stringify({ type: 'failed', job: -1 })
+    const raw = report.padEnd(MAX_FRAME_BYTES, ' ')
+    expect(hub.receive(helper, raw)).toBe(true)
+    expect(host.events).toHaveLength(1)
+    host.events.length = 0
+    expect(hub.receive(helper, `${raw} `)).toBe(false)
     expect(helper.closed).toBe(4001)
     expect(hub.authenticated(helper)).toBe(false)
     expect(host.events).toEqual([
@@ -122,9 +110,12 @@ describe('hub frame limits and auth return values', () => {
 })
 
 describe('protocol validation parity', () => {
-  it('trims device names before checking length and interior control chars', () => {
+  it('checks controls before trimming device names and limiting length', () => {
     expect(validName(`  ${'a'.repeat(40)}  `)).toBe(true)
-    expect(validName('\nDesk\t')).toBe(true)
+    expect(validName(`${' '.repeat(500_000)}x`)).toBe(false)
+    expect(validName(`${' '.repeat(159)}x`)).toBe(true)
+    expect(validName(`${' '.repeat(160)}x`)).toBe(false)
+    expect(validName('\nDesk\t')).toBe(false)
     expect(validName(`  ${'a'.repeat(41)}  `)).toBe(false)
     expect(validName('Desk\nTwo')).toBe(false)
     expect(validName('   ')).toBe(false)
@@ -186,6 +177,7 @@ describe('protocol validation parity', () => {
         })
       ).toBe('online')
     } finally {
+      controller.disconnect()
       controller.set(original.state)
       Object.assign(globalThis, { WebSocket: original.WebSocket })
     }
@@ -193,7 +185,7 @@ describe('protocol validation parity', () => {
 
   it('enforces Rust parity in parseReport and validPeer and strips unknown fields', () => {
     const peer: Environment = {
-      id: 'a'.repeat(128),
+      id: 'a'.repeat(64),
       name: 'Peer',
       kind: 'native',
       capacity: 2,
@@ -202,7 +194,7 @@ describe('protocol validation parity', () => {
       online: true,
     }
     expect(validPeer(peer)).toBe(true)
-    expect(validPeer({ ...peer, id: 'a'.repeat(129) })).toBe(false)
+    expect(validPeer({ ...peer, id: 'a'.repeat(65) })).toBe(false)
     expect(parseReport({ type: 'failed', job: 0 })).toBeUndefined()
     expect(parseReport({ type: 'failed', job: 1 })).toBeUndefined()
     expect(parseReport({ type: 'failed', job: -1 })).toEqual({

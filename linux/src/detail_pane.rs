@@ -234,7 +234,11 @@ impl DetailPane {
         stack.add_named(&manifest_area, Some("manifest"));
 
         let title = adw::WindowTitle::new("Seed", "");
-        let header_bar = adw::HeaderBar::builder().title_widget(&title).build();
+        let header_bar = adw::HeaderBar::builder()
+            .title_widget(&title)
+            .show_start_title_buttons(false)
+            .show_end_title_buttons(false)
+            .build();
         header_bar.pack_end(&copy_button);
         header_bar.pack_end(&info_button);
         let toolbar_view = adw::ToolbarView::new();

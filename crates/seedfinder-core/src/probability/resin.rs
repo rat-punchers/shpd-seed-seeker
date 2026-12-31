@@ -19,6 +19,10 @@ use crate::{
     query::{SearchQuery, resin_donor_requirement as donor_requirement, resin_upgrade_cost},
 };
 
+// Resin reservations use a byte per cell, while ordinary matching uses
+// usize. Use the 32-bit byte budget on every target for consistent results.
+const MAX_STATE_CELLS: usize = super::MAX_STATE_CELLS * 4;
+
 pub(super) fn probability(query: &SearchQuery, profile: Profile) -> f64 {
     let auto_ordered = query.arcane_resin_auto.then(|| {
         filters(
@@ -179,7 +183,8 @@ fn conditional_probability(
             range
         })
         .collect();
-    let model = Model {
+    let mut model = Model {
+        remaining_cells: MAX_STATE_CELLS,
         auto: query.arcane_resin_auto,
         slots,
         wands: predicates
@@ -190,11 +195,13 @@ fn conditional_probability(
         donors,
     };
     predicates.push(donor);
-    let shared = Coverages::of(&predicates);
+    let Some(shared) = Coverages::of(&predicates) else {
+        return f64::NAN;
+    };
     let covers: Vec<_> = (0..shared.len())
         .map(|coverage| shared.members(coverage))
         .collect();
-    let mut states = BTreeMap::from([(
+    let states = BTreeMap::from([(
         State {
             held: vec![EMPTY; allocated.len()].into_boxed_slice(),
             balance: i32::from(query.resin_credit())
@@ -211,9 +218,13 @@ fn conditional_probability(
         shared,
         covers,
     };
-    states = supply.prizes(&model, profile, query.max_depth, states);
     let allocated: Vec<_> = allocated.into_iter().map(|(p, _)| p).collect();
-    states = supply.open(&model, profile, &allocated, states);
+    let Some(states) = supply
+        .prizes(&mut model, profile, query.max_depth, states)
+        .and_then(|states| supply.open(&mut model, profile, &allocated, states))
+    else {
+        return f64::NAN;
+    };
     let mut ordinary_mass = 0.0;
     let mut resin_mass = 0.0;
     for (state, mass) in states {
@@ -243,11 +254,17 @@ type WeightedOffers = Vec<(f64, Offer)>;
 type Bundles = BTreeMap<(usize, usize), (u8, WeightedOffers)>;
 
 impl SupplyPlan {
-    fn prizes(&self, model: &Model, profile: Profile, max_depth: u8, mut states: States) -> States {
+    fn prizes(
+        &self,
+        model: &mut Model,
+        profile: Profile,
+        max_depth: u8,
+        mut states: States,
+    ) -> Option<States> {
         // Resolve reward choices together across families before the open supply.
         for group in PRIZE_GROUPS {
             let mut choices = Vec::new();
-            for depth in 1..=usize::from(max_depth) {
+            for depth in 1..=usize::from(max_depth).min(DEPTHS) {
                 let mut appeared = 0.0_f64;
                 let mut offers = Vec::new();
                 for kind in kinds(&self.predicates) {
@@ -272,18 +289,18 @@ impl SupplyPlan {
                 }
             }
             if !choices.is_empty() {
-                states = model.prize(states, &choices);
+                states = model.prize(states, &choices)?;
             }
         }
-        states
+        Some(states)
     }
     fn open(
         &self,
-        model: &Model,
+        model: &mut Model,
         profile: Profile,
         ordered: &[Predicate],
         mut states: States,
-    ) -> States {
+    ) -> Option<States> {
         let mut limits: Vec<_> = self
             .predicates
             .iter()
@@ -351,7 +368,7 @@ impl SupplyPlan {
                             *weight /= placed;
                         }
                         let offers = collapse(offers);
-                        states = model.stream(states, &offers, &counts);
+                        states = model.stream(states, &offers, &counts)?;
                     }
                     for (count, mut offers) in bundles.into_values() {
                         let total: f64 = offers.iter().map(|(weight, _)| weight).sum();
@@ -361,7 +378,7 @@ impl SupplyPlan {
                         let offers = collapse(offers);
                         let mut choices = draw_choices(&offers);
                         for _ in 0..count {
-                            states = model.draw(states, &offers, &mut choices);
+                            states = model.draw(states, &offers, &mut choices)?;
                         }
                     }
                     if kind != ItemKind::Weapon {
@@ -371,7 +388,7 @@ impl SupplyPlan {
             }
             states = self.condition_on_closed_slots(model, kind, usize::MAX, states);
         }
-        states
+        Some(states)
     }
 
     fn condition_on_closed_slots(
@@ -591,6 +608,7 @@ struct State {
     balance: i32,
 }
 struct Model {
+    remaining_cells: usize,
     auto: bool,
     slots: Vec<std::ops::Range<usize>>,
     wands: Vec<bool>,
@@ -601,6 +619,15 @@ type States = BTreeMap<State, f64>;
 const EMPTY: u8 = u8::MAX;
 
 impl Model {
+    // A single draw can allocate many states before pruning. Charge the
+    // full reservation vector for each outcome, including the missed draw.
+    // A resin-only query still spends one cell per balance.
+    fn charge(&mut self, state: &State, outcomes: usize) -> Option<()> {
+        let cells = state.held.len().max(1).checked_mul(outcomes)?;
+        self.remaining_cells = self.remaining_cells.checked_sub(cells)?;
+        Some(())
+    }
+
     fn reservation_cost(&self, index: usize, event: &Event) -> i32 {
         event.resin
             + if self.auto && self.wands[index] {
@@ -647,7 +674,7 @@ impl Model {
                 let cost = self.reservation_cost(index, event);
                 insert_cost(
                     &mut next.held[self.slots[index].clone()],
-                    u8::try_from(cost).unwrap(),
+                    reservation_byte(cost),
                 );
                 next.balance -= cost;
             }
@@ -666,7 +693,7 @@ impl Model {
             // mixtures instead of forcing every reserved wand to one floor.
             insert_cost(
                 &mut next.held[self.slots[index].clone()],
-                u8::try_from(cost).unwrap(),
+                reservation_byte(cost),
             );
             next.balance += previous - cost;
         }
@@ -741,22 +768,26 @@ impl Model {
         choices
     }
     fn draw_outcomes(
-        &self,
+        &mut self,
         state: &State,
         offers: &[(f64, Offer)],
         choices: &mut [Choices<'_>],
         mut emit: impl FnMut(State, f64, f64),
-    ) {
+    ) -> Option<()> {
+        self.charge(state, 1)?;
         let mut missed = (1.0 - offers.iter().map(|(weight, _)| weight).sum::<f64>()).max(0.0);
         for ((weight, offer), choice) in offers.iter().zip(choices.iter_mut()) {
             if (offer.options - 1.0).abs() < f64::EPSILON {
+                self.charge(state, offer.outcomes.len())?;
                 let mass: f64 = offer.outcomes.iter().map(|(_, chance)| chance).sum();
                 missed += weight * (1.0 - mass).max(0.0);
                 for (event, chance) in &offer.outcomes {
                     emit(self.take(state, event), *weight, *chance);
                 }
             } else {
-                for &(event, chance) in choice.probabilities(self, state) {
+                let outcomes = choice.probabilities(self, state);
+                self.charge(state, outcomes.len())?;
+                for &(event, chance) in outcomes {
                     let outcome =
                         event.map_or_else(|| state.clone(), |event| self.take(state, event));
                     emit(outcome, *weight, chance);
@@ -764,18 +795,24 @@ impl Model {
             }
         }
         emit(state.clone(), missed, 1.0);
+        Some(())
     }
-    fn draw(&self, states: States, offers: &[(f64, Offer)], choices: &mut [Choices<'_>]) -> States {
+    fn draw(
+        &mut self,
+        states: States,
+        offers: &[(f64, Offer)],
+        choices: &mut [Choices<'_>],
+    ) -> Option<States> {
         // Restore key order before pruning to retain deterministic summation.
         let mut next = HashMap::new();
         for (state, mass) in states {
             self.draw_outcomes(&state, offers, choices, |outcome, weight, chance| {
                 *next.entry(outcome).or_insert(0.0) += mass * weight * chance;
-            });
+            })?;
         }
-        prune(next.into_iter().collect())
+        Some(prune(next.into_iter().collect()))
     }
-    fn prize(&self, states: States, choices: &[(f64, Vec<Offer>)]) -> States {
+    fn prize(&mut self, states: States, choices: &[(f64, Vec<Offer>)]) -> Option<States> {
         let mut next = BTreeMap::new();
         let mut prepared: Vec<_> = choices
             .iter()
@@ -783,8 +820,11 @@ impl Model {
             .collect();
         let missed = (1.0 - choices.iter().map(|(weight, _)| weight).sum::<f64>()).max(0.0);
         for (state, mass) in states {
+            self.charge(&state, 1)?;
             for ((weight, _), choice) in choices.iter().zip(&mut prepared) {
-                for &(event, chance) in choice.probabilities(self, &state) {
+                let outcomes = choice.probabilities(self, &state);
+                self.charge(&state, outcomes.len())?;
+                for &(event, chance) in outcomes {
                     let outcome =
                         event.map_or_else(|| state.clone(), |event| self.take(&state, event));
                     *next.entry(outcome).or_insert(0.0) += mass * weight * chance;
@@ -792,16 +832,21 @@ impl Model {
             }
             *next.entry(state).or_insert(0.0) += mass * missed;
         }
-        prune(next)
+        Some(prune(next))
     }
-    fn stream(&self, mut states: States, offers: &[(f64, Offer)], counts: &[f64]) -> States {
+    fn stream(
+        &mut self,
+        mut states: States,
+        offers: &[(f64, Offer)],
+        counts: &[f64],
+    ) -> Option<States> {
         let mut mixed = BTreeMap::new();
         let mut choices = draw_choices(offers);
         let mut graph = DrawGraph::default();
         let mut active = graph.import(states);
         for (count, &chance) in counts.iter().enumerate() {
             if count > 0 {
-                active = graph.draw(self, &active, offers, &mut choices);
+                active = graph.draw(self, &active, offers, &mut choices)?;
             }
             if chance > 0.0 {
                 for &(id, mass) in &active {
@@ -819,7 +864,7 @@ impl Model {
                 active = graph.import(states);
             }
         }
-        prune(mixed)
+        Some(prune(mixed))
     }
 }
 
@@ -857,18 +902,18 @@ impl DrawGraph {
     fn prepare(
         &mut self,
         id: usize,
-        model: &Model,
+        model: &mut Model,
         offers: &[(f64, Offer)],
         choices: &mut [Choices<'_>],
-    ) -> bool {
+    ) -> Option<bool> {
         if self.transitions[id].is_some() {
-            return true;
+            return Some(true);
         }
         let state = self.states[id].clone();
         let mut transitions = Vec::new();
         model.draw_outcomes(&state, offers, choices, |outcome, weight, chance| {
             transitions.push((self.intern(outcome), weight, chance));
-        });
+        })?;
         // A large query can have many outcomes per draw. Beyond the cache
         // budget, use this row once without retaining it for subsequent draws.
         let retain = self.edges + transitions.len() <= STATE_LIMIT * 32;
@@ -876,19 +921,19 @@ impl DrawGraph {
             self.edges += transitions.len();
         }
         self.transitions[id] = Some(transitions);
-        retain
+        Some(retain)
     }
 
     fn draw(
         &mut self,
-        model: &Model,
+        model: &mut Model,
         active: &[(usize, f64)],
         offers: &[(f64, Offer)],
         choices: &mut [Choices<'_>],
-    ) -> Vec<(usize, f64)> {
+    ) -> Option<Vec<(usize, f64)>> {
         let mut next = vec![0.0; self.states.len()];
         for &(id, mass) in active {
-            let retained = self.prepare(id, model, offers, choices);
+            let retained = self.prepare(id, model, offers, choices)?;
             next.resize(self.states.len(), 0.0);
             for &(target, weight, chance) in self.transitions[id].as_ref().unwrap() {
                 next[target] += mass * weight * chance;
@@ -908,13 +953,22 @@ impl DrawGraph {
             kept.retain(|(_, mass)| *mass > masses[STATE_LIMIT]);
         }
         kept.sort_unstable_by(|&(left, _), &(right, _)| self.states[left].cmp(&self.states[right]));
-        kept
+        Some(kept)
     }
+}
+
+// EMPTY is reserved for an unfilled slot, even if a future supply table
+// introduces costs above today's small upgrade and donor values.
+fn reservation_byte(cost: i32) -> u8 {
+    u8::try_from(cost.max(0)).unwrap_or(EMPTY).min(EMPTY - 1)
 }
 
 /// Fill an empty reservation or replace the most expensive one. Fixed ranges
 /// keep the state in one compact allocation, independent of duplicate count.
 fn insert_cost(held: &mut [u8], cost: u8) {
+    if held.is_empty() {
+        return;
+    }
     let end = held
         .partition_point(|&held| held != EMPTY)
         .min(held.len() - 1);

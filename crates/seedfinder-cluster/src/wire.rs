@@ -6,26 +6,40 @@ use url::{Host, Url};
 
 use crate::hub::{DEFAULT_PORT, is_private_ipv4};
 
+mod text;
+pub use text::sanitize_remote_text;
+pub(crate) use text::{valid_identifier, valid_name};
+
 pub const MAX_WORKERS: usize = 1024;
+pub const MAX_RANGE_SEEDS: u64 = 16_777_216;
+pub(crate) const MAX_QUERY_JSON_BYTES: usize = 65_536;
+const MAX_COMMUNITY_WORKERS: usize = 64;
 
 pub(crate) struct JoinTarget {
     pub url: Url,
     pub name: String,
     pub capacity: usize,
-    token: Option<String>,
+    join_token: Option<String>,
+    resume_token: Option<String>,
 }
 
-pub(crate) fn valid_token(token: &str) -> bool {
-    token.len() == 32
-        && token
+fn is_id(value: &str, len: usize) -> bool {
+    value.len() == len
+        && value
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-pub(crate) fn valid_name(name: &str) -> bool {
-    !name.trim().is_empty()
-        && name.encode_utf16().count() <= 40
-        && !name.chars().any(char::is_control)
+pub(crate) fn valid_token(token: &str) -> bool {
+    is_id(token, 32)
+}
+
+pub(crate) fn valid_room(room: &str) -> bool {
+    is_id(room, 24)
+}
+
+pub(crate) fn valid_query_size(query: &str) -> bool {
+    (1..=MAX_QUERY_JSON_BYTES).contains(&query.len())
 }
 
 fn ws_scheme(url: &Url) -> Result<&'static str, ()> {
@@ -42,9 +56,18 @@ pub(crate) fn endpoint(link: &str, path: &str, prefix: &str) -> Result<(Url, Str
         return Err(());
     }
     let mut url = Url::parse(link.trim()).map_err(|_| ())?;
+    let room = match url.query() {
+        None => None,
+        Some(query) => {
+            let room = query
+                .strip_prefix("room=")
+                .filter(|s| valid_room(s))
+                .ok_or(())?;
+            Some(room.to_owned())
+        }
+    };
     if !url.username().is_empty()
         || url.password().is_some()
-        || url.query().is_some()
         || url.path() != path
         || url.host().is_none()
     {
@@ -59,13 +82,16 @@ pub(crate) fn endpoint(link: &str, path: &str, prefix: &str) -> Result<(Url, Str
         .to_owned();
     url.set_fragment(None);
     url.set_path("/cluster/socket");
+    url.set_query(room.as_deref().map(|r| format!("room={r}")).as_deref());
     url.set_scheme(scheme)?;
     Ok((url, token))
 }
 
-/// Parse a helper target: `192.168.1.20`, `192.168.1.20:46003`,
-/// `http://192.168.1.20:46003[/join]`, or `https://host.ts.net[/join]`.
-pub(crate) fn join_endpoint(address: &str) -> Result<Url, ()> {
+/// Parse a helper target: an open LAN/Tailnet address (`192.168.1.20`,
+/// `192.168.1.20:46003`, `http://192.168.1.20:46003[/join]`,
+/// `https://host.ts.net[/join]`) or a tokenized cloud room link
+/// (`https://seedseeker.nerdcoder.xyz/join?room=<id>#join=<token>`).
+pub(crate) fn join_endpoint(address: &str) -> Result<(Url, Option<String>), ()> {
     let trimmed = address.trim();
     if trimmed.is_empty() || trimmed.len() > 4096 {
         return Err(());
@@ -78,19 +104,46 @@ pub(crate) fn join_endpoint(address: &str) -> Result<Url, ()> {
         format!("http://{trimmed}")
     };
     let mut url = Url::parse(&candidate).map_err(|_| ())?;
-    if !url.username().is_empty()
-        || url.password().is_some()
-        || url.query().is_some()
-        || url.fragment().is_some()
-        || !matches!(url.path(), "" | "/" | "/join")
-        || url.host().is_none()
-    {
+    if !url.username().is_empty() || url.password().is_some() || url.host().is_none() {
+        return Err(());
+    }
+    let room = match url.query() {
+        None => None,
+        Some(query) => {
+            let room = query
+                .strip_prefix("room=")
+                .filter(|s| valid_room(s))
+                .ok_or(())?;
+            Some(room.to_owned())
+        }
+    };
+    let token = match url.fragment() {
+        None => None,
+        Some(fragment) => {
+            let token = fragment
+                .strip_prefix("join=")
+                .filter(|s| valid_token(s))
+                .ok_or(())?;
+            Some(token.to_owned())
+        }
+    };
+    if room.is_some() && token.is_none() {
+        return Err(());
+    }
+    let valid_path = if room.is_some() || token.is_some() {
+        url.path() == "/join"
+    } else {
+        matches!(url.path(), "" | "/" | "/join")
+    };
+    if !valid_path {
         return Err(());
     }
     let scheme = ws_scheme(&url)?;
+    url.set_fragment(None);
     url.set_path("/cluster/socket");
+    url.set_query(room.as_deref().map(|r| format!("room={r}")).as_deref());
     url.set_scheme(scheme)?;
-    Ok(url)
+    Ok((url, token))
 }
 
 pub(crate) fn engine() -> String {
@@ -106,53 +159,56 @@ impl JoinTarget {
         if !valid_name(name) {
             return Err("Choose a device name of 1–40 characters on one line.");
         }
-        let url = join_endpoint(address).map_err(
-            |()| "Enter a LAN or tailnet IPv4 address (e.g. 192.168.1.20:46003) or HTTPS origin.",
-        )?;
+        let (url, join_token) = join_endpoint(address).map_err(|()| {
+            "Enter a LAN or tailnet IPv4 address (e.g. 192.168.1.20:46003), HTTPS origin, or cloud room link."
+        })?;
         Ok(Self {
             url,
-            token: None,
+            join_token,
+            resume_token: None,
             name: name.to_owned(),
             capacity,
         })
+    }
+
+    pub fn is_cloud(&self) -> bool {
+        self.url.query().is_some()
     }
 
     pub fn paired(&mut self, token: String) -> Result<(), ()> {
         if !valid_token(&token) {
             return Err(());
         }
-        self.token = Some(token);
+        self.resume_token = Some(token);
         Ok(())
     }
 
     pub fn is_paired(&self) -> bool {
-        self.token.is_some()
+        self.resume_token.is_some()
     }
 
     pub fn hello(&self) -> String {
-        if let Some(token) = &self.token {
-            json!({
+        if let Some(token) = &self.resume_token {
+            return json!({
                 "type": "hello",
                 "version": 1,
                 "engine": engine(),
                 "role": "resume",
                 "token": token,
             })
-            .to_string()
-        } else {
-            json!({
-                "type": "hello",
-                "version": 1,
-                "engine": engine(),
-                "role": "join",
-                "device": {
-                    "name": self.name,
-                    "kind": "native",
-                    "capacity": self.capacity,
-                },
-            })
-            .to_string()
+            .to_string();
         }
+        let mut msg = json!({
+            "type": "hello",
+            "version": 1,
+            "engine": engine(),
+            "role": "join",
+            "device": { "name": self.name, "kind": "native", "capacity": self.capacity },
+        });
+        if let Some(token) = &self.join_token {
+            msg["token"] = json!(token);
+        }
+        msg.to_string()
     }
 }
 
@@ -165,16 +221,15 @@ pub(crate) struct Peer {
     pub enabled: bool,
     #[allow(dead_code)] // Deserialized to validate boolean wire type.
     pub online: bool,
-    capacity: usize,
+    pub capacity: usize,
 }
 
 impl Peer {
-    pub fn valid(&self, capacity: usize) -> bool {
-        !self.id.is_empty()
-            && self.id.len() <= 128
+    pub fn valid(&self, announced: usize) -> bool {
+        valid_identifier(&self.id)
             && self.kind == "native"
-            && self.capacity == capacity
-            && (1..=capacity).contains(&self.workers)
+            && (self.capacity == announced || self.capacity == announced.min(MAX_COMMUNITY_WORKERS))
+            && (1..=self.capacity).contains(&self.workers)
             && valid_name(&self.name)
     }
 }
@@ -200,16 +255,17 @@ impl Task {
         peer.enabled
             && self.slot < peer.workers
             && (-9_007_199_254_740_991..0).contains(&self.job)
+            && valid_query_size(&self.query_json)
             && self.range.start_seed < self.range.end_seed_exclusive
             && self.range.end_seed_exclusive <= TOTAL_SEEDS
+            && self.range.end_seed_exclusive - self.range.start_seed <= MAX_RANGE_SEEDS
     }
 }
 
-fn deserialize_present_slot<'de, D>(deserializer: D) -> Result<Option<usize>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    usize::deserialize(deserializer).map(Some)
+fn deserialize_present_slot<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<usize>, D::Error> {
+    usize::deserialize(d).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -228,3 +284,7 @@ pub(crate) enum Event {
     },
     Scan(Task),
 }
+
+#[cfg(test)]
+#[path = "wire_tests.rs"]
+mod tests;

@@ -178,6 +178,8 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     // The icons artifacts are frozen at 1.7.8 and no longer ship in the BOM.
     implementation("androidx.compose.material:material-icons-core:1.7.8")
+    // Apache-2.0 QR decoder for scanning community cluster join links without Play Services.
+    implementation("com.google.zxing:core:3.5.3")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")

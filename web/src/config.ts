@@ -14,11 +14,13 @@ export function appConfig(base = '/') {
       analyze: `${base}analyze`,
       find: `${base}find`,
       advanced: `${base}find/advanced`,
+      community: `${base}community`,
     }),
     screenTitles: Object.freeze({
       analyze: `Analyze a Seed · ${APP_NAME}`,
       find: `Find Seeds · ${APP_NAME}`,
       advanced: `Advanced Seed Search · ${APP_NAME}`,
+      community: `Community · ${APP_NAME}`,
     }),
     socialImage: '/social-card.png',
     storagePrefix: STORAGE_PREFIX,

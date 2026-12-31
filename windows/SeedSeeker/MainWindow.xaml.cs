@@ -155,10 +155,15 @@ public sealed partial class MainWindow : Window
         results.CollectionChanged += (_, _) => UpdateTransferButtons();
         gpu = new(new NativeGpuEngine(), GpuPath);
         gpu.Changed += RenderGpu;
-        Activated += (_, e) => windowActive = e.WindowActivationState != WindowActivationState.Deactivated;
+        Activated += (_, e) =>
+        {
+            windowActive = e.WindowActivationState != WindowActivationState.Deactivated;
+            if (!windowActive) ClearCommunityShareLink();
+        };
         LoadWorkerPreference(); RenderGpu();
         LoadSettings(); LoadPresets(); RefreshPresets(); RefreshQuery(); UpdateTransferButtons();
         InitializeEnvironments();
+        InitializeCommunity();
         // ContentDialog needs a live XamlRoot, which only exists once the root
         // element has loaded; Activated can fire before that.
         ((FrameworkElement)Content).Loaded += (_, _) =>
@@ -377,7 +382,7 @@ public sealed partial class MainWindow : Window
     {
         BuildFarmingFloors();
         BuildBoard(); NoRequirements.Visibility = boardView.Counts.Ordinary == 0 && !query.NeedsResin && query.FloorRequirements.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        FloorLabel.Text = $"first {query.MaximumDepth} floor{(query.MaximumDepth == 1 ? "" : "s")}"; RequireBlacksmith.IsEnabled = query.MaximumDepth < ScoutQuests.Window(QuestGiver.Blacksmith).Last; StartButton.IsEnabled = controller.Find is { } run ? !run.Cancelled : query.HasRequirements; CopyLinkButton.IsEnabled = CopySearchButton.IsEnabled = !searchRunning && query.HasRequirements;
+        FloorLabel.Text = $"first {query.MaximumDepth} floor{(query.MaximumDepth == 1 ? "" : "s")}"; RequireBlacksmith.IsEnabled = query.MaximumDepth < ScoutQuests.Window(QuestGiver.Blacksmith).Last; UpdateStartButtonState(); CopyLinkButton.IsEnabled = CopySearchButton.IsEnabled = !searchRunning && query.HasRequirements;
         var count = BitOperations.PopCount((uint)query.Challenges); ChallengeSummary.Text = count == 0 ? "None" : $"{count} enabled";
     }
     private void BuildFarmingFloors()
@@ -1677,6 +1682,11 @@ public sealed partial class MainWindow : Window
             SearchStatus.Text = "Cancelling…";
             return;
         }
+        if (IsHelping())
+        {
+            SearchStatus.Text = "Stop helping in Community before starting a local search.";
+            return;
+        }
         // The engine only reports a generic rejection over the FFI, so the
         // relationship rules are checked here first, with a message that
         // names the offending group.
@@ -1761,7 +1771,7 @@ public sealed partial class MainWindow : Window
                 }
                 gpu.ScanEnded();
                 SetStartButton(running: false);
-                StartButton.IsEnabled = query.HasRequirements;
+                UpdateStartButtonState();
             }
         }
     }
@@ -2158,6 +2168,7 @@ public sealed partial class MainWindow : Window
     private void NextResult_Click(object sender, RoutedEventArgs e) => NavigateResult(1);
     private void Root_KeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (CommunityWorkspace.Visibility == Visibility.Visible) return;
         if (e.Key is not (VirtualKey.J or VirtualKey.K)) return;
         // Never steal letters from a focused text input.
         if (e.OriginalSource is TextBox or NumberBox or AutoSuggestBox or PasswordBox) return;

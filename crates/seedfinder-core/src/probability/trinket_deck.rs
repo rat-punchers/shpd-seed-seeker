@@ -4,8 +4,8 @@
 //! are interchangeable. Equipment retains the existing supply approximation.
 
 use super::{
-    Profile, cached_equipment_probability as equipment_probability, complete_with_trinkets,
-    trinket_mask,
+    Profile, TrinketSearch, cached_equipment_probability as equipment_probability,
+    complete_with_trinkets, trinket_mask,
 };
 use crate::auto_trinkets::AutoTrinketPolicy;
 use crate::catalog::{ItemId, ItemKind};
@@ -51,7 +51,10 @@ pub(crate) fn probability(query: &SearchQuery, policy: Option<&AutoTrinketPolicy
         .requirements
         .iter()
         .filter(|r| r.kind == ItemKind::Trinket)
-        .map(|r| r.trinket_transmutations)
+        .map(|r| {
+            r.trinket_transmutations
+                .min(crate::trinkets::TRANSMUTATION_COUNT)
+        })
         .filter(|&n| n > 0)
         .chain([13])
         .collect();
@@ -74,9 +77,8 @@ pub(crate) fn probability(query: &SearchQuery, policy: Option<&AutoTrinketPolicy
         .requirements
         .retain(|r| r.kind != ItemKind::Trinket);
     let mut equipment_cache = BTreeMap::new();
-    let mut residuals = BTreeMap::new();
+    let mut search = TrinketSearch::default();
     let mut total = 0.0;
-    let mut work = 1_000_000_u32;
     for depth in 1..=3 {
         let initial: Vec<_> = slots
             .iter()
@@ -138,9 +140,8 @@ pub(crate) fn probability(query: &SearchQuery, policy: Option<&AutoTrinketPolicy
                                     equipment_slots: &equipment_slots,
                                     eligible: &tail,
                                     ordinary_count,
-                                    residuals: &mut residuals,
+                                    search: &mut search,
                                     profile,
-                                    work: &mut work,
                                 };
                                 context.place(
                                     tail_relevant & !offered,
@@ -186,7 +187,10 @@ fn independent_chance(
         }
         seen |= bit;
         if offered & bit == 0 {
-            deadlines.push(r.trinket_transmutations);
+            deadlines.push(
+                r.trinket_transmutations
+                    .min(crate::trinkets::TRANSMUTATION_COUNT),
+            );
         }
     }
     deadlines.sort_unstable();
@@ -207,9 +211,8 @@ struct Tail<'a> {
     equipment_slots: &'a [bool],
     eligible: &'a [Vec<u32>],
     ordinary_count: usize,
-    residuals: &'a mut BTreeMap<(Profile, Vec<usize>), f64>,
+    search: &'a mut TrinketSearch,
     profile: Profile,
-    work: &'a mut u32,
 }
 
 impl Tail<'_> {
@@ -220,10 +223,9 @@ impl Tail<'_> {
         capacities: &mut [u8],
         masks: &mut [u32],
     ) -> f64 {
-        if *self.work == 0 {
+        if !self.search.visit() {
             return f64::NAN;
         }
-        *self.work -= 1;
         if remaining == 0 {
             return complete_with_trinkets(
                 self.query,
@@ -234,7 +236,7 @@ impl Tail<'_> {
                 0,
                 &masks[self.ordinary_count..],
                 &mut Vec::new(),
-                self.residuals,
+                self.search,
                 self.profile,
             );
         }
