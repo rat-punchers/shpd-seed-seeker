@@ -191,3 +191,34 @@ export function makeWorkerHarness() {
   const pool = new PoolHub(poolState, env)
   return { env, lobby, lobbyState, pool, poolState, rooms }
 }
+
+export function createPoolSocketHelper(
+  fetchWorker: (req: Request, env: WorkerEnv) => Promise<Response>
+) {
+  const original = globalThis.WebSocketPair
+  let opened: FakeCfSocket[] = []
+  return {
+    async open(env: WorkerEnv, ip?: string) {
+      globalThis.WebSocketPair = class {
+        0 = new FakeCfSocket()
+        1 = new FakeCfSocket()
+        constructor() {
+          opened.push(this[1])
+        }
+      } as unknown as typeof WebSocketPair
+      const headers: Record<string, string> = {
+        origin: ORIGIN,
+        upgrade: 'websocket',
+        ...(ip ? { 'cf-connecting-ip': ip } : {}),
+      }
+      await fetchWorker(makeRequest(`${ORIGIN}/cluster/pool`, { headers }), env)
+      const ws = opened.at(-1)
+      if (!ws) throw new Error('Expected socket')
+      return ws
+    },
+    restore() {
+      globalThis.WebSocketPair = original
+      opened = []
+    },
+  }
+}

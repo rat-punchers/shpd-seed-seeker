@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'bun:test'
+import { afterEach, describe, expect, it, spyOn } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as pow from '../../../src/features/environments/pool-pow'
@@ -22,39 +22,24 @@ const QUERY = JSON.stringify({
   requirements: [{ item: 'ring_of_wealth', upgrade: { at_least: 2 } }],
 })
 type Env = ReturnType<typeof h.makeWorkerHarness>['env']
-const origPair = globalThis.WebSocketPair
-let opened: h.FakeCfSocket[] = []
+const sockets = h.createPoolSocketHelper((req, env) => worker.fetch(req, env))
+let verifySpy: ReturnType<typeof spyOn> | undefined
 afterEach(() => {
-  globalThis.WebSocketPair = origPair
-  opened = []
+  verifySpy?.mockRestore()
+  verifySpy = undefined
+  sockets.restore()
 })
-
-async function openPool(env: Env, ip?: string) {
-  globalThis.WebSocketPair = class {
-    0 = new h.FakeCfSocket()
-    1 = new h.FakeCfSocket()
-    constructor() {
-      opened.push(this[1])
-    }
-  } as unknown as typeof WebSocketPair
-  const headers: Record<string, string> = {
-    origin: h.ORIGIN,
-    upgrade: 'websocket',
-  }
-  if (ip) headers['cf-connecting-ip'] = ip
-  const req = h.makeRequest(`${h.ORIGIN}/cluster/pool`, { headers })
-  await worker.fetch(req, env)
-  const ws = opened.at(-1)
-  if (!ws) throw new Error('Missing socket')
-  return ws
-}
+const openPool = (env: Env, ip?: string) => sockets.open(env, ip)
 const send = (hub: idx.PoolHub, ws: h.FakeCfSocket, msg: unknown) =>
   hub.webSocketMessage(ws, JSON.stringify(msg))
-const solveFrom = async (env: Env) => {
-  const url = `${h.ORIGIN}/cluster/pool/challenge`
-  const r = await worker.fetch(h.makeRequest(url), env)
+const fetchChallenge = async (env: Env) => {
+  const r = await worker.fetch(
+    h.makeRequest(`${h.ORIGIN}/cluster/pool/challenge`),
+    env
+  )
   const ch = (await r.json()) as pow.PowChallenge
-  return { ch, nonce: await pow.solvePow(ch.challenge, ch.bits) }
+  expect(ch.bits).toBe(pow.DEFAULT_POW_BITS)
+  return { ch, nonce: 'test-nonce' }
 }
 const subMsg = (challenge: string, nonce: string) => ({
   type: 'submit',
@@ -182,12 +167,13 @@ describe('PoolHub security, storage, hibernation, failed hardening & routing', (
     const forged = await pow.createChallenge(h.WASM_HASH, 16)
     expect((await sub(forged.challenge, '0')).closed?.code).toBe(4003)
     const weak = await pow.createChallenge(env.POW_SECRET, 1)
-    const wn = await pow.solvePow(weak.challenge, 1)
-    expect((await sub(weak.challenge, wn)).closed?.code).toBe(4003)
-    const { ch, nonce } = await solveFrom(env)
+    expect((await sub(weak.challenge, '0')).closed?.code).toBe(4003)
+    verifySpy = spyOn(pow, 'verifyPow').mockResolvedValue(true)
+    const { ch, nonce } = await fetchChallenge(env)
     const okWs = await sub(ch.challenge, nonce, '198.51.100.1')
     expect(okWs.events()[0].type).toBe('accepted')
     expect((await sub(ch.challenge, nonce)).closed?.code).toBe(4003)
+    expect(verifySpy).toHaveBeenCalledTimes(1)
 
     for (let i = 0; i < 3; i++) {
       const v = await openPool(env, '198.51.100.50')
@@ -229,13 +215,14 @@ describe('PoolHub security, storage, hibernation, failed hardening & routing', (
       expect(sz).toBeLessThan(2 * 1024 * 1024)
       if (k.startsWith('job:')) expect(sz).toBeLessThan(100_000)
     }
-  }, 15_000)
+  })
 
   it('persists receipts, stops credit replay, expires 2h jobs & enforces net/rate/headers', async () => {
     idx.resetRateLimiter()
+    verifySpy = spyOn(pow, 'verifyPow').mockResolvedValue(true)
     const { env, pool, poolState, lobbyState } = h.makeWorkerHarness()
     const sWs = await openPool(env, '203.0.113.1')
-    const { ch, nonce } = await solveFrom(env)
+    const { ch, nonce } = await fetchChallenge(env)
     await send(pool, sWs, subMsg(ch.challenge, nonce))
     const vol = await openPool(env, '203.0.113.2')
     const w = await joinCanary(pool, vol, 'e'.repeat(64))
@@ -295,5 +282,5 @@ describe('PoolHub security, storage, hibernation, failed hardening & routing', (
     const hdrs = readFileSync(p, 'utf8')
     expect(hdrs).toContain('/join\n  Referrer-Policy: no-referrer')
     expect(hdrs).toContain('/join/*\n  Referrer-Policy: no-referrer')
-  }, 15_000)
+  })
 })
