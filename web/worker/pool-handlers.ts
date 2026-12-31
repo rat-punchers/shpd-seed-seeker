@@ -7,6 +7,7 @@ import {
 import type { PoolGuards } from './pool-canaries'
 import type { PoolScheduler } from './pool-scheduler'
 import { handlePoolSubmit } from './pool-searcher'
+import type { SpotCheckDispute } from './pool-spotcheck'
 import * as ps from './pool-state'
 import { type CfWebSocket, safeClose, safeSerializeAttachment } from './types'
 
@@ -49,6 +50,27 @@ function rejectClose(
 ) {
   ps.sendPoolJson(ws, { type: 'error', message })
   safeClose(ws, code, reason)
+}
+
+function quarantineAccused(
+  ctx: PoolContext,
+  accused: SpotCheckDispute,
+  now: number
+) {
+  ctx.guards.quarantine(
+    accused.accusedContributor,
+    accused.accusedClientHash,
+    now
+  )
+  if (accused.accusedContributor) ctx.credits.delete(accused.accusedContributor)
+  for (const [badWs, badVol] of [...ctx.volunteers]) {
+    if (badVol.id !== accused.accusedVolId) continue
+    badVol.quarantined = true
+    ctx.scheduler.releaseLease(badVol)
+    safeSerializeAttachment(badWs, badVol)
+    rejectClose(badWs, 4003, 'Verification check failed', 'Quarantined')
+    ctx.evictSocket(badWs)
+  }
 }
 
 export async function handlePoolHandshake(
@@ -200,12 +222,26 @@ export async function handlePoolVolunteerMessage(
     return
   }
   if (!res.canary && res.job) {
-    if (vol.contributor && res.tested > 0)
+    const selfDealing = Boolean(
+      vol.clientHash &&
+        res.job.clientHash &&
+        vol.clientHash === res.job.clientHash
+    )
+    if (vol.contributor && res.tested > 0 && !res.creditBlocked && !selfDealing)
       ctx.credits.set(
         vol.contributor,
         (ctx.credits.get(vol.contributor) ?? 0) + res.tested
       )
-    if (done.matches.length > 0)
+    if (res.quarantineAccused) {
+      quarantineAccused(ctx, res.quarantineAccused, now)
+      await ctx.persistJobs()
+    }
+    const forwardMatches = res.spotCheck
+      ? done.matches.filter((m) => m.value !== res.expectedSeed)
+      : done.matches
+    const shouldForward =
+      (!res.spotCheck && !res.audit) || forwardMatches.length > 0
+    if (forwardMatches.length > 0)
       ctx.guards.recordReceipt(done.leaseId, {
         volId: vol.id,
         contributor: vol.contributor,
@@ -213,21 +249,23 @@ export async function handlePoolVolunteerMessage(
         jobId: res.job.jobId,
         startSeed: done.from,
         endSeedExclusive: done.to,
-        matchCount: done.matches.length,
-        tested: res.tested,
-        computeMs: res.computeMs ?? 0,
+        matchCount: forwardMatches.length,
+        tested: res.spotCheck || res.audit ? 0 : res.tested,
+        computeMs: res.spotCheck || res.audit ? 0 : (res.computeMs ?? 0),
         at: now,
         expiresAt: now + ps.LEASE_RECEIPT_TTL_MS,
       })
-    const searcherWs = ctx.searcherById.get(res.job.searcherId)
+    const searcherWs = shouldForward
+      ? ctx.searcherById.get(res.job.searcherId)
+      : undefined
     if (
       searcherWs &&
       !ps.sendPoolJson(searcherWs, {
         type: 'batch',
         jobId: res.job.jobId,
         leaseId: done.leaseId,
-        tested: res.tested,
-        matches: done.matches,
+        tested: res.spotCheck || res.audit ? 0 : res.tested,
+        matches: forwardMatches,
         helpers: res.job.activeLeases + 1,
         rate: ps.jobRate(res.job, now),
       })

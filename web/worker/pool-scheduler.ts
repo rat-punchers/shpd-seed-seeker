@@ -1,16 +1,28 @@
 import { randomInt } from 'node:crypto'
-import { MAX_PUBLIC_RATE } from '../src/features/environments/community'
 import {
   CANARY_JOB_ID,
   MAX_PACKET_MATCHES,
-  MAX_POOL_PACKET_SEEDS,
   MIN_POOL_PACKET_SEEDS,
   type PoolStatusSnapshot,
 } from '../src/features/environments/pool-protocol'
 import { TOTAL_SEEDS } from '../src/features/search/traversal'
 import { pickCanaryLease } from './pool-canaries'
-import { claimJobRange, selectFairJob } from './pool-io'
+import {
+  buildPoolStatus,
+  claimJobRange,
+  computePacketSize,
+  createPoolJob,
+  selectFairJob,
+} from './pool-io'
+import {
+  finishSpotCheck,
+  pickEmptyAudit,
+  pickSpotCheckLease,
+  recordEmptyLease,
+  recordSpotCheckSeeds,
+} from './pool-spotcheck'
 import * as ps from './pool-state'
+import { exportPoolJobs, hydratePoolJobs } from './pool-storage'
 
 export { CANARY_JOB_ID }
 export const { MAX_POOL_JOBS, targetPacketMs } = ps
@@ -50,39 +62,10 @@ export class PoolScheduler {
       this.nextLease = next
   }
 
-  hydrateJobs(stored: ps.StoredPoolJob[]) {
-    this.jobs.clear()
-    for (const row of stored) {
-      this.jobs.set(row.jobId, {
-        ...row,
-        reissue: ps.sanitizeReissue(row.reissue),
-        activeLeases: 0,
-        rateRing: ps.createRateRing(),
-        failedVolunteers: new Set(),
-        excludedVolunteers: new Set(),
-        rejectCount: row.rejectCount ?? 0,
-        completedPackets: row.completedPackets ?? 0,
-      })
-    }
-  }
+  hydrateJobs = (stored: ps.StoredPoolJob[]) =>
+    hydratePoolJobs(this.jobs, stored)
 
-  exportJobs(): ps.StoredPoolJob[] {
-    const out: ps.StoredPoolJob[] = []
-    for (const {
-      reissue,
-      activeLeases: _a,
-      rateRing: _r,
-      failedVolunteers: _f,
-      excludedVolunteers: _e,
-      ...rest
-    } of this.jobs.values())
-      out.push(
-        reissue.length
-          ? { ...rest, reissue: reissue.slice(0, ps.MAX_REISSUE_PERSIST) }
-          : rest
-      )
-    return out
-  }
+  exportJobs = (): ps.StoredPoolJob[] => exportPoolJobs(this.jobs.values())
 
   addJob(
     jobId: string,
@@ -94,31 +77,17 @@ export class PoolScheduler {
     clientHash?: string
   ): ps.PoolJob | null {
     if (this.jobs.size >= ps.MAX_POOL_JOBS) return null
-    let minComputeMs = Infinity
-    for (const j of this.jobs.values())
-      if (j.computeMs < minComputeMs) minComputeMs = j.computeMs
-    const cursor =
-      (Math.max(0, Math.floor(startSeed)) + Math.floor(TOTAL_SEEDS / 2)) %
-      TOTAL_SEEDS
-    const job: ps.PoolJob = {
+    const job = createPoolJob(
+      this.jobs.values(),
       jobId,
       searcherId,
-      ...(clientHash ? { clientHash } : {}),
       queryJson,
+      startSeed,
       probability,
-      cursor,
-      computeMs: Number.isFinite(minComputeMs) ? minComputeMs : 0,
-      matchesFound: 0,
-      tested: 0,
-      createdAt: now,
-      rejectCount: 0,
-      completedPackets: 0,
-      reissue: [],
-      activeLeases: 0,
-      rateRing: ps.createRateRing(),
-      failedVolunteers: new Set(),
-      excludedVolunteers: new Set(),
-    }
+      now,
+      TOTAL_SEEDS,
+      clientHash
+    )
     this.jobs.set(jobId, job)
     return job
   }
@@ -135,47 +104,64 @@ export class PoolScheduler {
     const job = this.pickJob(totalVolunteers, vol.id)
     if (!job) return undefined
     const packetMs = ps.targetPacketMs(totalVolunteers)
-    const needsCanary =
+    const { maxSeeds, size } = computePacketSize(
+      vol,
+      packetMs,
+      INITIAL_MAX_PACKET_SEEDS
+    )
+    const regularCheck =
       vol.canariesPassed === 0 ||
       vol.forceCanary === true ||
       (vol.nextCanaryAt !== undefined
         ? vol.packetsDone >= vol.nextCanaryAt
         : vol.packetsDone >= 20 * vol.canariesPassed)
-    if (needsCanary) {
-      const picked = pickCanaryLease(this.nextLease++, now, packetMs)
-      vol.lease = picked.lease
-      return picked
+    const hasDispute = [...this.jobs.values()].some((j) =>
+      j.spotChecks.some((s) => Boolean(s.dispute))
+    )
+    if (regularCheck || hasDispute) {
+      const spot = pickSpotCheckLease(
+        this.jobs.values(),
+        vol,
+        this.nextLease,
+        size,
+        TOTAL_SEEDS,
+        now,
+        packetMs,
+        !regularCheck
+      )
+      if (spot) {
+        this.nextLease++
+        vol.lease = spot.lease
+        spot.job.activeLeases++
+        return { lease: spot.lease, queryJson: spot.queryJson }
+      }
+      if (regularCheck) {
+        const picked = pickCanaryLease(this.nextLease++, now, packetMs)
+        vol.lease = picked.lease
+        return picked
+      }
     }
-    const empirical = vol.packetsDone > 0 && vol.rate > 0
-    const maxSeeds = empirical
-      ? MAX_POOL_PACKET_SEEDS
-      : INITIAL_MAX_PACKET_SEEDS
-    const baseRate = empirical
-      ? vol.rate
-      : Math.max(250, Math.min(4, vol.cores) * 600)
-    const size = Math.max(
-      MIN_POOL_PACKET_SEEDS,
-      Math.min(maxSeeds, Math.round((baseRate * packetMs) / 1000))
-    )
-    const { startSeed, endSeedExclusive } = claimJobRange(
-      job,
-      size,
-      TOTAL_SEEDS
-    )
+    const audited = pickEmptyAudit(job, vol, maxSeeds)
+    const range = audited ?? claimJobRange(job, size, TOTAL_SEEDS)
     const lease: ps.PoolLease = {
       jobId: job.jobId,
       leaseId: this.nextLease++,
-      startSeed,
-      endSeedExclusive,
+      startSeed: range.startSeed,
+      endSeedExclusive: range.endSeedExclusive,
       issuedAt: now,
       expiresAt: now + Math.max(60_000, packetMs * 3),
+      ...(audited ? { auditOf: audited.auditOf } : {}),
     }
     vol.lease = lease
     job.activeLeases++
     return { lease, queryJson: job.queryJson }
   }
 
-  completeLease(vol: ps.VolunteerAttachment, rep: LeaseReport, now: number) {
+  completeLease(
+    vol: ps.VolunteerAttachment,
+    rep: LeaseReport,
+    now: number
+  ): ps.LeaseOutcome {
     const lease = vol.lease
     if (
       !lease ||
@@ -190,13 +176,12 @@ export class PoolScheduler {
     const tested = rep.to - rep.from
     const wallMs = Math.max(1, now - lease.issuedAt)
     if (lease.canary) {
-      const exactMatch =
+      const ok =
         lease.expectedSeed !== undefined &&
-        lease.expectedCode !== undefined &&
         rep.matches.length === 1 &&
         rep.matches[0]?.value === lease.expectedSeed &&
         rep.matches[0]?.code === lease.expectedCode
-      if (!exactMatch) {
+      if (!ok) {
         vol.quarantined = true
         return { ok: false, canary: true, quarantine: true, tested: 0 }
       }
@@ -210,18 +195,21 @@ export class PoolScheduler {
     if (!job) return { ok: true, tested: 0 }
     job.activeLeases = Math.max(0, job.activeLeases - 1)
     const cappedPartial = rep.matches.length >= MAX_PACKET_MATCHES
+    const isSynthetic = Boolean(lease.spotCheck || lease.auditOf)
     if (
       rep.to < lease.endSeedExclusive &&
       (tested < MIN_POOL_PACKET_SEEDS ||
         (!cappedPartial && wallMs < MIN_PARTIAL_ELAPSED_MS))
     ) {
-      pushReissue(job, lease.startSeed, lease.endSeedExclusive)
+      if (!isSynthetic)
+        pushReissue(job, lease.startSeed, lease.endSeedExclusive)
       return { ok: false, subMinPartial: true, tested: 0 }
     }
     const wallRate = Math.round((tested * 1000) / wallMs)
     if (wallRate > ps.MAX_VOLUNTEER_RATE) {
       vol.quarantined = true
-      pushReissue(job, lease.startSeed, lease.endSeedExclusive)
+      if (!isSynthetic)
+        pushReissue(job, lease.startSeed, lease.endSeedExclusive)
       return { ok: false, quarantine: true, tested: 0 }
     }
     const computeDelta = Math.min(wallMs, MAX_COMPUTE_PER_PACKET_MS)
@@ -229,11 +217,36 @@ export class PoolScheduler {
     vol.rate =
       vol.rate > 0 ? Math.round(vol.rate * 0.6 + wallRate * 0.4) : wallRate
     vol.packetsDone++
+    if (lease.spotCheck)
+      return finishSpotCheck(
+        job,
+        vol,
+        lease.spotCheck,
+        rep,
+        tested,
+        computeDelta
+      )
+    if (lease.auditOf) {
+      if (rep.matches.length > 0) {
+        job.matchesFound += rep.matches.length
+        const a = lease.auditOf
+        recordSpotCheckSeeds(job, rep.leaseId, vol, rep.matches, {
+          accusedVolId: a.volId,
+          accusedContributor: a.contributor,
+          accusedClientHash: a.clientHash,
+        })
+      }
+      return { ok: true, audit: true, tested, computeMs: computeDelta, job }
+    }
     job.computeMs += computeDelta
     job.tested += tested
     job.completedPackets++
     job.matchesFound += rep.matches.length
     ps.recordJobTested(job, now, tested)
+    if (rep.matches.length > 0)
+      recordSpotCheckSeeds(job, rep.leaseId, vol, rep.matches)
+    else if (rep.to === lease.endSeedExclusive)
+      recordEmptyLease(job, lease.startSeed, lease.endSeedExclusive, vol)
     if (rep.to < lease.endSeedExclusive)
       pushReissue(job, rep.to, lease.endSeedExclusive)
     return { ok: true, tested, computeMs: computeDelta, job }
@@ -276,23 +289,12 @@ export class PoolScheduler {
     const job = lease.canary ? undefined : this.jobs.get(lease.jobId)
     if (!job) return
     job.activeLeases = Math.max(0, job.activeLeases - 1)
-    pushReissue(job, lease.startSeed, lease.endSeedExclusive)
+    if (!lease.spotCheck && !lease.auditOf)
+      pushReissue(job, lease.startSeed, lease.endSeedExclusive)
   }
 
-  status(
+  status = (
     volunteers: ps.VolunteerAttachment[],
     now: number
-  ): PoolStatusSnapshot {
-    let activeHelpers = 0
-    for (const v of volunteers) if (v.lease && !v.quarantined) activeHelpers++
-    let rate = 0
-    for (const job of this.jobs.values()) rate += ps.jobRate(job, now)
-    return {
-      volunteers: volunteers.filter((v) => !v.quarantined).length,
-      activeHelpers,
-      searches: this.jobs.size,
-      rate: Math.min(MAX_PUBLIC_RATE, rate),
-      packetMs: ps.targetPacketMs(volunteers.length),
-    }
-  }
+  ): PoolStatusSnapshot => buildPoolStatus(this.jobs.values(), volunteers, now)
 }

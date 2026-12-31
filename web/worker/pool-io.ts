@@ -1,5 +1,13 @@
 import { randomBytes } from 'node:crypto'
+import { MAX_PUBLIC_RATE } from '../src/features/environments/community'
 import {
+  MAX_POOL_PACKET_SEEDS,
+  MIN_POOL_PACKET_SEEDS,
+  type PoolStatusSnapshot,
+} from '../src/features/environments/pool-protocol'
+import {
+  createRateRing,
+  jobRate,
   MIN_LEASE_ALARM_MS,
   PENDING_TIMEOUT_MS,
   POOL_ALARM_MS,
@@ -7,6 +15,7 @@ import {
   type PoolJob,
   readPoolAttachment,
   reverseCredits,
+  targetPacketMs,
   type VolunteerAttachment,
 } from './pool-state'
 import {
@@ -20,6 +29,83 @@ import {
 
 const BURST_COMPUTE_MS = 45_000
 const MAX_CONSECUTIVE_TIMEOUTS = 2
+
+export function computePacketSize(
+  vol: VolunteerAttachment,
+  packetMs: number,
+  initialMaxSeeds: number
+): { maxSeeds: number; size: number } {
+  const empirical = vol.packetsDone > 0 && vol.rate > 0
+  const maxSeeds = empirical ? MAX_POOL_PACKET_SEEDS : initialMaxSeeds
+  const baseRate = empirical
+    ? vol.rate
+    : Math.max(250, Math.min(4, vol.cores) * 600)
+  const size = Math.max(
+    MIN_POOL_PACKET_SEEDS,
+    Math.min(maxSeeds, Math.round((baseRate * packetMs) / 1000))
+  )
+  return { maxSeeds, size }
+}
+
+export function createPoolJob(
+  jobs: Iterable<PoolJob>,
+  jobId: string,
+  searcherId: string,
+  queryJson: string,
+  startSeed: number,
+  probability: number | undefined,
+  now: number,
+  totalSeeds: number,
+  clientHash?: string
+): PoolJob {
+  let minComputeMs = Infinity
+  for (const j of jobs)
+    if (j.computeMs < minComputeMs) minComputeMs = j.computeMs
+  const cursor =
+    (Math.max(0, Math.floor(startSeed)) + Math.floor(totalSeeds / 2)) %
+    totalSeeds
+  return {
+    jobId,
+    searcherId,
+    ...(clientHash ? { clientHash } : {}),
+    queryJson,
+    probability,
+    cursor,
+    computeMs: Number.isFinite(minComputeMs) ? minComputeMs : 0,
+    matchesFound: 0,
+    tested: 0,
+    createdAt: now,
+    rejectCount: 0,
+    completedPackets: 0,
+    reissue: [],
+    activeLeases: 0,
+    rateRing: createRateRing(),
+    failedVolunteers: new Set(),
+    excludedVolunteers: new Set(),
+    spotChecks: [],
+    recentEmpty: [],
+  }
+}
+
+export function buildPoolStatus(
+  jobs: Iterable<PoolJob>,
+  volunteers: VolunteerAttachment[],
+  now: number
+): PoolStatusSnapshot {
+  let [activeHelpers, searches, rate] = [0, 0, 0]
+  for (const v of volunteers) if (v.lease && !v.quarantined) activeHelpers++
+  for (const job of jobs) {
+    searches++
+    rate += jobRate(job, now)
+  }
+  return {
+    volunteers: volunteers.filter((v) => !v.quarantined).length,
+    activeHelpers,
+    searches,
+    rate: Math.min(MAX_PUBLIC_RATE, rate),
+    packetMs: targetPacketMs(volunteers.length),
+  }
+}
 
 export function claimJobRange(
   job: PoolJob,
@@ -162,11 +248,12 @@ export async function fetchEngineManifest(
     const res = await env.ASSETS.fetch(
       new Request('https://assets.invalid/cluster-engine.json')
     )
-    if (!res.ok) return null
-    const data = (await res.json().catch(() => null)) as {
-      wasm?: string
-      native?: string
-    } | null
+    const data = res.ok
+      ? ((await res.json().catch(() => null)) as {
+          wasm?: string
+          native?: string
+        } | null)
+      : null
     return data?.wasm && data.native
       ? { wasm: data.wasm, native: data.native }
       : null
@@ -182,9 +269,9 @@ export async function pushPoolCredits(
   inFlight?: Map<string, number>
 ): Promise<boolean> {
   if (!credits.size) return true
-  const snapshot: Array<{ id: string; tested: number }> = []
-  for (const [id, tested] of credits)
-    if (tested > 0) snapshot.push({ id, tested })
+  const snapshot = [...credits]
+    .filter(([, tested]) => tested > 0)
+    .map(([id, tested]) => ({ id, tested }))
   if (!snapshot.length) {
     credits.clear()
     return true
@@ -204,9 +291,7 @@ export async function pushPoolCredits(
       inFlight?.clear()
       return true
     }
-  } catch {
-    // Merge snapshot back on transient failure.
-  }
+  } catch {}
   inFlight?.clear()
   for (const { id, tested } of snapshot)
     credits.set(id, (credits.get(id) ?? 0) + tested)

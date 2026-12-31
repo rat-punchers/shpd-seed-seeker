@@ -1,14 +1,18 @@
 import type { PoolGuards } from './pool-canaries'
 import type { PoolScheduler } from './pool-scheduler'
 import {
+  createRateRing,
   JOBS_KEY,
   jobStorageKey,
   type LegacyStoredPoolState,
+  MAX_REISSUE_PERSIST,
   META_KEY,
+  type PoolJob,
   readPoolAttachment,
   type SearcherAttachment,
   type StoredPoolJob,
   type StoredPoolMeta,
+  sanitizeReissue,
   sendPoolJson,
   type VolunteerAttachment,
 } from './pool-state'
@@ -19,6 +23,46 @@ import {
   safeClose,
   safeSerializeAttachment,
 } from './types'
+
+export function hydratePoolJobs(
+  jobs: Map<string, PoolJob>,
+  stored: StoredPoolJob[]
+) {
+  jobs.clear()
+  for (const row of stored)
+    jobs.set(row.jobId, {
+      ...row,
+      reissue: sanitizeReissue(row.reissue),
+      activeLeases: 0,
+      rateRing: createRateRing(),
+      failedVolunteers: new Set(),
+      excludedVolunteers: new Set(),
+      spotChecks: [],
+      recentEmpty: [],
+      rejectCount: row.rejectCount ?? 0,
+      completedPackets: row.completedPackets ?? 0,
+    })
+}
+
+export function exportPoolJobs(jobs: Iterable<PoolJob>): StoredPoolJob[] {
+  const out: StoredPoolJob[] = []
+  for (const {
+    reissue,
+    activeLeases: _a,
+    rateRing: _r,
+    failedVolunteers: _f,
+    excludedVolunteers: _e,
+    spotChecks: _sc,
+    recentEmpty: _re,
+    ...rest
+  } of jobs)
+    out.push(
+      reissue.length
+        ? { ...rest, reissue: reissue.slice(0, MAX_REISSUE_PERSIST) }
+        : rest
+    )
+  return out
+}
 
 export interface LoadedPoolStorage {
   meta: StoredPoolMeta

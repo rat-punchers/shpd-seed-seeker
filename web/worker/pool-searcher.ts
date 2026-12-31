@@ -8,6 +8,7 @@ import {
   validatePoolQuery,
 } from '../src/features/environments/pool-protocol'
 import type { PoolContext } from './pool-handlers'
+import { purgeLeaseSpotChecks } from './pool-spotcheck'
 import * as ps from './pool-state'
 import { type CfWebSocket, safeClose, safeSerializeAttachment } from './types'
 
@@ -171,6 +172,7 @@ export async function handlePoolSearcherMessage(
     return
   job.rejectCount++
   ctx.guards.leaseReceipts.delete(msg.leaseId)
+  purgeLeaseSpotChecks(job, msg.leaseId)
   ctx.scheduler.requeueRange(
     rec.jobId,
     rec.startSeed,

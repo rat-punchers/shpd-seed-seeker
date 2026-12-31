@@ -4,6 +4,12 @@ import type {
   PoolVolunteerEvent,
 } from '../src/features/environments/pool-protocol'
 import { TOTAL_SEEDS } from '../src/features/search/traversal'
+import type {
+  EmptyLeaseRecord,
+  LeaseAudit,
+  SpotCheckDispute,
+  SpotCheckSeed,
+} from './pool-spotcheck'
 import { type CfWebSocket, safeSend } from './types'
 
 export {
@@ -53,6 +59,8 @@ export interface PoolLease {
   canary?: boolean
   expectedSeed?: number
   expectedCode?: string
+  spotCheck?: { expectedSeed: number; expectedCode: string }
+  auditOf?: LeaseAudit
 }
 
 export interface LeaseReceipt {
@@ -108,12 +116,29 @@ export interface RateRing {
   secs: Float64Array
 }
 
+export interface LeaseOutcome {
+  ok: boolean
+  tested: number
+  canary?: boolean
+  spotCheck?: boolean
+  audit?: boolean
+  expectedSeed?: number
+  quarantine?: boolean
+  subMinPartial?: boolean
+  creditBlocked?: boolean
+  computeMs?: number
+  job?: PoolJob
+  quarantineAccused?: SpotCheckDispute
+}
+
 export interface PoolJob extends StoredPoolJob {
   reissue: SeedRange[]
   activeLeases: number
   rateRing: RateRing
   failedVolunteers: Set<string>
   excludedVolunteers: Set<string>
+  spotChecks: SpotCheckSeed[]
+  recentEmpty: EmptyLeaseRecord[]
   rejectCount: number
   completedPackets: number
 }
@@ -150,9 +175,7 @@ export type PoolSocketAttachment =
   | SearcherAttachment
 
 export function targetPacketMs(volunteers: number): number {
-  if (volunteers <= 300) return 30_000
-  if (volunteers <= 1_000) return 60_000
-  return 90_000
+  return volunteers <= 300 ? 30_000 : volunteers <= 1_000 ? 60_000 : 90_000
 }
 
 export function createRateRing(): RateRing {
