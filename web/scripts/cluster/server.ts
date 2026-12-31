@@ -44,8 +44,10 @@ export interface HostOptions {
 }
 
 function defaultHostName(explicit?: string) {
-  const candidate = explicit?.trim() || hostname().split('.')[0]?.trim() || ''
-  return validName(candidate) ? candidate : 'Seed Seeker'
+  const candidate = explicit || hostname().split('.')[0] || ''
+  return validName(candidate)
+    ? candidate.normalize('NFC').trim()
+    : 'Seed Seeker'
 }
 
 export async function startServer({ host, port, origin, name }: HostOptions) {

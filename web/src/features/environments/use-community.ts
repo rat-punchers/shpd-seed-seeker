@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { type CommunitySnapshot, UPDATE_MS } from './community'
+import { ARCHIVE_LIMIT, parseCommunitySnapshot } from './community-snapshot'
 import { LOBBY_PATH } from './protocol'
 
 const VISIBILITY_COOLDOWN_MS = 10_000
@@ -12,15 +13,21 @@ export function mergeFinds(
   before?: number
 ): CommunitySnapshot {
   if (!previous || previous.shpdVersion !== next.shpdVersion) return next
-  if (before) return { ...next, finds: [...previous.finds, ...next.finds] }
-  if (!next.before || previous.finds.length <= next.finds.length) return next
-  const boundary = previous.finds.findIndex((row) => row.id === next.before)
-  if (boundary < 0) return next
-  return {
-    ...next,
-    finds: [...next.finds, ...previous.finds.slice(boundary + 1)],
-    before: previous.before,
+  let finds: CommunitySnapshot['finds']
+  let cursor = next.before
+  if (before) finds = [...previous.finds, ...next.finds]
+  else {
+    if (!next.before || previous.finds.length <= next.finds.length) return next
+    const boundary = previous.finds.findIndex((row) => row.id === next.before)
+    if (boundary < 0) return next
+    finds = [...next.finds, ...previous.finds.slice(boundary + 1)]
+    cursor = previous.before
   }
+  if (finds.length >= ARCHIVE_LIMIT) {
+    finds.length = ARCHIVE_LIMIT
+    cursor = undefined
+  }
+  return { ...next, finds, before: cursor }
 }
 
 /** One snapshot serves all three views. Background tabs don't poll. */
@@ -44,24 +51,9 @@ export function useCommunity(enabled: boolean) {
         signal: controller.signal,
       })
       if (!res.ok) throw new Error()
-      const snapshot = (await res.json()) as CommunitySnapshot
-      if (!Array.isArray(snapshot.searches)) throw new Error()
+      const snapshot = parseCommunitySnapshot(await res.json())
       if (pending.current !== controller) return
-      setData((previous) =>
-        mergeFinds(
-          previous,
-          {
-            searches: snapshot.searches,
-            shpdVersion: snapshot.shpdVersion,
-            before: snapshot.before,
-            finds: snapshot.finds ?? [],
-            leaders: snapshot.leaders ?? [],
-            history: snapshot.history ?? [],
-            now: snapshot.now ?? Date.now(),
-          },
-          before
-        )
-      )
+      setData((previous) => mergeFinds(previous, snapshot, before))
       setOlderFailed(false)
       setFailed(false)
     } catch {

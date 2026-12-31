@@ -1,5 +1,4 @@
 import { createChallenge } from '../src/features/environments/pool-pow'
-import { MAX_FRAME_BYTES } from '../src/features/environments/protocol'
 import { PoolGuards, sweepExpiredPending } from './pool-canaries'
 import {
   handlePoolHandshake,
@@ -7,7 +6,6 @@ import {
   handlePoolVolunteerMessage,
   type PoolContext,
 } from './pool-handlers'
-import { sweepTimedOutVolunteers } from './pool-io'
 import { PoolScheduler } from './pool-scheduler'
 import { expireStaleJobs } from './pool-searcher'
 import {
@@ -16,12 +14,15 @@ import {
   dispatchPoolLease,
   evictPoolSocket,
   handlePoolClose,
+  PoolFrameBudget,
+  sweepTimedOutVolunteers,
 } from './pool-sockets'
 import * as ps from './pool-state'
 import {
   buildStoredMeta,
   hydratePoolSockets,
   loadPoolStorage,
+  PoolCheckpoint,
   savePoolStorage,
 } from './pool-storage'
 import {
@@ -30,7 +31,6 @@ import {
   enablePingAutoResponse,
   jsonResponse,
   safeClose,
-  safeSend,
   type WorkerEnv,
 } from './types'
 
@@ -46,15 +46,16 @@ export class PoolHub implements PoolContext {
   readonly searcherById = new Map<string, CfWebSocket>()
   readonly knownJobs = new WeakMap<CfWebSocket, Set<string>>()
   readonly credits = new Map<string, number>()
-  private readonly inFlightCredits = new Map<string, number>()
-  private readonly persistedJobIds = new Set<string>()
+  private readonly checkpoint = new PoolCheckpoint()
   engine = ''
   nativeEngine = ''
+  private readonly frames = new PoolFrameBudget()
   private readonly handshaking = new WeakSet<CfWebSocket>()
   private loading?: Promise<void>
   private powSecretLoading?: Promise<string>
   private powSecret = ''
   private lastCreditFlush = 0
+  private retryCreditsAt = 0
   private lastPersist = 0
   private flushingCredits = false
   private persistPromise?: Promise<void>
@@ -75,7 +76,7 @@ export class PoolHub implements PoolContext {
       const loaded = await loadPoolStorage(this.ctx.storage)
       this.clearLegacyKey = loaded.migrated
       const res = hydratePoolSockets(
-        { ...this, ctx: this.ctx, persistedJobIds: this.persistedJobIds },
+        { ...this, ctx: this.ctx, checkpoint: this.checkpoint },
         loaded,
         now
       )
@@ -102,8 +103,7 @@ export class PoolHub implements PoolContext {
     this.searchers.clear()
     this.searcherById.clear()
     this.credits.clear()
-    this.inFlightCredits.clear()
-    this.persistedJobIds.clear()
+    this.checkpoint.reset()
     this.guards.clear()
   }
 
@@ -123,15 +123,14 @@ export class PoolHub implements PoolContext {
     ps.syncPoolAlarm(
       this.ctx,
       this.volunteers.values(),
-      this.scheduler.jobs.size > 0 ||
-        this.credits.size > 0 ||
-        this.inFlightCredits.size > 0,
+      this.scheduler.jobs.size > 0 || this.credits.size > 0,
       now
     )
 
   needsAsyncMaintenance = (now: number): boolean =>
     (this.credits.size > 0 &&
       !this.flushingCredits &&
+      now >= this.retryCreditsAt &&
       now - this.lastCreditFlush >= CREDIT_FLUSH_MS) ||
     (this.lastPersist > 0 && now - this.lastPersist >= JOB_PERSIST_MS)
 
@@ -144,14 +143,14 @@ export class PoolHub implements PoolContext {
     const meta = buildStoredMeta(
       this.scheduler.getNextLease(),
       jobs,
-      ps.mergeCredits(this.credits, this.inFlightCredits),
+      [...this.credits],
       this.guards,
       this.lastCreditFlush,
       afterNow
     )
     await savePoolStorage(
       this.ctx.storage,
-      this.persistedJobIds,
+      this.checkpoint,
       jobs,
       meta,
       this.clearLegacyKey
@@ -200,23 +199,20 @@ export class PoolHub implements PoolContext {
   }
 
   async flushCredits(now: number, force = false, persistAfter = true) {
-    if (!this.credits.size || this.flushingCredits) return
+    if (!this.credits.size || this.flushingCredits || now < this.retryCreditsAt)
+      return
     if (!force && now - this.lastCreditFlush < CREDIT_FLUSH_MS) return
     this.flushingCredits = true
-    let flushed = false
     try {
       const { rate } = this.scheduler.status([...this.volunteers.values()], now)
-      flushed = await ps.pushPoolCredits(
-        this.env,
-        this.credits,
-        rate,
-        this.inFlightCredits
-      )
-      if (flushed) this.lastCreditFlush = now
+      if (await ps.pushPoolCredits(this.env, this.credits, rate))
+        this.lastCreditFlush = now
+      else this.retryCreditsAt = now + JOB_PERSIST_MS
     } finally {
       this.flushingCredits = false
     }
-    if (flushed && persistAfter) await this.persistJobs()
+    // A later batch can fail after earlier batches were acknowledged.
+    if (persistAfter) await this.persistJobs()
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -230,32 +226,19 @@ export class PoolHub implements PoolContext {
       )
     if (request.method === 'GET' && pathname === '/challenge')
       return jsonResponse(await createChallenge(await this.getPowSecret()))
-    return acceptPoolUpgrade(
-      this.ctx,
-      this.volunteers.size + this.searchers.size,
-      request,
-      this.refreshAlarm
-    )
+    return acceptPoolUpgrade(this.ctx, request, this.refreshAlarm)
   }
 
   async webSocketMessage(ws: CfWebSocket, message: string | ArrayBuffer) {
     await this.ensureLoaded()
     const now = Date.now()
-    if (typeof message !== 'string')
-      return safeClose(ws, 4001, 'Invalid message')
+    if (ws.readyState !== 1) return
     if (this.handshaking.has(ws))
       return safeClose(ws, 4001, 'Handshake already in progress')
+    const msg = this.frames.read(this, ws, message, now)
+    if (!msg) return
     const vol = this.volunteers.get(ws)
     const searcher = this.searchers.get(ws)
-    if (message === 'ping') {
-      if (!vol && !searcher) return safeClose(ws, 4001, 'Handshake required')
-      if (!safeSend(ws, 'pong')) this.evictSocket(ws)
-      return
-    }
-    if (message === 'pong') return
-    const msg = ps.parsePoolJson(message, MAX_FRAME_BYTES)
-    if (msg === 'too_large') return safeClose(ws, 4001, 'Frame too large')
-    if (!msg) return safeClose(ws, 4001, 'Invalid JSON')
     if (vol) return handlePoolVolunteerMessage(this, ws, vol, msg, now)
     if (searcher) return handlePoolSearcherMessage(this, ws, searcher, msg, now)
     this.handshaking.add(ws)
@@ -279,10 +262,20 @@ export class PoolHub implements PoolContext {
   webSocketError = (ws: CfWebSocket) => this.webSocketClose(ws)
 
   async alarm() {
+    try {
+      await this.runAlarm()
+    } catch {
+      // Retain dirty state and retry even if this was the last job. If
+      // scheduling also fails, let the runtime retry the alarm.
+      await this.ctx.storage.setAlarm(Date.now() + ps.MIN_LEASE_ALARM_MS)
+    }
+  }
+
+  private async runAlarm() {
     await this.ensureLoaded()
     const now = Date.now()
     sweepExpiredPending(this.ctx, now, ps.PENDING_TIMEOUT_MS)
-    const expiredJob = expireStaleJobs(this, now)
+    expireStaleJobs(this, now)
     const dropped = sweepTimedOutVolunteers(
       this.volunteers,
       (v) => this.scheduler.releaseLease(v),
@@ -290,9 +283,7 @@ export class PoolHub implements PoolContext {
       now
     )
     if (dropped) this.dispatchIdle(now)
-    this.guards.prune(now)
-    await this.flushCredits(now, this.scheduler.jobs.size === 0)
-    if (this.scheduler.jobs.size > 0 || expiredJob) await this.persistJobs()
-    else await this.refreshAlarm(now)
+    if (this.scheduler.jobs.size) await this.flushCredits(now, false, false)
+    await this.persistJobs()
   }
 }

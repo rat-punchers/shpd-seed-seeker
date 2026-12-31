@@ -4,12 +4,15 @@ import {
   type SearchSummary,
 } from '../../src/features/environments/community'
 import { validLabel } from '../../src/features/environments/protocol'
+import {
+  isKnownChallengeId,
+  isKnownItemId,
+  isKnownTrinketId,
+} from '../../src/features/environments/query-catalog'
 import { TOTAL_SEEDS } from '../../src/features/search/traversal'
 
 const count = (value: number, max = TOTAL_SEEDS) =>
   Number.isSafeInteger(value) && value >= 0 && value <= max
-const wireName = (value: unknown) =>
-  typeof value === 'string' && /^[a-z0-9_]{1,64}$/.test(value)
 const validProbability = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 1
 
@@ -42,7 +45,8 @@ export function readSummary(input?: SearchSummary): SearchSummary | undefined {
     input.seeds.length > Math.min(MAX_SAMPLES, input.matches) ||
     !Array.isArray(input.challenges) ||
     input.challenges.length > 9 ||
-    !input.challenges.every(wireName) ||
+    ![...input.challenges].every(isKnownChallengeId) ||
+    (input.item !== undefined && !isKnownItemId(input.item)) ||
     !['searching', 'paused', 'completed'].includes(input.phase)
   )
     return
@@ -50,24 +54,28 @@ export function readSummary(input?: SearchSummary): SearchSummary | undefined {
     ? input.probability
     : undefined
   if (isRateSpoofed(input.tested, input.matches, probability)) return
+  const codes = new Set<string>()
   const seeds = []
   for (const seed of input.seeds) {
     if (
       typeof seed?.code !== 'string' ||
-      !/^[A-Z]{3}-[A-Z]{3}-[A-Z]{3}$/.test(seed.code)
+      !/^[A-Z]{3}-[A-Z]{3}-[A-Z]{3}$/.test(seed.code) ||
+      codes.has(seed.code) ||
+      (seed.trinket !== undefined && !isKnownTrinketId(seed.trinket))
     )
       return
+    codes.add(seed.code)
     seeds.push({
       code: seed.code,
-      trinket: wireName(seed.trinket) ? seed.trinket : undefined,
+      trinket: seed.trinket,
     })
   }
   return {
     run: input.run,
-    target: input.target.trim(),
-    item: wireName(input.item) ? input.item : undefined,
+    target: input.target.normalize('NFC').trim(),
+    item: input.item,
     depth: input.depth && count(input.depth, 26) ? input.depth : undefined,
-    challenges: input.challenges,
+    challenges: [...input.challenges],
     tested: input.tested,
     rate: Math.min(input.rate, MAX_PUBLIC_RATE),
     matches: input.matches,
@@ -75,4 +83,22 @@ export function readSummary(input?: SearchSummary): SearchSummary | undefined {
     seeds,
     phase: input.phase,
   }
+}
+
+export function safeFoundAt(value: unknown, now: number) {
+  return typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value >= Date.UTC(2020, 0, 1) &&
+    value <= now + 60_000
+    ? Math.min(value, now)
+    : now
+}
+
+/** Preserve relay timestamps when revalidating previously published data. */
+export function restoreSummary(raw?: SearchSummary, now = Date.now()) {
+  const summary = readSummary(raw)
+  if (!summary) return
+  for (const [i, seed] of summary.seeds.entries())
+    seed.foundAt = safeFoundAt(raw?.seeds[i]?.foundAt, now)
+  return summary
 }

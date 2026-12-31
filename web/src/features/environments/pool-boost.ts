@@ -1,7 +1,7 @@
-import type { ParsedSeed } from '../../engine/types'
 import clusterEngine from '../../generated/cluster-engine.json'
 import { recordProgress, runSaturated } from '../search/coordinator-state'
 import { tabSearch, updateTabSearch } from '../search/tabs'
+import { plainError } from './client-frames'
 import { controller } from './controller'
 import {
   $communityBoost,
@@ -10,7 +10,8 @@ import {
   IDLE_BOOST_STATUS,
   shouldUsePool,
 } from './pool-boost-state'
-import { type PowChallenge, solvePow } from './pool-pow'
+import { searcherEvent, validChallenge } from './pool-events'
+import { solvePow } from './pool-pow'
 import {
   isValidPoolProbability,
   POOL_CHALLENGE_PATH,
@@ -20,6 +21,7 @@ import {
   validatePoolQuery,
 } from './pool-protocol'
 import { poolVolunteer } from './pool-volunteer'
+import { MAX_BUFFERED_BYTES } from './protocol'
 import { remoteMatchesValid } from './verify-remote'
 
 export {
@@ -112,9 +114,8 @@ export class PoolBoostClient {
         signal: this.abort.signal,
       })
       if (!res.ok) throw new Error('Community pool unavailable on this host.')
-      const ch = (await res.json()) as Partial<PowChallenge>
-      if (typeof ch.challenge !== 'string' || typeof ch.bits !== 'number')
-        throw new Error('Invalid pool challenge.')
+      const ch: unknown = await res.json()
+      if (!validChallenge(ch)) throw new Error('Invalid pool challenge.')
       const nonce = await solvePow(ch.challenge, ch.bits, this.abort.signal)
       if (this.stopped || controller.state.status !== 'standalone')
         return this.stop()
@@ -125,36 +126,33 @@ export class PoolBoostClient {
       ws.addEventListener('open', () => {
         if (this.stopped || controller.state.status !== 'standalone')
           return ws.close()
-        ws.send(
-          JSON.stringify({
-            type: 'submit',
-            version: POOL_VERSION,
-            engine: clusterEngine.wasm,
-            queryJson: this.queryJson,
-            ...(this.probability != null
-              ? { probability: this.probability }
-              : {}),
-            startSeed: this.startSeed,
-            challenge: ch.challenge,
-            nonce,
-          })
-        )
-        this.pingTimer = setInterval(() => {
-          if (ws.readyState === WebSocket.OPEN) ws.send('ping')
-        }, PING_MS)
+        this.send({
+          type: 'submit',
+          version: POOL_VERSION,
+          engine: clusterEngine.wasm,
+          queryJson: this.queryJson,
+          probability: this.probability,
+          startSeed: this.startSeed,
+          challenge: ch.challenge,
+          nonce,
+        })
+        if (this.socket === ws)
+          this.pingTimer = setInterval(() => this.send('ping'), PING_MS)
       })
       ws.addEventListener('message', ({ data }) => {
-        if (this.stopped || typeof data !== 'string' || data === 'pong') return
+        if (this.socket !== ws || typeof data !== 'string' || data === 'pong')
+          return
         this.handleMessage(data)
       })
       ws.addEventListener('close', () => {
+        if (this.socket !== ws) return
         this.cleanup()
         this.socket = undefined
         if (!this.stopped && $poolBoostStatus.get().phase !== 'error')
           $poolBoostStatus.set(IDLE_BOOST_STATUS)
       })
       ws.addEventListener('error', () => {
-        if (!this.stopped)
+        if (this.socket === ws)
           $poolBoostStatus.set({
             ...IDLE_BOOST_STATUS,
             phase: 'error',
@@ -167,19 +165,19 @@ export class PoolBoostClient {
       $poolBoostStatus.set({
         ...IDLE_BOOST_STATUS,
         phase: 'error',
-        error: err instanceof Error ? err.message : 'Pool unavailable.',
+        error: plainError(
+          err instanceof Error ? err.message : undefined,
+          'Pool unavailable.'
+        ),
       })
     }
   }
 
   private handleMessage(raw: string) {
-    let msg: PoolSearcherEvent
-    try {
-      msg = JSON.parse(raw) as PoolSearcherEvent
-    } catch {
-      return
-    }
+    const msg = searcherEvent(raw)
+    if (!msg) return
     if (msg.type === 'accepted') {
+      if (this.jobId) return
       this.jobId = msg.jobId
       $poolBoostStatus.set({
         phase: 'active',
@@ -189,32 +187,13 @@ export class PoolBoostClient {
       })
       return
     }
-    if (msg.type === 'error') {
-      this.cleanup()
-      $poolBoostStatus.set({
-        ...IDLE_BOOST_STATUS,
-        phase: 'error',
-        error: msg.message,
-      })
-      this.socket?.close()
-      this.socket = undefined
-      return
-    }
-    if (msg.type === 'batch' && msg.jobId === this.jobId) {
-      if (!remoteMatchesValid(this.queryJson, msg.matches)) {
-        this.send({ type: 'reject', jobId: msg.jobId, leaseId: msg.leaseId })
-        return
-      }
-      this.applyBatch(msg.tested, msg.matches, msg.helpers, msg.rate)
-    }
+    if (msg.type === 'error') return this.fail(msg.message)
+    if (msg.jobId !== this.jobId) return
+    if (msg.type === 'reject') return this.send(msg)
+    if (msg.type === 'batch') this.applyBatch(msg)
   }
 
-  private applyBatch(
-    tested: number,
-    matches: ParsedSeed[],
-    helpers: number,
-    rate: number
-  ) {
+  private applyBatch(msg: Extract<PoolSearcherEvent, { type: 'batch' }>) {
     const current = tabSearch(this.tab)
     if (
       !current ||
@@ -222,6 +201,9 @@ export class PoolBoostClient {
       current.state !== 'running'
     )
       return
+    const { tested, matches, helpers, rate, jobId, leaseId } = msg
+    if (!remoteMatchesValid(this.queryJson, matches))
+      return this.send({ type: 'reject', jobId, leaseId })
     const now = performance.now()
     $poolBoostStatus.setState((prev) => ({
       ...prev,
@@ -248,11 +230,22 @@ export class PoolBoostClient {
     }
   }
 
+  private fail(error: string) {
+    this.cleanup()
+    $poolBoostStatus.set({ ...IDLE_BOOST_STATUS, phase: 'error', error })
+    this.socket?.close()
+    this.socket = undefined
+  }
+
   private send(payload: unknown) {
-    if (this.socket?.readyState === WebSocket.OPEN) {
-      try {
-        this.socket.send(JSON.stringify(payload))
-      } catch {}
+    const ws = this.socket
+    if (ws?.readyState !== WebSocket.OPEN) return
+    if (ws.bufferedAmount > MAX_BUFFERED_BYTES)
+      return this.fail('Pool connection overloaded.')
+    try {
+      ws.send(payload === 'ping' ? payload : JSON.stringify(payload))
+    } catch {
+      this.fail('Pool connection lost.')
     }
   }
 

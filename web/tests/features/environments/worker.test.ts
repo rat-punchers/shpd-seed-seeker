@@ -175,6 +175,7 @@ it('runs reusable community links, public lobby, hibernation wake, and zero hot-
       makeRequest(`${ORIGIN}${SOCKET_PATH}?room=${roomId}`, {
         headers: {
           upgrade: 'websocket',
+          'cf-connecting-ip': kind === 'browser' ? '192.0.2.11' : '192.0.2.12',
           ...(kind === 'browser' ? { origin: ORIGIN } : {}),
         },
       }),
@@ -224,7 +225,7 @@ it('runs reusable community links, public lobby, hibernation wake, and zero hot-
         slot: 0,
         job: -1,
         range: { startSeed: 0, endSeedExclusive: 256 },
-        queryJson: '{}',
+        queryJson: '{"requirements":[{"kind":"ring","item":"ring_wealth"}]}',
       },
     })
   )

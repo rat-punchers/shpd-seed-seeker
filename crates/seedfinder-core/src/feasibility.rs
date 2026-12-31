@@ -535,10 +535,8 @@ pub struct QueryPlan {
     /// One entry per query slot: a plain requirement alone, or every member
     /// of an alternative group, any one of which satisfies the slot.
     pub(crate) slots: Vec<Vec<RequirementPlan>>,
-    /// Per slot, whether it is a member stack's copy, waived when another
-    /// member fills its alternative group. Such a slot still extends
-    /// generation, but no pruning or impossibility counts it as needed.
-    /// Empty when the query holds no member stack.
+    /// Slots omitted from pruning: conditional stack copies and blankets
+    /// whose witnesses exceeded the plan budget. Empty if none are waived.
     waivable: Vec<bool>,
     /// Equal mandatory ordinary-only slots that need distinct item indices.
     /// Each entry stores the first slot and the number of required instances.
@@ -688,12 +686,23 @@ fn closed_multiplicities(slots: &[Vec<RequirementPlan>], waivable: &[bool]) -> V
     groups
 }
 
+/// Shared across the whole plan, including every member of blanket ORs.
+const MAX_BLANKET_WITNESSES: usize = 1024;
+
 /// A blanket needs an ordinary assigned item or an eligible resin donor.
 /// Keep every possible ordinary alternative (including optional sum members),
 /// but require all filters on each candidate witness to hold on the same item.
 /// Catalog identities make tier/category intersections exact even when the
 /// intersection of two tier bounds cannot be expressed as one tier filter.
-fn blanket_witnesses(query: &SearchQuery, blanket: Requirement) -> Vec<Requirement> {
+fn blanket_witnesses(
+    query: &SearchQuery,
+    blanket: Requirement,
+    remaining: &mut usize,
+) -> Option<Vec<Requirement>> {
+    if *remaining == 0 {
+        return None;
+    }
+    let mut seen = std::collections::HashSet::new();
     let mut witnesses = Vec::new();
     let donor = query
         .needs_resin()
@@ -768,12 +777,13 @@ fn blanket_witnesses(query: &SearchQuery, blanket: Requirement) -> Vec<Requireme
                 ),
                 ..blanket
             };
-            if !witnesses.contains(&witness) {
+            if seen.insert(witness) {
+                *remaining = remaining.checked_sub(1)?;
                 witnesses.push(witness);
             }
         }
     }
-    witnesses
+    Some(witnesses)
 }
 
 // Donors extend generation only while an eligible wand can still appear. They
@@ -901,6 +911,7 @@ impl QueryPlan {
         let mut slots: Vec<Vec<RequirementPlan>> = Vec::new();
         let gates = crate::query::stack_gates(&query.requirements);
         let mut waivable = Vec::new();
+        let mut remaining_witnesses = MAX_BLANKET_WITNESSES;
         let shareable = query
             .requirements
             .iter()
@@ -909,14 +920,21 @@ impl QueryPlan {
         for slot in query.slots() {
             let distinct_reward = !query.requirements[slot[0]].blanket
                 && !shareable.as_ref().is_some_and(|copies| copies[slot[0]]);
-            if !gates.is_empty() {
-                waivable.push(crate::query::gate_of(&gates, slot[0]).is_some());
-            }
+            let mut skip_pruning = crate::query::gate_of(&gates, slot[0]).is_some();
             let mut members = Vec::with_capacity(slot.len());
             let requirements = slot.into_iter().flat_map(|index| {
                 let requirement = query.requirements[index];
                 if requirement.blanket {
-                    blanket_witnesses(query, requirement)
+                    blanket_witnesses(query, requirement, &mut remaining_witnesses).unwrap_or_else(
+                        || {
+                            // A partial OR could reject a seed matching an omitted
+                            // witness. Skip pruning the entire slot. The ordinary
+                            // items and donor horizons still extend generation,
+                            // and the final matcher checks the original blanket.
+                            skip_pruning = true;
+                            Vec::new()
+                        },
+                    )
                 } else {
                     vec![requirement]
                 }
@@ -985,6 +1003,10 @@ impl QueryPlan {
                     vault,
                     open_deadline,
                 });
+            }
+            if skip_pruning {
+                waivable.resize(slots.len(), false);
+                waivable.push(true);
             }
             slots.push(members);
         }
@@ -1157,8 +1179,7 @@ impl QueryPlan {
         true
     }
 
-    /// Whether the slot at `index` is a member stack's copy, which another
-    /// member filling its alternative group waives.
+    /// Whether pruning must skip this slot (conditional or over budget).
     pub(crate) fn waivable(&self, index: usize) -> bool {
         self.waivable.get(index).copied().unwrap_or(false)
     }
@@ -1191,7 +1212,9 @@ impl QueryPlan {
                 if !(self.required_trinket_slots.iter().all(|slot| {
                     slot.iter().any(|r| {
                         r.item.is_some_and(|id| {
-                            order[..4 + usize::from(r.trinket_transmutations)].contains(&id)
+                            let limit = crate::trinkets::INITIAL_OFFER_COUNT
+                                + usize::from(r.trinket_transmutations);
+                            order[..limit.min(order.len())].contains(&id)
                         })
                     })
                 }) && trinket_slots_fit(&self.required_trinket_slots, &order))
@@ -6017,9 +6040,14 @@ mod closed_multiplicity_grouping_tests {
                 }
             })
             .collect();
-        let unique_plan = analyze(unique.clone(), 4);
-        assert_eq!(unique_plan.slots.len(), DISTINCT);
-        for slot in &unique_plan.slots {
+        // Compile valid batches, then exercise the grouping helper over the
+        // original large sample, including pairs across batch boundaries.
+        let unique_slots: Vec<_> = unique
+            .chunks(crate::query::MAX_REQUIREMENTS)
+            .flat_map(|batch| analyze(batch.to_vec(), 4).slots)
+            .collect();
+        assert_eq!(unique_slots.len(), DISTINCT);
+        for slot in &unique_slots {
             let [plan] = slot.as_slice() else {
                 panic!("singleton valid query")
             };
@@ -6027,21 +6055,23 @@ mod closed_multiplicity_grouping_tests {
             assert_eq!(plan.open_deadline, Some(4));
             assert!(!plan.vault);
         }
-        check(&unique_plan.slots, &[]);
+        check(&unique_slots, &[]);
 
-        let paired: Vec<_> = unique.iter().chain(unique.iter().rev()).copied().collect();
-        let paired_plan = analyze(paired, 4);
+        let paired: Vec<_> = unique_slots
+            .iter()
+            .chain(unique_slots.iter().rev())
+            .cloned()
+            .collect();
         let pairs: Vec<_> = (0..DISTINCT).map(|index| (index, 2)).collect();
-        check(&paired_plan.slots, &pairs);
+        check(&paired, &pairs);
 
-        let interleaved: Vec<_> = unique.iter().flat_map(|&wanted| [wanted, wanted]).collect();
-        let interleaved_plan = analyze(interleaved, 4);
+        let interleaved: Vec<_> = unique_slots
+            .iter()
+            .flat_map(|wanted| [wanted.clone(), wanted.clone()])
+            .collect();
         let interleaved_pairs: Vec<_> = (0..DISTINCT).map(|index| (index * 2, 2)).collect();
-        check(&interleaved_plan.slots, &interleaved_pairs);
-        check(
-            &analyze(vec![unique[0]; DISTINCT], 4).slots,
-            &[(0, DISTINCT)],
-        );
+        check(&interleaved, &interleaved_pairs);
+        check(&vec![unique_slots[0].clone(); DISTINCT], &[(0, DISTINCT)]);
 
         // Construction order does not change a set's logical or hashed key.
         let forward = EffectSet::from_effects(effects.iter().copied()).unwrap();

@@ -22,6 +22,12 @@ use crate::quests::WandmakerQuestType;
 /// Deepest floor a query may be limited to: the main dungeon ends at 24.
 pub const MAX_SEARCH_DEPTH: u8 = 24;
 
+/// Maximum number of item rows, counting each alternative separately.
+pub const MAX_REQUIREMENTS: usize = 64;
+
+/// Maximum size of a query document, including whitespace.
+pub const MAX_QUERY_JSON_BYTES: usize = 65_536;
+
 /// Inclusive tier range an exact tier filter accepts. Tier 1 equipment is
 /// starting gear the generator never places.
 pub const EXACT_TIER_MIN: u8 = 2;
@@ -657,6 +663,10 @@ impl SearchQuery {
     /// depth is outside the main dungeon, a requirement is inconsistent, or a
     /// cross-requirement group disagrees with itself.
     pub fn validate(&self) -> Result<(), QueryError> {
+        // The flat representation includes every member of every any_of.
+        if self.requirements.len() > MAX_REQUIREMENTS {
+            return Err(QueryError::TooManyRequirements);
+        }
         if self
             .requirements
             .iter()
@@ -678,6 +688,9 @@ impl SearchQuery {
         }
         let mut seen = [false; 25];
         for floor in &self.floor_requirements {
+            if !floor.room_counts_valid() {
+                return Err(QueryError::TooManyRooms);
+            }
             if !(1..=self.max_depth).contains(&floor.depth) || floor.depth % 5 == 0 {
                 return Err(QueryError::InvalidFloorRequirement);
             }
@@ -782,10 +795,24 @@ impl SearchQuery {
     /// and mutually exclusive quest/chest reward branches.
     #[must_use]
     pub fn matches(&self, world: &GeneratedWorld) -> bool {
-        if !self
-            .floor_requirements
-            .iter()
-            .all(|floor| floor.matches(world))
+        self.matches_with_gate(world, None)
+    }
+
+    /// A scan already compiled this query's room lists once in its gate.
+    /// Still check the final world, including generators that ignore gates.
+    pub(crate) fn matches_with_gate(
+        &self,
+        world: &GeneratedWorld,
+        gate: Option<&dyn crate::search::FloorGate>,
+    ) -> bool {
+        if self.requirements.len() > MAX_REQUIREMENTS
+            || !self.floor_requirements.iter().all(|floor| {
+                gate.and_then(|gate| gate.floor_requirement(floor.depth))
+                    .map_or_else(
+                        || floor.matches(world),
+                        |compiled| compiled.matches(floor.depth, world),
+                    )
+            })
         {
             return false;
         }
@@ -1012,11 +1039,11 @@ impl SumGroup {
     /// this tighter bound is what validation holds a total to.
     #[must_use]
     pub fn attainable_capacity(&self) -> u16 {
-        let generated = u16::from(MAX_GENERATED_UPGRADE + 1)
-            + self
-                .members
+        let generated = u16::from(MAX_GENERATED_UPGRADE + 1).saturating_add(
+            self.members
                 .saturating_sub(1)
-                .saturating_mul(u16::from(MAX_STANDARD_RING_UPGRADE + 1));
+                .saturating_mul(u16::from(MAX_STANDARD_RING_UPGRADE + 1)),
+        );
         self.capacity.min(generated)
     }
 }
@@ -1545,13 +1572,17 @@ impl<'query> Assignment<'query> {
             let group = self.sum_groups.get(&sum.group).copied().unwrap_or_default();
             let previous = self.sums.get(&sum.group).copied().unwrap_or_default();
             let progress = SumProgress {
-                total: previous.total + u16::from(self.items[item_index].upgrade) + 1,
-                spent_capacity: previous.spent_capacity + u16::from(requirement.maximum_level()),
+                total: previous
+                    .total
+                    .saturating_add(u16::from(self.items[item_index].upgrade) + 1),
+                spent_capacity: previous
+                    .spent_capacity
+                    .saturating_add(u16::from(requirement.maximum_level())),
             };
             // Prune once even the unassigned members at their caps cannot
             // lift the total to the target.
             let reachable = group.capacity.saturating_sub(progress.spent_capacity);
-            if progress.total + reachable < group.minimum_total {
+            if progress.total.saturating_add(reachable) < group.minimum_total {
                 self.unassign(undo);
                 return None;
             }
@@ -1883,6 +1914,8 @@ impl BestSubset<'_> {
 /// Invalid user query.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum QueryError {
+    TooManyRequirements,
+    TooManyRooms,
     InvalidFloorRequirement,
     Empty,
     InvalidDepth,
@@ -1950,6 +1983,19 @@ impl fmt::Display for QueryError {
             _ => {}
         }
         let message = match self {
+            Self::TooManyRequirements => {
+                return write!(
+                    formatter,
+                    "query has too many requirements (limit {MAX_REQUIREMENTS})"
+                );
+            }
+            Self::TooManyRooms => {
+                return write!(
+                    formatter,
+                    "too many entries in floor room list (limit {})",
+                    crate::floor_filters::RoomType::ALL.len()
+                );
+            }
             Self::InvalidFloorRequirement => {
                 "floor requirements need unique regular floors within the floor limit and a feeling or room filter"
             }

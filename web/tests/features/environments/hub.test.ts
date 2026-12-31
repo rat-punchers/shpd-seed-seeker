@@ -46,7 +46,7 @@ const scan: Assignment = {
   type: 'scan',
   slot: 0,
   job: -7,
-  queryJson: '{}',
+  queryJson: '{"requirements":[{"kind":"ring","item":"ring_wealth"}]}',
   range: { startSeed: 10, endSeedExclusive: 20 },
 }
 const progress: Report = {
@@ -259,3 +259,37 @@ it.each(['forget', 'leave'])(
     expect(helper.events).toEqual([])
   }
 )
+
+it('reconstructs commands from strict keys and canonical catalog queries', () => {
+  const { host, pair } = cluster()
+  const { helper, id } = pair()
+  const send = (command: unknown) => host.post({ type: 'send', id, command })
+  for (const command of [
+    null,
+    { type: 'stop', queryJson: scan.queryJson },
+    { type: 'stop', slot: 2 },
+    { type: 'stop', slot: null },
+    { ...scan, extra: true },
+    { ...scan, range: { ...scan.range, hidden: 'data' } },
+    { ...scan, job: 0 },
+    { ...scan, job: 1 },
+    { ...scan, job: Number.MIN_SAFE_INTEGER - 1 },
+    { ...scan, range: { startSeed: 0, endSeedExclusive: 16_777_217 } },
+    { ...scan, queryJson: '{}' },
+    { ...scan, queryJson: '{"requirements":[{"item":"unknown"}]}' },
+    { ...scan, queryJson: '{"requirements":[{"kind":"ring","kind":"ring"}]}' },
+  ])
+    send(command)
+  expect(helper.events).toEqual([])
+  const raw = ' { "requirements": [ { "item": "ring_wealth" } ] } '
+  send({ ...scan, queryJson: raw })
+  send({ ...scan, queryJson: raw, slot: 1 })
+  send({ type: 'stop', slot: 1 })
+  send({ type: 'stop' })
+  expect(helper.events).toEqual([
+    scan,
+    { ...scan, slot: 1 },
+    { type: 'stop', slot: 1 },
+    { type: 'stop' },
+  ])
+})

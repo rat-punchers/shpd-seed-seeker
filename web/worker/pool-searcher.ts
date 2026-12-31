@@ -4,64 +4,24 @@ import {
   verifyPow,
 } from '../src/features/environments/pool-pow'
 import {
+  canonicalizePoolQuery,
   isValidPoolProbability,
   POOL_VERSION,
-  validatePoolQuery,
 } from '../src/features/environments/pool-protocol'
+import { TOTAL_SEEDS } from '../src/features/search/traversal'
+import { shouldGraduateJob } from './pool-graduation'
 import type { PoolContext } from './pool-handlers'
-import { purgeLeaseSpotChecks, verifierKey } from './pool-spotcheck'
+import { purgeLeaseSpotChecks } from './pool-spotcheck'
 import * as ps from './pool-state'
+import { uint } from './pool-validation'
 import { type CfWebSocket, safeClose, safeSerializeAttachment } from './types'
 
-export const SERVER_MIN_MS_PER_MATCH = 2 * 60_000
-export const MAX_POOL_JOB_MATCHES = 10
-export const MATCH_SETTLE_MS = 10_000
-const MIN_GRADUATE_MATCHES = 3
-const MIN_GRADUATE_PARTIES = 2
-const MAX_MATCH_SAMPLES = 64
-
-export interface MatchSample {
-  leaseId: number
-  party: string
-  count: number
-  at: number
-}
-
-export function recordMatchSample(
-  job: ps.PoolJob,
-  leaseId: number,
-  vol: ps.VolunteerAttachment,
-  count: number,
-  now: number
-) {
-  if (count <= 0) return
-  job.matchSamples.push({
-    leaseId,
-    party: verifierKey(vol.id, vol.clientHash),
-    count,
-    at: now,
-  })
-  while (job.matchSamples.length > MAX_MATCH_SAMPLES) job.matchSamples.shift()
-}
-
-/** Graduate easy/abundant jobs empirically without trusting client probability. */
-export function shouldGraduateJob(job: ps.PoolJob, now: number): string | null {
-  let settled = 0
-  const parties = new Set<string>()
-  for (const s of job.matchSamples) {
-    if (now - s.at < MATCH_SETTLE_MS) continue
-    settled += s.count
-    parties.add(s.party)
-  }
-  if (parties.size < MIN_GRADUATE_PARTIES) return null
-  if (settled >= MAX_POOL_JOB_MATCHES) return 'Pool match cap reached'
-  if (
-    settled >= MIN_GRADUATE_MATCHES &&
-    job.actualComputeMs / settled < SERVER_MIN_MS_PER_MATCH
-  )
-    return 'Query finds matches fast enough locally'
-  return null
-}
+export {
+  MATCH_SETTLE_MS,
+  MAX_POOL_JOB_MATCHES,
+  SERVER_MIN_MS_PER_MATCH,
+  shouldGraduateJob,
+} from './pool-graduation'
 
 function detachSearcher(
   ctx: PoolContext,
@@ -95,7 +55,7 @@ export async function graduateJobIfReady(
   return true
 }
 
-function rejectClose(
+export function rejectClose(
   ws: CfWebSocket,
   code: number,
   message: string,
@@ -123,44 +83,68 @@ export async function handlePoolSubmit(
 ) {
   if (msg.version !== POOL_VERSION || msg.engine !== ctx.engine)
     return safeClose(ws, 4004, 'Engine or protocol mismatch')
-  const challenge = String(msg.challenge ?? '')
-  const nonce = String(msg.nonce ?? '')
+  const { challenge, nonce, startSeed } = msg
+  if (
+    typeof challenge !== 'string' ||
+    challenge.length > 256 ||
+    typeof nonce !== 'string' ||
+    nonce.length > 64
+  )
+    return rejectClose(ws, 4003, 'Invalid PoW')
   const saltInfo = extractPowSalt(challenge)
   if (!saltInfo || ctx.guards.isSaltSpent(saltInfo.salt, now))
     return rejectClose(ws, 4003, 'Invalid or replayed PoW', 'Invalid PoW')
+  const query = canonicalizePoolQuery(msg.queryJson)
+  if (!query.ok) return rejectClose(ws, 4001, query.error)
+  if (!uint(startSeed, TOTAL_SEEDS - 1))
+    return rejectClose(ws, 4001, 'Invalid start seed')
+  if (!isValidPoolProbability(msg.probability))
+    return rejectClose(ws, 4001, 'Known query probability is required')
+
+  const jobId = randomBytes(8).toString('hex')
+  const admissionError = () => {
+    const { jobs } = ctx.scheduler
+    if (
+      jobs.size >= ps.MAX_POOL_JOBS ||
+      jobs.has(jobId) ||
+      ctx.searcherById.has(id)
+    )
+      return 'Pool is busy, try again soon'
+    if (ps.countByClientHash(jobs.values(), clientHash) >= ps.MAX_JOBS_PER_IP)
+      return 'Too many active searches from this network'
+  }
+  const blocked = admissionError()
+  if (blocked) return rejectClose(ws, 4003, blocked)
   const secret = await ctx.getPowSecret()
   if (ws.readyState !== 1) return
   const ok = await verifyPow(challenge, nonce, secret, now)
   if (ws.readyState !== 1) return
-  const bad = !ok || ctx.guards.isSaltSpent(saltInfo.salt, now)
-  if (bad) return rejectClose(ws, 4003, 'Invalid or expired PoW', 'Invalid PoW')
-  const queryErr = validatePoolQuery(msg.queryJson)
-  if (queryErr) return rejectClose(ws, 4001, queryErr)
-  if (!isValidPoolProbability(msg.probability))
-    return rejectClose(ws, 4001, 'Known query probability is required')
-  const activeByIp = [...ctx.searchers.values()].filter(
-    (s) => s.jobId && clientHash && s.clientHash === clientHash
-  ).length
-  if (activeByIp >= ps.MAX_JOBS_PER_IP)
-    return rejectClose(ws, 4003, 'Too many active searches from this network')
-  ctx.guards.consumeSalt(saltInfo.salt, saltInfo.expiresAt, now)
-  const jobId = randomBytes(8).toString('hex')
-  const startSeed =
-    typeof msg.startSeed === 'number' && Number.isSafeInteger(msg.startSeed)
-      ? msg.startSeed
-      : 0
+  // Other submissions may have completed while verifying. Recheck capacity,
+  // spend the salt and add the job without yielding.
+  const busy = admissionError()
+  if (busy) return rejectClose(ws, 4003, busy)
+  if (
+    !ok ||
+    !ctx.guards.consumeSalt(
+      saltInfo.salt,
+      saltInfo.expiresAt,
+      Date.now(),
+      clientHash
+    )
+  )
+    return rejectClose(ws, 4003, 'Invalid or expired PoW', 'Invalid PoW')
   if (
     !ctx.scheduler.addJob(
       jobId,
       id,
-      msg.queryJson as string,
+      query.queryJson,
       startSeed,
       undefined,
       now,
       clientHash
     )
   )
-    return rejectClose(ws, 4003, 'Pool is busy, try again soon', 'Pool full')
+    return rejectClose(ws, 4003, 'Pool is busy, try again soon')
   const searcher: ps.SearcherAttachment = {
     kind: 'searcher',
     id,
@@ -227,7 +211,8 @@ export async function handlePoolSearcherMessage(
   msg: Record<string, unknown>,
   now: number
 ) {
-  if (msg.type === 'withdraw' && searcher.jobId) {
+  if (!searcher.jobId || msg.jobId !== searcher.jobId) return
+  if (msg.type === 'withdraw') {
     const jobId = searcher.jobId
     detachSearcher(ctx, searcher.id, 1000, 'Withdrawn')
     ctx.cancelJob(jobId, now)
@@ -238,8 +223,7 @@ export async function handlePoolSearcherMessage(
     msg.type !== 'reject' ||
     typeof msg.leaseId !== 'number' ||
     !Number.isSafeInteger(msg.leaseId) ||
-    !searcher.jobId ||
-    (msg.jobId !== undefined && msg.jobId !== searcher.jobId)
+    msg.leaseId <= 0
   )
     return
   const job = ctx.scheduler.jobs.get(searcher.jobId)
@@ -289,7 +273,7 @@ export async function handlePoolSearcherMessage(
     badVol.forceCanary = true
     badVol.rejectorHashes = [
       ...new Set([...(badVol.rejectorHashes ?? []), rejectorKey]),
-    ]
+    ].slice(0, ps.MAX_REJECTOR_HASHES)
     safeSerializeAttachment(badWs, badVol)
   }
   await ctx.persistJobs()

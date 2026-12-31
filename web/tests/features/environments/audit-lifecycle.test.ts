@@ -7,7 +7,10 @@ import {
   controller,
 } from '../../../src/features/environments/controller'
 import { Helper } from '../../../src/features/environments/helper'
-import type { Environment } from '../../../src/features/environments/protocol'
+import {
+  type Environment,
+  seedToCode,
+} from '../../../src/features/environments/protocol'
 import {
   initialCoordinatorState,
   RESULT_CAP,
@@ -70,6 +73,7 @@ describe('slow-query meter, helper splitting, query guard, and multi-tab flush/r
         this.readyState = 3
       }
     }
+    let sessionId: number | undefined
     let workerListener: ((e: MessageEvent) => void) | undefined
     Object.assign(globalThis, { WebSocket: MockWS })
     try {
@@ -90,7 +94,9 @@ describe('slow-query meter, helper splitting, query guard, and multi-tab flush/r
             set onmessage(fn: (e: MessageEvent) => void) {
               workerListener = fn
             },
-            postMessage() {},
+            postMessage(message: { sessionId: number }) {
+              sessionId = message.sessionId
+            },
             terminate() {},
           }) as unknown as Worker,
         () => {}
@@ -105,19 +111,19 @@ describe('slow-query meter, helper splitting, query guard, and multi-tab flush/r
           slot: 0,
           job: -5,
           range: { startSeed: 0, endSeedExclusive: 2_000 },
-          queryJson: '{}',
+          queryJson: '{"requirements":[{"kind":"ring"}]}',
         }),
       })
       sent.length = 0
       const matches = Array.from({ length: RESULT_CAP + 200 }, (_, i) => ({
         value: i,
-        code: 'AAA-AAA-AAA',
+        code: seedToCode(i),
         selectedTrinket: null,
       }))
       workerListener?.({
         data: {
           type: 'search:progress',
-          sessionId: -5,
+          sessionId,
           scanned: [2_000],
           matches,
         },

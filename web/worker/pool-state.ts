@@ -3,8 +3,7 @@ import type {
   PoolSearcherEvent,
   PoolVolunteerEvent,
 } from '../src/features/environments/pool-protocol'
-import { TOTAL_SEEDS } from '../src/features/search/traversal'
-import type { MatchSample } from './pool-searcher'
+import type { MatchSample } from './pool-graduation'
 import type {
   EmptyLeaseRecord,
   LeaseAudit,
@@ -32,6 +31,9 @@ export const MAX_VOLUNTEERS = 2_000
 export const MAX_VOLUNTEER_RATE = 5_000_000
 export const MAX_JOBS_PER_IP = 2
 export const MAX_VOLUNTEERS_PER_IP = 8
+export const MAX_REJECTOR_HASHES = 2
+export const MAX_CREDITS = 4_096
+export const MAX_POOL_FRAME_BYTES = 80 * 1024
 export const MAX_LEASE_RECEIPTS = 4_096
 export const MAX_PERSISTED_RECEIPTS = 512
 export const LEASE_RECEIPT_TTL_MS = 10 * 60_000
@@ -116,6 +118,15 @@ export interface LegacyStoredPoolState {
 export interface RateRing {
   tested: Float64Array
   secs: Float64Array
+}
+
+export interface LeaseReport {
+  jobId: string
+  leaseId: number
+  from: number
+  to: number
+  elapsedMs: number
+  matches: ReadonlyArray<{ value: number; code: string }>
 }
 
 export interface LeaseOutcome {
@@ -217,22 +228,6 @@ export function jobRate(job: PoolJob, now: number): number {
   return Math.min(MAX_PUBLIC_RATE, Math.round(totalTested / activeSecs))
 }
 
-export function sanitizeReissue(raw: unknown): SeedRange[] {
-  if (!Array.isArray(raw)) return []
-  return raw
-    .filter(
-      (r): r is SeedRange =>
-        Boolean(r) &&
-        typeof r === 'object' &&
-        Number.isSafeInteger(r.startSeed) &&
-        Number.isSafeInteger(r.endSeedExclusive) &&
-        r.startSeed >= 0 &&
-        r.endSeedExclusive > r.startSeed &&
-        r.endSeedExclusive <= TOTAL_SEEDS
-    )
-    .slice(0, MAX_REISSUE_PERSIST)
-}
-
 export function countByClientHash(
   entries: Iterable<{ clientHash?: string }>,
   clientHash: string | undefined
@@ -241,6 +236,18 @@ export function countByClientHash(
   let count = 0
   for (const item of entries) if (item.clientHash === clientHash) count++
   return count
+}
+
+export function addCredits(
+  credits: Map<string, number>,
+  id: string,
+  tested: number
+) {
+  if (credits.size >= MAX_CREDITS && !credits.has(id)) return
+  credits.set(
+    id,
+    Math.min(Number.MAX_SAFE_INTEGER, (credits.get(id) ?? 0) + tested)
+  )
 }
 
 export function reverseCredits(
@@ -254,29 +261,7 @@ export function reverseCredits(
   else credits.delete(contributor)
 }
 
-export function mergeCredits(
-  credits: Map<string, number>,
-  inFlight: Map<string, number>
-): Array<[string, number]> {
-  const merged = new Map<string, number>(credits)
-  for (const [id, tested] of inFlight)
-    if (tested > 0) merged.set(id, (merged.get(id) ?? 0) + tested)
-  return [...merged].filter(([, v]) => v > 0)
-}
-
-export function readPoolAttachment(
-  ws: CfWebSocket
-): PoolSocketAttachment | undefined {
-  try {
-    const raw =
-      ws.deserializeAttachment() as Partial<PoolSocketAttachment> | null
-    return raw && typeof raw.kind === 'string' && typeof raw.id === 'string'
-      ? (raw as PoolSocketAttachment)
-      : undefined
-  } catch {
-    return undefined
-  }
-}
+export { readPoolAttachment, sanitizeReissue } from './pool-validation'
 
 export function sendPoolJson(
   ws: CfWebSocket | undefined,
@@ -287,12 +272,16 @@ export function sendPoolJson(
 
 export function parsePoolJson(
   message: string,
-  maxBytes: number
+  maxBytes = MAX_POOL_FRAME_BYTES
 ): Record<string, unknown> | 'too_large' | null {
-  if (Buffer.byteLength(message, 'utf8') > maxBytes) return 'too_large'
+  const limit = Math.min(maxBytes, MAX_POOL_FRAME_BYTES)
+  if (message.length > limit || Buffer.byteLength(message, 'utf8') > limit)
+    return 'too_large'
   try {
     const p = JSON.parse(message)
-    return p && typeof p === 'object' ? (p as Record<string, unknown>) : null
+    return p && typeof p === 'object' && !Array.isArray(p)
+      ? (p as Record<string, unknown>)
+      : null
   } catch {
     return null
   }

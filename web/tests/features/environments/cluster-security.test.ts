@@ -51,12 +51,12 @@ const sum = (o: Partial<SearchSummary> = {}): SearchSummary => ({
 })
 const msg = (r: worker.ClusterRoom, ws: h.FakeCfSocket, d: object) =>
   r.webSocketMessage(ws, JSON.stringify(d))
-const hi = (r: object) => {
-  return { type: 'hello', version: proto.VERSION, engine: h.WASM_HASH, ...r }
-}
+const hello = { type: 'hello', version: proto.VERSION, engine: h.WASM_HASH }
+const hi = (r: object) => ({ ...hello, ...r })
 const dev = { name: 'Bot', kind: 'browser' as const, capacity: 1024 }
 const scan = (end = 1000, o = {}) => {
-  const b = { type: 'scan' as const, slot: 0, job: -1, queryJson: '{}' }
+  const queryJson = '{"requirements":[{"kind":"ring"}]}'
+  const b = { type: 'scan' as const, slot: 0, job: -1, queryJson }
   return { ...b, range: rng(end), ...o }
 }
 const prog = (job: number, from: number, to: number) => {

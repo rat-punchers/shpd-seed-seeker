@@ -5,6 +5,7 @@ import { useStore } from '@tanstack/react-store'
 import { useEffect, useRef, useState } from 'react'
 import outdoors from '../../art/splashes/outdoors.webp'
 import { compactNumber, formatRate } from '../../shared/format'
+import { plainError } from './client-frames'
 import { GuildSignup } from './GuildSignup'
 import type { PoolStatusSnapshot } from './pool-protocol'
 import {
@@ -75,7 +76,7 @@ function GuildStatus({ vol }: { vol: PoolVolunteerState }) {
     working: 'Boosting searches',
     standby: 'Waiting for the next search',
     paused: 'Paused until your Find search ends',
-    error: vol.error || 'Could not reach the Seed Guild.',
+    error: plainError(vol.error),
   }
   return (
     <div className="grid min-w-0 gap-1">
@@ -174,7 +175,7 @@ export function PoolVolunteerCard({
             </div>
             {vol.status === 'error' ? (
               <p role="alert" className="mt-2 wrap-anywhere text-[#ffbd85]">
-                {vol.error || 'Could not reach the Seed Guild.'}
+                {plainError(vol.error)}
               </p>
             ) : vol.tested > 0 ? (
               <p role="status" className="mt-2">

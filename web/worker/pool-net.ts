@@ -9,6 +9,9 @@ export interface WorkerExecutionContext {
 
 const RATE_WINDOW_MS = 60_000
 export const MAX_RATE_BUCKETS = 4_096
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', 'test'])
+// Pool attachments accept only 16-digit hexadecimal client hashes.
+const MISSING_IP_HASH = '0000000000000000'
 
 let isolateSalt: string | undefined
 const rateBuckets = new Map<string, { count: number; resetAt: number }>()
@@ -79,7 +82,7 @@ function expandIpv6(raw: string): number[] | null {
   return [...left, ...new Array<number>(missing).fill(0), ...right]
 }
 
-/** Normalize IPv4, IPv4-mapped IPv6 (`::ffff:a.b.c.d`), and IPv6 `/64` prefixes. */
+/** Normalize IPv4, IPv4-mapped IPv6 (`::ffff:a.b.c.d`), and IPv6 `/56` prefixes. */
 export function normalizeClientIp(rawIp: string): string {
   let ip = rawIp.trim().toLowerCase()
   if (ip.startsWith('[') && ip.endsWith(']')) ip = ip.slice(1, -1)
@@ -100,11 +103,12 @@ export function normalizeClientIp(rawIp: string): string {
     const lo = groups[7] ?? 0
     return `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`
   }
+  groups[3] = (groups[3] ?? 0) & 0xff00
   const prefix = groups
     .slice(0, 4)
     .map((g) => g.toString(16).padStart(4, '0'))
     .join(':')
-  return `${prefix}::/64`
+  return `${prefix}::/56`
 }
 
 export function hasStrongPowSecret(env: WorkerEnv): env is WorkerEnv & {
@@ -118,7 +122,10 @@ export function clientHashFor(
   env: WorkerEnv
 ): string | undefined {
   const ip = request.headers.get('cf-connecting-ip')?.trim()
-  if (!ip) return undefined
+  if (!ip)
+    return LOCAL_HOSTS.has(new URL(request.url).hostname)
+      ? undefined
+      : MISSING_IP_HASH
   const secret = hasStrongPowSecret(env) ? env.POW_SECRET : getIsolateSalt()
   const normalized = normalizeClientIp(ip)
   return createHash('sha256')
@@ -130,11 +137,12 @@ export function clientHashFor(
 export function allowRate(
   bucket: string,
   hash: string | undefined,
-  limit: number
+  limit: number,
+  url?: URL
 ) {
-  if (!hash) return true
+  if (!hash && url && LOCAL_HOSTS.has(url.hostname)) return true
   const now = Date.now()
-  const key = `${bucket}:${hash}`
+  const key = `${bucket}:${hash ?? 'unknown'}`
   const entry = rateBuckets.get(key)
   if (entry && entry.resetAt > now) {
     if (entry.count >= limit) return false
@@ -145,11 +153,7 @@ export function allowRate(
   if (rateBuckets.size >= MAX_RATE_BUCKETS) {
     for (const [k, v] of rateBuckets)
       if (v.resetAt <= now) rateBuckets.delete(k)
-    while (rateBuckets.size >= MAX_RATE_BUCKETS) {
-      const oldest = rateBuckets.keys().next().value
-      if (oldest === undefined) break
-      rateBuckets.delete(oldest)
-    }
+    if (rateBuckets.size >= MAX_RATE_BUCKETS) return false
   }
   rateBuckets.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS })
   return true
@@ -184,7 +188,12 @@ export function copyLobbyParams(src: URLSearchParams, dst: URLSearchParams) {
   if (src.get('view') !== 'community') return
   dst.set('view', 'community')
   const before = src.get('before')
-  if (before && /^[1-9][0-9]{0,15}$/.test(before)) dst.set('before', before)
+  if (
+    before &&
+    /^[1-9][0-9]{0,15}$/.test(before) &&
+    Number.isSafeInteger(Number(before))
+  )
+    dst.set('before', before)
 }
 
 export async function cachedGet(

@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { Hub } from '../scripts/cluster/hub'
+import { Hub, type HubSnapshot } from '../scripts/cluster/hub'
+import { canRestoreHub, validEngine } from '../scripts/cluster/hub-snapshot'
 import {
   MAX_FRAME_BYTES,
   validRoom,
 } from '../src/features/environments/protocol'
+import { validClientHash } from './lobby-helpers'
 import * as h from './room-helpers'
+import { RoomTraffic } from './room-traffic'
 import {
   type CfWebSocket,
   type DurableObjectState,
@@ -13,32 +16,30 @@ import {
   upgradeResponse,
 } from './types'
 
-export const CONTROL_LIMIT = 30
-export const CONTROL_WINDOW_MS = 60_000
+const MAX_PENDING_PER_IP = 4
 
-const CONTROL_TYPES = new Set(['configure', 'community', 'forget'])
+export interface StoredRoom {
+  room: string
+  ownerHash?: string
+  hub: HubSnapshot
+  traffic?: ReturnType<RoomTraffic['snapshot']>
+  idleExpiresAt: number
+  wasListed: boolean
+}
 
 export function readClientHash(request: Request): string | undefined {
   const raw = request.headers.get('x-client-hash')
-  return raw && raw.length > 0 && raw.length <= 128 ? raw : undefined
+  return validClientHash(raw) ? raw : undefined
 }
 
 export function parseRoomInit(request: Request, body: unknown) {
   const b =
     body && typeof body === 'object' ? (body as Record<string, unknown>) : null
-  if (!b || !validRoom(b.room) || typeof b.engine !== 'string' || !b.engine)
-    return null
-  const nativeEngine =
-    typeof b.nativeEngine === 'string' && b.nativeEngine
-      ? b.nativeEngine
-      : undefined
+  if (!b || !validRoom(b.room) || !validEngine(b.engine)) return null
+  const nativeEngine = validEngine(b.nativeEngine) ? b.nativeEngine : undefined
   const rawOwner =
     readClientHash(request) ??
-    (typeof b.ownerHash === 'string' &&
-    b.ownerHash.length > 0 &&
-    b.ownerHash.length <= 128
-      ? b.ownerHash
-      : undefined)
+    (validClientHash(b.ownerHash) ? b.ownerHash : undefined)
   return { room: b.room, engine: b.engine, nativeEngine, ownerHash: rawOwner }
 }
 
@@ -49,10 +50,15 @@ export function acceptPendingSocket(
   maxPending: number,
   onClose: (ws: CfWebSocket) => void
 ): { response: Response; now?: number } {
+  const clientHash = readClientHash(request)
   let pending = 0
-  for (const s of sockets.values())
-    if (s.attachment.kind === 'pending') pending++
-  if (pending >= maxPending)
+  let fromIp = 0
+  for (const { attachment } of sockets.values()) {
+    if (attachment.kind !== 'pending') continue
+    pending++
+    if (clientHash && attachment.clientHash === clientHash) fromIp++
+  }
+  if (pending >= maxPending || fromIp >= MAX_PENDING_PER_IP)
     return {
       response: new Response('Too many pending connections', { status: 429 }),
     }
@@ -65,7 +71,6 @@ export function acceptPendingSocket(
     CfWebSocket,
   ]
   const now = Date.now()
-  const clientHash = readClientHash(request)
   const attachment: h.RoomSocketAttachment = {
     connId: randomUUID(),
     kind: 'pending',
@@ -83,48 +88,28 @@ export function acceptPendingSocket(
   return { response: upgradeResponse(client), now }
 }
 
-export function allowControlFrame(
-  kind: 'pending' | 'host' | 'member',
-  controlTimes: number[] | undefined,
-  message: string,
-  now: number
-): { allowed: boolean; nextTimes?: number[] } {
-  if (kind !== 'host') return { allowed: true, nextTimes: controlTimes }
-  let type: unknown
-  try {
-    type = (JSON.parse(message) as { type?: unknown } | null)?.type
-  } catch {
-    return { allowed: true, nextTimes: controlTimes }
-  }
-  if (typeof type !== 'string' || !CONTROL_TYPES.has(type))
-    return { allowed: true, nextTimes: controlTimes }
-  const kept = (controlTimes ?? []).filter((t) => now - t < CONTROL_WINDOW_MS)
-  if (kept.length >= CONTROL_LIMIT) return { allowed: false, nextTimes: kept }
-  kept.push(now)
-  return { allowed: true, nextTimes: kept }
-}
-
 export function processLiveMessage(
   ws: CfWebSocket,
   live: h.LiveSocket,
   hub: Hub,
   sockets: Map<CfWebSocket, h.LiveSocket>,
   message: string,
-  now: number
+  now: number,
+  traffic: RoomTraffic
 ): 'ignored' | { ok: boolean; wasProbed: boolean; heartbeat?: true } {
   if (message === 'ping' || message === 'pong') {
     const wasProbed = h.touchSocket(ws, live, now)
     if (message === 'ping') live.adapter.send('pong')
     return { ok: true, wasProbed, heartbeat: true }
   }
-  const rate = allowControlFrame(
-    live.attachment.kind,
-    live.controlTimes,
-    message,
-    now
-  )
-  live.controlTimes = rate.nextTimes
-  if (!rate.allowed) return 'ignored'
+  const decision = traffic.check(live.attachment, message, now)
+  if (decision === 'ignore') return 'ignored'
+  // Missing commands or report prefixes require reassigning the lease.
+  if (decision === 'close') {
+    hub.leave(live.adapter)
+    live.adapter.close(4001, 'Invalid message or traffic limit exceeded')
+    return { ok: false, wasProbed: false }
+  }
   const ok = hub.receive(live.adapter, message)
   const wasProbed = ok ? h.touchSocket(ws, live, now) : false
   if (!ok) h.markClosed(ws, sockets, now)
@@ -149,7 +134,9 @@ export function processPendingMessage(
 ): boolean {
   const sameOwner =
     ownerHash !== undefined && live.attachment.clientHash === ownerHash
-  if (hub.receive(live.adapter, message, sameOwner)) {
+  if (
+    hub.receive(live.adapter, message, sameOwner, live.attachment.clientHash)
+  ) {
     const role = hub.roleOf(live.adapter)
     if (role) h.promoteSocket(ws, live, role, now)
     else live.last = now
@@ -181,26 +168,36 @@ export function detachClosedSocket(
   if (live) sockets.delete(ws)
   if (kind === 'pending') return 'pending'
   if (live) hub.leave(live.adapter)
-  else h.leaveHibernatedSocket(ws, hub, sockets)
+  else h.leaveHibernatedSocket(ws, hub)
   return kind
 }
 
 export function restoreRoomFromStorage(
   ctx: DurableObjectState,
-  stored: {
-    room: string
-    ownerHash?: string
-    hub: Parameters<typeof Hub.restore>[0]
-    idleExpiresAt: number
-    wasListed: boolean
-  },
+  stored: StoredRoom,
   onClose: (ws: CfWebSocket) => void
 ) {
-  const hub = Hub.restore(stored.hub)
+  const now = Date.now()
+  if (
+    !validRoom(stored.room) ||
+    !canRestoreHub(stored.hub) ||
+    !Number.isSafeInteger(stored.idleExpiresAt) ||
+    stored.idleExpiresAt < 0 ||
+    stored.idleExpiresAt > now + 10 * 60_000 ||
+    typeof stored.wasListed !== 'boolean' ||
+    (stored.ownerHash !== undefined && !validClientHash(stored.ownerHash))
+  ) {
+    for (const ws of ctx.getWebSockets()) safeClose(ws, 4003, 'Room expired')
+    return
+  }
+  const hub = Hub.restore({ ...stored.hub, openJoin: false })
+  const traffic = new RoomTraffic()
+  traffic.restore(stored.traffic)
   const sockets = new Map<CfWebSocket, h.LiveSocket>()
   h.restoreSockets(ctx, hub, sockets, Date.now(), onClose)
   return {
     roomId: stored.room,
+    traffic,
     ownerHash: stored.ownerHash,
     hub,
     sockets,

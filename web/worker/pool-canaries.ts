@@ -1,10 +1,12 @@
 import { randomBytes, randomInt } from 'node:crypto'
+import { seedToCode } from '../src/features/environments/protocol'
 import { TOTAL_SEEDS } from '../src/features/search/traversal'
 import {
   type LeaseReceipt,
   MAX_LEASE_RECEIPTS,
   MAX_PERSISTED_RECEIPTS,
   MAX_QUARANTINED,
+  MAX_REJECTOR_HASHES,
   type PoolLease,
   QUARANTINE_TTL_MS,
   readPoolAttachment,
@@ -17,21 +19,13 @@ export interface CanaryCase {
   readonly expectedCode: string
 }
 
-const CANARY_WINDOW_SEEDS = 64
-const MAX_SPENT_SALTS = 4_096
-const MAX_REJECTOR_ENTRIES = 512
-const FAILURE_WINDOW_MS = 30_000
+export { seedToCode }
 
-/** Exact SHPD base-26 seed encoder matching `DungeonSeed::to_code`. */
-export function seedToCode(seed: number): string {
-  let value = seed
-  const chars = new Array<string>(9)
-  for (let i = 8; i >= 0; i--) {
-    chars[i] = String.fromCharCode(65 + (value % 26))
-    value = Math.floor(value / 26)
-  }
-  return `${chars[0]}${chars[1]}${chars[2]}-${chars[3]}${chars[4]}${chars[5]}-${chars[6]}${chars[7]}${chars[8]}`
-}
+const CANARY_WINDOW_SEEDS = 64
+export const MAX_SPENT_SALTS = 4_096
+export const MAX_SPENT_SALTS_PER_IP = 64
+export const MAX_REJECTOR_ENTRIES = 512
+const FAILURE_WINDOW_MS = 30_000
 
 /**
  * Verified SHPD v4.0.4 floor-1 canary cases.
@@ -41,32 +35,36 @@ export function seedToCode(seed: number): string {
 export const CANARY_CASES: readonly CanaryCase[] = [
   {
     queryJson: JSON.stringify({
+      requirements: [
+        { kind: 'weapon', item: 'throwing_spear', upgrade: { at_least: 2 } },
+      ],
       max_depth: 1,
-      requirements: [{ item: 'throwing_spear', upgrade: { at_least: 2 } }],
     }),
     expectedSeed: 0,
     expectedCode: seedToCode(0),
   },
   {
     queryJson: JSON.stringify({
+      requirements: [{ kind: 'wand', item: 'wand_transfusion' }],
       max_depth: 1,
-      requirements: [{ item: 'wand_transfusion' }],
     }),
     expectedSeed: 209_956_136_344,
     expectedCode: seedToCode(209_956_136_344),
   },
   {
     queryJson: JSON.stringify({
+      requirements: [{ kind: 'wand', item: 'wand_disintegration' }],
       max_depth: 1,
-      requirements: [{ item: 'wand_disintegration' }],
     }),
     expectedSeed: 217_811_744_263,
     expectedCode: seedToCode(217_811_744_263),
   },
   {
     queryJson: JSON.stringify({
+      requirements: [
+        { kind: 'weapon', item: 'fishing_spear', upgrade: { at_least: 1 } },
+      ],
       max_depth: 1,
-      requirements: [{ item: 'fishing_spear', upgrade: { at_least: 1 } }],
     }),
     expectedSeed: 2_180_488_677_476,
     expectedCode: seedToCode(2_180_488_677_476),
@@ -104,6 +102,7 @@ export function pickCanaryLease(
 export class PoolGuards {
   readonly leaseReceipts = new Map<number, LeaseReceipt>()
   readonly spentSalts = new Map<string, number>()
+  private readonly saltOwners = new Map<string, string>()
   readonly quarantined = new Map<string, number>()
   readonly rejectors = new Map<string, Set<string>>()
   private readonly failureTimes = new WeakMap<CfWebSocket, number[]>()
@@ -111,20 +110,9 @@ export class PoolGuards {
   clear() {
     this.leaseReceipts.clear()
     this.spentSalts.clear()
+    this.saltOwners.clear()
     this.quarantined.clear()
     this.rejectors.clear()
-  }
-
-  restoreSalts(entries: Array<[string, number]> | undefined, now: number) {
-    if (!Array.isArray(entries)) return
-    for (const [salt, expiresAt] of entries) {
-      if (
-        typeof salt === 'string' &&
-        typeof expiresAt === 'number' &&
-        expiresAt > now
-      )
-        this.spentSalts.set(salt, expiresAt)
-    }
   }
 
   isSaltSpent(salt: string, now: number): boolean {
@@ -132,14 +120,31 @@ export class PoolGuards {
     if (expiresAt === undefined) return false
     if (expiresAt <= now) {
       this.spentSalts.delete(salt)
+      this.saltOwners.delete(salt)
       return false
     }
     return true
   }
 
-  consumeSalt(salt: string, expiresAt: number, now: number) {
+  consumeSalt(
+    salt: string,
+    expiresAt: number,
+    now: number,
+    clientHash?: string
+  ) {
+    if (expiresAt <= now || this.isSaltSpent(salt, now)) return false
+    if (this.spentSalts.size >= MAX_SPENT_SALTS) this.pruneSalts(now)
+    if (this.spentSalts.size >= MAX_SPENT_SALTS) return false
+    if (clientHash) {
+      let count = 0
+      for (const [key, owner] of this.saltOwners) {
+        if (owner !== clientHash || !this.isSaltSpent(key, now)) continue
+        if (++count >= MAX_SPENT_SALTS_PER_IP) return false
+      }
+      this.saltOwners.set(salt, clientHash)
+    }
     this.spentSalts.set(salt, expiresAt)
-    if (this.spentSalts.size > MAX_SPENT_SALTS) this.pruneSalts(now)
+    return true
   }
 
   recordReceipt(leaseId: number, receipt: LeaseReceipt) {
@@ -148,24 +153,6 @@ export class PoolGuards {
       const oldest = this.leaseReceipts.keys().next().value
       if (oldest === undefined) break
       this.leaseReceipts.delete(oldest)
-    }
-  }
-
-  restoreReceipts(
-    entries: Array<[number, LeaseReceipt]> | undefined,
-    now: number
-  ) {
-    if (!Array.isArray(entries)) return
-    for (const [leaseId, rec] of entries) {
-      if (
-        Number.isSafeInteger(leaseId) &&
-        rec &&
-        typeof rec.volId === 'string' &&
-        typeof rec.jobId === 'string' &&
-        typeof rec.expiresAt === 'number' &&
-        rec.expiresAt > now
-      )
-        this.leaseReceipts.set(leaseId, rec)
     }
   }
 
@@ -206,16 +193,6 @@ export class PoolGuards {
     return false
   }
 
-  restoreQuarantined(
-    entries: Array<[string, number]> | undefined,
-    now: number
-  ) {
-    if (!Array.isArray(entries)) return
-    for (const [key, exp] of entries)
-      if (typeof key === 'string' && typeof exp === 'number' && exp > now)
-        this.quarantined.set(key, exp)
-  }
-
   pruneQuarantined(now: number) {
     for (const [k, exp] of this.quarantined)
       if (exp <= now) this.quarantined.delete(k)
@@ -232,24 +209,13 @@ export class PoolGuards {
       set = new Set()
       this.rejectors.set(volId, set)
     }
-    set.add(rejectorKey)
+    if (set.size < MAX_REJECTOR_HASHES) set.add(rejectorKey)
     while (this.rejectors.size > MAX_REJECTOR_ENTRIES) {
       const oldest = this.rejectors.keys().next().value
       if (!oldest) break
       this.rejectors.delete(oldest)
     }
     return set.size
-  }
-
-  restoreRejectors(entries: Array<[string, string[]]> | undefined) {
-    if (!Array.isArray(entries)) return
-    for (const [volId, list] of entries) {
-      if (typeof volId === 'string' && Array.isArray(list) && list.length)
-        this.rejectors.set(
-          volId,
-          new Set(list.filter((s): s is string => typeof s === 'string'))
-        )
-    }
   }
 
   exportRejectors(): Array<[string, string[]]> {
@@ -265,13 +231,7 @@ export class PoolGuards {
   }
 
   pruneSalts(now: number) {
-    for (const [salt, exp] of this.spentSalts)
-      if (exp <= now) this.spentSalts.delete(salt)
-    while (this.spentSalts.size > MAX_SPENT_SALTS) {
-      const oldest = this.spentSalts.keys().next().value
-      if (!oldest) break
-      this.spentSalts.delete(oldest)
-    }
+    for (const salt of this.spentSalts.keys()) this.isSaltSpent(salt, now)
   }
 
   prune(now: number) {
@@ -288,6 +248,7 @@ export function sweepExpiredPending(
   timeoutMs: number
 ) {
   for (const ws of ctx.getWebSockets()) {
+    if (ws.readyState !== 1) continue
     const att = readPoolAttachment(ws)
     if (att?.kind === 'pending' && now - att.connectedAt >= timeoutMs)
       safeClose(ws, 4001, 'Handshake timeout')

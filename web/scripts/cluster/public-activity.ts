@@ -5,8 +5,19 @@ import {
   MAX_FRAME_BYTES,
   parseReport,
   type Report,
+  validPeerId,
 } from '../../src/features/environments/protocol'
 
+import {
+  type ActivitySnapshot,
+  type ContributorBucket,
+  type Job,
+  restoreJob,
+  validContributor,
+  validTime,
+} from './activity-snapshot'
+
+export type { ActivitySnapshot } from './activity-snapshot'
 export { isRateSpoofed, readSummary } from './public-summary'
 
 export const MAX_CREDIT_PER_DRAIN = 15_000_000
@@ -15,26 +26,6 @@ export const MAX_TRACKED_SLOTS_PER_MEMBER = 64
 export const MAX_TRACKED_LEASES = 512
 export const MAX_PENDING_CREDITS = 256
 const CONTRIBUTOR_IDLE_MS = 60_000
-
-interface Job {
-  job: number
-  cursor: number
-  end: number
-  issuedAt: number
-  lastAt: number
-  credited: number
-}
-
-interface ContributorBucket {
-  lastAt: number
-  tokens: number
-}
-
-export interface ActivitySnapshot {
-  jobs?: Array<{ id: string; slot: number; job: Job }>
-  credits?: Array<[string, number]>
-  contributors?: Array<[string, ContributorBucket]>
-}
 
 /** At most one lease per live helper slot. Credit only contiguous reports
  * forwarded to the host for that exact lease. */
@@ -203,7 +194,8 @@ export class PublicActivity {
 
   restoreCredits(batch: Contribution[]) {
     for (const { id, tested } of batch) {
-      if (!Number.isSafeInteger(tested) || tested <= 0) continue
+      if (!validContributor(id) || !Number.isSafeInteger(tested) || tested <= 0)
+        continue
       const prev = this.credits.get(id)
       if (prev === undefined && this.credits.size >= MAX_PENDING_CREDITS)
         continue
@@ -230,41 +222,44 @@ export class PublicActivity {
     }
   }
 
-  restore(snapshot?: ActivitySnapshot) {
+  restore(
+    snapshot?: ActivitySnapshot,
+    accept?: (id: string, slot: number) => boolean
+  ) {
     this.jobs.clear()
     this.credits.clear()
     this.contributors.clear()
     this.dirty = false
     if (!snapshot) return
-    let leaseCount = 0
-    for (const entry of snapshot.jobs ?? []) {
-      if (leaseCount >= MAX_TRACKED_LEASES) break
-      let slots = this.jobs.get(entry.id)
-      if ((slots?.size ?? 0) >= MAX_TRACKED_SLOTS_PER_MEMBER) continue
-      if (!slots) {
-        slots = new Map()
-        this.jobs.set(entry.id, slots)
-      }
-      slots.set(entry.slot, {
-        ...entry.job,
-        issuedAt: entry.job.issuedAt ?? 0,
-        lastAt: entry.job.lastAt ?? entry.job.issuedAt ?? 0,
-        credited: entry.job.credited ?? 0,
-      })
-      leaseCount++
+    const now = Date.now()
+    const { jobs, credits, contributors } = snapshot
+    for (const entry of Array.isArray(jobs)
+      ? jobs.slice(0, MAX_TRACKED_LEASES)
+      : []) {
+      const job = restoreJob(entry, now)
+      if (!job || (accept && !accept(entry.id, entry.slot))) continue
+      const slots = this.jobs.get(entry.id) ?? new Map<number, Job>()
+      if (slots.size >= MAX_TRACKED_SLOTS_PER_MEMBER) continue
+      slots.set(entry.slot, job)
+      this.jobs.set(entry.id, slots)
     }
-    for (const [id, tested] of snapshot.credits ?? []) {
-      if (this.credits.size >= MAX_PENDING_CREDITS) break
-      if (Number.isSafeInteger(tested) && tested > 0)
+    for (const pair of Array.isArray(credits)
+      ? credits.slice(0, MAX_PENDING_CREDITS)
+      : []) {
+      if (!Array.isArray(pair)) continue
+      const [id, tested] = pair
+      if (validContributor(id) && Number.isSafeInteger(tested) && tested > 0)
         this.credits.set(id, Math.min(MAX_CREDIT_PER_DRAIN, tested))
     }
-    for (const [id, b] of snapshot.contributors ?? []) {
-      if (this.contributors.size >= MAX_PENDING_CREDITS) break
+    for (const pair of Array.isArray(contributors)
+      ? contributors.slice(0, MAX_PENDING_CREDITS)
+      : []) {
+      if (!Array.isArray(pair)) continue
+      const [id, b] = pair
       if (
+        validContributor(id) &&
         b &&
-        typeof b.lastAt === 'number' &&
-        Number.isFinite(b.lastAt) &&
-        typeof b.tokens === 'number' &&
+        validTime(b.lastAt, now) &&
         Number.isFinite(b.tokens)
       )
         this.contributors.set(id, {
@@ -277,7 +272,7 @@ export class PublicActivity {
 
 export function encodePeerReport(id: string, message: unknown): string | null {
   const report = parseReport(message)
-  if (!report) return null
+  if (!validPeerId(id) || !report) return null
   const payload = JSON.stringify({
     type: 'report',
     id,

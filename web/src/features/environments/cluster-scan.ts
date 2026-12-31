@@ -10,7 +10,8 @@ import { flushDisplacedTabs, tabSearch, updateTabSearch } from '../search/tabs'
 import type { SeedRange } from '../search/traversal'
 import { Meter } from './activity'
 import { $contributions, controller, LOCAL } from './controller'
-import { MAX_FRAME_BYTES, type Report } from './protocol'
+import { MAX_POOL_QUERY_BYTES } from './pool-protocol'
+import type { Report } from './protocol'
 import { PublicRun } from './public-run'
 import {
   implausibleRemoteSpeed,
@@ -19,16 +20,12 @@ import {
   nextSize,
   Ranges,
 } from './ranges'
-import { remoteMatchesValid } from './verify-remote'
+import { remoteMatchesValid, validRemoteProgress } from './verify-remote'
 
-const MAX_REMOTE_QUERY_BYTES = 510 * 1024
 const MAX_PUBLIC_SLOTS = 64
 const utf8 = new TextEncoder()
 
-type LocalMessage = Exclude<
-  ScanMessage,
-  { type: 'filter:result' | 'filter:error' }
->
+type LocalMessage = Extract<ScanMessage, { sessionId: number }>
 
 /** Find owns both scheduling and the committed checkpoint. The hub only
  * routes commands and reports; it never has to replay an event log. */
@@ -57,8 +54,7 @@ export class ClusterScan {
   ) {
     this.publicRun = new PublicRun(queryJson, probability)
     this.queryTooLarge =
-      utf8.encode(queryJson).byteLength > MAX_REMOTE_QUERY_BYTES ||
-      utf8.encode(JSON.stringify(queryJson)).byteLength + 512 > MAX_FRAME_BYTES
+      utf8.encode(queryJson).byteLength > MAX_POOL_QUERY_BYTES
     this.ranges = new Ranges(remainder)
     this.subscription = controller.subscribe(({ status }) => {
       if (status !== 'closed') return this.refresh()
@@ -103,6 +99,8 @@ export class ClusterScan {
     const active = this.ranges.active.get(report.job)
     const now = performance.now()
     if (id !== LOCAL && active?.id === id && report.type === 'progress') {
+      if (!validRemoteProgress(active, report))
+        return this.rejectPeer(id, 'Invalid progress')
       if (!remoteMatchesValid(this.queryJson, report.matches))
         return this.rejectPeer(id, 'Unverified match')
       const matched = this.matchedJobs.has(report.job)
@@ -201,10 +199,10 @@ export class ClusterScan {
     const publicRoom = !!(state.cloud || state.room || state.community?.invite)
     for (const peer of state.peers) {
       if (!peer.online || !peer.enabled) continue
-      slots.set(
-        peer.id,
-        Math.min(peer.workers, publicRoom ? MAX_PUBLIC_SLOTS : peer.workers)
-      )
+      const workers = publicRoom
+        ? Math.min(peer.workers, MAX_PUBLIC_SLOTS)
+        : peer.workers
+      slots.set(peer.id, workers)
       if (this.queryTooLarge) {
         if (!this.meters.has(peer.id)) this.meters.set(peer.id, new Meter())
         this.errors.set(peer.id, 'Query too large')

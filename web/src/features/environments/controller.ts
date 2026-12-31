@@ -9,7 +9,13 @@ import type {
   HostRequest,
   Report,
 } from './protocol'
-import { parseReport, validPeer, validToken } from './protocol'
+import {
+  parseReport,
+  validPeer,
+  validPeerId,
+  validTitle,
+  validToken,
+} from './protocol'
 
 interface HostState {
   status: 'standalone' | 'connecting' | 'online' | 'reconnecting' | 'closed'
@@ -77,14 +83,14 @@ export class Controller extends AppStore<HostState> {
 
   private receive(message: HostEvent): boolean {
     if (message.type === 'report') {
-      const report = parseReport(message.report)
       if (
         this.state.status !== 'online' ||
-        typeof message.id !== 'string' ||
-        message.id.length === 0 ||
-        !report
+        !validPeerId(message.id) ||
+        message.id === LOCAL
       )
         return false
+      const report = parseReport(message.report)
+      if (!report) return false
       this.report?.(message.id, report)
       return true
     }
@@ -94,7 +100,7 @@ export class Controller extends AppStore<HostState> {
         (message.invite !== null &&
           (!message.invite || !validToken(message.invite.token))) ||
         typeof message.listed !== 'boolean' ||
-        typeof message.title !== 'string'
+        (message.title !== '' && !validTitle(message.title))
       )
         return false
       this.setState((state) => ({
@@ -110,6 +116,7 @@ export class Controller extends AppStore<HostState> {
     if (
       message.type !== 'roster' ||
       !Array.isArray(message.peers) ||
+      message.peers.length > 256 ||
       !message.peers.every(validPeer) ||
       new Set(message.peers.map((peer) => peer.id)).size !==
         message.peers.length

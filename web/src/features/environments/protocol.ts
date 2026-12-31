@@ -1,6 +1,8 @@
 import type { ParsedSeed } from '../../engine/types'
+import { RESULT_CAP } from '../search/coordinator-state'
 import { type SeedRange, TOTAL_SEEDS } from '../search/traversal'
 import type { SearchSummary } from './community'
+import { isKnownTrinketId } from './query-catalog'
 
 export const VERSION = 1
 export const MAX_WORKERS = 1024
@@ -8,6 +10,7 @@ export const MAX_RANGE_SEEDS = 16_777_216
 export const MAX_NAME = 40
 export const MAX_TITLE = 80
 export const MAX_FRAME_BYTES = 512 * 1024
+export const MAX_BUFFERED_BYTES = 2 * 1024 * 1024
 export const HEARTBEAT_MS = 5_000
 export const TIMEOUT_MS = HEARTBEAT_MS * 4
 export const SOCKET_PATH = '/cluster/socket'
@@ -134,17 +137,17 @@ export const validCount = (count: number, max = MAX_WORKERS) =>
   Number.isInteger(count) && count > 0 && count <= max
 
 export function validLabel(text: unknown, max: number): text is string {
-  if (typeof text !== 'string') return false
-  const trimmed = text.trim()
-  return (
-    trimmed.length > 0 &&
-    trimmed.length <= max &&
-    [...trimmed].every((char) => {
-      const code = char.charCodeAt(0)
-      return code >= 32 && (code < 127 || code > 159)
-    })
-  )
+  if (typeof text !== 'string' || text.length > max * 4 || !text.isWellFormed())
+    return false
+  // Cf includes bidi overrides, isolates and direction marks. Test before
+  // trimming so that a leading control or line separator is never accepted.
+  if (/[\p{Cf}\p{Cc}\p{Zl}\p{Zp}]/u.test(text)) return false
+  const trimmed = text.normalize('NFC').trim()
+  return trimmed.length > 0 && trimmed.length <= max
 }
+
+export const validPeerId = (id: unknown): id is string =>
+  typeof id === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(id)
 
 export const validName = (name: string) => validLabel(name, MAX_NAME)
 export const validTitle = (title: unknown): title is string =>
@@ -167,9 +170,7 @@ export function joinUrl(origin: string, token: string, room?: string) {
 
 export const validPeer = (peer: Environment) =>
   !!peer &&
-  typeof peer.id === 'string' &&
-  peer.id.length > 0 &&
-  peer.id.length <= 128 &&
+  validPeerId(peer.id) &&
   peer.id !== 'local' &&
   validName(peer.name) &&
   validCount(peer.capacity) &&
@@ -178,65 +179,96 @@ export const validPeer = (peer: Environment) =>
   typeof peer.enabled === 'boolean' &&
   ['native', 'browser', 'headless'].includes(peer.kind)
 
+export function seedToCode(seed: number): string {
+  if (!Number.isSafeInteger(seed) || seed < 0 || seed >= TOTAL_SEEDS)
+    throw new RangeError('Invalid seed')
+  let value = seed
+  let code = ''
+  for (let digit = 0; digit < 9; digit++) {
+    if (digit === 3 || digit === 6) code = `-${code}`
+    code = String.fromCharCode(65 + (value % 26)) + code
+    value = Math.floor(value / 26)
+  }
+  return code
+}
+
 export function parseMatch(
   entry: unknown,
   from: number,
   to: number
 ): ParsedSeed | undefined {
-  if (!entry || typeof entry !== 'object') return undefined
-  const row = entry as Partial<ParsedSeed>
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return
+  const { code, value, selectedTrinket } = entry as Partial<ParsedSeed>
   if (
-    typeof row.code !== 'string' ||
-    row.code.length === 0 ||
-    row.code.length > 64 ||
-    [...row.code].length > 32
+    !Object.hasOwn(entry, 'code') ||
+    !Object.hasOwn(entry, 'value') ||
+    !Object.hasOwn(entry, 'selectedTrinket') ||
+    typeof value !== 'number' ||
+    !Number.isSafeInteger(value) ||
+    !Number.isSafeInteger(from) ||
+    !Number.isSafeInteger(to) ||
+    from < 0 ||
+    to > TOTAL_SEEDS ||
+    value < from ||
+    value >= to ||
+    code !== seedToCode(value) ||
+    (selectedTrinket !== null && !isKnownTrinketId(selectedTrinket))
   )
-    return undefined
-  if (
-    !Number.isSafeInteger(row.value) ||
-    (row.value as number) < from ||
-    (row.value as number) >= to
-  )
-    return undefined
-  const trinket = row.selectedTrinket
-  if (
-    trinket !== null &&
-    (typeof trinket !== 'string' ||
-      trinket.length === 0 ||
-      trinket.length > 128 ||
-      [...trinket].length > 64)
-  )
-    return undefined
-  return {
-    code: row.code,
-    value: row.value as number,
-    selectedTrinket: trinket,
+    return
+  return { code, value, selectedTrinket }
+}
+
+/** A prefix reports each matching seed once, in traversal order. */
+export function parseMatches(
+  entries: unknown,
+  from: number,
+  to: number,
+  cap: number
+): ParsedSeed[] | undefined {
+  if (!Array.isArray(entries) || entries.length > Math.min(cap, to - from))
+    return
+  const matches: ParsedSeed[] = []
+  let previous = from - 1
+  for (const entry of entries) {
+    const parsed = parseMatch(entry, from, to)
+    if (!parsed || parsed.value <= previous) return
+    previous = parsed.value
+    matches.push(parsed)
   }
+  return matches
 }
 
 export function parseReport(report: unknown): Report | undefined {
-  if (!report || typeof report !== 'object') return undefined
+  if (!report || typeof report !== 'object' || Array.isArray(report)) return
   const value = report as Partial<Report>
-  if (!Number.isSafeInteger(value.job) || (value.job as number) >= 0)
-    return undefined
-  const job = value.job as number
-  if (value.type === 'failed') return { type: 'failed', job }
+  const job = value.job
   if (
-    value.type !== 'progress' ||
-    !Number.isSafeInteger(value.from) ||
-    !Number.isSafeInteger(value.to) ||
-    !Array.isArray(value.matches)
+    !Object.hasOwn(report, 'type') ||
+    !Object.hasOwn(report, 'job') ||
+    typeof job !== 'number' ||
+    !Number.isSafeInteger(job) ||
+    job >= 0
   )
-    return undefined
-  const from = value.from as number
-  const to = value.to as number
-  if (from < 0 || from >= to || to > TOTAL_SEEDS) return undefined
-  const matches: ParsedSeed[] = []
-  for (const entry of value.matches) {
-    const parsed = parseMatch(entry, from, to)
-    if (!parsed) return undefined
-    matches.push(parsed)
-  }
+    return
+  if (value.type === 'failed') return { type: 'failed', job }
+  if (value.type !== 'progress') return
+  const { from, to, matches: entries } = value
+  if (
+    !Object.hasOwn(report, 'from') ||
+    !Object.hasOwn(report, 'to') ||
+    !Object.hasOwn(report, 'matches') ||
+    typeof from !== 'number' ||
+    !Number.isSafeInteger(from) ||
+    typeof to !== 'number' ||
+    !Number.isSafeInteger(to) ||
+    from < 0 ||
+    from >= to ||
+    to > TOTAL_SEEDS ||
+    to - from > MAX_RANGE_SEEDS
+  )
+    return
+  const matches = parseMatches(entries, from, to, RESULT_CAP)
+  if (!matches) return
   return { type: 'progress', job, from, to, matches }
 }
 

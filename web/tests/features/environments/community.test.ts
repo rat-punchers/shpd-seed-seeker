@@ -81,11 +81,9 @@ it('counts assigned prefixes across two devices in the lobby without publishing 
     const sync = () => pushLobbyUpdate(env, room, hub, true)
     await sync()
     const before = lobbyState.storage.puts
-    for (const [i, proof] of [
-      profile.proof,
-      profile.proof,
-      undefined,
-    ].entries()) {
+    const queryJson = '{"requirements":[{"kind":"ring","item":"ring_wealth"}]}'
+    const proofs = [profile.proof, profile.proof, undefined]
+    for (const [i, proof] of proofs.entries()) {
       const ws = new FakeCfSocket()
       const client = makeAdapter(ws)
       const device = { kind: 'browser', name: 'Private laptop', capacity: 1 }
@@ -101,7 +99,7 @@ it('counts assigned prefixes across two devices in the lobby without publishing 
         type: 'scan',
         slot: 0,
         job,
-        queryJson: 'private query',
+        queryJson,
         range: { startSeed: from, endSeedExclusive: to },
       }
       send({ type: 'send', id: peer.id, command })
@@ -115,7 +113,7 @@ it('counts assigned prefixes across two devices in the lobby without publishing 
     send({
       type: 'community',
       enabled: true,
-      summary: { ...summary, queryJson: 'private query' },
+      summary: { ...summary, queryJson },
     })
     await sync()
     await sync()
@@ -143,7 +141,7 @@ it('counts assigned prefixes across two devices in the lobby without publishing 
     for (const secret of [
       profile.code,
       profile.proof,
-      'private query',
+      'queryJson',
       'Private laptop',
     ])
       expect(JSON.stringify(publicData)).not.toContain(secret)

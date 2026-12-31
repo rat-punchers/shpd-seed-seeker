@@ -11,8 +11,7 @@ import { runScan } from './scan'
 import { ScreenedWindows } from './screened-windows'
 
 const context = self as unknown as DedicatedWorkerGlobalScope
-let activeSession = 0
-let stopRequested = false
+let active: { sessionId: number; stopped: boolean } | undefined
 const engine = new URL('../../engine/pkg/seedfinder_bg.wasm', import.meta.url)
 // wasm-bindgen shares in-flight and successful initialization. Ask again
 // for each job so a failed download can recover on the same worker.
@@ -36,26 +35,34 @@ const windows = new ScreenedWindows((sessionId) =>
 async function runSearch(
   message: Extract<SearchWorkerRequest, { type: 'search:start' }>
 ) {
-  // activeSession/stopRequested are assigned synchronously in the message
-  // handler, so a stop that arrives while the wasm module is still
-  // initializing is honored instead of dropped.
+  // Install a distinct execution before awaiting WASM. IDs may be reused and
+  // runScan can flush pending progress as a superseded execution unwinds.
+  const run = { sessionId: message.sessionId, stopped: false }
+  active = run
+  const current = () => active === run
   try {
     await ready()
-  } catch (error) {
-    return post({
-      type: 'search:error',
-      sessionId: message.sessionId,
-      error: error instanceof Error ? error.message : String(error),
+    if (!current()) return
+    await runScan(message, {
+      openSession: (...range) => new SearchSession(...range),
+      windows,
+      post: (response) => {
+        if (current()) post(response)
+      },
+      yieldToMessages,
+      current,
+      stopped: () => run.stopped,
     })
+  } catch (error) {
+    if (current())
+      post({
+        type: 'search:error',
+        sessionId: message.sessionId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+  } finally {
+    if (current()) active = undefined
   }
-  await runScan(message, {
-    openSession: (...range) => new SearchSession(...range),
-    windows,
-    post,
-    yieldToMessages,
-    current: () => activeSession === message.sessionId,
-    stopped: () => stopRequested,
-  })
 }
 
 async function runFilter(
@@ -86,13 +93,13 @@ context.addEventListener(
   'message',
   (event: MessageEvent<SearchWorkerRequest>) => {
     const message = event.data
-    if (message.type === 'search:start') {
-      activeSession = message.sessionId
-      stopRequested = false
-      void runSearch(message)
-    }
-    if (message.type === 'search:stop' && message.sessionId === activeSession) {
-      stopRequested = true
+    if (message.type === 'search:start') void runSearch(message)
+    if (
+      message.type === 'search:stop' &&
+      active &&
+      message.sessionId === active.sessionId
+    ) {
+      active.stopped = true
       windows.clear()
     }
     if (message.type === 'filter') void runFilter(message)

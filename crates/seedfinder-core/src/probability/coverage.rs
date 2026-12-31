@@ -1,5 +1,9 @@
 //! Sparse coverage sets and matching without a requirement-count bit mask.
 use super::{Predicate, Supply};
+use std::collections::HashSet;
+
+// Bound the intersection closure before constructing its quadratic superset table.
+const MAX_COVERAGES: usize = 256;
 
 pub(super) struct Coverages {
     predicates: Vec<Option<Predicate>>,
@@ -8,7 +12,7 @@ pub(super) struct Coverages {
 }
 
 impl Coverages {
-    pub(super) fn of(ordered: &[Predicate]) -> Self {
+    pub(super) fn of(ordered: &[Predicate]) -> Option<Self> {
         // Resin budgeting is assignment metadata, not an item filter.
         let ordered: Vec<_> = ordered
             .iter()
@@ -21,15 +25,22 @@ impl Coverages {
         // A hundred identical requirements have one intersection, while
         // mutually exclusive identities never produce a shared coverage.
         let mut intersections = Vec::new();
+        let mut seen = HashSet::new();
         for &predicate in &ordered {
-            if intersections.contains(&predicate) {
+            if !seen.insert(predicate) {
                 continue;
             }
             let previous = intersections.len();
+            if previous == MAX_COVERAGES {
+                return None;
+            }
             intersections.push(predicate);
             for index in 0..previous {
                 if let Some(shared) = intersections[index].intersect(predicate) {
-                    if !intersections.contains(&shared) {
+                    if seen.insert(shared) {
+                        if intersections.len() == MAX_COVERAGES {
+                            return None;
+                        }
                         intersections.push(shared);
                     }
                 }
@@ -77,11 +88,11 @@ impl Coverages {
                 choices[requirement].push(coverage);
             }
         }
-        Self {
+        Some(Self {
             predicates: sets.into_iter().map(|(_, predicate)| predicate).collect(),
             supersets,
             choices,
-        }
+        })
     }
 
     pub(super) fn len(&self) -> usize {
@@ -165,7 +176,7 @@ mod tests {
     fn duplicate_requirements_share_storage_but_consume_distinct_items() {
         let query = json_query::decode(r#"{"requirements":[{"kind":"armor"}]}"#).unwrap();
         let predicate = Predicate::of(query.requirements[0], None);
-        let coverages = Coverages::of(&vec![predicate; 128]);
+        let coverages = Coverages::of(&vec![predicate; 128]).unwrap();
         assert_eq!(coverages.len(), 2);
         assert!(!coverages.matches(&[0, 127]));
         assert!(coverages.matches(&[0, 128]));
@@ -223,7 +234,7 @@ mod tests {
             for profile in [Profile::None, Profile::MimicTooth, Profile::ParchmentScrap] {
                 let ordered =
                     super::super::filters(&query, &query.requirements, None, &[], profile);
-                let sparse = Coverages::of(&ordered);
+                let sparse = Coverages::of(&ordered).unwrap();
                 let dense: Vec<_> = (0..1 << ordered.len())
                     .map(|mask| {
                         let mut members = ordered

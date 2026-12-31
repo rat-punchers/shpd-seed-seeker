@@ -19,6 +19,7 @@ pub(crate) const INTERRUPTED: &str =
 pub(crate) const ROOM_NOT_FOUND: &str = "Cluster room not found or expired. Request a new link.";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(4);
 const MAX_ADDRS: usize = 8;
+const MAX_MESSAGE_BYTES: usize = 512 * 1024;
 
 /// Adds 0–25% positive jitter to a reconnect backoff duration.
 pub(crate) fn jittered(base: Duration) -> Duration {
@@ -63,7 +64,8 @@ pub(crate) fn connect(url: &url::Url, poll: Duration) -> Result<Socket, Fault> {
         .map_err(|_| Fault::Offline)?;
     tcp.set_write_timeout(Some(remaining))
         .map_err(|_| Fault::Offline)?;
-    let limit = Some(512 * 1024);
+    // Bound both single frames and reassembled messages before JSON decoding.
+    let limit = Some(MAX_MESSAGE_BYTES);
     let config = WebSocketConfig::default()
         .max_message_size(limit)
         .max_frame_size(limit);
@@ -101,21 +103,39 @@ pub(crate) fn send(
 pub(crate) fn read<T: serde::de::DeserializeOwned>(
     socket: &mut Socket,
 ) -> Result<Option<T>, Fault> {
+    read_message(socket, false)
+}
+
+pub(crate) fn read_pool<T: serde::de::DeserializeOwned>(
+    socket: &mut Socket,
+) -> Result<Option<T>, Fault> {
+    read_message(socket, true)
+}
+
+fn read_message<T: serde::de::DeserializeOwned>(
+    socket: &mut Socket,
+    pool: bool,
+) -> Result<Option<T>, Fault> {
+    let invalid = if pool {
+        Fault::Offline
+    } else {
+        Fault::End(INVALID)
+    };
     match socket.read() {
         Ok(Message::Text(text)) if text == "ping" => {
             send(socket, "pong")?;
             Ok(None)
         }
         Ok(Message::Text(text)) if text == "pong" => Ok(None),
-        Ok(Message::Text(text)) => serde_json::from_str(&text)
-            .map(Some)
-            .map_err(|_| Fault::End(INVALID)),
-        Ok(Message::Binary(_)) => Err(Fault::End(INVALID)),
+        Ok(Message::Text(text)) => serde_json::from_str(&text).map(Some).map_err(|_| invalid),
+        Ok(Message::Binary(_)) => Err(invalid),
         Ok(Message::Close(Some(reason))) => Err(match u16::from(reason.code) {
+            4004 => Fault::End("Engine or protocol mismatch. Use the same Seed Seeker release."),
+            // The pool also uses 4001 for handshake timeouts and 4003 for overload.
+            _ if pool => Fault::Offline,
             4001 => Fault::End(INVALID),
             4002 => Fault::End("This environment connected in another tab or app."),
             4003 => Fault::End("Disconnected by controller or host unavailable."),
-            4004 => Fault::End("Engine or protocol mismatch. Use the same Seed Seeker release."),
             _ => Fault::Offline,
         }),
         Ok(Message::Ping(_) | Message::Pong(_)) => Ok(None),
@@ -209,5 +229,39 @@ mod tests {
         assert!(matches!(outcome, Err(Fault::End(msg)) if msg == INVALID));
         drop(client);
         server.join().unwrap();
+    }
+
+    #[test]
+    fn inbound_limits_apply_to_whole_and_fragmented_pool_messages() {
+        use super::{MAX_MESSAGE_BYTES, read_pool};
+        use tungstenite::protocol::frame::{
+            Frame,
+            coding::{Data, OpCode},
+        };
+
+        for fragmented in [false, true] {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = thread::spawn(move || {
+                let (tcp, _) = listener.accept().unwrap();
+                let mut ws = accept(tcp).unwrap();
+                // Valid JSON, exactly one byte over the limit.
+                let spaces = " ".repeat(MAX_MESSAGE_BYTES);
+                if fragmented {
+                    let first = Frame::message(spaces, OpCode::Data(Data::Text), false);
+                    ws.send(Message::Frame(first)).unwrap();
+                    let last = Frame::message("1", OpCode::Data(Data::Continue), true);
+                    ws.send(Message::Frame(last)).unwrap();
+                } else {
+                    // The client can drop the connection as soon as it reads the header.
+                    let _ = ws.send(Message::text(format!("{spaces}1")));
+                }
+            });
+            let url = url::Url::parse(&format!("ws://{addr}/cluster/pool")).unwrap();
+            let mut client = connect(&url, Duration::from_secs(2)).unwrap();
+            assert!(matches!(read_pool::<u64>(&mut client), Err(Fault::Offline)));
+            drop(client);
+            server.join().unwrap();
+        }
     }
 }

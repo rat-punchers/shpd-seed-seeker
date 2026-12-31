@@ -146,12 +146,12 @@ it('keeps credit below the top 50 even with over 512 profiles', () => {
   const { sql } = new h.FakeStorage()
   const board = new PublicBoard(sql)
   board.credit([{ id, tested: 1 }])
-  board.credit(
-    Array.from({ length: 520 }, (_, i) => ({
-      id: i.toString(16).padStart(16, '0'),
-      tested: i + 2,
-    }))
-  )
+  const credits = Array.from({ length: 520 }, (_, i) => ({
+    id: i.toString(16).padStart(16, '0'),
+    tested: i + 2,
+  }))
+  for (let i = 0; i < credits.length; i += 256)
+    board.credit(credits.slice(i, i + 256))
   expect(board.snapshot(DAY).leaders).toHaveLength(50)
   expect(board.snapshot(DAY).leaders.some((row) => row.id === id)).toBe(false)
   const restored = new PublicBoard(sql)
@@ -288,6 +288,7 @@ it('caps 5m rolling credits, finds/scores tables, sample rate, and expiresAt old
     id: (i + 1).toString(16).padStart(16, '0'),
     tested: i + 1,
   }))
-  board.credit(batch, t0 + CREDIT_WINDOW_MS * 2)
+  for (let i = 0; i < batch.length; i += 256)
+    board.credit(batch.slice(i, i + 256), t0 + CREDIT_WINDOW_MS * 2)
   expect(count('community_scores')).toBeLessThanOrEqual(MAX_SCORES)
 })

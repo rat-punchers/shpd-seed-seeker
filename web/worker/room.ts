@@ -1,4 +1,4 @@
-import type { Hub, HubSnapshot } from '../scripts/cluster/hub'
+import type { Hub } from '../scripts/cluster/hub'
 import {
   acceptPendingSocket,
   createInitialRoom,
@@ -10,9 +10,11 @@ import {
   purgeRoomStorage,
   rejectInvalidFrame,
   restoreRoomFromStorage,
+  type StoredRoom,
 } from './room-control'
 import * as h from './room-helpers'
 import { ACTIVITY_PERSIST_MS, LobbySyncer } from './room-sync'
+import { RoomTraffic } from './room-traffic'
 import {
   type CfWebSocket,
   type DurableObjectState,
@@ -29,16 +31,9 @@ const EMPTY_IDLE_MS = 10 * 60_000
 const MAX_DELETE_RETRIES = 3
 const DELETE_RETRY_MS = 10_000
 
-interface StoredRoom {
-  room: string
-  ownerHash?: string
-  hub: HubSnapshot
-  idleExpiresAt: number
-  wasListed: boolean
-}
-
 /** One isolated cluster room backed by WebSocket Hibernation + SQLite. */
 export class ClusterRoom {
+  private traffic = new RoomTraffic()
   private roomId = ''
   private ownerHash?: string
   private hub?: Hub
@@ -73,23 +68,21 @@ export class ClusterRoom {
 
   private async load(): Promise<boolean> {
     const stored = await this.ctx.storage.get<StoredRoom>(STORAGE_KEY)
-    if (!stored) {
-      this.loaded = true
-      return false
-    }
-    Object.assign(
-      this,
-      restoreRoomFromStorage(this.ctx, stored, this.onSocketClose)
-    )
-    return true
+    const state =
+      stored && restoreRoomFromStorage(this.ctx, stored, this.onSocketClose)
+    if (state) Object.assign(this, state)
+    this.loaded = true
+    return Boolean(state)
   }
 
   private async persist(now = Date.now()) {
     if (!this.hub) return
+    const hub = this.hub.snapshot()
     await this.ctx.storage.put<StoredRoom>(STORAGE_KEY, {
       room: this.roomId,
       ownerHash: this.ownerHash,
-      hub: this.hub.snapshot(),
+      hub,
+      traffic: this.traffic.snapshot(hub.members),
       idleExpiresAt: this.idleExpiresAt,
       wasListed: this.wasListed,
     })
@@ -118,13 +111,13 @@ export class ClusterRoom {
   private async flushHub(now: number, forcePersist = false, forceSync = false) {
     if (!this.hub) return
     const dirty = this.hub.takeDirty()
-    const actDirty = this.hub.activity.takeDirty()
     const sync = this.hub.takeLobbySync()
     let persisted = false
     if (this.lobby.shouldSync(sync, this.wasListed, now, forceSync))
       persisted = (await this.syncLobby()).persisted
     const persistAct =
-      actDirty && now - this.lastActivityPersist >= ACTIVITY_PERSIST_MS
+      now - this.lastActivityPersist >= ACTIVITY_PERSIST_MS &&
+      this.hub.activity.takeDirty()
     if (!persisted && (dirty || forcePersist || persistAct))
       await this.persist(now)
   }
@@ -184,6 +177,7 @@ export class ClusterRoom {
       const now = Date.now()
       const state = createInitialRoom(init, now + INITIAL_IDLE_MS)
       Object.assign(this, state)
+      this.traffic = new RoomTraffic()
       await this.persist(now)
       await this.ctx.storage.setAlarm(state.idleExpiresAt)
       return jsonResponse({ token: state.hub.hostToken })
@@ -216,7 +210,8 @@ export class ClusterRoom {
         this.hub,
         this.sockets,
         text,
-        now
+        now,
+        this.traffic
       )
       if (res === 'ignored') return
       if (res.heartbeat)

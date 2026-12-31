@@ -56,7 +56,8 @@
 //!
 //! Coverage sets contain only distinct intersections of the requested filters,
 //! and their slot counts grow with the query. Repeated requirements share a
-//! coverage set but still need separate items; no query-size cutoff is used.
+//! coverage set but still need separate items. If the intersection closure
+//! or assignment search exceeds its budget the estimate is unknown.
 //!
 //! Known simplifications: challenges shift item placement but are ignored. A
 //! pool is spent on its single best use rather than on whichever of them the
@@ -134,7 +135,7 @@ fn estimate_uncached(query: &SearchQuery) -> f64 {
     // alike. (Automatic trinkets keep the policy prepared for the query as
     // searched; their equipment estimates spell the stacks out themselves.)
     if let Some(variants) = crate::query::member_stack_variants(query) {
-        return likeliest(&variants, estimate_uncached);
+        return likeliest(variants.iter().map(estimate_uncached));
     }
     if query
         .requirements
@@ -154,17 +155,45 @@ pub(crate) fn cached_equipment_probability(query: &SearchQuery, profile: Profile
     })
 }
 
+/// Expand member stacks once for the whole ranking. Check the cost before
+/// scoring even the baseline so a partial ranking never selects a trinket.
+pub(crate) fn trinket_profile_scorer(
+    query: &SearchQuery,
+    profile_count: usize,
+) -> impl Fn(Profile) -> f64 + '_ {
+    const MAX_VARIANT_EVALUATIONS: usize = 96;
+    let variants = crate::query::member_stack_variants(query);
+    let within_budget = match &variants {
+        Some(variants) => variants.len() * profile_count <= MAX_VARIANT_EVALUATIONS,
+        // None also means the stack expansion itself exceeded its limit.
+        None => crate::query::stack_gates(&query.requirements).is_empty(),
+    };
+    move |profile| {
+        if !within_budget {
+            return f64::NAN;
+        }
+        cache::query(query, Some(profile), || {
+            score_equipment(query, profile, variants.as_deref())
+        })
+    }
+}
+
 pub(crate) fn equipment_probability(query: &SearchQuery, profile: Profile) -> f64 {
-    if let Some(variants) = crate::query::member_stack_variants(query) {
-        return likeliest(&variants, |variant| equipment_probability(variant, profile));
-    }
-    if query.floor_requirements.is_empty() {
-        return equipment_probability_without_floors(query, profile);
-    }
-    let floor_probability = floors::probability(query, profile);
-    let mut items = query.clone();
-    items.floor_requirements.clear();
-    floor_probability * equipment_probability_without_floors(&items, profile)
+    let variants = crate::query::member_stack_variants(query);
+    score_equipment(query, profile, variants.as_deref())
+}
+
+fn score_equipment(query: &SearchQuery, profile: Profile, variants: Option<&[SearchQuery]>) -> f64 {
+    let variants = variants.unwrap_or(std::slice::from_ref(query));
+    likeliest(variants.iter().map(|variant| {
+        if variant.floor_requirements.is_empty() {
+            return equipment_probability_without_floors(variant, profile);
+        }
+        let floor_probability = floors::probability(variant, profile);
+        let mut items = variant.clone();
+        items.floor_requirements.clear();
+        floor_probability * equipment_probability_without_floors(&items, profile)
+    }))
 }
 
 fn equipment_probability_without_floors(query: &SearchQuery, profile: Profile) -> f64 {
@@ -213,13 +242,12 @@ fn equipment_probability_without_floors(query: &SearchQuery, profile: Profile) -
         // over the identities each could take would cost their product.
         let others = std::mem::take(&mut independent);
         probability *= linked_probability(query, &members, &others, profile);
+        if !probability.is_finite() {
+            return f64::NAN;
+        }
     }
     probability *= competing_probability(query, &independent, profile);
-    if probability <= 0.0 {
-        0.0
-    } else {
-        probability.min(1.0)
-    }
+    probability.clamp(0.0, 1.0)
 }
 
 /// Average over the 2,380 equally likely four-card subsets of the private
@@ -285,7 +313,7 @@ fn trinket_probability(query: &SearchQuery) -> f64 {
                 .any(|&index| query.requirements[index].kind != ItemKind::Trinket)
         })
         .collect();
-    let mut residuals = BTreeMap::new();
+    let mut search = TrinketSearch::default();
     let mut total = 0.0;
     let mut samples = 0u32;
     for depth in 1..=3 {
@@ -299,7 +327,7 @@ fn trinket_probability(query: &SearchQuery) -> f64 {
                     for d in c + 1..identities.len() {
                         let available = (1 << a) | (1 << b) | (1 << c) | (1 << d);
                         let profile = Profile::for_matches(available & selected_mask, &identities);
-                        total += complete_with_trinkets(
+                        let chance = complete_with_trinkets(
                             query,
                             &slots,
                             &masks[..ordinary_count],
@@ -308,9 +336,13 @@ fn trinket_probability(query: &SearchQuery) -> f64 {
                             0,
                             &masks[ordinary_count..],
                             &mut Vec::new(),
-                            &mut residuals,
+                            &mut search,
                             profile,
                         );
+                        if !chance.is_finite() {
+                            return f64::NAN;
+                        }
+                        total += chance;
                         samples += 1;
                     }
                 }
@@ -354,6 +386,24 @@ fn trinket_mask(query: &SearchQuery, members: &[usize], identities: &[ItemId], d
         })
 }
 
+// One shared budget across all catalyst floors, offers, tail placements and
+// assignment branches. A new residual entails a full equipment calculation.
+#[derive(Default)]
+struct TrinketSearch {
+    visits: usize,
+    residuals: BTreeMap<(Profile, Vec<usize>), f64>,
+}
+
+impl TrinketSearch {
+    const MAX_VISITS: usize = 1_000_000;
+    const MAX_RESIDUALS: usize = 128;
+
+    fn visit(&mut self) -> bool {
+        self.visits += 1;
+        self.visits <= Self::MAX_VISITS
+    }
+}
+
 /// Try distinct trinkets in successive query slots, retaining equipment-only
 /// slots for the table estimator. Cache each residual query across all decks.
 #[allow(clippy::too_many_arguments)]
@@ -366,9 +416,12 @@ fn complete_with_trinkets(
     used: u32,
     blanket_masks: &[u32],
     residual: &mut Vec<usize>,
-    cache: &mut BTreeMap<(Profile, Vec<usize>), f64>,
+    search: &mut TrinketSearch,
     profile: Profile,
 ) -> f64 {
+    if !search.visit() {
+        return f64::NAN;
+    }
     let ordinary_count = slots.len() - blanket_masks.len();
     let slot = ordinary_count - masks.len();
     let Some((&mask, tail)) = masks.split_first() else {
@@ -382,26 +435,32 @@ fn complete_with_trinkets(
                 remaining.push(index);
             }
         }
-        return *cache
-            .entry((profile, remaining.clone()))
-            .or_insert_with(|| {
-                let requirements: Vec<_> = remaining
+        let key = (profile, remaining);
+        if let Some(&chance) = search.residuals.get(&key) {
+            return chance;
+        }
+        if search.residuals.len() >= TrinketSearch::MAX_RESIDUALS {
+            return f64::NAN;
+        }
+        let requirements = key
+            .1
+            .iter()
+            .flat_map(|&slot| {
+                slots[slot]
                     .iter()
-                    .flat_map(|&slot| {
-                        slots[slot]
-                            .iter()
-                            .map(|&index| query.requirements[index])
-                            .filter(|requirement| requirement.kind != ItemKind::Trinket)
-                    })
-                    .collect();
-                equipment_probability(
-                    &SearchQuery {
-                        requirements,
-                        ..query.clone()
-                    },
-                    profile,
-                )
-            });
+                    .map(|&index| query.requirements[index])
+                    .filter(|requirement| requirement.kind != ItemKind::Trinket)
+            })
+            .collect();
+        let chance = equipment_probability(
+            &SearchQuery {
+                requirements,
+                ..query.clone()
+            },
+            profile,
+        );
+        search.residuals.insert(key, chance);
+        return chance;
     };
     let mut best: f64 = 0.0;
     let mut choices = mask & available;
@@ -417,7 +476,7 @@ fn complete_with_trinkets(
             used | choice,
             blanket_masks,
             residual,
-            cache,
+            search,
             profile,
         );
         if completed.is_nan() {
@@ -436,7 +495,7 @@ fn complete_with_trinkets(
             used,
             blanket_masks,
             residual,
-            cache,
+            search,
             profile,
         );
         residual.pop();
@@ -538,12 +597,17 @@ fn effective_requirements(query: &SearchQuery, profile: Profile) -> Vec<Requirem
     flattened
 }
 
-/// The best estimate among the ways of filling a query's member stacks
-/// ([`crate::query::member_stack_variants`]): a world matching any of them
-/// matches the query. Ways the model cannot estimate are passed over; `NaN`
-/// when it can estimate none.
-fn likeliest(variants: &[SearchQuery], estimate: impl Fn(&SearchQuery) -> f64) -> f64 {
-    variants.iter().map(estimate).fold(f64::NAN, f64::max)
+/// An unknown branch could be the likeliest. Stop at the first such branch
+/// instead of letting `f64::max` silently discard it.
+fn likeliest(estimates: impl Iterator<Item = f64>) -> f64 {
+    let mut best = f64::NAN;
+    for value in estimates {
+        if !value.is_finite() {
+            return f64::NAN;
+        }
+        best = best.max(value);
+    }
+    best
 }
 
 /// Probability that an accessible Blacksmith exists within the search depth.
@@ -605,6 +669,9 @@ fn linked_probability(
     let mut none = 1.0;
     for (identity, alike) in identities(kind) {
         let shared = together_probability(query, members, Some(identity), others, profile);
+        if !shared.is_finite() {
+            return f64::NAN;
+        }
         none *= (1.0 - shared.clamp(0.0, 1.0)).powi(alike);
     }
     1.0 - none
@@ -855,6 +922,9 @@ fn together_probability(
     // the group on its own, because what it corrects is how often one identity
     // turns up that many times — not how the rest of the family fares alongside.
     let alone = matching_chance(&group);
+    if !alone.is_finite() {
+        return f64::NAN;
+    }
     if alone <= 0.0 {
         return 0.0;
     }
@@ -951,14 +1021,35 @@ fn matching_chance_uncached(ordered: &[Predicate]) -> f64 {
         .into_iter()
         .filter_map(|group| prize_reach(group, ordered, deepest))
         .collect();
+    // Reject a wide product before evaluating even the first expensive
+    // family distribution. Count interchangeable requirements only once.
+    let mut leaves = 1;
+    for pool in &pools {
+        let choices = ordered
+            .iter()
+            .zip(&pool.reach)
+            .filter_map(|(predicate, &reach)| (reach > 0.0).then_some(predicate))
+            .collect::<std::collections::HashSet<_>>()
+            .len();
+        leaves *= 1 + choices;
+        if leaves > MAX_PRIZE_VISITS {
+            return f64::NAN;
+        }
+    }
     let mut open = OpenSupply {
         ordered,
+        visits: 0,
         answered: BTreeMap::new(),
         families: BTreeMap::new(),
         prizes: BTreeMap::new(),
     };
-    prize_chance(&pools, 0, &[], &mut open).clamp(0.0, 1.0)
+    prize_chance(&pools, 0, &[], &mut open)
+        .unwrap_or(f64::NAN)
+        .clamp(0.0, 1.0)
 }
+
+const MAX_PRIZE_VISITS: usize = 16_384;
+const MAX_PRIZE_ENTRIES: usize = 4_096;
 
 /// The chance every requirement is served once the prize pools from `group`
 /// onwards have been spent, given the requirements `discharged` by the pools
@@ -980,31 +1071,34 @@ fn prize_chance(
     group: usize,
     discharged: &[usize],
     open: &mut OpenSupply,
-) -> f64 {
+) -> Option<f64> {
+    open.visits += 1;
+    if open.visits > MAX_PRIZE_VISITS {
+        return None;
+    }
     let Some(pool) = pools.get(group) else {
         return open.chance(discharged);
     };
     let reach = &pool.reach;
     if let Some(answer) = open.prizes.get(&(group, discharged.to_vec())) {
-        return *answer;
+        return Some(*answer);
     }
     // Best-first over the requirements this pool could still be spent on.
     let mut spending = Vec::new();
-    let mut considered = Vec::new();
+    let mut considered = std::collections::HashSet::new();
     for (requirement, &reached) in reach.iter().enumerate() {
         if discharged.contains(&requirement)
             || reached <= 0.0
-            || considered.contains(&open.ordered[requirement])
+            || !considered.insert(open.ordered[requirement])
         {
             continue;
         }
         // Identical copies are interchangeable, but spending a prize still
         // removes only one of them. Keep a canonical choice for the cache.
-        considered.push(open.ordered[requirement]);
         let mut served = discharged.to_vec();
         let position = served.partition_point(|&index| index < requirement);
         served.insert(position, requirement);
-        spending.push((reached, prize_chance(pools, group + 1, &served, open)));
+        spending.push((reached, prize_chance(pools, group + 1, &served, open)?));
     }
     spending.sort_by(|left, right| right.1.partial_cmp(&left.1).unwrap_or(Ordering::Equal));
 
@@ -1021,26 +1115,33 @@ fn prize_chance(
         total += newly_reached * served;
         claimed += newly_reached;
     }
-    total += (1.0 - claimed) * prize_chance(pools, group + 1, discharged, open);
+    total += (1.0 - claimed) * prize_chance(pools, group + 1, discharged, open)?;
+    open.check_capacity()?;
     open.prizes.insert((group, discharged.to_vec()), total);
-    total
+    Some(total)
 }
 
 /// The family-by-family matching over everything a quest prize is not, with
 /// the answers it has already worked out.
 struct OpenSupply<'a> {
     ordered: &'a [Predicate],
+    visits: usize,
     answered: BTreeMap<Vec<usize>, f64>,
     families: BTreeMap<Vec<usize>, f64>,
     prizes: BTreeMap<(usize, Vec<usize>), f64>,
 }
 
 impl OpenSupply<'_> {
+    fn check_capacity(&self) -> Option<()> {
+        (self.answered.len() + self.families.len() + self.prizes.len() < MAX_PRIZE_ENTRIES)
+            .then_some(())
+    }
+
     /// Chance the supply outside the prize pools serves every requirement
     /// except the `discharged` ones, which the pools have already answered.
-    fn chance(&mut self, discharged: &[usize]) -> f64 {
+    fn chance(&mut self, discharged: &[usize]) -> Option<f64> {
         if let Some(answer) = self.answered.get(discharged) {
-            return *answer;
+            return Some(*answer);
         }
         let mut families: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
         for (requirement, predicate) in self.ordered.iter().enumerate() {
@@ -1059,31 +1160,37 @@ impl OpenSupply<'_> {
                 predicate.kind == ItemKind::Artifact && discharged.contains(index)
             })
             .count();
-        let answer: f64 = families
-            .into_values()
-            .map(|family| {
-                let conditional = if self.ordered[family[0]].kind == ItemKind::Artifact {
-                    if family.len() + spent_artifacts > artifact_identity_count() {
-                        return 0.0;
-                    }
-                    (0..family.len()).fold(1.0, |factor, used| {
-                        factor * tally(artifact_identity_count() - used)
-                            / tally(artifact_identity_count() - spent_artifacts - used)
-                    })
-                } else {
-                    1.0
-                };
-                let chance = self.families.entry(family.clone()).or_insert_with(|| {
-                    let predicates: Vec<_> =
-                        family.iter().map(|&index| self.ordered[index]).collect();
-                    open_chance(&predicates)
-                });
-                (*chance * conditional).min(1.0)
-            })
-            .product();
+        let mut answer = 1.0;
+        for family in families.into_values() {
+            let conditional = if self.ordered[family[0]].kind == ItemKind::Artifact {
+                if family.len() + spent_artifacts > artifact_identity_count() {
+                    return Some(0.0);
+                }
+                (0..family.len()).fold(1.0, |factor, used| {
+                    factor * tally(artifact_identity_count() - used)
+                        / tally(artifact_identity_count() - spent_artifacts - used)
+                })
+            } else {
+                1.0
+            };
+            let chance = if let Some(&chance) = self.families.get(&family) {
+                chance
+            } else {
+                self.check_capacity()?;
+                let predicates: Vec<_> = family.iter().map(|&index| self.ordered[index]).collect();
+                let chance = open_chance(&predicates);
+                if !chance.is_finite() {
+                    return None;
+                }
+                self.families.insert(family, chance);
+                chance
+            };
+            answer *= (chance * conditional).min(1.0);
+        }
         let answer = first_floor_probability(self.ordered, discharged, answer).min(1.0);
+        self.check_capacity()?;
         self.answered.insert(discharged.to_vec(), answer);
-        answer
+        Some(answer)
     }
 }
 
@@ -1190,7 +1297,9 @@ fn open_chance_uncached(ordered: &[Predicate]) -> f64 {
     if kind == ItemKind::Artifact {
         return open_artifact_chance(ordered);
     }
-    let shared = Coverages::of(ordered);
+    let Some(shared) = Coverages::of(ordered) else {
+        return f64::NAN;
+    };
     let coverages = shared.len();
 
     // Floor limits carve the dungeon into stretches that different requirements
@@ -1291,7 +1400,7 @@ fn open_chance_uncached(ordered: &[Predicate]) -> f64 {
             });
         }
     }
-    matching_probability(&shared, ordered.len(), &streams, &slots).clamp(0.0, 1.0)
+    matching_probability(&shared, ordered.len(), &streams, &slots).unwrap_or(f64::NAN)
 }
 
 /// How likely one quest's prize pool is to be able to serve each requirement.
@@ -1450,13 +1559,19 @@ impl Stream {
     /// drawing on what the earlier ones left. That is what keeps two
     /// requirements from both being handed an item when the line only ever
     /// produced one, and it fades out on its own as the run grows longer.
-    fn fold(&self, states: States, cap: usize, capacities: &[usize]) -> States {
+    fn fold(
+        &self,
+        states: States,
+        cap: usize,
+        capacities: &[usize],
+        work: &mut usize,
+    ) -> Option<States> {
         // A different line or depth stretch has its own arrival budget. Build
         // this stream's distribution before combining it with existing stock;
         // subtracting the incoming state's items would spend other streams'
         // trials a second time.
         let empty = vec![0; self.covered.len()].into_boxed_slice();
-        let distribution = self.distribution(BTreeMap::from([(empty, 1.0)]), cap);
+        let distribution = self.distribution(BTreeMap::from([(empty, 1.0)]), cap, work)?;
         // Once the stream has spent its own trials, surplus items with the
         // same coverage are interchangeable. Keep only as many as could be
         // assigned to that coverage's requirements before convolving streams.
@@ -1469,7 +1584,7 @@ impl Stream {
                 .map(|(count, capacity)| (*count).min(*capacity))
                 .collect::<Vec<_>>()
                 .into_boxed_slice();
-            accumulate(&mut compact, state, reached);
+            accumulate(&mut compact, state, reached, work)?;
         }
         if states.len() == 1
             && let Some((held, weight)) = states.first_key_value()
@@ -1478,7 +1593,7 @@ impl Stream {
             for chance in compact.values_mut() {
                 *chance *= weight;
             }
-            return compact;
+            return Some(compact);
         }
         let mut combined = BTreeMap::new();
         for (held, reached) in states {
@@ -1490,13 +1605,13 @@ impl Stream {
                     .map(|((a, b), capacity)| (a + b).min(*capacity))
                     .collect::<Vec<_>>()
                     .into_boxed_slice();
-                accumulate(&mut combined, state, reached * share);
+                accumulate(&mut combined, state, reached * share, work)?;
             }
         }
-        prune(combined)
+        Some(prune(combined))
     }
 
-    fn distribution(&self, states: States, cap: usize) -> States {
+    fn distribution(&self, states: States, cap: usize, work: &mut usize) -> Option<States> {
         if let Some(histogram) = self.histogram {
             let mut combined = BTreeMap::new();
             for (count, weight) in histogram.probabilities().filter(|(_, p)| *p > 0.0) {
@@ -1510,11 +1625,11 @@ impl Stream {
                     placed: tally(count),
                     histogram: None,
                 };
-                for (state, chance) in stream.distribution(states.clone(), cap) {
-                    accumulate(&mut combined, state, chance * weight);
+                for (state, chance) in stream.distribution(states.clone(), cap, work)? {
+                    accumulate(&mut combined, state, chance * weight, work)?;
                 }
             }
-            return prune(combined);
+            return Some(prune(combined));
         }
         let mut states = states;
         // How much of the run earlier sets have taken: the share of its chances
@@ -1541,7 +1656,8 @@ impl Stream {
                             &mut next,
                             add_count(state, coverage, count, cap),
                             reached * share,
-                        );
+                            work,
+                        )?;
                     }
                 }
             }
@@ -1557,7 +1673,7 @@ impl Stream {
             }
             states = prune(next);
         }
-        states
+        Some(states)
     }
 
     /// Chances of each number of slots covering one set, out of what is left of
@@ -1580,14 +1696,15 @@ fn matching_probability(
     wanted: usize,
     streams: &[Stream],
     slots: &[Slot],
-) -> f64 {
+) -> Option<f64> {
+    let mut work = MAX_STATE_CELLS;
     let cap = wanted;
     let capacities: Vec<_> = (0..coverages.len())
         .map(|coverage| coverages.members(coverage).len())
         .collect();
     let mut states = BTreeMap::from([(vec![0; coverages.len()].into_boxed_slice(), 1.0)]);
     for stream in streams {
-        states = stream.fold(states, cap, &capacities);
+        states = stream.fold(states, cap, &capacities, &mut work)?;
     }
     for slot in slots {
         let missed = (1.0 - slot.covers.iter().skip(1).sum::<f64>()).max(0.0);
@@ -1599,19 +1716,22 @@ fn matching_probability(
                         &mut next,
                         add_count(state, coverage, 1, capacities[coverage]),
                         reached * landed,
-                    );
+                        &mut work,
+                    )?;
                 }
             }
-            accumulate(&mut next, state.clone(), reached * missed);
+            accumulate(&mut next, state.clone(), reached * missed, &mut work)?;
         }
         states = prune(next);
     }
-    states
-        .iter()
-        .filter(|(state, _)| coverages.matches(state))
-        .map(|(_, reached)| reached)
-        .sum::<f64>()
-        .clamp(0.0, 1.0)
+    Some(
+        states
+            .iter()
+            .filter(|(state, _)| coverages.matches(state))
+            .map(|(_, reached)| reached)
+            .sum::<f64>()
+            .clamp(0.0, 1.0),
+    )
 }
 
 /// Slot counts for the query's distinct coverage sets, without fixed bit widths.
@@ -1623,16 +1743,28 @@ const STATE_FLOOR: f64 = 1e-15;
 /// Largest number of probability states kept between steps.
 const STATE_LIMIT: usize = 4096;
 
+// Pruning between steps alone cannot bound the cross product formed within
+// a step. Charge each transition by the width of its allocated count vector.
+const MAX_STATE_CELLS: usize = 2_097_152;
+const MAX_PENDING_STATES: usize = STATE_LIMIT * 8;
+
 fn add_count(state: &[usize], coverage: usize, count: usize, cap: usize) -> Box<[usize]> {
     let mut next: Box<[usize]> = Box::from(state);
     next[coverage] = (next[coverage] + count).min(cap);
     next
 }
 
-fn accumulate(states: &mut States, state: Box<[usize]>, reached: f64) {
+fn accumulate(
+    states: &mut States,
+    state: Box<[usize]>,
+    reached: f64,
+    work: &mut usize,
+) -> Option<()> {
+    *work = work.checked_sub(state.len())?;
     if reached > 0.0 {
         *states.entry(state).or_insert(0.0) += reached;
     }
+    (states.len() <= MAX_PENDING_STATES).then_some(())
 }
 
 fn prune(states: States) -> States {
@@ -2399,7 +2531,8 @@ mod tests {
         };
         // One guaranteed item already came from another line/depth stretch.
         let held = std::collections::BTreeMap::from([(vec![0, 1].into_boxed_slice(), 1.0)]);
-        let combined = stream.fold(held, 2, &[0, 2]);
+        let mut work = super::MAX_STATE_CELLS;
+        let combined = stream.fold(held, 2, &[0, 2], &mut work).unwrap();
         assert!((combined[&vec![0, 2].into_boxed_slice()] - 1.0).abs() < 1e-12);
     }
 

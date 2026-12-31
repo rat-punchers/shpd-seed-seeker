@@ -5,33 +5,17 @@ import type {
   SearchWorkerResponse,
 } from '../search/protocol'
 import { distributeSegments } from '../search/refine'
-import { MAX_POOL_QUERY_BYTES } from './pool-protocol'
+
+export {
+  cachePoolQuery,
+  MAX_CACHED_QUERIES,
+  MAX_CACHED_QUERY_BYTES,
+} from './pool-query-cache'
 
 const WATCHDOG_MS = 5 * 60_000
 export const MAX_PACKET_MATCHES = 256
 export const MAX_PACKET_MATCH_BYTES = 384 * 1024
-export const MAX_CACHED_QUERIES = 256
 const utf8 = new TextEncoder()
-
-/** LRU-bounded query cache that never evicts the currently active job. */
-export function cachePoolQuery(
-  queries: Map<string, string>,
-  jobId: string,
-  queryJson?: string,
-  activeJobId?: string,
-  max = MAX_CACHED_QUERIES
-): string | undefined {
-  const existing = queryJson ?? queries.get(jobId)
-  if (!existing || utf8.encode(existing).byteLength > MAX_POOL_QUERY_BYTES)
-    return undefined
-  queries.delete(jobId)
-  queries.set(jobId, existing)
-  for (const key of queries.keys()) {
-    if (queries.size <= max) break
-    if (key !== jobId && key !== activeJobId) queries.delete(key)
-  }
-  return existing
-}
 
 export interface PoolVolunteerState {
   active: boolean
@@ -100,6 +84,7 @@ interface ActivePacket {
 
 /** Runs one pool work packet across N local WASM scan workers. */
 export class PoolPacketRunner {
+  readonly queries = new Map<string, string>()
   private workers: Worker[] = []
   private packet?: ActivePacket
   private nextSession = -100_000
@@ -128,9 +113,14 @@ export class PoolPacketRunner {
     ).filter((s) => s.length > 0)
     if (!slices.length) return this.onFailed(jobId, leaseId)
     const sessionId = this.nextSession--
-    this.ensure(slices.length)
+    try {
+      this.ensure(slices.length)
+    } catch {
+      this.teardown()
+      return this.onFailed(jobId, leaseId)
+    }
     const watchdog = setTimeout(() => {
-      this.abort()
+      if (this.packet?.sessionId !== sessionId) return
       this.teardown()
       this.onFailed(jobId, leaseId)
     }, WATCHDOG_MS)
@@ -175,6 +165,7 @@ export class PoolPacketRunner {
 
   teardown() {
     this.abort()
+    this.queries.clear()
     for (const w of this.workers) w.terminate()
     this.workers = []
   }
@@ -194,12 +185,11 @@ export class PoolPacketRunner {
 
   private onWorkerError(worker: Worker) {
     const idx = this.workers.indexOf(worker)
-    if (idx !== -1) {
-      this.workers.splice(idx, 1)
-      worker.terminate()
-    }
+    if (idx < 0) return
+    this.workers.splice(idx, 1)
+    worker.terminate()
     const pkt = this.packet
-    if (!pkt) return
+    if (!pkt || idx >= pkt.slices.length) return
     const { jobId, leaseId } = pkt
     this.abort()
     this.onFailed(jobId, leaseId)

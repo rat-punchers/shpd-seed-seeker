@@ -1,7 +1,7 @@
 //! Score the separate-wand assignment and assignments that share a reforge
 //! copy. As for member stacks, use the likeliest branch: adding the estimates
 //! would double-count seeds where both routes work.
-use super::{Profile, equipment_probability_without_floors};
+use super::{Profile, equipment_probability_without_floors, likeliest};
 use crate::{
     catalog::ItemKind,
     query::{Requirement, SearchQuery, UpgradeRequirement, reforge_copies},
@@ -10,16 +10,13 @@ use crate::{
 const BRANCH_LIMIT: usize = 64;
 
 pub(super) fn probability(query: &SearchQuery, profile: Profile) -> f64 {
-    variants(query)
-        .into_iter()
-        .map(|requirements| {
-            let variant = SearchQuery {
-                requirements,
-                ..query.clone()
-            };
-            equipment_probability_without_floors(&variant, profile)
-        })
-        .fold(f64::NAN, f64::max)
+    likeliest(variants(query).into_iter().map(|requirements| {
+        let variant = SearchQuery {
+            requirements,
+            ..query.clone()
+        };
+        equipment_probability_without_floors(&variant, profile)
+    }))
 }
 
 fn variants(query: &SearchQuery) -> Vec<Vec<Requirement>> {

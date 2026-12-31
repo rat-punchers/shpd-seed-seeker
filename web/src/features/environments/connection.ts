@@ -1,3 +1,4 @@
+import { parseFrame, plainError } from './client-frames'
 import {
   type Credentials,
   type Hello,
@@ -166,22 +167,16 @@ export class Connection<Event extends HostEvent | HelperEvent> {
         }
         return
       }
-      let event: Event
-      try {
-        if (typeof data !== 'string') throw new Error()
-        event = JSON.parse(data)
-        if (typeof event?.type !== 'string') throw new Error()
-        if (event.type === 'paired') {
-          if (this.credentials.role === 'host' || !validToken(event.token))
-            throw new Error()
-          this.credentials = {
-            role: 'resume',
-            token: event.token,
-            proof: this.credentials.proof,
-          }
+      const event = parseFrame(data) as Event | undefined
+      if (!event) return this.lost(socket, 'Invalid cluster response')
+      if (event.type === 'paired') {
+        if (this.credentials.role === 'host' || !validToken(event.token))
+          return this.lost(socket, 'Invalid cluster response')
+        this.credentials = {
+          role: 'resume',
+          token: event.token,
+          proof: this.credentials.proof,
         }
-      } catch {
-        return this.lost(socket, 'Invalid cluster response')
       }
       if (this.leaving) {
         if (event.type === 'paired') this.send({ type: 'leave' })
@@ -194,7 +189,10 @@ export class Connection<Event extends HostEvent | HelperEvent> {
     }
     socket.onclose = ({ code, reason }) => {
       const permanent = code >= 4001 && code <= 4004
-      this.lost(socket, permanent ? reason || 'Connection refused' : undefined)
+      this.lost(
+        socket,
+        permanent ? plainError(reason, 'Connection refused') : undefined
+      )
     }
   }
 }

@@ -26,26 +26,11 @@ mod seed_report;
 pub use seed_report::seed_report;
 
 const SEARCH_BATCH_SIZE: u64 = 256;
-pub(crate) const MAX_QUERY_JSON_BYTES: usize = 64 * 1024;
-const MAX_REQUIREMENTS: usize = 64;
+pub(crate) use shpd_seedfinder_core::query::MAX_QUERY_JSON_BYTES;
+#[cfg(test)]
+use shpd_seedfinder_core::query::MAX_REQUIREMENTS;
 const MAX_FILTER_SEEDS: usize = 65_536;
 const MAX_TRINKETS_JSON_BYTES: usize = 64 * 1024;
-
-fn decode_bounded_query(query_json: &str) -> Result<SearchQuery, String> {
-    if query_json.len() > MAX_QUERY_JSON_BYTES {
-        return Err("query exceeds maximum supported size".to_owned());
-    }
-    let query = json_query::decode_unvalidated(query_json)?;
-    if query.requirements.len() > MAX_REQUIREMENTS {
-        return Err(format!(
-            "query has too many requirements (limit {MAX_REQUIREMENTS})"
-        ));
-    }
-    query
-        .validate()
-        .map_err(|error| format!("invalid query: {error}"))?;
-    Ok(query)
-}
 
 #[derive(Serialize)]
 struct SeedOutput {
@@ -193,7 +178,7 @@ pub fn decode_results_file(contents: &str) -> Result<String, JsError> {
 #[wasm_bindgen]
 #[must_use]
 pub fn analyze_query(query_json: &str) -> String {
-    let query = match decode_bounded_query(query_json) {
+    let query = match json_query::decode(query_json) {
         Ok(query) => query,
         Err(error) => {
             return to_json(&AnalysisOutput::Invalid {
@@ -425,7 +410,7 @@ impl SearchSession {
         start_seed: f64,
         end_seed_exclusive: f64,
     ) -> Result<Self, String> {
-        let query = decode_bounded_query(query_json)?;
+        let query = json_query::decode(query_json)?;
         let start_seed = seed_bound(start_seed, false)?;
         let end_seed_exclusive = seed_bound(end_seed_exclusive, true)?;
         if start_seed >= end_seed_exclusive {
@@ -469,8 +454,8 @@ fn filter_recipes_impl(
     if trinkets_json.is_some_and(|json| json.len() > MAX_TRINKETS_JSON_BYTES) {
         return Err("trinkets list exceeds maximum supported size".to_owned());
     }
-    let query = decode_bounded_query(query_json)?;
-    let base = base_query_json.map(decode_bounded_query).transpose()?;
+    let query = json_query::decode(query_json)?;
+    let base = base_query_json.map(json_query::decode).transpose()?;
     let seeds = seed_values
         .iter()
         .map(|&value| {
@@ -517,7 +502,7 @@ fn filter_recipes_impl(
 }
 
 fn encode_share_link_impl(query_json: &str) -> Result<String, String> {
-    let query = decode_bounded_query(query_json)?;
+    let query = json_query::decode(query_json)?;
     deep_link::encode_link(&query)
 }
 

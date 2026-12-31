@@ -1,3 +1,4 @@
+import { restoreSummary } from '../scripts/cluster/public-summary'
 import { SHPD_VERSION } from '../src/engine/constants'
 import {
   type Contribution,
@@ -5,12 +6,21 @@ import {
   HOUR,
   MAX_PUBLIC_RATE,
 } from '../src/features/environments/community'
-import type { PublicSearchListing } from '../src/features/environments/protocol'
+import {
+  type PublicSearchListing,
+  validTitle,
+} from '../src/features/environments/protocol'
 import {
   archiveVersion,
   type BoardData,
   initBoardSchema,
+  readArchive,
+  restoreDiscovery,
+  restoreHistory,
   type StoredBoard,
+  validBoard,
+  validContribution,
+  validCredits,
 } from './board-helpers'
 import type { SqlStorage } from './types'
 
@@ -49,23 +59,17 @@ export class PublicBoard {
   }
 
   private addScore(id: string, tested: number) {
-    const clamped = Math.min(tested, Number.MAX_SAFE_INTEGER)
     const row = this.sql
       .exec<{ tested: number }>(
         `INSERT INTO community_scores (id, tested) VALUES (?, ?)
          ON CONFLICT(id) DO UPDATE SET tested = min(tested + excluded.tested, ?)
          RETURNING tested`,
         id,
-        clamped,
+        tested,
         Number.MAX_SAFE_INTEGER
       )
       .toArray()[0]
-    if (
-      this.scoreCount !== undefined &&
-      row &&
-      row.tested === clamped &&
-      clamped < Number.MAX_SAFE_INTEGER
-    )
+    if (this.scoreCount !== undefined && row?.tested === tested)
       this.scoreCount++
     this.leaders = undefined
   }
@@ -94,14 +98,12 @@ export class PublicBoard {
 
   /** Live listings and discoveries require the exact same game version. */
   restore(saved: StoredBoard) {
+    if (!validBoard(saved)) return false
     const legacy = 'totals' in saved
-    if (legacy) {
-      for (const [id, tested] of Object.entries(saved.totals)) {
-        if (
-          /^[0-9a-f]{16}$/.test(id) &&
-          Number.isSafeInteger(tested) &&
-          tested > 0
-        ) {
+    if (legacy && saved.totals && typeof saved.totals === 'object') {
+      const totals = Object.entries(saved.totals).slice(0, MAX_SCORES)
+      for (const [id, tested] of totals) {
+        if (validContribution({ id, tested })) {
           this.sql.exec(
             `INSERT INTO community_scores (id, tested) VALUES (?, ?)
              ON CONFLICT(id) DO UPDATE SET tested = max(tested, excluded.tested)`,
@@ -120,10 +122,14 @@ export class PublicBoard {
       this.latest = undefined
       return false
     }
-    this.data.history = saved.history
-    if (legacy)
-      for (const row of saved.finds.toReversed())
-        this.remember(row, row.foundAt)
+    this.data.history = restoreHistory(saved.history)
+    if (legacy && Array.isArray(saved.finds)) {
+      const now = Date.now()
+      for (const raw of saved.finds.slice(0, MAX_FINDS).reverse()) {
+        const row = restoreDiscovery(raw, now)
+        if (row) this.remember(row, row.foundAt)
+      }
+    }
     return true
   }
 
@@ -148,17 +154,10 @@ export class PublicBoard {
   }
 
   credit(batch?: Contribution[], now = Date.now()) {
-    if (!Array.isArray(batch) || !batch.length) return
+    if (!validCredits(batch) || !batch.length) return
     this.pruneCreditWindow(now)
     let grantedAny = false
     for (const entry of batch) {
-      if (
-        !entry ||
-        !/^[0-9a-f]{16}$/.test(entry.id) ||
-        !Number.isSafeInteger(entry.tested) ||
-        entry.tested <= 0
-      )
-        continue
       const prev = this.sql
         .exec<{ updated_at: number; used: number }>(
           'SELECT updated_at, used FROM community_credit_window WHERE id = ?',
@@ -196,9 +195,12 @@ export class PublicBoard {
   }
 
   remember(
-    { title, summary }: Pick<PublicSearchListing, 'title' | 'summary'>,
+    listing: Pick<PublicSearchListing, 'title' | 'summary'>,
     now: number
   ) {
+    if (!validTitle(listing.title)) return
+    const title = listing.title.normalize('NFC').trim()
+    const summary = restoreSummary(listing.summary, now)
     if (!summary?.seeds.length) return
     if (this.findCount === undefined) {
       this.findCount =
@@ -251,13 +253,9 @@ export class PublicBoard {
         PAGE_SIZE + 1
       )
       .toArray()
-    const finds = rows.slice(0, PAGE_SIZE).map(({ id, discovery }) => ({
-      ...(JSON.parse(discovery) as Discovery),
-      id,
-    }))
     return {
-      finds,
-      before: rows.length > PAGE_SIZE ? finds.at(-1)?.id : undefined,
+      finds: readArchive(rows.slice(0, PAGE_SIZE)),
+      before: rows.length > PAGE_SIZE ? rows[PAGE_SIZE - 1]?.id : undefined,
     }
   }
 
@@ -288,6 +286,7 @@ export class PublicBoard {
         'SELECT id, tested FROM community_scores ORDER BY tested DESC, id LIMIT 50'
       )
       .toArray()
+      .filter(validContribution)
     this.latest ??= this.page()
     const page = before ? this.page(before) : this.latest
     return { ...page, shpdVersion, history, leaders: this.leaders, now }

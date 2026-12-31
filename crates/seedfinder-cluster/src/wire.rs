@@ -6,8 +6,14 @@ use url::{Host, Url};
 
 use crate::hub::{DEFAULT_PORT, is_private_ipv4};
 
+mod text;
+pub use text::sanitize_remote_text;
+pub(crate) use text::{valid_identifier, valid_name};
+
 pub const MAX_WORKERS: usize = 1024;
 pub const MAX_RANGE_SEEDS: u64 = 16_777_216;
+pub(crate) const MAX_QUERY_JSON_BYTES: usize = 65_536;
+const MAX_COMMUNITY_WORKERS: usize = 64;
 
 pub(crate) struct JoinTarget {
     pub url: Url,
@@ -32,10 +38,8 @@ pub(crate) fn valid_room(room: &str) -> bool {
     is_id(room, 24)
 }
 
-pub(crate) fn valid_name(name: &str) -> bool {
-    !name.trim().is_empty()
-        && name.encode_utf16().count() <= 40
-        && !name.chars().any(char::is_control)
+pub(crate) fn valid_query_size(query: &str) -> bool {
+    (1..=MAX_QUERY_JSON_BYTES).contains(&query.len())
 }
 
 fn ws_scheme(url: &Url) -> Result<&'static str, ()> {
@@ -217,16 +221,15 @@ pub(crate) struct Peer {
     pub enabled: bool,
     #[allow(dead_code)] // Deserialized to validate boolean wire type.
     pub online: bool,
-    capacity: usize,
+    pub capacity: usize,
 }
 
 impl Peer {
-    pub fn valid(&self, capacity: usize) -> bool {
-        !self.id.is_empty()
-            && self.id.len() <= 128
+    pub fn valid(&self, announced: usize) -> bool {
+        valid_identifier(&self.id)
             && self.kind == "native"
-            && self.capacity == capacity
-            && (1..=capacity).contains(&self.workers)
+            && (self.capacity == announced || self.capacity == announced.min(MAX_COMMUNITY_WORKERS))
+            && (1..=self.capacity).contains(&self.workers)
             && valid_name(&self.name)
     }
 }
@@ -252,6 +255,7 @@ impl Task {
         peer.enabled
             && self.slot < peer.workers
             && (-9_007_199_254_740_991..0).contains(&self.job)
+            && valid_query_size(&self.query_json)
             && self.range.start_seed < self.range.end_seed_exclusive
             && self.range.end_seed_exclusive <= TOTAL_SEEDS
             && self.range.end_seed_exclusive - self.range.start_seed <= MAX_RANGE_SEEDS

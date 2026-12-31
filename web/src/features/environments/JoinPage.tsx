@@ -116,12 +116,12 @@ export function JoinPage({
           type: 'module',
         }),
       (next, token) => {
-        if (token)
+        if (token && next.peer)
           saveToken(
             'helper',
             JSON.stringify({
               token,
-              capacity: saved?.capacity ?? workers,
+              capacity: next.peer.capacity,
               ...(endpoint.room ? { room: endpoint.room } : {}),
             })
           )

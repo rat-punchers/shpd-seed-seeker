@@ -1,21 +1,18 @@
 import clusterEngine from '../../generated/cluster-engine.json'
 import { resultsTabsStore, searchingTabId } from '../search/tabs'
+import { plainError } from './client-frames'
+import { volunteerEvent } from './pool-events'
 import {
   $poolVolunteer,
   cachePoolQuery,
   PoolPacketRunner,
   type PoolVolunteerState,
 } from './pool-packet-runner'
-import {
-  CANARY_JOB_ID,
-  MAX_POOL_QUERY_BYTES,
-  POOL_PATH,
-  POOL_VERSION,
-  type PoolVolunteerEvent,
-} from './pool-protocol'
+import { CANARY_JOB_ID, POOL_PATH, POOL_VERSION } from './pool-protocol'
 import { $profile } from './profile'
+import { MAX_BUFFERED_BYTES } from './protocol'
 
-export { fetchPoolStatus } from './pool-protocol'
+export { fetchPoolStatus } from './pool-events'
 export { $poolVolunteer, type PoolVolunteerState }
 
 const IDLE_PING_MS = 45_000
@@ -24,10 +21,8 @@ const RECONNECT_MAX_MS = 30_000
 export const MAX_UNOPENED_FAILURES = 6
 export const HEALTHY_SESSION_MS = 15_000
 const PAUSE_CHANNEL = 'seed-seeker-pool-pause'
-const utf8 = new TextEncoder()
 
 export class PoolVolunteerManager {
-  private readonly queries = new Map<string, string>()
   private readonly runner: PoolPacketRunner
   private socket?: WebSocket
   private pingTimer?: ReturnType<typeof setInterval>
@@ -45,7 +40,7 @@ export class PoolVolunteerManager {
     this.runner = new PoolPacketRunner(
       (res) => {
         const tested = res.to - res.from
-        this.send({ type: 'done', ...res })
+        if (!this.send({ type: 'done', ...res })) return
         if (res.jobId !== CANARY_JOB_ID)
           $poolVolunteer.setState((s) => ({
             ...s,
@@ -132,7 +127,13 @@ export class PoolVolunteerManager {
 
   private fail(error: string) {
     this.runner.teardown()
-    this.patch({ active: false, rate: 0, status: 'error', error })
+    this.disconnectSocket()
+    this.patch({
+      active: false,
+      rate: 0,
+      status: 'error',
+      error: plainError(error),
+    })
   }
 
   private syncPause() {
@@ -192,7 +193,7 @@ export class PoolVolunteerManager {
         cores: $poolVolunteer.state.workers,
         proof: profile?.id === this.creditId ? profile?.proof : undefined,
       })
-      this.resetPing(false)
+      if (this.socket === ws) this.resetPing(false)
     })
     ws.addEventListener('message', ({ data }) => {
       if (this.socket === ws && typeof data === 'string' && data !== 'pong')
@@ -202,12 +203,9 @@ export class PoolVolunteerManager {
   }
 
   private handleEvent(raw: string) {
-    let ev: PoolVolunteerEvent
-    try {
-      ev = JSON.parse(raw) as PoolVolunteerEvent
-    } catch {
-      return
-    }
+    const ev = volunteerEvent(raw)
+    if (!ev) return
+    if (ev.type === 'failed') return this.send(ev)
     if (ev.type === 'welcome') {
       this.welcomedAt = Date.now()
       this.unopenedFailures = 0
@@ -217,6 +215,8 @@ export class PoolVolunteerManager {
         poolSearches: ev.searches,
       })
     } else if (ev.type === 'idle') {
+      this.runner.abort()
+      if (this.pendingReconnect) return this.reconnectForWorkers()
       this.resetPing(false)
       this.patch({
         status: 'standby',
@@ -225,55 +225,60 @@ export class PoolVolunteerManager {
         poolSearches: 0,
       })
     } else if (ev.type === 'cancel') {
-      this.queries.delete(ev.jobId)
+      this.runner.queries.delete(ev.jobId)
       if (this.runner.activeJobId !== ev.jobId) return
       this.runner.abort()
       if (this.pendingReconnect) this.reconnectForWorkers()
     } else if (ev.type === 'work') {
       const { jobId, leaseId, startSeed, endSeedExclusive, queryJson } = ev
-      const tooBig =
-        queryJson !== undefined &&
-        utf8.encode(queryJson).byteLength > MAX_POOL_QUERY_BYTES
-      const q = tooBig
-        ? undefined
-        : cachePoolQuery(
-            this.queries,
-            jobId,
-            queryJson,
-            this.runner.activeJobId
-          )
+      const q = cachePoolQuery(
+        this.runner.queries,
+        jobId,
+        queryJson,
+        this.runner.activeJobId
+      )
       if (!q) return this.send({ type: 'failed', jobId, leaseId })
       this.resetPing(true)
       this.patch({ status: 'working' })
       const { workers } = $poolVolunteer.state
       this.runner.run(jobId, leaseId, startSeed, endSeedExclusive, q, workers)
     } else if (ev.type === 'error') {
-      this.patch({ status: 'error', error: ev.message })
+      this.fail(ev.message)
     }
   }
 
   private resetPing(working: boolean) {
     clearInterval(this.pingTimer)
     this.pingTimer = setInterval(
-      () =>
-        this.socket?.readyState === WebSocket.OPEN && this.socket.send('ping'),
+      () => this.send('ping'),
       working ? ACTIVE_PING_MS : IDLE_PING_MS
     )
   }
 
-  private send(payload: unknown) {
-    if (this.socket?.readyState !== WebSocket.OPEN) return
+  private send(payload: unknown): boolean {
+    const ws = this.socket
+    if (ws?.readyState !== WebSocket.OPEN) return false
+    if (ws.bufferedAmount > MAX_BUFFERED_BYTES) {
+      this.fail('Pool connection overloaded.')
+      return false
+    }
     try {
-      this.socket.send(JSON.stringify(payload))
-    } catch {}
+      ws.send(payload === 'ping' ? payload : JSON.stringify(payload))
+      return true
+    } catch {
+      this.fail('Pool connection lost.')
+      return false
+    }
   }
 
   private disconnectSocket() {
     clearTimeout(this.reconnectTimer)
     clearInterval(this.pingTimer)
     this.reconnectTimer = this.pingTimer = undefined
-    this.socket?.close()
+    const ws = this.socket
     this.socket = undefined
+    ws?.close()
+    this.runner.queries.clear()
     void this.wakeLock?.release().catch(() => {})
     this.wakeLock = undefined
   }

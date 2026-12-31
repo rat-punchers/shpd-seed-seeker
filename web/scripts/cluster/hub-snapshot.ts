@@ -1,15 +1,28 @@
 import {
+  validPeer,
+  validPeerId,
+  validTitle,
+  validToken,
+} from '../../src/features/environments/protocol'
+import { validContributor, validTime } from './activity-snapshot'
+import {
+  allowMember,
   buildLobbyListing,
   type CommunityRecord,
   digest,
   type HubSnapshot,
   hostExpired,
   type LobbySyncMode,
+  MAX_COMMUNITY_WORKERS,
+  MAX_MEMBERS,
   type MemberRecord,
   type SocketRole,
+  type StoredCommunity,
   secret,
+  validClientHash,
 } from './hub-state'
-import { type ActivitySnapshot, PublicActivity } from './public-activity'
+import { PublicActivity } from './public-activity'
+import { restoreSummary } from './public-summary'
 
 export interface Socket {
   send(text: string): number
@@ -19,53 +32,91 @@ export interface Socket {
 const encodeDigest = (value: Buffer) => value.toString('base64url')
 const decodeDigest = (value: string) => Buffer.from(value, 'base64url')
 
-function encodeHubSnapshot<S>(state: {
-  engine: string
-  nativeEngine?: string
-  openJoin: boolean
-  hostDigest: Buffer
-  generation?: Buffer
-  hostLeftAt?: number
-  community?: CommunityRecord
-  activity?: ActivitySnapshot
-  members: Map<string, MemberRecord<S>>
-}): HubSnapshot {
+export const validEngine = (engine: unknown): engine is string =>
+  typeof engine === 'string' && /^[a-zA-Z0-9._+/-]{1,128}$/.test(engine)
+
+function validDigest(value: string) {
+  return (
+    typeof value === 'string' &&
+    value.length === 43 &&
+    encodeDigest(decodeDigest(value)) === value
+  )
+}
+
+export function canRestoreHub(snapshot: HubSnapshot) {
+  return (
+    !!snapshot &&
+    validEngine(snapshot.engine) &&
+    (snapshot.nativeEngine === undefined ||
+      validEngine(snapshot.nativeEngine)) &&
+    validDigest(snapshot.hostDigest) &&
+    (snapshot.generation === undefined ||
+      (validDigest(snapshot.generation) &&
+        snapshot.generation !== snapshot.hostDigest)) &&
+    (snapshot.hostLeftAt === undefined ||
+      validTime(snapshot.hostLeftAt, Date.now())) &&
+    (snapshot.openJoin === undefined ||
+      typeof snapshot.openJoin === 'boolean') &&
+    Array.isArray(snapshot.members)
+  )
+}
+
+function restoreCommunity(
+  saved?: StoredCommunity
+): CommunityRecord | undefined {
+  if (
+    !saved ||
+    !validToken(saved.token) ||
+    !validTitle(saved.title) ||
+    typeof saved.listed !== 'boolean' ||
+    typeof saved.searching !== 'boolean'
+  )
+    return
   return {
-    engine: state.engine,
-    nativeEngine: state.nativeEngine,
-    openJoin: state.openJoin,
-    hostDigest: encodeDigest(state.hostDigest),
-    generation: state.generation ? encodeDigest(state.generation) : undefined,
-    hostLeftAt: state.hostLeftAt,
-    community: state.community
-      ? {
-          token: state.community.token,
-          listed: state.community.listed,
-          title: state.community.title,
-          searching: state.community.searching,
-          summary: state.community.summary,
-        }
-      : undefined,
-    activity: state.activity,
-    members: [...state.members.values()].map(
-      ({ peer, credential, contributor, sameOwner }) => ({
-        contributor,
-        ...(sameOwner ? { sameOwner: true } : {}),
-        peer: { ...peer, online: false },
-        credential: encodeDigest(credential),
-      })
-    ),
+    token: saved.token,
+    credential: digest(saved.token),
+    title: saved.title.normalize('NFC').trim(),
+    listed: saved.listed,
+    searching: saved.searching,
+    summary: saved.listed ? restoreSummary(saved.summary) : undefined,
   }
 }
 
 function decodeHubSnapshot<S>(snapshot: HubSnapshot) {
+  if (!canRestoreHub(snapshot)) throw new TypeError('Invalid hub snapshot')
   const members = new Map<string, MemberRecord<S>>()
-  for (const { peer, credential, contributor, sameOwner } of snapshot.members) {
-    members.set(peer.id, {
-      contributor,
-      ...(sameOwner ? { sameOwner: true } : {}),
-      peer: { ...peer, online: false },
-      credential: decodeDigest(credential),
+  const credentials = new Set([snapshot.hostDigest, snapshot.generation])
+  // Snapshots from older rooms can predate the roster limit.
+  for (const saved of snapshot.members.slice(-MAX_MEMBERS)) {
+    if (
+      !saved ||
+      !validPeer(saved.peer) ||
+      members.has(saved.peer.id) ||
+      (!snapshot.openJoin && saved.peer.capacity > MAX_COMMUNITY_WORKERS) ||
+      !validDigest(saved.credential) ||
+      credentials.has(saved.credential) ||
+      (saved.clientHash !== undefined && !validClientHash(saved.clientHash)) ||
+      (saved.sameOwner !== undefined && typeof saved.sameOwner !== 'boolean')
+    )
+      continue
+    const { id, name, enabled, capacity, workers, kind } = saved.peer
+    credentials.add(saved.credential)
+    members.set(id, {
+      contributor: validContributor(saved.contributor)
+        ? saved.contributor
+        : undefined,
+      ...(saved.sameOwner ? { sameOwner: true } : {}),
+      clientHash: saved.clientHash,
+      peer: {
+        id,
+        name: name.normalize('NFC').trim(),
+        kind,
+        capacity,
+        workers,
+        enabled,
+        online: false,
+      },
+      credential: decodeDigest(saved.credential),
     })
   }
   return {
@@ -73,11 +124,8 @@ function decodeHubSnapshot<S>(snapshot: HubSnapshot) {
     generation: snapshot.generation
       ? decodeDigest(snapshot.generation)
       : undefined,
-    hostLeftAt:
-      typeof snapshot.hostLeftAt === 'number' ? snapshot.hostLeftAt : undefined,
-    community: snapshot.community
-      ? { ...snapshot.community, credential: digest(snapshot.community.token) }
-      : undefined,
+    hostLeftAt: snapshot.hostLeftAt,
+    community: restoreCommunity(snapshot.community),
     members,
   }
 }
@@ -107,7 +155,17 @@ export class HubStore<S extends Socket = Socket> {
       this.hostDigest = s.hostDigest
       this.openJoin = restored.openJoin ?? false
       Object.assign(this, s)
-      this.activity.restore(restored.activity)
+      this.activity.restore(restored.activity, (id, slot) => {
+        const m = this.members.get(id)
+        return (
+          !!this.community?.listed &&
+          this.community.searching &&
+          !!m?.contributor &&
+          !m.sameOwner &&
+          m.peer.enabled &&
+          slot < m.peer.workers
+        )
+      })
       return
     }
     this.openJoin = openJoin
@@ -135,6 +193,24 @@ export class HubStore<S extends Socket = Socket> {
     return this.host ? undefined : this.hostLeftAt
   }
 
+  get onlinePeerCount() {
+    let count = 0
+    for (const member of this.members.values()) if (member.peer.online) count++
+    return count
+  }
+
+  protected reserveMember() {
+    if (this.members.size < MAX_MEMBERS) return true
+    // Map iteration is in join order, including across hibernation.
+    for (const [id, member] of this.members) {
+      if (member.peer.online) continue
+      this.members.delete(id)
+      this.activity.forget(id)
+      return true
+    }
+    return false
+  }
+
   protected memberOf(socket: S) {
     for (const m of this.members.values()) if (m.socket === socket) return m
   }
@@ -144,12 +220,15 @@ export class HubStore<S extends Socket = Socket> {
 
   attach(role: SocketRole, socket: S) {
     if (role.kind === 'host') {
+      if (this.host || !this.generation || this.hostLeftAt !== undefined)
+        return false
       this.host = socket
       this.hostLeftAt = undefined
       return true
     }
+    if (role.kind !== 'member' || !validPeerId(role.id)) return false
     const m = this.members.get(role.id)
-    if (!m) return false
+    if (!m || m.socket || !allowMember(this.members, m.clientHash)) return false
     m.socket = socket
     m.peer.online = true
     return true
@@ -180,18 +259,35 @@ export class HubStore<S extends Socket = Socket> {
     return closed
   }
 
-  snapshot = (): HubSnapshot =>
-    encodeHubSnapshot({
+  snapshot = (): HubSnapshot => {
+    return {
       engine: this.engine,
       nativeEngine: this.nativeEngine,
       openJoin: this.openJoin,
-      hostDigest: this.hostDigest,
-      generation: this.generation,
+      hostDigest: encodeDigest(this.hostDigest),
+      generation: this.generation ? encodeDigest(this.generation) : undefined,
       hostLeftAt: this.hostLeftAt,
-      community: this.community,
+      community: this.community
+        ? {
+            token: this.community.token,
+            listed: this.community.listed,
+            title: this.community.title,
+            searching: this.community.searching,
+            summary: this.community.summary,
+          }
+        : undefined,
       activity: this.activity.snapshot(),
-      members: this.members,
-    })
+      members: [...this.members.values()].map(
+        ({ peer, credential, contributor, sameOwner, clientHash }) => ({
+          contributor,
+          clientHash,
+          ...(sameOwner ? { sameOwner: true } : {}),
+          peer: { ...peer, online: false },
+          credential: encodeDigest(credential),
+        })
+      ),
+    }
+  }
 
   takeDirty() {
     const changed = this.dirty

@@ -6,21 +6,21 @@ import {
 } from 'node:crypto'
 import type { SearchSummary } from '../../src/features/environments/community'
 import {
-  type Command,
   type Device,
   type Environment,
   type Hello,
   type HostRequest,
   VERSION,
-  validAssignment,
   validCount,
   validName,
-  validSlot,
+  validPeerId,
   validTitle,
 } from '../../src/features/environments/protocol'
 import { type ActivitySnapshot, readSummary } from './public-activity'
 
 export const HOST_GRACE_MS = 60_000
+export const MAX_MEMBERS = 128
+export const MAX_MEMBERS_PER_IP = 8
 export const MAX_COMMUNITY_WORKERS = 64
 
 export type LobbySyncMode = 'none' | 'throttled' | 'toggle' | 'immediate'
@@ -51,6 +51,7 @@ export interface HubSnapshot {
     credential: string
     contributor?: string
     sameOwner?: boolean
+    clientHash?: string
   }>
 }
 
@@ -62,6 +63,22 @@ export interface MemberRecord<S> {
   socket?: S
   contributor?: string
   sameOwner?: boolean
+  clientHash?: string
+}
+
+export const validClientHash = (value: unknown): value is string =>
+  typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value)
+
+export function allowMember<S>(
+  members: Map<string, MemberRecord<S>>,
+  hash?: string,
+  replacing?: MemberRecord<S>
+) {
+  if (!hash) return true
+  let count = 0
+  for (const m of members.values())
+    if (m !== replacing && m.peer.online && m.clientHash === hash) count++
+  return count < MAX_MEMBERS_PER_IP
 }
 
 export const secret = () => randomBytes(24).toString('base64url')
@@ -143,7 +160,7 @@ export function buildJoinedPeer(
       : device.capacity
   return {
     id: randomUUID(),
-    name: device.name.trim(),
+    name: device.name.normalize('NFC').trim(),
     kind: device.kind,
     capacity,
     workers: capacity,
@@ -162,12 +179,14 @@ export function applyConfigure(
     name = peer.name,
   } = message
   if (
+    !validPeerId(peer.id) ||
+    message.id !== peer.id ||
     !validCount(workers, peer.capacity) ||
     !validName(name) ||
     typeof enabled !== 'boolean'
   )
     return false
-  const trimmed = name.trim()
+  const trimmed = name.normalize('NFC').trim()
   if (
     peer.enabled === enabled &&
     peer.workers === workers &&
@@ -180,16 +199,6 @@ export function applyConfigure(
   return true
 }
 
-export function allowedCommand(peer: Environment, command: Command) {
-  if (command?.type === 'stop')
-    return command.slot === undefined || validSlot(command.slot, peer.capacity)
-  return (
-    command?.type === 'scan' &&
-    peer.enabled &&
-    validAssignment(command, peer.workers)
-  )
-}
-
 export function nextCommunity(
   current: CommunityRecord | undefined,
   message: Extract<HostRequest, { type: 'community' }>
@@ -197,7 +206,9 @@ export function nextCommunity(
   if (!message.enabled) return undefined
   const token = !current || message.rotate ? secret() : current.token
   const rawTitle = message.title ?? current?.title ?? 'Community hunt'
-  const title = validTitle(rawTitle) ? rawTitle.trim() : 'Community hunt'
+  const title = validTitle(rawTitle)
+    ? rawTitle.normalize('NFC').trim()
+    : 'Community hunt'
   const listed =
     typeof message.listed === 'boolean'
       ? message.listed
@@ -277,7 +288,8 @@ export function buildLobbyListing<S>(
 ) {
   if (!hostOnline || !community?.listed) return null
   let helpers = 0
-  for (const m of members.values()) if (m.peer.online && !m.sameOwner) helpers++
+  for (const m of members.values())
+    if (m.peer.online && m.peer.enabled && !m.sameOwner) helpers++
   return {
     joinToken: community.token,
     title: community.title,

@@ -8,8 +8,10 @@ import { CANARY_CASES, seedToCode } from '../../../worker/pool-canaries'
 import * as h from './worker-harness'
 
 const SAMPLE_QUERY = JSON.stringify({
+  requirements: [
+    { kind: 'ring', item: 'ring_wealth', upgrade: { at_least: 2 } },
+  ],
   max_depth: 5,
-  requirements: [{ item: 'ring_of_wealth', upgrade: { at_least: 2 } }],
 })
 type Env = ReturnType<typeof h.makeWorkerHarness>['env']
 type Win = {
@@ -91,7 +93,7 @@ describe('Pool PoW, query validation & done bounds', () => {
       pow.verifyPow(ch.challenge, nonce, sec, t, bits)
     expect(await v(n, secret, now + 1000, 8)).toBe(true)
     expect(await v(n, secret, now + 1000)).toBe(false)
-    expect(await v(`${n}x`, secret, now + 1000, 8)).toBe(false)
+    expect(await v(`${n}!`, secret, now + 1000, 8)).toBe(false)
     expect(await v(n, secret, now + 200_000, 8)).toBe(false)
     expect(await v(n, 'b'.repeat(64), now + 1000, 8)).toBe(false)
   })
@@ -163,14 +165,19 @@ describe('PoolHub always-on volunteer pool', () => {
     const { ch, nonce } = await fetchChallenge(env)
     const powSecret = poolState.storage.data.get('pow_secret')
     expect(typeof powSecret).toBe('string')
-    const volWs = await openSocket(env)
+    const volWs = await openSocket(env, '192.0.2.5')
     await send(pool, volWs, volHello(4, 'c'.repeat(64)))
     expect(volWs.events()[0].type).toBe('welcome')
     expect(volWs.events()[1].type).toBe('idle')
 
-    const sWs = await openSocket(env)
+    const sWs = await openSocket(env, '192.0.2.6')
     const putsBefore = poolState.storage.puts
-    await send(pool, sWs, submitMsg(ch.challenge, nonce, 1000))
+    const canonical =
+      '{"requirements":[{"kind":"weapon","effect":"grim"}],"max_depth":5}'
+    await send(pool, sWs, {
+      ...submitMsg(ch.challenge, nonce, 1000),
+      queryJson: String.raw` { "max_depth":5, "requirements":[{"effect":"G\u0052iM","kind":"weapon"}] } `,
+    })
     expect(verifySpy).toHaveBeenCalledWith(
       ch.challenge,
       nonce,
@@ -181,7 +188,10 @@ describe('PoolHub always-on volunteer pool', () => {
     expect(sWs.events()[0].type).toBe('accepted')
     const putsAfter = poolState.storage.puts
     expect(putsAfter - putsBefore).toBe(2)
-    expect(poolState.storage.data.has(`job:${jobId}`)).toBe(true)
+    expect(poolState.storage.data.get(`job:${jobId}`)).toMatchObject({
+      queryJson: canonical,
+    })
+    expect(pool.scheduler.jobs.get(jobId)?.queryJson).toBe(canonical)
 
     const canary = volWs.events()[2]
     expect(canary.jobId).not.toBe(proto.CANARY_JOB_ID)
@@ -198,7 +208,7 @@ describe('PoolHub always-on volunteer pool', () => {
     expect(serials).toBe(1)
     const pkt1 = volWs.events()[3]
     expect(pkt1.jobId).toBe(jobId)
-    expect(pkt1.queryJson).toBe(SAMPLE_QUERY)
+    expect(pkt1.queryJson).toBe(canonical)
 
     serials = 0
     backdate(pool, volWs, 1_200)

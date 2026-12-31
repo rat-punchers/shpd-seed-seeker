@@ -20,10 +20,13 @@ import {
   pickSpotCheckLease,
   recordEmptyLease,
   recordSpotCheckSeeds,
+  releaseSpotCheck,
 } from './pool-spotcheck'
 import * as ps from './pool-state'
 import { exportPoolJobs, hydratePoolJobs } from './pool-storage'
+import { uint } from './pool-validation'
 
+export type { LeaseReport } from './pool-state'
 export { CANARY_JOB_ID }
 export const { MAX_POOL_JOBS, targetPacketMs } = ps
 export const INITIAL_MAX_PACKET_SEEDS = 16_384
@@ -38,15 +41,6 @@ function pushReissue(
 ) {
   if (job.reissue.length < ps.MAX_REISSUE_MEMORY)
     job.reissue.push({ startSeed, endSeedExclusive })
-}
-
-export interface LeaseReport {
-  jobId: string
-  leaseId: number
-  from: number
-  to: number
-  elapsedMs: number
-  matches: ReadonlyArray<{ value: number; code: string }>
 }
 
 /** Multi-tenant fair scheduler with exact disguised canaries & wall-clock guards. */
@@ -76,7 +70,8 @@ export class PoolScheduler {
     now: number,
     clientHash?: string
   ): ps.PoolJob | null {
-    if (this.jobs.size >= ps.MAX_POOL_JOBS) return null
+    if (this.jobs.size >= ps.MAX_POOL_JOBS || this.jobs.has(jobId)) return null
+    if (!uint(startSeed, TOTAL_SEEDS - 1)) return null
     const job = createPoolJob(
       this.jobs.values(),
       jobId,
@@ -100,7 +95,7 @@ export class PoolScheduler {
     totalVolunteers: number,
     now: number
   ): { lease: ps.PoolLease; queryJson: string } | undefined {
-    if (vol.quarantined || !this.jobs.size) return undefined
+    if (vol.lease || vol.quarantined || !this.jobs.size) return undefined
     const job = this.pickJob(totalVolunteers, vol.id)
     if (!job) return undefined
     const packetMs = ps.targetPacketMs(totalVolunteers)
@@ -157,7 +152,7 @@ export class PoolScheduler {
 
   completeLease(
     vol: ps.VolunteerAttachment,
-    rep: LeaseReport,
+    rep: ps.LeaseReport,
     now: number
   ): ps.LeaseOutcome {
     const lease = vol.lease
@@ -199,6 +194,7 @@ export class PoolScheduler {
       (tested < MIN_POOL_PACKET_SEEDS ||
         (!cappedPartial && wallMs < MIN_PARTIAL_ELAPSED_MS))
     ) {
+      releaseSpotCheck(job, lease)
       if (!isSynthetic)
         pushReissue(job, lease.startSeed, lease.endSeedExclusive)
       return { ok: false, subMinPartial: true, tested: 0 }
@@ -206,6 +202,7 @@ export class PoolScheduler {
     const wallRate = Math.round((tested * 1000) / wallMs)
     if (wallRate > ps.MAX_VOLUNTEER_RATE) {
       vol.quarantined = true
+      releaseSpotCheck(job, lease)
       if (!isSynthetic)
         pushReissue(job, lease.startSeed, lease.endSeedExclusive)
       return { ok: false, quarantine: true, tested: 0 }
@@ -273,7 +270,8 @@ export class PoolScheduler {
   recordJobFailure(jobId: string, volId: string, clientHash?: string) {
     const job = this.jobs.get(jobId)
     if (!job) return { job: undefined, evict: false }
-    job.excludedVolunteers.add(volId)
+    if (job.excludedVolunteers.size < ps.MAX_VOLUNTEERS)
+      job.excludedVolunteers.add(volId)
     if (job.tested > 0 || job.completedPackets > 0) return { job, evict: false }
     job.failedVolunteers.add(clientHash ? `ip:${clientHash}` : volId)
     return {
@@ -288,6 +286,7 @@ export class PoolScheduler {
     vol.lease = undefined
     const job = lease.canary ? undefined : this.jobs.get(lease.jobId)
     if (!job) return
+    releaseSpotCheck(job, lease)
     job.activeLeases = Math.max(0, job.activeLeases - 1)
     if (!lease.spotCheck && !lease.auditOf)
       pushReissue(job, lease.startSeed, lease.endSeedExclusive)

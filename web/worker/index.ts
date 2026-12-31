@@ -11,6 +11,7 @@ import {
   SOCKET_PATH,
   validRoom,
 } from '../src/features/environments/protocol'
+import { fetchEngineManifest } from './pool-io'
 import {
   allowRate,
   cachedGet,
@@ -41,27 +42,7 @@ let cachedManifest: ClusterEngineManifest | undefined
 
 async function loadManifest(env: WorkerEnv) {
   if (cachedManifest) return cachedManifest
-  let res: Response
-  try {
-    res = await env.ASSETS.fetch(
-      new Request('https://assets.invalid/cluster-engine.json')
-    )
-  } catch {
-    return undefined
-  }
-  if (!res.ok) return undefined
-  const data = (await res
-    .json()
-    .catch(() => null)) as Partial<ClusterEngineManifest> | null
-  if (
-    !data ||
-    typeof data.wasm !== 'string' ||
-    !/^[0-9a-f]{64}$/.test(data.wasm) ||
-    typeof data.native !== 'string' ||
-    !data.native
-  )
-    return undefined
-  cachedManifest = { wasm: data.wasm, native: data.native }
+  cachedManifest = (await fetchEngineManifest(env)) ?? undefined
   return cachedManifest
 }
 
@@ -89,7 +70,7 @@ async function createRoom(request: Request, url: URL, env: WorkerEnv) {
   )
     return jsonResponse({ error: 'Forbidden' }, 403)
   const clientHash = clientHashFor(request, env)
-  if (!allowRate('rooms', clientHash, ROOMS_PER_MINUTE))
+  if (!allowRate('rooms', clientHash, ROOMS_PER_MINUTE, url))
     return jsonResponse({ error: 'Too many requests' }, 429, {
       'Retry-After': '60',
     })
@@ -129,7 +110,7 @@ function checkWsUpgrade(request: Request, url: URL, env: WorkerEnv) {
   if (origin !== null && origin !== url.origin)
     return { error: new Response('Forbidden', { status: 403 }) }
   const clientHash = clientHashFor(request, env)
-  if (!allowRate('upgrade', clientHash, UPGRADES_PER_MINUTE))
+  if (!allowRate('upgrade', clientHash, UPGRADES_PER_MINUTE, url))
     return {
       error: new Response('Too Many Requests', {
         status: 429,
@@ -139,11 +120,11 @@ function checkWsUpgrade(request: Request, url: URL, env: WorkerEnv) {
   return { clientHash }
 }
 
-async function poolChallenge(request: Request, env: WorkerEnv) {
+async function poolChallenge(request: Request, url: URL, env: WorkerEnv) {
   if (request.method !== 'GET')
     return new Response('Method Not Allowed', { status: 405 })
   const clientHash = clientHashFor(request, env)
-  if (!allowRate('challenge', clientHash, CHALLENGES_PER_MINUTE))
+  if (!allowRate('challenge', clientHash, CHALLENGES_PER_MINUTE, url))
     return jsonResponse({ error: 'Too many requests' }, 429, {
       'Retry-After': '60',
     })
@@ -181,7 +162,7 @@ export async function handleWorkerRequest(
     if (request.method !== 'GET')
       return new Response('Method Not Allowed', { status: 405 })
     const clientHash = clientHashFor(request, env)
-    if (!allowRate('lobby', clientHash, LOBBY_PER_MINUTE))
+    if (!allowRate('lobby', clientHash, LOBBY_PER_MINUTE, url))
       return jsonResponse({ error: 'Too many requests' }, 429, {
         'Retry-After': '60',
       })
@@ -201,7 +182,8 @@ export async function handleWorkerRequest(
       )
     )
   }
-  if (url.pathname === POOL_CHALLENGE_PATH) return poolChallenge(request, env)
+  if (url.pathname === POOL_CHALLENGE_PATH)
+    return poolChallenge(request, url, env)
   if (url.pathname === POOL_STATUS_PATH) {
     if (request.method !== 'GET')
       return new Response('Method Not Allowed', { status: 405 })

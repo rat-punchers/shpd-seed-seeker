@@ -3,13 +3,18 @@ import * as pow from '../../../src/features/environments/pool-pow'
 import * as proto from '../../../src/features/environments/pool-protocol'
 import worker, { PoolHub } from '../../../worker/index'
 import { CANARY_CASES, seedToCode } from '../../../worker/pool-canaries'
-import { pickEmptyAudit } from '../../../worker/pool-spotcheck'
+import {
+  pickEmptyAudit,
+  recordSpotCheckSeeds,
+} from '../../../worker/pool-spotcheck'
 import type { PoolLease } from '../../../worker/pool-state'
 import * as h from './worker-harness'
 
 const QUERY = JSON.stringify({
+  requirements: [
+    { kind: 'ring', item: 'ring_wealth', upgrade: { at_least: 2 } },
+  ],
   max_depth: 5,
-  requirements: [{ item: 'ring_of_wealth', upgrade: { at_least: 2 } }],
 })
 type Env = ReturnType<typeof h.makeWorkerHarness>['env']
 const sockets = h.createPoolSocketHelper((req, env) => worker.fetch(req, env))
@@ -78,21 +83,36 @@ async function passFirstCanary(pool: PoolHub, ws: h.FakeCfSocket) {
   return ws.events()[2] as PoolLease & { queryJson?: string }
 }
 
-describe('PoolHub real-job spot-checks, 2-of-3 tie-breakers & anti-self-dealing', () => {
-  it('catches silent-droppers via indistinguishable real-job spot-checks and 2-of-3 tie-breaking', async () => {
+async function confirmMatch(
+  pool: PoolHub,
+  env: Env,
+  ip: string,
+  proof: string,
+  seed: number
+) {
+  const ws = await joinVol(pool, env, ip, proof.repeat(64))
+  const lease = pool.volunteers.get(ws)?.lease
+  if (lease?.spotCheck?.expectedSeed !== seed) throw new Error('Expected spot')
+  backdate(pool, ws)
+  await send(pool, ws, doneMsg(lease, 1000, [seed]))
+  expect(ws.closed).toBeUndefined()
+  return ws
+}
+
+describe('PoolHub real-job spot-checks and anti-self-dealing', () => {
+  it('requires two independent verifiers to confirm an omission and retires the spot', async () => {
     const { env, pool, poolState } = h.makeWorkerHarness()
     const { ws: sWs, jobId } = await submitJob(pool, env, '198.51.100.1')
 
-    // Honest Volunteer A passes initial canary and finds a real match seed.
     const volA = await joinVol(pool, env, '198.51.100.10', 'a'.repeat(64))
     const pA = await passFirstCanary(pool, volA)
     const matchSeed = pA.startSeed + 7
     backdate(pool, volA)
     await send(pool, volA, doneMsg(pA, 1000, [matchSeed]))
     expect(sWs.events()).toHaveLength(2)
-    expect(pool.scheduler.jobs.get(jobId)?.spotChecks).toHaveLength(1)
+    const spots = pool.scheduler.jobs.get(jobId)?.spotChecks
+    expect(spots?.[0]?.confirmers).toEqual([])
 
-    // Silent-dropper Volunteer B gets a normal-sized real-job spot-check (same jobId, >64 seeds).
     const volB = await joinVol(pool, env, '198.51.100.11', 'b'.repeat(64))
     const pB = volB.events()[1] as PoolLease & { queryJson?: string }
     expect(pB.jobId).toBe(jobId)
@@ -100,7 +120,6 @@ describe('PoolHub real-job spot-checks, 2-of-3 tie-breakers & anti-self-dealing'
     expect(matchSeed).toBeGreaterThanOrEqual(pB.startSeed)
     expect(matchSeed).toBeLessThan(pB.endSeedExclusive)
 
-    // B silently returns [] -> NOT banned yet (1v1 anti-framing), credit withheld, dispute opened.
     backdate(pool, volB)
     await send(pool, volB, doneMsg(pB, 1000, []))
     expect(volB.closed).toBeUndefined()
@@ -108,39 +127,31 @@ describe('PoolHub real-job spot-checks, 2-of-3 tie-breakers & anti-self-dealing'
     expect(pool.credits.get(bContrib)).toBeUndefined()
     expect(pool.scheduler.jobs.get(jobId)?.spotChecks[0]?.dispute).toBeDefined()
 
-    // Volunteer C gets the tie-breaker and confirms matchSeed -> B quarantined (4003), no duplicate batch.
-    const volC = await joinVol(pool, env, '198.51.100.12', 'c'.repeat(64))
-    const pC = volC.events()[1] as PoolLease
-    expect(pC.jobId).toBe(jobId)
-    backdate(pool, volC)
-    await send(pool, volC, doneMsg(pC, 1000, [matchSeed]))
+    // The source plus one colluding verifier cannot frame B.
+    await confirmMatch(pool, env, '198.51.100.12', 'c', matchSeed)
+    expect(volB.closed).toBeUndefined()
+    expect(spots?.[0]?.confirmers).toHaveLength(1)
+    const sameIP = await joinVol(pool, env, '198.51.100.12', 'e'.repeat(64))
+    expect(pool.volunteers.get(sameIP)?.lease?.canary).toBe(true)
+    await confirmMatch(pool, env, '198.51.100.13', 'd', matchSeed)
     expect(volB.closed?.code).toBe(4003)
     expect(sWs.events()).toHaveLength(2)
-    expect(
-      pool.scheduler.jobs.get(jobId)?.spotChecks[0]?.confirmers
-    ).toHaveLength(2)
+    expect(spots).toHaveLength(0)
 
+    // No stale spot gets assigned to the next volunteer.
+    const next = await joinVol(pool, env, '198.51.100.14', 'f'.repeat(64))
+    expect(pool.volunteers.get(next)?.lease?.canary).toBe(true)
     // Reconnect from quarantined B's IP/contributor is rejected even after DO wake-up.
     const woken = new PoolHub(poolState, env)
     const reconB = await sockets.open(env, '198.51.100.11')
-    await woken.webSocketMessage(
-      reconB,
-      JSON.stringify({
-        type: 'volunteer',
-        version: proto.POOL_VERSION,
-        engine: h.WASM_HASH,
-        cores: 2,
-        proof: 'b'.repeat(64),
-      })
-    )
+    await send(woken, reconB, {
+      type: 'volunteer',
+      version: proto.POOL_VERSION,
+      engine: h.WASM_HASH,
+      cores: 2,
+      proof: 'b'.repeat(64),
+    })
     expect(reconB.closed?.code).toBe(4003)
-
-    // Once confirmers >= 2, a 4th silent-dropper D is quarantined immediately on 1st omission.
-    const volD = await joinVol(pool, env, '198.51.100.13', 'd'.repeat(64))
-    const pD = volD.events()[1] as PoolLease
-    backdate(pool, volD)
-    await send(pool, volD, doneMsg(pD, 1000, []))
-    expect(volD.closed?.code).toBe(4003)
   })
 
   it('prevents a colluding searcher+volunteer from framing honest volunteers', async () => {
@@ -201,7 +212,9 @@ describe('PoolHub real-job spot-checks, 2-of-3 tie-breakers & anti-self-dealing'
     const pB = await passFirstCanary(pool, volB)
     const bAtt = pool.volunteers.get(volB)
     if (!bAtt) throw new Error('Expected volunteer B')
-    const audited = pickEmptyAudit(job, bAtt, 1_000_000, true)
+    const audited = bAtt.lease?.auditOf
+      ? bAtt.lease
+      : pickEmptyAudit(job, bAtt, 1_000_000, true)
     if (!audited) throw new Error('Expected empty audit')
     const hiddenSeed = audited.startSeed + 5
     bAtt.lease = {
@@ -214,20 +227,22 @@ describe('PoolHub real-job spot-checks, 2-of-3 tie-breakers & anti-self-dealing'
       auditOf: audited.auditOf,
     }
     const batchesBefore = sWs.events().length
-    await send(pool, volB, doneMsg(bAtt.lease, 1000, [hiddenSeed]))
+    await send(
+      pool,
+      volB,
+      doneMsg(bAtt.lease, 1000, [hiddenSeed, hiddenSeed + 1])
+    )
     const delivered = sWs.events()[batchesBefore]
     expect(delivered.tested).toBe(0)
     expect(delivered.matches[0].value).toBe(hiddenSeed)
 
-    // Volunteer C confirms hiddenSeed -> silent-dropper A (from audit) is quarantined (4003)!
-    const volC = await joinVol(pool, env, '198.51.100.62', '7'.repeat(64))
-    const pC = volC.events()[1] as PoolLease
-    backdate(pool, volC)
-    await send(pool, volC, doneMsg(pC, 1000, [hiddenSeed]))
+    const volD = await confirmMatch(pool, env, '198.51.100.62', '7', hiddenSeed)
+    expect(volA.closed).toBeUndefined()
+    await confirmMatch(pool, env, '198.51.100.64', '9', hiddenSeed)
     expect(volA.closed?.code).toBe(4003)
+    expect(job.spotChecks.map((s) => s.seed)).toEqual([hiddenSeed + 1])
 
     // Legitimate partial stopping before expectedSeed stays inconclusive (no false quarantine).
-    const volD = await joinVol(pool, env, '198.51.100.63', '8'.repeat(64))
     const dAtt = pool.volunteers.get(volD)
     if (!dAtt?.lease?.spotCheck) throw new Error('Expected spotCheck lease')
     const expSeed = dAtt.lease.spotCheck.expectedSeed
@@ -251,4 +266,29 @@ describe('PoolHub real-job spot-checks, 2-of-3 tie-breakers & anti-self-dealing'
       false
     )
   })
+})
+
+it('reserves one verifier per dispute and forwards a match if the spot was purged', async () => {
+  const { env, pool } = h.makeWorkerHarness()
+  const { ws, jobId } = await submitJob(pool, env, '203.0.113.70')
+  const job = pool.scheduler.jobs.get(jobId)
+  if (!job) throw new Error('Missing job')
+  const source = await joinVol(pool, env, '203.0.113.71', 'a'.repeat(64))
+  const vol = pool.volunteers.get(source)
+  if (!vol) throw new Error('Missing volunteer')
+  const seed = { value: 100, code: seedToCode(100) }
+  recordSpotCheckSeeds(job, 1, vol, [seed], { accusedVolId: 'excluded' })
+  const first = await joinVol(pool, env, '203.0.113.72', 'b'.repeat(64))
+  const second = await joinVol(pool, env, '203.0.113.73', 'c'.repeat(64))
+  const verifier = pool.volunteers.get(first)
+  if (!verifier?.lease?.spotCheck) throw new Error('Missing dispute lease')
+  expect(pool.volunteers.get(second)?.lease?.canary).toBe(true)
+  pool.scheduler.releaseLease(verifier)
+  const third = await joinVol(pool, env, '203.0.113.74', 'd'.repeat(64))
+  const next = pool.volunteers.get(third)?.lease
+  if (!next?.spotCheck) throw new Error('Missing replacement lease')
+  job.spotChecks = []
+  backdate(pool, third)
+  await send(pool, third, doneMsg(next, 1000, [seed.value]))
+  expect(ws.events().at(-1).matches[0].value).toBe(seed.value)
 })

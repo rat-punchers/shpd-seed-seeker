@@ -1,15 +1,16 @@
-import { randomUUID } from 'node:crypto'
 import { digest } from '../scripts/cluster/hub-state'
 import {
   POOL_VERSION,
   validPoolDone,
 } from '../src/features/environments/pool-protocol'
+import { validCount, validPeerId } from '../src/features/environments/protocol'
 import type { PoolGuards } from './pool-canaries'
+import { recordMatchSample } from './pool-graduation'
 import type { PoolScheduler } from './pool-scheduler'
 import {
   graduateJobIfReady,
   handlePoolSubmit,
-  recordMatchSample,
+  rejectClose,
 } from './pool-searcher'
 import type { SpotCheckDispute } from './pool-spotcheck'
 import * as ps from './pool-state'
@@ -46,16 +47,6 @@ export interface PoolContext {
   evictSocket(ws: CfWebSocket): void
 }
 
-function rejectClose(
-  ws: CfWebSocket,
-  code: number,
-  message: string,
-  reason = message
-) {
-  ps.sendPoolJson(ws, { type: 'error', message })
-  safeClose(ws, code, reason)
-}
-
 function quarantineAccused(
   ctx: PoolContext,
   accused: SpotCheckDispute,
@@ -84,8 +75,14 @@ export async function handlePoolHandshake(
   now: number
 ) {
   const pending = ps.readPoolAttachment(ws)
-  const id = pending?.id ?? randomUUID()
-  const clientHash = pending?.clientHash
+  if (
+    pending?.kind !== 'pending' ||
+    (msg.id !== undefined && !validPeerId(msg.id)) ||
+    (msg.clientId !== undefined && !validPeerId(msg.clientId)) ||
+    (msg.volunteerId !== undefined && !validPeerId(msg.volunteerId))
+  )
+    return safeClose(ws, 4001, 'Invalid session')
+  const { id, clientHash } = pending
   if (msg.type === 'submit')
     return handlePoolSubmit(ctx, ws, id, clientHash, msg, now)
   if (msg.type !== 'volunteer') return safeClose(ws, 4001, 'Invalid handshake')
@@ -93,10 +90,18 @@ export async function handlePoolHandshake(
     msg.version === POOL_VERSION &&
     (msg.engine === ctx.engine || msg.nativeEngine === ctx.nativeEngine)
   if (!ok) return safeClose(ws, 4004, 'Engine or protocol mismatch')
-  const contributor =
-    typeof msg.proof === 'string' && /^[0-9a-f]{64}$/.test(msg.proof)
-      ? digest(msg.proof).toString('hex').slice(0, 16)
-      : undefined
+  const { cores, hasGpu, proof } = msg
+  if (
+    typeof cores !== 'number' ||
+    !validCount(cores) ||
+    (hasGpu !== undefined && typeof hasGpu !== 'boolean') ||
+    (proof !== undefined &&
+      (typeof proof !== 'string' || !/^[0-9a-f]{64}$/.test(proof)))
+  )
+    return safeClose(ws, 4001, 'Invalid volunteer')
+  const contributor = proof
+    ? digest(proof).toString('hex').slice(0, 16)
+    : undefined
   if (ctx.guards.isQuarantined(contributor, clientHash, now))
     return rejectClose(
       ws,
@@ -117,15 +122,11 @@ export async function handlePoolHandshake(
       'Too many volunteers'
     )
   if (ws.readyState !== 1) return
-  const cores =
-    typeof msg.cores === 'number' && Number.isInteger(msg.cores)
-      ? Math.max(1, Math.min(256, msg.cores))
-      : 1
   const vol: ps.VolunteerAttachment = {
     kind: 'volunteer',
     id,
-    cores,
-    hasGpu: Boolean(msg.hasGpu),
+    cores: Math.min(cores, 256),
+    hasGpu: hasGpu ?? false,
     contributor,
     clientHash,
     rate: 0,
@@ -160,8 +161,9 @@ export async function handlePoolVolunteerMessage(
       msg.leaseId !== vol.lease.leaseId
     )
       return
-    const failedJobId = !vol.lease.canary ? vol.lease.jobId : undefined
-    if (failedJobId) ctx.knownJobs.get(ws)?.delete(failedJobId)
+    const { canary, spotCheck, auditOf, jobId } = vol.lease
+    const failedJobId = canary || spotCheck || auditOf ? undefined : jobId
+    if (!canary) ctx.knownJobs.get(ws)?.delete(jobId)
     ctx.scheduler.releaseLease(vol)
     if (ctx.guards.recordFailure(ws, now) > MAX_FAILURES_PER_WINDOW) {
       safeSerializeAttachment(ws, vol)
@@ -232,17 +234,15 @@ export async function handlePoolVolunteerMessage(
         vol.clientHash === res.job.clientHash
     )
     if (vol.contributor && res.tested > 0 && !res.creditBlocked && !selfDealing)
-      ctx.credits.set(
-        vol.contributor,
-        (ctx.credits.get(vol.contributor) ?? 0) + res.tested
-      )
+      ps.addCredits(ctx.credits, vol.contributor, res.tested)
     if (res.quarantineAccused) {
       quarantineAccused(ctx, res.quarantineAccused, now)
       await ctx.persistJobs()
     }
-    const forwardMatches = res.spotCheck
-      ? done.matches.filter((m) => m.value !== res.expectedSeed)
-      : done.matches
+    const forwardMatches =
+      res.spotCheck && res.expectedSeed !== undefined
+        ? done.matches.filter((m) => m.value !== res.expectedSeed)
+        : done.matches
     const shouldForward =
       (!res.spotCheck && !res.audit) || forwardMatches.length > 0
     if (forwardMatches.length > 0) {

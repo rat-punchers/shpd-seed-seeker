@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { MAX_PENDING_CREDITS } from '../scripts/cluster/public-activity'
 import { MAX_PUBLIC_RATE } from '../src/features/environments/community'
 import {
   MAX_POOL_PACKET_SEEDS,
@@ -18,17 +19,13 @@ import {
   targetPacketMs,
   type VolunteerAttachment,
 } from './pool-state'
-import {
-  type CfWebSocket,
-  type DurableObjectState,
-  type DurableObjectStorage,
-  safeClose,
-  safeSerializeAttachment,
-  type WorkerEnv,
+import type {
+  DurableObjectState,
+  DurableObjectStorage,
+  WorkerEnv,
 } from './types'
 
 const BURST_COMPUTE_MS = 45_000
-const MAX_CONSECUTIVE_TIMEOUTS = 2
 
 export function computePacketSize(
   vol: VolunteerAttachment,
@@ -60,7 +57,7 @@ export function createPoolJob(
 ): PoolJob {
   let minComputeMs = Infinity
   for (const j of jobs) minComputeMs = Math.min(minComputeMs, j.computeMs)
-  const offset = Math.max(0, Math.floor(startSeed)) + Math.floor(totalSeeds / 2)
+  const offset = startSeed + Math.floor(totalSeeds / 2)
   return {
     jobId,
     searcherId,
@@ -172,32 +169,6 @@ export function selectFairJob(
   return best ?? list[0]
 }
 
-export function sweepTimedOutVolunteers(
-  volunteers: Map<CfWebSocket, VolunteerAttachment>,
-  releaseLease: (vol: VolunteerAttachment) => void,
-  dispatchOne: (
-    ws: CfWebSocket,
-    vol: VolunteerAttachment,
-    now: number,
-    dirty?: boolean
-  ) => void,
-  now: number
-): boolean {
-  let dropped = false
-  for (const [ws, vol] of [...volunteers]) {
-    if (!vol.lease || now < vol.lease.expiresAt) continue
-    releaseLease(vol)
-    vol.consecutiveTimeouts = (vol.consecutiveTimeouts ?? 0) + 1
-    if (vol.consecutiveTimeouts >= MAX_CONSECUTIVE_TIMEOUTS) {
-      safeSerializeAttachment(ws, vol)
-      safeClose(ws, 4003, 'Volunteer unresponsive')
-      volunteers.delete(ws)
-      dropped = true
-    } else dispatchOne(ws, vol, now, true)
-  }
-  return dropped
-}
-
 export async function syncPoolAlarm(
   ctx: DurableObjectState,
   volunteers: Iterable<VolunteerAttachment>,
@@ -206,6 +177,7 @@ export async function syncPoolAlarm(
 ) {
   let earliest = Infinity
   for (const ws of ctx.getWebSockets()) {
+    if (ws.readyState !== 1) continue
     const att = readPoolAttachment(ws)
     if (att?.kind === 'pending')
       earliest = Math.min(
@@ -221,8 +193,11 @@ export async function syncPoolAlarm(
       )
   }
   if (hasJobsOrCredits) earliest = Math.min(earliest, now + POOL_ALARM_MS)
-  if (earliest === Infinity) return void (await ctx.storage.deleteAlarm())
   const existing = await ctx.storage.getAlarm()
+  if (earliest === Infinity) {
+    if (existing !== null) await ctx.storage.deleteAlarm()
+    return
+  }
   if (existing === null || Math.abs(existing - earliest) > 1_000)
     await ctx.storage.setAlarm(earliest)
 }
@@ -253,7 +228,11 @@ export async function fetchEngineManifest(
           native?: string
         } | null)
       : null
-    return data?.wasm && data.native
+    return typeof data?.wasm === 'string' &&
+      /^[0-9a-f]{64}$/.test(data.wasm) &&
+      typeof data.native === 'string' &&
+      data.native.length > 0 &&
+      data.native.length <= 128
       ? { wasm: data.wasm, native: data.native }
       : null
   } catch {
@@ -264,35 +243,32 @@ export async function fetchEngineManifest(
 export async function pushPoolCredits(
   env: WorkerEnv,
   credits: Map<string, number>,
-  rate: number,
-  inFlight?: Map<string, number>
+  rate: number
 ): Promise<boolean> {
   if (!credits.size) return true
-  const snapshot = [...credits]
-    .filter(([, tested]) => tested > 0)
-    .map(([id, tested]) => ({ id, tested }))
-  if (!snapshot.length) {
-    credits.clear()
-    return true
-  }
+  const ids = [...credits.keys()]
   const stub = env.CLUSTER_LOBBY.get(env.CLUSTER_LOBBY.idFromName('global'))
-  for (const { id, tested } of snapshot) {
-    reverseCredits(credits, id, tested)
-    if (inFlight) inFlight.set(id, (inFlight.get(id) ?? 0) + tested)
-  }
-  try {
-    const res = await stub.fetch('https://lobby.internal/credit', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ credits: snapshot, rate }),
-    })
-    if (res.ok) {
-      inFlight?.clear()
-      return true
+  for (let i = 0; i < ids.length; i += MAX_PENDING_CREDITS) {
+    const batch = []
+    for (const id of ids.slice(i, i + MAX_PENDING_CREDITS)) {
+      const tested = credits.get(id)
+      if (!tested || tested <= 0) continue
+      batch.push({ id, tested })
     }
-  } catch {}
-  inFlight?.clear()
-  for (const { id, tested } of snapshot)
-    credits.set(id, (credits.get(id) ?? 0) + tested)
-  return false
+    if (!batch.length) continue
+    try {
+      const res = await stub.fetch('https://lobby.internal/credit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credits: batch, rate }),
+      })
+      if (!res.ok) return false
+    } catch {
+      return false
+    }
+    // Keep in-flight credits in the bounded queue until acknowledged.
+    // Deduct only the snapshot so new contributions survive the await.
+    for (const { id, tested } of batch) reverseCredits(credits, id, tested)
+  }
+  return true
 }

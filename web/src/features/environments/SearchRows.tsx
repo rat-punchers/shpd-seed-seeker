@@ -23,6 +23,7 @@ import {
   type PublicSeed,
   type SearchSummary,
 } from './community'
+import { validTimestamp } from './community-snapshot'
 import type { PublicSearchListing } from './protocol'
 
 function Target({
@@ -261,12 +262,14 @@ export function FindRow({ find, now }: { find: Discovery; now: number }) {
     <li className="community-row stone bg-card">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Target title={find.title} summary={find.summary} />
-        <time
-          className="text-xs text-muted-foreground"
-          dateTime={new Date(find.foundAt).toISOString()}
-        >
-          {ago(now - find.foundAt)}
-        </time>
+        {validTimestamp(find.foundAt) && (
+          <time
+            className="text-xs text-muted-foreground"
+            dateTime={new Date(find.foundAt).toISOString()}
+          >
+            {ago(now - find.foundAt)}
+          </time>
+        )}
       </div>
       <SeedLinks summary={find.summary} />
     </li>

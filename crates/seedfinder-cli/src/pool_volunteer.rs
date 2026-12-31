@@ -63,7 +63,8 @@ pub(super) fn run(options: &Options) -> Result<(), String> {
 
     eprintln!(
         "Seed Guild volunteer · {} workers · {} · Press Ctrl+C to stop.",
-        options.workers, options.origin
+        options.workers,
+        pool::sanitize_remote_text(&options.origin, 200)
     );
     let cfg = PoolConfig {
         origin: options.origin.clone(),
@@ -73,7 +74,12 @@ pub(super) fn run(options: &Options) -> Result<(), String> {
     let mut last_state = "";
     let mut last_print = Instant::now();
     let result = pool::run_volunteer(&cfg, &stop, |stats: &PoolStats| {
-        if stats.state != last_state || last_print.elapsed() >= Duration::from_secs(5) {
+        if let Some(message) = &stats.error {
+            eprintln!(
+                "Seed Guild · reconnecting · {}",
+                pool::sanitize_remote_text(message, 200)
+            );
+        } else if stats.state != last_state || last_print.elapsed() >= Duration::from_secs(5) {
             eprintln!(
                 "Seed Guild · {} · {} volunteers · {:.1} seeds/s · {} tested · {} matches",
                 stats.state, stats.volunteers, stats.rate, stats.tested, stats.matches
@@ -83,7 +89,7 @@ pub(super) fn run(options: &Options) -> Result<(), String> {
         }
     });
     eprintln!("Volunteer stopped.");
-    result
+    result.map_err(|message| pool::sanitize_remote_text(&message, 200))
 }
 
 #[cfg(test)]

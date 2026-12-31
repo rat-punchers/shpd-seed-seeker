@@ -206,7 +206,7 @@ describe('Helper task watchdog', () => {
         slot: 0,
         job: -5,
         range: { startSeed: 0, endSeedExclusive: 128 },
-        queryJson: '{}',
+        queryJson: '{"requirements":[{"kind":"ring"}]}',
       })
       const watchdog = timeouts.find((t) => t.ms === TASK_WATCHDOG_MS)
       expect(watchdog).toBeDefined()

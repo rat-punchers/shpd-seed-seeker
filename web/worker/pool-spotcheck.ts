@@ -1,4 +1,13 @@
 import { randomInt } from 'node:crypto'
+import { sameParty } from './pool-audits'
+
+export {
+  type EmptyLeaseRecord,
+  type LeaseAudit,
+  pickEmptyAudit,
+  recordEmptyLease,
+} from './pool-audits'
+
 import type {
   LeaseOutcome,
   PoolJob,
@@ -20,27 +29,12 @@ export interface SpotCheckSeed {
   sourceContributor?: string
   sourceClientHash?: string
   confirmers: string[]
+  confirmerContributor?: string
+  activeLeaseId?: number
   dispute?: SpotCheckDispute
 }
 
-export interface EmptyLeaseRecord {
-  startSeed: number
-  endSeedExclusive: number
-  volId: string
-  contributor?: string
-  clientHash?: string
-}
-
-export interface LeaseAudit {
-  volId: string
-  contributor?: string
-  clientHash?: string
-}
-
-const MAX_JOB_SPOT_CHECKS = 12
-const MAX_RECENT_EMPTY = 16
-const AUDIT_SAMPLE_DENOM = 12
-
+export const MAX_JOB_SPOT_CHECKS = 12
 export function verifierKey(
   volId: string,
   clientHash: string | undefined
@@ -48,16 +42,10 @@ export function verifierKey(
   return clientHash ? `ip:${clientHash}` : `v:${volId}`
 }
 
-function sameParty(
-  volId: string,
-  clientHash: string | undefined,
-  otherVolId: string,
-  otherClientHash: string | undefined
-): boolean {
-  if (volId === otherVolId) return true
-  return Boolean(
-    clientHash && otherClientHash && clientHash === otherClientHash
-  )
+export function releaseSpotCheck(job: PoolJob, lease: PoolLease) {
+  if (!lease.spotCheck) return
+  const spot = job.spotChecks.find((s) => s.activeLeaseId === lease.leaseId)
+  if (spot) spot.activeLeaseId = undefined
 }
 
 export function recordSpotCheckSeeds(
@@ -68,12 +56,16 @@ export function recordSpotCheckSeeds(
   dispute?: SpotCheckDispute
 ) {
   if (!matches.length) return
-  const key = verifierKey(vol.id, vol.clientHash)
   for (const m of matches) {
-    const existing = job.spotChecks.find((s) => s.seed === m.value)
-    if (existing) {
-      if (!existing.confirmers.includes(key)) existing.confirmers.push(key)
-      continue
+    // Only the assigned verifier can settle a spot. Overlapping reports
+    // (including repeats from the source) never count as verification.
+    if (job.spotChecks.some((s) => s.seed === m.value)) continue
+    if (job.spotChecks.length >= MAX_JOB_SPOT_CHECKS) {
+      const index = job.spotChecks.findIndex(
+        (s) => !s.dispute && !s.activeLeaseId
+      )
+      if (index < 0) continue
+      job.spotChecks.splice(index, 1)
     }
     job.spotChecks.push({
       seed: m.value,
@@ -82,10 +74,9 @@ export function recordSpotCheckSeeds(
       sourceVolId: vol.id,
       sourceContributor: vol.contributor,
       sourceClientHash: vol.clientHash,
-      confirmers: [key],
+      confirmers: [],
       ...(dispute ? { dispute } : {}),
     })
-    while (job.spotChecks.length > MAX_JOB_SPOT_CHECKS) job.spotChecks.shift()
   }
 }
 
@@ -94,27 +85,16 @@ export function purgeLeaseSpotChecks(job: PoolJob, leaseId: number) {
   job.spotChecks = job.spotChecks.filter((s) => s.sourceLeaseId !== leaseId)
 }
 
-export function recordEmptyLease(
-  job: PoolJob,
-  startSeed: number,
-  endSeedExclusive: number,
-  vol: VolunteerAttachment
-) {
-  job.recentEmpty.push({
-    startSeed,
-    endSeedExclusive,
-    volId: vol.id,
-    contributor: vol.contributor,
-    clientHash: vol.clientHash,
-  })
-  while (job.recentEmpty.length > MAX_RECENT_EMPTY) job.recentEmpty.shift()
-}
-
 function spotEligibleFor(
   spot: SpotCheckSeed,
   vol: VolunteerAttachment
 ): boolean {
   if (
+    spot.activeLeaseId !== undefined ||
+    (vol.contributor &&
+      (vol.contributor === spot.sourceContributor ||
+        vol.contributor === spot.dispute?.accusedContributor ||
+        vol.contributor === spot.confirmerContributor)) ||
     sameParty(vol.id, vol.clientHash, spot.sourceVolId, spot.sourceClientHash)
   )
     return false
@@ -182,52 +162,17 @@ export function pickSpotCheckLease(
     expiresAt: now + Math.max(60_000, packetMs * 3),
     spotCheck: { expectedSeed: spot.seed, expectedCode: spot.code },
   }
+  spot.activeLeaseId = leaseId
   return { job, lease, queryJson: job.queryJson }
 }
 
-/** Probabilistically select a recent zero-match range from another party to audit. */
-export function pickEmptyAudit(
-  job: PoolJob,
-  vol: VolunteerAttachment,
-  maxSeeds: number,
-  forceSample = false
-):
-  | { startSeed: number; endSeedExclusive: number; auditOf: LeaseAudit }
-  | undefined {
-  if (!job.recentEmpty.length) return undefined
-  if (!forceSample && randomInt(AUDIT_SAMPLE_DENOM) !== 0) return undefined
-  const eligible: number[] = []
-  for (let i = 0; i < job.recentEmpty.length; i++) {
-    const e = job.recentEmpty[i]
-    if (
-      e &&
-      e.endSeedExclusive - e.startSeed <= maxSeeds &&
-      !sameParty(vol.id, vol.clientHash, e.volId, e.clientHash)
-    )
-      eligible.push(i)
-  }
-  if (!eligible.length) return undefined
-  const idx = eligible[randomInt(eligible.length)] ?? eligible[0]
-  if (idx === undefined) return undefined
-  const [entry] = job.recentEmpty.splice(idx, 1)
-  if (!entry) return undefined
-  return {
-    startSeed: entry.startSeed,
-    endSeedExclusive: entry.endSeedExclusive,
-    auditOf: {
-      volId: entry.volId,
-      contributor: entry.contributor,
-      clientHash: entry.clientHash,
-    },
-  }
-}
-
-/** Evaluate a real-job spot-check using 2-of-3 tie-breaking to prevent framing. */
+/** Resolve ordinary matches once. A disputed omission needs two independent confirmations. */
 export function finishSpotCheck(
   job: PoolJob,
   vol: VolunteerAttachment,
   spotCheck: { expectedSeed: number; expectedCode: string },
   rep: {
+    leaseId: number
     from: number
     to: number
     matches: ReadonlyArray<{ value: number; code: string }>
@@ -236,7 +181,11 @@ export function finishSpotCheck(
   computeMs: number
 ): LeaseOutcome {
   const { expectedSeed, expectedCode } = spotCheck
-  const spotIdx = job.spotChecks.findIndex((s) => s.seed === expectedSeed)
+  // The source may have been purged and the same seed reported again.
+  // Only the exact reservation may settle a dispute or suppress a match.
+  const spotIdx = job.spotChecks.findIndex(
+    (s) => s.seed === expectedSeed && s.activeLeaseId === rep.leaseId
+  )
   const spot = spotIdx >= 0 ? job.spotChecks[spotIdx] : undefined
   const base = {
     ok: true,
@@ -246,7 +195,9 @@ export function finishSpotCheck(
     computeMs,
     job,
   }
-  if (!spot) return base
+  if (spot) spot.activeLeaseId = undefined
+  if (!spot || spot.code !== expectedCode || !spotEligibleFor(spot, vol))
+    return { ...base, expectedSeed: undefined }
   if (expectedSeed < rep.from || expectedSeed >= rep.to) {
     vol.forceCanary = true
     return base
@@ -255,21 +206,24 @@ export function finishSpotCheck(
     (m) => m.value === expectedSeed && m.code === expectedCode
   )
   if (found) {
-    const key = verifierKey(vol.id, vol.clientHash)
-    if (!spot.confirmers.includes(key)) spot.confirmers.push(key)
-    const quarantineAccused = spot.dispute
-    spot.dispute = undefined
     vol.canariesPassed++
     vol.forceCanary = false
     vol.nextCanaryAt = vol.packetsDone + randomInt(8, 26)
-    return { ...base, ...(quarantineAccused ? { quarantineAccused } : {}) }
-  }
-  if (spot.confirmers.length >= 2) {
-    vol.quarantined = true
-    return { ok: false, spotCheck: true, quarantine: true, tested: 0 }
+    if (spot.dispute && !spot.confirmers.length) {
+      spot.confirmers.push(verifierKey(vol.id, vol.clientHash))
+      spot.confirmerContributor = vol.contributor
+      return base
+    }
+    job.spotChecks.splice(spotIdx, 1)
+    return { ...base, quarantineAccused: spot.dispute }
   }
   if (spot.dispute) {
     job.spotChecks.splice(spotIdx, 1)
+    // Split independent verdicts cannot justify quarantining either party.
+    if (spot.confirmers.length) {
+      vol.forceCanary = true
+      return { ...base, creditBlocked: true }
+    }
     vol.canariesPassed++
     vol.forceCanary = false
     vol.nextCanaryAt = vol.packetsDone + randomInt(8, 26)

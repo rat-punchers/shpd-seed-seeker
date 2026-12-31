@@ -14,6 +14,7 @@ import {
 } from '../../../src/features/environments/pool-packet-runner'
 import { MAX_POOL_QUERY_BYTES } from '../../../src/features/environments/pool-protocol'
 import { PoolVolunteerManager } from '../../../src/features/environments/pool-volunteer'
+import { seedToCode } from '../../../src/features/environments/protocol'
 
 class Emitter {
   private map = new Map<string, Set<(ev: unknown) => void>>()
@@ -136,7 +137,7 @@ describe('PoolPacketRunner', () => {
     if (!w) throw new Error('Expected worker')
     const s1 = (w.posted.at(-1) as { sessionId: number }).sessionId
     const tooMany = Array.from({ length: MAX_PACKET_MATCHES + 1 }, (_, i) => ({
-      code: 'AAA-AAA-AAA',
+      code: seedToCode(i),
       value: i,
       selectedTrinket: null,
     }))
@@ -244,7 +245,7 @@ describe('PoolVolunteerManager', () => {
         leaseId: 1,
         startSeed: 0,
         endSeedExclusive: 64,
-        queryJson: '{}',
+        queryJson: '{"requirements":[{"kind":"ring"}]}',
       })
       manager.setWorkers(4)
       expect(MockSocket.instances).toHaveLength(3)
@@ -272,7 +273,7 @@ describe('PoolBoostClient', () => {
   it('preserves server error status and closes socket on server error', async () => {
     Object.assign(globalThis, {
       fetch: async () =>
-        new Response(JSON.stringify({ challenge: 'abc', bits: 0 })),
+        new Response(JSON.stringify({ challenge: 'abc', bits: 1 })),
     })
     const client = new PoolBoostClient(
       1,

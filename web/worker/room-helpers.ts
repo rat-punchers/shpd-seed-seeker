@@ -1,5 +1,11 @@
-import type { Hub, Socket } from '../scripts/cluster/hub'
+import { validTime } from '../scripts/cluster/activity-snapshot'
+import type { Hub, Socket, SocketRole } from '../scripts/cluster/hub'
 import { HOST_GRACE_MS } from '../scripts/cluster/hub-state'
+import {
+  MAX_FRAME_BYTES,
+  validPeerId,
+} from '../src/features/environments/protocol'
+import { validClientHash } from './lobby-helpers'
 import {
   type CfWebSocket,
   type DurableObjectState,
@@ -33,7 +39,6 @@ export interface LiveSocket {
   attachment: RoomSocketAttachment
   last: number
   probedAt?: number
-  controlTimes?: number[]
 }
 
 export async function syncRoomAlarm(ctx: DurableObjectState, target: number) {
@@ -90,11 +95,21 @@ export function readAttachment(
   ws: CfWebSocket
 ): RoomSocketAttachment | undefined {
   try {
-    const raw =
-      ws.deserializeAttachment() as Partial<RoomSocketAttachment> | null
-    if (!raw || typeof raw.connId !== 'string' || typeof raw.kind !== 'string')
-      return undefined
-    return raw as RoomSocketAttachment
+    const raw = ws.deserializeAttachment() as RoomSocketAttachment | null
+    const now = Date.now()
+    if (
+      !raw ||
+      !validPeerId(raw.connId) ||
+      !['host', 'pending', 'member'].includes(raw.kind) ||
+      (raw.kind === 'member' ? !validPeerId(raw.id) : raw.id !== undefined) ||
+      !validTime(raw.connectedAt, now) ||
+      [raw.lastSeen, raw.probedAt, raw.failedAt].some(
+        (t) => t !== undefined && !validTime(t, now)
+      ) ||
+      (raw.clientHash !== undefined && !validClientHash(raw.clientHash))
+    )
+      return
+    return raw
   } catch {
     return undefined
   }
@@ -172,6 +187,7 @@ export function makeAdapter(
 ): Socket {
   return {
     send(text: string) {
+      if (Buffer.byteLength(text, 'utf8') > MAX_FRAME_BYTES) return 0
       return safeSend(ws, text) ? text.length || 1 : 0
     },
     close(code: number, reason: string) {
@@ -179,6 +195,12 @@ export function makeAdapter(
       safeClose(ws, code, reason)
     },
   }
+}
+
+function socketRole(attachment: RoomSocketAttachment): SocketRole | undefined {
+  if (attachment.kind === 'host') return { kind: 'host' }
+  if (attachment.kind === 'member' && attachment.id)
+    return { kind: 'member', id: attachment.id }
 }
 
 export function restoreSockets(
@@ -206,42 +228,23 @@ export function restoreSockets(
       last: attachment.lastSeen ?? attachment.connectedAt,
       probedAt: attachment.probedAt,
     }
-    if (attachment.kind === 'host') hub.attach({ kind: 'host' }, adapter)
-    else if (attachment.kind === 'member' && attachment.id) {
-      if (!hub.attach({ kind: 'member', id: attachment.id }, adapter)) {
-        markClosed(ws, sockets, now)
-        safeClose(ws, 4003, 'Removed by controller')
-        continue
-      }
+    const role = socketRole(attachment)
+    if (role && !hub.attach(role, adapter)) {
+      markClosed(ws, sockets, now)
+      safeClose(ws, 4003, 'Session expired')
+      continue
     }
     sockets.set(ws, live)
   }
 }
 
-export function leaveHibernatedSocket(
-  ws: CfWebSocket,
-  hub: Hub,
-  sockets: Map<CfWebSocket, LiveSocket>
-) {
+export function leaveHibernatedSocket(ws: CfWebSocket, hub: Hub) {
   const att = readAttachment(ws)
-  if (att?.kind === 'host') {
-    const hasHost = [...sockets.values()].some(
-      (s) => s.attachment.kind === 'host'
-    )
-    if (!hasHost) {
-      const temp = makeAdapter(ws)
-      hub.attach({ kind: 'host' }, temp)
-      hub.leave(temp)
-    }
-  } else if (att?.kind === 'member' && att.id) {
-    const hasMember = [...sockets.values()].some(
-      (s) => s.attachment.kind === 'member' && s.attachment.id === att.id
-    )
-    if (!hasMember) {
-      const temp = makeAdapter(ws)
-      if (hub.attach({ kind: 'member', id: att.id }, temp)) hub.leave(temp)
-    }
-  }
+  if (!att || att.kind === 'pending') return
+  const socket = makeAdapter(ws)
+  // A delayed close cannot replace an already attached connection.
+  const role = socketRole(att)
+  if (role && hub.attach(role, socket)) hub.leave(socket)
 }
 
 export function sweepRoomSockets(

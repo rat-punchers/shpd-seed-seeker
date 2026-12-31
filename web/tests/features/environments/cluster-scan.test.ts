@@ -1,12 +1,14 @@
 import { afterEach, beforeAll, beforeEach, expect, it, spyOn } from 'bun:test'
+import * as wasm from '../../../src/engine/wasm'
 import {
   $contributions,
   controller,
 } from '../../../src/features/environments/controller'
-import type {
-  Assignment,
-  Environment,
-  HostRequest,
+import {
+  type Assignment,
+  type Environment,
+  type HostRequest,
+  seedToCode,
 } from '../../../src/features/environments/protocol'
 import {
   SearchCoordinator,
@@ -23,6 +25,12 @@ import {
   waitForFilter,
 } from '../search/harness'
 
+const seed = (value: number) => ({
+  value,
+  code: seedToCode(value),
+  selectedTrinket: null,
+})
+const ringOnOne = { ...baseQuery, max_depth: 1 }
 const peer: Environment = {
   id: 'a',
   name: 'A',
@@ -46,8 +54,8 @@ beforeEach(() => {
   coordinator = new SearchCoordinator(768)
   searchStore.setState((state) => ({
     ...state,
-    query: baseQuery,
-    queryJson: JSON.stringify(baseQuery),
+    query: ringOnOne,
+    queryJson: JSON.stringify(ringOnOne),
     state: 'cancelled',
     segments: [[{ startSeed: 0, endSeedExclusive: 768 }]],
   }))
@@ -70,13 +78,14 @@ function assignment(index: number) {
 function report(
   { job, range }: Assignment,
   from = range.startSeed,
-  to = range.endSeedExclusive
+  to = range.endSeedExclusive,
+  matches: ReturnType<typeof seed>[] = []
 ) {
-  controller.report?.(peer.id, { type: 'progress', job, from, to, matches: [] })
+  controller.report?.(peer.id, { type: 'progress', job, from, to, matches })
 }
 
 async function start() {
-  coordinator.start(baseQuery, 1)
+  coordinator.start(ringOnOne, 1)
   await waitForFilter()
 }
 
@@ -156,18 +165,9 @@ it('settles at the result cap while retaining the rest for a later search', asyn
   await start()
   searchStore.setState((state) => ({
     ...state,
-    matches: Array.from({ length: RESULT_CAP - 1 }, (_, i) => ({
-      value: 2000 + i,
-      code: 'AAA-AAA-AAA',
-    })),
+    matches: Array.from({ length: RESULT_CAP - 1 }, (_, i) => seed(2000 + i)),
   }))
-  controller.report?.('a', {
-    type: 'progress',
-    job: assignment(0).job,
-    from: 0,
-    to: 8,
-    matches: [{ value: 7, code: 'AAA-AAA-AAH', selectedTrinket: null }],
-  })
+  report(assignment(0), 0, 8, [seed(7)])
   expect(searchStore.state.state).toBe('completed')
   expect(searchStore.state.target?.matches).toHaveLength(RESULT_CAP)
   expect(segmentsLength(searchStore.state.segments.flat())).toBe(760)
@@ -205,18 +205,8 @@ it('keeps remote assignments cancellable if a local worker cannot start', async 
 
 it('reuses confirmed recipes on a remote-only resume without local workers', async () => {
   await start()
-  const match = {
-    value: 7,
-    code: 'AAA-AAA-AAH',
-    selectedTrinket: null,
-  }
-  controller.report?.(peer.id, {
-    type: 'progress',
-    job: assignment(0).job,
-    from: 0,
-    to: 8,
-    matches: [match],
-  })
+  const match = seed(7)
+  report(assignment(0), 0, 8, [match])
   coordinator.cancel()
   await start()
   expect(assignment(1).range.startSeed).toBe(8)
@@ -228,19 +218,13 @@ it('rejects unverified remote matches without advancing the checkpoint', async (
   controller.setState((state) => ({ ...state, local: true }))
   await start()
   const remote = assignment(0)
-  // Seed 256 does not satisfy baseQuery (ring on depth 1).
+  // Seed 260 has no ring on floor one, despite its well-formed code.
   controller.report?.(peer.id, {
     type: 'progress',
     job: remote.job,
     from: remote.range.startSeed,
     to: remote.range.startSeed + 8,
-    matches: [
-      {
-        value: remote.range.startSeed,
-        code: 'AAA-AAA-AJO',
-        selectedTrinket: null,
-      },
-    ],
+    matches: [seed(260)],
   })
   expect($contributions.get()?.byId[peer.id]?.error).toBe('Unverified match')
   expect(searchStore.state.tested).toBe(0)
@@ -280,3 +264,23 @@ it('zeros the total rate together with a stalled helper before timing it out', a
     clock.mockRestore()
   }
 })
+
+it.each([
+  { to: 257, matches: [seed(7)] },
+  { to: 7, matches: [seed(7)] },
+  { to: 256, matches: Array(RESULT_CAP + 1).fill(seed(7)) },
+])(
+  'rejects invalid progress before WASM verification (%#)',
+  async ({ to, matches }) => {
+    await start()
+    const verify = spyOn(wasm, 'verifyMatchesSync')
+    try {
+      report(assignment(0), 0, to, [...matches])
+      expect(verify).not.toHaveBeenCalled()
+      expect(searchStore.state.tested).toBe(0)
+      expect($contributions.get()?.byId.a?.error).toBe('Invalid progress')
+    } finally {
+      verify.mockRestore()
+    }
+  }
+)

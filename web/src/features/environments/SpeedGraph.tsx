@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { formatRate } from '../../shared/format'
 import { HOUR, type SpeedSample } from './community'
+import { HISTORY_LIMIT, validTimestamp } from './community-snapshot'
 
 const MINUTE = 60_000
 const label = (value: number) => formatRate(value).replace('/s', '')
@@ -28,7 +29,16 @@ export function SpeedGraph({
   const id = useId()
   const [selected, setSelected] = useState<number>()
   const start = Math.floor(now / MINUTE) * MINUTE - HOUR
-  const max = Math.max(...history.map((p) => p.rate), 0)
+  const samples = history
+    .slice(-HISTORY_LIMIT)
+    .filter(
+      (sample) =>
+        validTimestamp(sample?.at) &&
+        Number.isFinite(sample.rate) &&
+        sample.rate >= 0
+    )
+  let max = 0
+  for (const sample of samples) max = Math.max(max, sample.rate)
   if (!max)
     return (
       <p className="my-3 grid min-h-20 place-items-center border-y border-dashed px-4 text-center text-muted-foreground">
@@ -37,7 +47,7 @@ export function SpeedGraph({
     )
   const index = selected ?? 60
   const at = start + index * MINUTE
-  const sample = history.find((p) => p.at === at)
+  const sample = samples.find((p) => p.at === at)
   const time = new Date(at).toLocaleTimeString(undefined, {
     hour: '2-digit',
     minute: '2-digit',
@@ -80,7 +90,7 @@ export function SpeedGraph({
               opacity=".22"
               strokeDasharray="3 4"
             />
-            {series(history, start, max).map((points) => {
+            {series(samples, start, max).map((points) => {
               const first = points[0]
               if (!first) return null
               const line = `M${points.map((p) => `${p.x} ${p.y}`).join('L')}`

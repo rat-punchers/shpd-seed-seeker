@@ -10,6 +10,7 @@ import {
   type StoredBoard,
   stampPublicSummary,
 } from './board'
+import { validCredits } from './board-helpers'
 import * as lh from './lobby-helpers'
 import { type DurableObjectState, jsonResponse } from './types'
 
@@ -54,12 +55,10 @@ export class ClusterLobby {
     const saved = await storage.get<StoredLobby>(STORAGE_KEY)
     if (saved) {
       const current = this.board.restore(saved.board)
-      if (current) {
-        this.entries = new Map(Object.entries(saved.entries))
-        this.roomOwners = new Map(Object.entries(saved.owners ?? {}))
-      }
+      if (current)
+        Object.assign(this, lh.restoreListings(saved.entries, saved.owners))
       this.roomFindTimes = lh.restoreFindMap(saved.findTimes)
-      this.ownerFindTimes = lh.restoreFindMap(saved.ownerFindTimes)
+      this.ownerFindTimes = lh.restoreFindMap(saved.ownerFindTimes, true)
       if (!current || !('shpdVersion' in saved.board))
         await this.persistAndSchedule()
       return
@@ -73,7 +72,7 @@ export class ClusterLobby {
     const current = this.board.restore(
       board ?? { totals: {}, finds: [], history: [] }
     )
-    if (current) this.entries = new Map(Object.entries(entries ?? {}))
+    if (current) Object.assign(this, lh.restoreListings(entries))
     await Promise.all([
       this.persistAndSchedule(),
       storage.delete('board'),
@@ -144,7 +143,7 @@ export class ClusterLobby {
     const listing: PublicSearchListing = {
       room: body.room,
       joinToken: body.joinToken,
-      title: body.title.trim(),
+      title: body.title.normalize('NFC').trim(),
       helpers: body.helpers,
       searching: body.searching,
       updatedAt: now,
@@ -197,7 +196,11 @@ export class ClusterLobby {
         room?: unknown
         credits?: Contribution[]
       } | null
-      if (!body || !validRoom(body.room))
+      if (
+        !body ||
+        !validRoom(body.room) ||
+        (body.credits !== undefined && !validCredits(body.credits))
+      )
         return jsonResponse({ error: 'Invalid room' }, 400)
       const changed = this.prune(now)
       const existed = this.entries.delete(body.room)
@@ -214,7 +217,7 @@ export class ClusterLobby {
         credits?: Contribution[]
         rate?: number
       } | null
-      if (!body || !Array.isArray(body.credits))
+      if (!body || !validCredits(body.credits))
         return jsonResponse({ error: 'Invalid credit batch' }, 400)
       this.prune(now)
       this.board.credit(body.credits, now)

@@ -1,6 +1,5 @@
 use super::{MAX_PACKET_MATCHES, MAX_POOL_PACKET_SEEDS, execute_packet};
 use crate::pool::{DEFAULT_ORIGIN, PoolConfig, pool_ws_url, run_volunteer};
-use crate::pool_cache::QueryCache;
 use crate::wire;
 use serde_json::json;
 use std::net::TcpListener;
@@ -60,20 +59,6 @@ fn execute_packet_enforces_range_cap_match_cap_and_watchdog() {
     );
     // Zero watchdog fails cleanly instead of reporting partial work.
     assert!(execute_packet(query, 0, 128, 2, &cancel, Duration::ZERO).is_err());
-}
-
-#[test]
-fn query_cache_evicts_oldest_without_dropping_active_job() {
-    let mut cache = QueryCache::new(3);
-    cache.insert("j1".into(), "q1".into(), None);
-    cache.insert("j2".into(), "q2".into(), None);
-    cache.insert("j3".into(), "q3".into(), None);
-    // Protect j1 (oldest) while inserting j4: j2 must be evicted instead of j1.
-    cache.insert("j4".into(), "q4".into(), Some("j1"));
-    assert_eq!(cache.get("j1").as_deref(), Some("q1"));
-    assert_eq!(cache.get("j2"), None);
-    assert_eq!(cache.get("j3").as_deref(), Some("q3"));
-    assert_eq!(cache.get("j4").as_deref(), Some("q4"));
 }
 
 #[test]
@@ -184,7 +169,7 @@ fn volunteer_rejects_oversized_query_and_zeroes_rate_on_cancel() {
         .unwrap();
         let big = format!(
             r#"{{"max_depth":1,"requirements":[{{"kind":"ring"}}]{}}}"#,
-            " ".repeat(super::MAX_QUERY_BYTES + 1)
+            " ".repeat(wire::MAX_QUERY_JSON_BYTES + 1)
         );
         ws.send(Message::Text(
             json!({"type":"work","jobId":"big","leaseId":1,"startSeed":0,"endSeedExclusive":4,"queryJson":big})

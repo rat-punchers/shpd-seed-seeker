@@ -22,8 +22,10 @@ import type { PoolLease } from '../../../worker/pool-state'
 import * as h from './worker-harness'
 
 const QUERY = JSON.stringify({
+  requirements: [
+    { kind: 'ring', item: 'ring_wealth', upgrade: { at_least: 2 } },
+  ],
   max_depth: 5,
-  requirements: [{ item: 'ring_of_wealth', upgrade: { at_least: 2 } }],
 })
 type Env = ReturnType<typeof h.makeWorkerHarness>['env']
 const sockets = h.createPoolSocketHelper((req, env) => worker.fetch(req, env))
@@ -154,7 +156,7 @@ describe('Client 5-minute Avg. per match gate', () => {
       WebSocket: FakeClientWs,
       fetch: async () => {
         fetches++
-        return new Response(JSON.stringify({ challenge: 'abc', bits: 0 }))
+        return new Response(JSON.stringify({ challenge: 'abc', bits: 1 }))
       },
     })
     const mkClient = (sid: number, prob: number | null, warmupMs: number) =>

@@ -1,11 +1,16 @@
+import { validTime } from '../scripts/cluster/activity-snapshot'
+import { validClientHash } from '../scripts/cluster/hub-state'
+import { restoreSummary } from '../scripts/cluster/public-summary'
 import type { Contribution } from '../src/features/environments/community'
 import {
+  MAX_WORKERS,
   type PublicSearchListing,
   validRoom,
   validTitle,
   validToken,
 } from '../src/features/environments/protocol'
 import type { PublicBoard } from './board'
+import { validCredits } from './board-helpers'
 
 export const MAX_LISTINGS = 100
 export const MAX_ROOMS_PER_OWNER = 2
@@ -27,33 +32,44 @@ export function parseUpsertBody(raw: unknown): UpsertBody | null {
     !validRoom(b.room) ||
     !validToken(b.joinToken ?? '') ||
     !validTitle(b.title) ||
+    typeof b.helpers !== 'number' ||
     !Number.isInteger(b.helpers) ||
-    (b.helpers as number) < 0 ||
+    b.helpers < 0 ||
+    b.helpers > MAX_WORKERS ||
+    (b.credits !== undefined && !validCredits(b.credits)) ||
     typeof b.searching !== 'boolean'
   )
     return null
   return b as UpsertBody
 }
 
+export { validClientHash }
+
 export function readOwnerHash(request: Request, bodyHash: unknown) {
   const raw =
     request.headers.get('x-client-hash') ??
     (typeof bodyHash === 'string' ? bodyHash : null)
-  return raw && raw.length > 0 && raw.length <= 128 ? raw : undefined
+  return validClientHash(raw) ? raw : undefined
 }
 
 export function restoreFindMap(
-  raw?: Record<string, number[]>
+  raw?: Record<string, number[]>,
+  byOwner = false
 ): Map<string, number[]> {
   const map = new Map<string, number[]>()
   if (!raw || typeof raw !== 'object') return map
   for (const [key, times] of Object.entries(raw)) {
     if (map.size >= MAX_FIND_BUCKETS) break
-    if (!Array.isArray(times)) continue
-    const clean = times.filter(
-      (t) => typeof t === 'number' && Number.isFinite(t)
+    if (
+      !Array.isArray(times) ||
+      !(byOwner ? validClientHash(key) : validRoom(key))
     )
-    if (clean.length) map.set(key, clean.slice(-MAX_FINDS_PER_OWNER_PER_MIN))
+      continue
+    const limit = byOwner
+      ? MAX_FINDS_PER_OWNER_PER_MIN
+      : MAX_FINDS_PER_ROOM_PER_MIN
+    const clean = times.slice(-limit).filter((t) => validTime(t, Date.now()))
+    if (clean.length) map.set(key, clean)
   }
   return map
 }
@@ -69,6 +85,12 @@ export function pruneFindMap(map: Map<string, number[]>, now: number): boolean {
   return changed
 }
 
+function hasFindCapacity(map: Map<string, number[]>, key: string, now: number) {
+  if (map.has(key) || map.size < MAX_FIND_BUCKETS) return true
+  pruneFindMap(map, now)
+  return map.size < MAX_FIND_BUCKETS
+}
+
 function recordFindTimes(
   map: Map<string, number[]>,
   key: string,
@@ -77,10 +99,6 @@ function recordFindTimes(
   now: number
 ) {
   for (let i = 0; i < count; i++) recent.push(now)
-  if (!map.has(key) && map.size >= MAX_FIND_BUCKETS) {
-    const oldest = map.keys().next().value
-    if (oldest !== undefined) map.delete(oldest)
-  }
   map.set(key, recent)
 }
 
@@ -115,7 +133,12 @@ export function recordLobbyFinds(
     ? Math.max(0, MAX_FINDS_PER_OWNER_PER_MIN - ownerRecent.length)
     : roomAllow
   const accepted = newSeeds.slice(0, Math.min(roomAllow, ownerAllow))
-  if (!accepted.length) return
+  if (
+    !accepted.length ||
+    !hasFindCapacity(roomFindTimes, listing.room, now) ||
+    (owner && !hasFindCapacity(ownerFindTimes, owner, now))
+  )
+    return
   board.remember(
     { title: listing.title, summary: { ...summary, seeds: accepted } },
     now
@@ -152,4 +175,36 @@ export function sortedListings(
     if (a.helpers !== b.helpers) return a.helpers - b.helpers
     return b.updatedAt - a.updatedAt
   })
+}
+
+export function restoreListings(
+  saved?: Record<string, PublicSearchListing>,
+  owners?: Record<string, string>
+) {
+  const entries = new Map<string, PublicSearchListing>()
+  const roomOwners = new Map<string, string>()
+  const now = Date.now()
+  if (saved && typeof saved === 'object') {
+    for (const [room, row] of Object.entries(saved)) {
+      if (entries.size >= MAX_LISTINGS) break
+      if (
+        !parseUpsertBody(row) ||
+        room !== row.room ||
+        !validTime(row.updatedAt, now)
+      )
+        continue
+      const owner = owners?.[room]
+      if (validClientHash(owner)) roomOwners.set(room, owner)
+      entries.set(room, {
+        room,
+        joinToken: row.joinToken,
+        title: row.title.normalize('NFC').trim(),
+        helpers: row.helpers,
+        searching: row.searching,
+        updatedAt: row.updatedAt,
+        summary: restoreSummary(row.summary, now),
+      })
+    }
+  }
+  return { entries, roomOwners }
 }

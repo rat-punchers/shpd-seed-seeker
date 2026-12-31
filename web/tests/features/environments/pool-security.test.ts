@@ -18,8 +18,10 @@ import * as ps from '../../../worker/pool-state'
 import * as h from './worker-harness'
 
 const QUERY = JSON.stringify({
+  requirements: [
+    { kind: 'ring', item: 'ring_wealth', upgrade: { at_least: 2 } },
+  ],
   max_depth: 5,
-  requirements: [{ item: 'ring_of_wealth', upgrade: { at_least: 2 } }],
 })
 type Env = ReturnType<typeof h.makeWorkerHarness>['env']
 const sockets = h.createPoolSocketHelper((req, env) => worker.fetch(req, env))
@@ -243,7 +245,7 @@ describe('PoolHub security, storage, hibernation, failed hardening & routing', (
     const job = woken.scheduler.jobs.get(w.jobId)
     expect(job?.matchesFound).toBe(0)
     if (job) job.createdAt = Date.now() - ps.MAX_JOB_TTL_MS - 1_000
-    woken.credits.set('alice', 500)
+    woken.credits.set('a'.repeat(16), 500)
     await woken.alarm()
     expect(woken.scheduler.jobs.size).toBe(0)
     expect(sWs.closed?.code).toBe(4003)
