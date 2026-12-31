@@ -59,6 +59,7 @@ const submitMsg = (ch: string, nonce: string, startSeed = 0) => ({
   version: proto.POOL_VERSION,
   engine: h.WASM_HASH,
   queryJson: SAMPLE_QUERY,
+  probability: 1e-9,
   startSeed,
   challenge: ch,
   nonce,

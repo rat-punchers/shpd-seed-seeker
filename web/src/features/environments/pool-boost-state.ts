@@ -1,12 +1,13 @@
 import { CONFIG } from '../../config'
 import { AppStore } from '../../shared/store/persistent'
+import { isValidPoolProbability } from './pool-protocol'
 
 const BOOST_KEY = `${CONFIG.storagePrefix}community-boost`
 
 export const CLIENT_WARMUP_MS = 20_000
 export const CLIENT_MIN_WAIT_MS = 5 * 60_000
 
-/** Skip the volunteer pool if local hardware found a seed or averages < 5 min/match. */
+/** Skip the pool if probability is unknown, local found a seed, or avg wait < 5 min. */
 export function shouldUsePool(
   search: {
     matches: readonly unknown[]
@@ -15,8 +16,9 @@ export function shouldUsePool(
   },
   probability: number | null | undefined
 ): boolean {
+  if (!isValidPoolProbability(probability)) return false
   if (search.matches.length > search.sessionBaseline) return false
-  if (probability && probability > 0 && search.rate > 0)
+  if (search.rate > 0)
     return 1_000 / (probability * search.rate) >= CLIENT_MIN_WAIT_MS
   return true
 }

@@ -12,6 +12,7 @@ import {
 } from './pool-boost-state'
 import { type PowChallenge, solvePow } from './pool-pow'
 import {
+  isValidPoolProbability,
   POOL_CHALLENGE_PATH,
   POOL_PATH,
   POOL_VERSION,
@@ -68,6 +69,7 @@ export class PoolBoostClient {
     if (
       !this.origin ||
       controller.state.status !== 'standalone' ||
+      !isValidPoolProbability(probability) ||
       validatePoolQuery(queryJson) !== null
     )
       return
@@ -280,7 +282,8 @@ export function startPoolBoostIfEnabled(
   onSaturated: () => void,
   warmupMs = CLIENT_WARMUP_MS
 ): PoolBoostClient | undefined {
-  if (!$communityBoost.state) return undefined
+  if (!$communityBoost.state || !isValidPoolProbability(probability))
+    return undefined
   return new PoolBoostClient(
     tab,
     sessionId,

@@ -52,6 +52,7 @@ async function submitJob(pool: PoolHub, env: Env, ip: string) {
     version: proto.POOL_VERSION,
     engine: h.WASM_HASH,
     queryJson: QUERY,
+    probability: 1e-9,
     startSeed: 0,
     challenge: ch.challenge,
     nonce: 'test-nonce',

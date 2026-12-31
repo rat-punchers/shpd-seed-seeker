@@ -152,7 +152,7 @@ it('aborts PoolBoostClient before submit if controller leaves standalone mid-PoW
       1,
       JSON.stringify(baseQuery),
       0,
-      null,
+      1e-9,
       () => {},
       'https://example.test'
     )

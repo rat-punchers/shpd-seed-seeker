@@ -84,7 +84,13 @@ const backdate = (pool: PoolHub, ws: h.FakeCfSocket, ms = 1_000) => {
   const lease = pool.volunteers.get(ws)?.lease
   if (lease) lease.issuedAt -= ms
 }
-async function submitJob(pool: PoolHub, env: Env, ip: string) {
+async function submitJob(
+  pool: PoolHub,
+  env: Env,
+  ip: string,
+  probability: unknown = 1e-9,
+  omitProbability = false
+) {
   verifySpy ??= spyOn(pow, 'verifyPow').mockResolvedValue(true)
   const r = await worker.fetch(
     h.makeRequest(`${h.ORIGIN}/cluster/pool/challenge`),
@@ -97,11 +103,12 @@ async function submitJob(pool: PoolHub, env: Env, ip: string) {
     version: proto.POOL_VERSION,
     engine: h.WASM_HASH,
     queryJson: QUERY,
+    ...(omitProbability ? {} : { probability }),
     startSeed: 0,
     challenge: ch.challenge,
     nonce: 'test-nonce',
   })
-  return { ws, jobId: ws.events()[0].jobId as string }
+  return { ws, jobId: ws.events()[0]?.jobId as string | undefined }
 }
 async function joinReadyVol(pool: PoolHub, env: Env, ip: string, hex: string) {
   const ws = await sockets.open(env, ip)
@@ -120,33 +127,28 @@ async function joinReadyVol(pool: PoolHub, env: Env, ip: string, hex: string) {
 }
 
 describe('Client 5-minute Avg. per match gate', () => {
-  it('filters by predicted local Avg. per match across hardware speeds', () => {
+  it('filters unknown probability and predicted local Avg. per match across hardware speeds', () => {
     expect(CLIENT_WARMUP_MS).toBe(20_000)
     expect(CLIENT_MIN_WAIT_MS).toBe(300_000)
-    expect(
-      shouldUsePool({ matches: [{}], sessionBaseline: 0, rate: 100 }, 1e-12)
-    ).toBe(false)
-    expect(
-      shouldUsePool({ matches: [], sessionBaseline: 0, rate: 1e9 }, 1e-9)
-    ).toBe(false)
-    expect(
-      shouldUsePool({ matches: [], sessionBaseline: 0, rate: 6_000 }, 1e-5)
-    ).toBe(false)
-    expect(
-      shouldUsePool({ matches: [], sessionBaseline: 0, rate: 1_000 }, 1 / 3e5)
-    ).toBe(true)
-    expect(
-      shouldUsePool({ matches: [], sessionBaseline: 0, rate: 200 }, 1e-6)
-    ).toBe(true)
-    expect(
-      shouldUsePool({ matches: [], sessionBaseline: 0, rate: 50_000 }, null)
-    ).toBe(true)
-    expect(
-      shouldUsePool({ matches: [], sessionBaseline: 0, rate: 0 }, 1e-3)
-    ).toBe(true)
+    const cases: Array<[number, number, number | null | undefined, boolean]> = [
+      [1, 100, 1e-12, false],
+      [0, 1e9, 1e-9, false],
+      [0, 6_000, 1e-5, false],
+      [0, 50_000, null, false],
+      [0, 50_000, undefined, false],
+      [0, 200, 0, false],
+      [0, 200, 1.5, false],
+      [0, 1_000, 1 / 3e5, true],
+      [0, 200, 1e-6, true],
+      [0, 0, 1e-3, true],
+    ]
+    for (const [m, rate, prob, want] of cases)
+      expect(
+        shouldUsePool({ matches: Array(m), sessionBaseline: 0, rate }, prob)
+      ).toBe(want)
   })
 
-  it('defers during warm-up, skips fast runs, and resets cleanly on 1000 close', async () => {
+  it('defers during warm-up, skips unknown-probability or fast runs, and resets cleanly on 1000 close', async () => {
     let fetches = 0
     Object.assign(globalThis, {
       WebSocket: FakeClientWs,
@@ -155,6 +157,21 @@ describe('Client 5-minute Avg. per match gate', () => {
         return new Response(JSON.stringify({ challenge: 'abc', bits: 0 }))
       },
     })
+    const mkClient = (sid: number, prob: number | null, warmupMs: number) =>
+      new PoolBoostClient(
+        1,
+        sid,
+        QUERY,
+        0,
+        prob,
+        () => {},
+        'https://example.test',
+        warmupMs
+      )
+    const unknown = mkClient(9, null, 0)
+    await Bun.sleep(15)
+    expect(fetches).toBe(0)
+    unknown.stop()
     updateTabSearch(1, (s) => ({
       ...s,
       sessionId: 10,
@@ -163,31 +180,13 @@ describe('Client 5-minute Avg. per match gate', () => {
       matches: [],
       sessionBaseline: 0,
     }))
-    const fast = new PoolBoostClient(
-      1,
-      10,
-      QUERY,
-      0,
-      1e-5,
-      () => {},
-      'https://example.test',
-      15
-    )
+    const fast = mkClient(10, 1e-5, 15)
     await Bun.sleep(35)
     expect(fetches).toBe(0)
     fast.stop()
 
     updateTabSearch(1, (s) => ({ ...s, sessionId: 11, rate: 200 }))
-    const slow = new PoolBoostClient(
-      1,
-      11,
-      QUERY,
-      0,
-      1e-6,
-      () => {},
-      'https://example.test',
-      15
-    )
+    const slow = mkClient(11, 1e-6, 15)
     expect(fetches).toBe(0)
     await Bun.sleep(40)
     expect(fetches).toBe(1)
@@ -208,13 +207,13 @@ describe('Server 2-minute empirical auto-graduate guard', () => {
     expect(SERVER_MIN_MS_PER_MATCH).toBe(120_000)
     const { env, pool } = h.makeWorkerHarness()
     const vet = await submitJob(pool, env, '198.51.100.1')
-    const vetJob = pool.scheduler.jobs.get(vet.jobId)
-    if (!vetJob) throw new Error('Expected veteran job')
+    const vetJob = vet.jobId ? pool.scheduler.jobs.get(vet.jobId) : undefined
+    if (!vet.jobId || !vetJob) throw new Error('Expected veteran job')
     vetJob.computeMs = 60_000_000
 
     const { ws: sWs, jobId } = await submitJob(pool, env, '198.51.100.2')
-    const job = pool.scheduler.jobs.get(jobId)
-    if (!job) throw new Error('Expected job')
+    const job = jobId ? pool.scheduler.jobs.get(jobId) : undefined
+    if (!jobId || !job) throw new Error('Expected job')
     expect(job.computeMs).toBe(60_000_000)
     expect(job.actualComputeMs).toBe(0)
     pool.scheduler.removeJob(vet.jobId)
@@ -255,11 +254,20 @@ describe('Server 2-minute empirical auto-graduate guard', () => {
     expect(pool.scheduler.jobs.has(jobId)).toBe(false)
   })
 
-  it('keeps hard jobs running until MAX_POOL_JOB_MATCHES and graduates on alarm', async () => {
+  it('rejects unknown-probability submits and graduates hard jobs at MAX_POOL_JOB_MATCHES on alarm', async () => {
     const { env, pool } = h.makeWorkerHarness()
+    const omitted = await submitJob(pool, env, '203.0.113.4', undefined, true)
+    expect(omitted.ws.closed?.code).toBe(4001)
+    for (const bad of [null, 0, -0.1, 1.1]) {
+      const rej = await submitJob(pool, env, '203.0.113.4', bad)
+      expect(rej.ws.closed?.code).toBe(4001)
+      expect(rej.ws.events()[0]?.type).toBe('error')
+    }
+    expect(pool.scheduler.jobs.size).toBe(0)
+
     const { ws: sWs, jobId } = await submitJob(pool, env, '203.0.113.5')
-    const job = pool.scheduler.jobs.get(jobId)
-    if (!job) throw new Error('Expected job')
+    const job = jobId ? pool.scheduler.jobs.get(jobId) : undefined
+    if (!jobId || !job) throw new Error('Expected job')
 
     const old = Date.now() - MATCH_SETTLE_MS - 1_000
     job.actualComputeMs = 15 * 60_000

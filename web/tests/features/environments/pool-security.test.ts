@@ -46,6 +46,7 @@ const subMsg = (challenge: string, nonce: string) => ({
   version: proto.POOL_VERSION,
   engine: h.WASM_HASH,
   queryJson: QUERY,
+  probability: 1e-9,
   startSeed: 0,
   challenge,
   nonce,
@@ -129,6 +130,8 @@ describe('PoolScheduler wall-clock, canaries, reissue slicing & WFQ', () => {
       sawNext = Boolean(run(20_000 + i * 10_000, 1_000).l.canary)
     expect(sawNext).toBe(true)
 
+    const j1 = s.jobs.get('j1')
+    if (j1) j1.recentEmpty = []
     const fast = mkVol('v2', 1)
     fast.rate = 500_000
     const fl = s.issueLease(fast, 1, 500_000)?.lease

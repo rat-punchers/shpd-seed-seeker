@@ -60,7 +60,7 @@ export type PoolSearcherRequest =
       version: number
       engine: string
       queryJson: string
-      probability?: number
+      probability: number
       startSeed: number
       challenge: string
       nonce: string
@@ -195,6 +195,9 @@ const okResin = (f: unknown) =>
   okBools(f, RESIN_BOOLS) &&
   optInt(f.max_depth, 1, MAX_POOL_SEARCH_DEPTH) &&
   optSet(f.source, SETS.src)
+export const isValidPoolProbability = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1
+
 export function validatePoolQuery(queryJson: unknown): string | null {
   if (typeof queryJson !== 'string' || !queryJson.length)
     return 'Query is required'

@@ -4,6 +4,7 @@ import {
   verifyPow,
 } from '../src/features/environments/pool-pow'
 import {
+  isValidPoolProbability,
   POOL_VERSION,
   validatePoolQuery,
 } from '../src/features/environments/pool-protocol'
@@ -62,19 +63,23 @@ export function shouldGraduateJob(job: ps.PoolJob, now: number): string | null {
   return null
 }
 
-function detachSearcherClean(
+function detachSearcher(
   ctx: PoolContext,
-  job: ps.PoolJob,
-  reason: string
+  searcherId: string,
+  code: number,
+  reason: string,
+  errorMessage?: string
 ) {
-  const sWs = ctx.searcherById.get(job.searcherId)
+  const sWs = ctx.searcherById.get(searcherId)
   const s = sWs ? ctx.searchers.get(sWs) : undefined
   if (!sWs || !s) return
   s.jobId = undefined
   safeSerializeAttachment(sWs, s)
+  if (errorMessage)
+    ps.sendPoolJson(sWs, { type: 'error', message: errorMessage })
   ctx.searchers.delete(sWs)
   ctx.searcherById.delete(s.id)
-  safeClose(sWs, 1000, reason)
+  safeClose(sWs, code, reason)
 }
 
 export async function graduateJobIfReady(
@@ -84,7 +89,7 @@ export async function graduateJobIfReady(
 ): Promise<boolean> {
   const reason = shouldGraduateJob(job, now)
   if (!reason) return false
-  detachSearcherClean(ctx, job, reason)
+  detachSearcher(ctx, job.searcherId, 1000, reason)
   ctx.cancelJob(job.jobId, now)
   await ctx.persistJobs()
   return true
@@ -104,7 +109,7 @@ function findVolunteerById(
   volunteers: Map<CfWebSocket, ps.VolunteerAttachment>,
   volId: string
 ): [CfWebSocket, ps.VolunteerAttachment] | undefined {
-  for (const entry of volunteers) if (entry[1].id === volId) return entry
+  for (const e of volunteers) if (e[1].id === volId) return e
   return undefined
 }
 
@@ -131,6 +136,8 @@ export async function handlePoolSubmit(
   if (bad) return rejectClose(ws, 4003, 'Invalid or expired PoW', 'Invalid PoW')
   const queryErr = validatePoolQuery(msg.queryJson)
   if (queryErr) return rejectClose(ws, 4001, queryErr)
+  if (!isValidPoolProbability(msg.probability))
+    return rejectClose(ws, 4001, 'Known query probability is required')
   const activeByIp = [...ctx.searchers.values()].filter(
     (s) => s.jobId && clientHash && s.clientHash === clientHash
   ).length
@@ -142,16 +149,17 @@ export async function handlePoolSubmit(
     typeof msg.startSeed === 'number' && Number.isSafeInteger(msg.startSeed)
       ? msg.startSeed
       : 0
-  const added = ctx.scheduler.addJob(
-    jobId,
-    id,
-    msg.queryJson as string,
-    startSeed,
-    undefined,
-    now,
-    clientHash
+  if (
+    !ctx.scheduler.addJob(
+      jobId,
+      id,
+      msg.queryJson as string,
+      startSeed,
+      undefined,
+      now,
+      clientHash
+    )
   )
-  if (!added)
     return rejectClose(ws, 4003, 'Pool is busy, try again soon', 'Pool full')
   const searcher: ps.SearcherAttachment = {
     kind: 'searcher',
@@ -194,25 +202,19 @@ export function expireStaleJobs(ctx: PoolContext, now: number): boolean {
     const gradReason = shouldGraduateJob(job, now)
     if (gradReason) {
       expiredJob = true
-      detachSearcherClean(ctx, job, gradReason)
+      detachSearcher(ctx, job.searcherId, 1000, gradReason)
       ctx.cancelJob(job.jobId, now)
       continue
     }
     if (now - job.createdAt < ps.MAX_JOB_TTL_MS) continue
     expiredJob = true
-    const sWs = ctx.searcherById.get(job.searcherId)
-    const s = sWs ? ctx.searchers.get(sWs) : undefined
-    if (sWs && s) {
-      s.jobId = undefined
-      safeSerializeAttachment(sWs, s)
-      ps.sendPoolJson(sWs, {
-        type: 'error',
-        message: 'Search expired after maximum duration',
-      })
-      ctx.searchers.delete(sWs)
-      ctx.searcherById.delete(s.id)
-      safeClose(sWs, 4003, 'Search expired')
-    }
+    detachSearcher(
+      ctx,
+      job.searcherId,
+      4003,
+      'Search expired',
+      'Search expired after maximum duration'
+    )
     ctx.cancelJob(job.jobId, now)
   }
   return expiredJob
@@ -220,18 +222,14 @@ export function expireStaleJobs(ctx: PoolContext, now: number): boolean {
 
 export async function handlePoolSearcherMessage(
   ctx: PoolContext,
-  ws: CfWebSocket,
+  _ws: CfWebSocket,
   searcher: ps.SearcherAttachment,
   msg: Record<string, unknown>,
   now: number
 ) {
   if (msg.type === 'withdraw' && searcher.jobId) {
     const jobId = searcher.jobId
-    searcher.jobId = undefined
-    ctx.searchers.delete(ws)
-    ctx.searcherById.delete(searcher.id)
-    safeSerializeAttachment(ws, searcher)
-    safeClose(ws, 1000, 'Withdrawn')
+    detachSearcher(ctx, searcher.id, 1000, 'Withdrawn')
     ctx.cancelJob(jobId, now)
     await ctx.persistJobs()
     return
@@ -289,9 +287,9 @@ export async function handlePoolSearcherMessage(
     const [badWs, badVol] = live
     badVol.rejectStrikes = strikeCount
     badVol.forceCanary = true
-    const hashes = new Set(badVol.rejectorHashes ?? [])
-    hashes.add(rejectorKey)
-    badVol.rejectorHashes = [...hashes]
+    badVol.rejectorHashes = [
+      ...new Set([...(badVol.rejectorHashes ?? []), rejectorKey]),
+    ]
     safeSerializeAttachment(badWs, badVol)
   }
   await ctx.persistJobs()

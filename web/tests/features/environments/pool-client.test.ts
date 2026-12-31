@@ -279,7 +279,7 @@ describe('PoolBoostClient', () => {
       1,
       '{"requirements":[{"kind":"ring"}]}',
       0,
-      null,
+      1e-9,
       () => {},
       'https://example.test'
     )
