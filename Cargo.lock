@@ -1658,7 +1658,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "shpd-seedfinder-cli"
-version = "0.25.3"
+version = "0.26.0"
 dependencies = [
  "ctrlc",
  "mimalloc",
@@ -1673,7 +1673,7 @@ dependencies = [
 
 [[package]]
 name = "shpd-seedfinder-cluster"
-version = "0.25.3"
+version = "0.26.0"
 dependencies = [
  "rustls",
  "serde",
@@ -1685,7 +1685,7 @@ dependencies = [
 
 [[package]]
 name = "shpd-seedfinder-core"
-version = "0.25.3"
+version = "0.26.0"
 dependencies = [
  "bytemuck",
  "miniz_oxide",
@@ -1696,7 +1696,7 @@ dependencies = [
 
 [[package]]
 name = "shpd-seedfinder-editor-wasm"
-version = "0.25.3"
+version = "0.26.0"
 dependencies = [
  "serde_json",
  "shpd-seedfinder-core",
@@ -1705,7 +1705,7 @@ dependencies = [
 
 [[package]]
 name = "shpd-seedfinder-ffi"
-version = "0.25.3"
+version = "0.26.0"
 dependencies = [
  "mimalloc",
  "serde_json",
@@ -1717,7 +1717,7 @@ dependencies = [
 
 [[package]]
 name = "shpd-seedfinder-gpu"
-version = "0.25.3"
+version = "0.26.0"
 dependencies = [
  "bytemuck",
  "js-sys",
@@ -1731,7 +1731,7 @@ dependencies = [
 
 [[package]]
 name = "shpd-seedfinder-gpu-wasm"
-version = "0.25.3"
+version = "0.26.0"
 dependencies = [
  "js-sys",
  "serde_json",
@@ -1743,7 +1743,7 @@ dependencies = [
 
 [[package]]
 name = "shpd-seedfinder-gtk"
-version = "0.25.3"
+version = "0.26.0"
 dependencies = [
  "glib-build-tools",
  "gtk4",
@@ -1759,7 +1759,7 @@ dependencies = [
 
 [[package]]
 name = "shpd-seedfinder-jni"
-version = "0.25.3"
+version = "0.26.0"
 dependencies = [
  "jni",
  "serde_json",
@@ -1770,7 +1770,7 @@ dependencies = [
 
 [[package]]
 name = "shpd-seedfinder-seed-ocr"
-version = "0.25.3"
+version = "0.26.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1778,7 +1778,7 @@ dependencies = [
 
 [[package]]
 name = "shpd-seedfinder-session"
-version = "0.25.3"
+version = "0.26.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1789,7 +1789,7 @@ dependencies = [
 
 [[package]]
 name = "shpd-seedfinder-wasm"
-version = "0.25.3"
+version = "0.26.0"
 dependencies = [
  "serde",
  "serde_json",

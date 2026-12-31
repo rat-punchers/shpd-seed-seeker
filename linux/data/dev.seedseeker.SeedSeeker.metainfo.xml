@@ -40,9 +40,9 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.25.3" date="2026-12-28">
+    <release version="0.26.0" date="2026-12-31">
       <description>
-        <p>Pause and resume web searches, identify tabs by their item sprites, and browse matching loot by floor.</p>
+        <p>Share seed searches across devices and join open clusters on your LAN or tailnet without an invite link.</p>
       </description>
     </release>
     <release version="0.9.1" date="2026-09-07">
