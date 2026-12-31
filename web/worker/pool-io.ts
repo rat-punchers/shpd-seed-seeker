@@ -59,19 +59,17 @@ export function createPoolJob(
   clientHash?: string
 ): PoolJob {
   let minComputeMs = Infinity
-  for (const j of jobs)
-    if (j.computeMs < minComputeMs) minComputeMs = j.computeMs
-  const cursor =
-    (Math.max(0, Math.floor(startSeed)) + Math.floor(totalSeeds / 2)) %
-    totalSeeds
+  for (const j of jobs) minComputeMs = Math.min(minComputeMs, j.computeMs)
+  const offset = Math.max(0, Math.floor(startSeed)) + Math.floor(totalSeeds / 2)
   return {
     jobId,
     searcherId,
     ...(clientHash ? { clientHash } : {}),
     queryJson,
     probability,
-    cursor,
+    cursor: offset % totalSeeds,
     computeMs: Number.isFinite(minComputeMs) ? minComputeMs : 0,
+    actualComputeMs: 0,
     matchesFound: 0,
     tested: 0,
     createdAt: now,
@@ -84,6 +82,7 @@ export function createPoolJob(
     excludedVolunteers: new Set(),
     spotChecks: [],
     recentEmpty: [],
+    matchSamples: [],
   }
 }
 

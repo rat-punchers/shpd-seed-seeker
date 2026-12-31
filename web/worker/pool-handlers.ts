@@ -6,7 +6,11 @@ import {
 } from '../src/features/environments/pool-protocol'
 import type { PoolGuards } from './pool-canaries'
 import type { PoolScheduler } from './pool-scheduler'
-import { handlePoolSubmit } from './pool-searcher'
+import {
+  graduateJobIfReady,
+  handlePoolSubmit,
+  recordMatchSample,
+} from './pool-searcher'
 import type { SpotCheckDispute } from './pool-spotcheck'
 import * as ps from './pool-state'
 import { type CfWebSocket, safeClose, safeSerializeAttachment } from './types'
@@ -241,7 +245,7 @@ export async function handlePoolVolunteerMessage(
       : done.matches
     const shouldForward =
       (!res.spotCheck && !res.audit) || forwardMatches.length > 0
-    if (forwardMatches.length > 0)
+    if (forwardMatches.length > 0) {
       ctx.guards.recordReceipt(done.leaseId, {
         volId: vol.id,
         contributor: vol.contributor,
@@ -255,6 +259,8 @@ export async function handlePoolVolunteerMessage(
         at: now,
         expiresAt: now + ps.LEASE_RECEIPT_TTL_MS,
       })
+      recordMatchSample(res.job, done.leaseId, vol, forwardMatches.length, now)
+    }
     const searcherWs = shouldForward
       ? ctx.searcherById.get(res.job.searcherId)
       : undefined
@@ -271,7 +277,8 @@ export async function handlePoolVolunteerMessage(
       })
     )
       ctx.evictSocket(searcherWs)
-    if (ctx.needsAsyncMaintenance(now)) {
+    const graduated = await graduateJobIfReady(ctx, res.job, now)
+    if (!graduated && ctx.needsAsyncMaintenance(now)) {
       safeSerializeAttachment(ws, vol)
       try {
         await ctx.flushCredits(now)

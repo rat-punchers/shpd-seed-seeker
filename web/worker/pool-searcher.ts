@@ -8,9 +8,87 @@ import {
   validatePoolQuery,
 } from '../src/features/environments/pool-protocol'
 import type { PoolContext } from './pool-handlers'
-import { purgeLeaseSpotChecks } from './pool-spotcheck'
+import { purgeLeaseSpotChecks, verifierKey } from './pool-spotcheck'
 import * as ps from './pool-state'
 import { type CfWebSocket, safeClose, safeSerializeAttachment } from './types'
+
+export const SERVER_MIN_MS_PER_MATCH = 2 * 60_000
+export const MAX_POOL_JOB_MATCHES = 10
+export const MATCH_SETTLE_MS = 10_000
+const MIN_GRADUATE_MATCHES = 3
+const MIN_GRADUATE_PARTIES = 2
+const MAX_MATCH_SAMPLES = 64
+
+export interface MatchSample {
+  leaseId: number
+  party: string
+  count: number
+  at: number
+}
+
+export function recordMatchSample(
+  job: ps.PoolJob,
+  leaseId: number,
+  vol: ps.VolunteerAttachment,
+  count: number,
+  now: number
+) {
+  if (count <= 0) return
+  job.matchSamples.push({
+    leaseId,
+    party: verifierKey(vol.id, vol.clientHash),
+    count,
+    at: now,
+  })
+  while (job.matchSamples.length > MAX_MATCH_SAMPLES) job.matchSamples.shift()
+}
+
+/** Graduate easy/abundant jobs empirically without trusting client probability. */
+export function shouldGraduateJob(job: ps.PoolJob, now: number): string | null {
+  let settled = 0
+  const parties = new Set<string>()
+  for (const s of job.matchSamples) {
+    if (now - s.at < MATCH_SETTLE_MS) continue
+    settled += s.count
+    parties.add(s.party)
+  }
+  if (parties.size < MIN_GRADUATE_PARTIES) return null
+  if (settled >= MAX_POOL_JOB_MATCHES) return 'Pool match cap reached'
+  if (
+    settled >= MIN_GRADUATE_MATCHES &&
+    job.actualComputeMs / settled < SERVER_MIN_MS_PER_MATCH
+  )
+    return 'Query finds matches fast enough locally'
+  return null
+}
+
+function detachSearcherClean(
+  ctx: PoolContext,
+  job: ps.PoolJob,
+  reason: string
+) {
+  const sWs = ctx.searcherById.get(job.searcherId)
+  const s = sWs ? ctx.searchers.get(sWs) : undefined
+  if (!sWs || !s) return
+  s.jobId = undefined
+  safeSerializeAttachment(sWs, s)
+  ctx.searchers.delete(sWs)
+  ctx.searcherById.delete(s.id)
+  safeClose(sWs, 1000, reason)
+}
+
+export async function graduateJobIfReady(
+  ctx: PoolContext,
+  job: ps.PoolJob,
+  now: number
+): Promise<boolean> {
+  const reason = shouldGraduateJob(job, now)
+  if (!reason) return false
+  detachSearcherClean(ctx, job, reason)
+  ctx.cancelJob(job.jobId, now)
+  await ctx.persistJobs()
+  return true
+}
 
 function rejectClose(
   ws: CfWebSocket,
@@ -49,8 +127,8 @@ export async function handlePoolSubmit(
   if (ws.readyState !== 1) return
   const ok = await verifyPow(challenge, nonce, secret, now)
   if (ws.readyState !== 1) return
-  if (!ok || ctx.guards.isSaltSpent(saltInfo.salt, now))
-    return rejectClose(ws, 4003, 'Invalid or expired PoW', 'Invalid PoW')
+  const bad = !ok || ctx.guards.isSaltSpent(saltInfo.salt, now)
+  if (bad) return rejectClose(ws, 4003, 'Invalid or expired PoW', 'Invalid PoW')
   const queryErr = validatePoolQuery(msg.queryJson)
   if (queryErr) return rejectClose(ws, 4001, queryErr)
   const activeByIp = [...ctx.searchers.values()].filter(
@@ -64,17 +142,16 @@ export async function handlePoolSubmit(
     typeof msg.startSeed === 'number' && Number.isSafeInteger(msg.startSeed)
       ? msg.startSeed
       : 0
-  if (
-    !ctx.scheduler.addJob(
-      jobId,
-      id,
-      msg.queryJson as string,
-      startSeed,
-      undefined,
-      now,
-      clientHash
-    )
+  const added = ctx.scheduler.addJob(
+    jobId,
+    id,
+    msg.queryJson as string,
+    startSeed,
+    undefined,
+    now,
+    clientHash
   )
+  if (!added)
     return rejectClose(ws, 4003, 'Pool is busy, try again soon', 'Pool full')
   const searcher: ps.SearcherAttachment = {
     kind: 'searcher',
@@ -114,6 +191,13 @@ export async function handlePoolSubmit(
 export function expireStaleJobs(ctx: PoolContext, now: number): boolean {
   let expiredJob = false
   for (const job of [...ctx.scheduler.jobs.values()]) {
+    const gradReason = shouldGraduateJob(job, now)
+    if (gradReason) {
+      expiredJob = true
+      detachSearcherClean(ctx, job, gradReason)
+      ctx.cancelJob(job.jobId, now)
+      continue
+    }
     if (now - job.createdAt < ps.MAX_JOB_TTL_MS) continue
     expiredJob = true
     const sWs = ctx.searcherById.get(job.searcherId)
@@ -173,6 +257,7 @@ export async function handlePoolSearcherMessage(
   job.rejectCount++
   ctx.guards.leaseReceipts.delete(msg.leaseId)
   purgeLeaseSpotChecks(job, msg.leaseId)
+  job.matchSamples = job.matchSamples.filter((s) => s.leaseId !== msg.leaseId)
   ctx.scheduler.requeueRange(
     rec.jobId,
     rec.startSeed,

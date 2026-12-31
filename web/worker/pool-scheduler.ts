@@ -112,9 +112,7 @@ export class PoolScheduler {
     const regularCheck =
       vol.canariesPassed === 0 ||
       vol.forceCanary === true ||
-      (vol.nextCanaryAt !== undefined
-        ? vol.packetsDone >= vol.nextCanaryAt
-        : vol.packetsDone >= 20 * vol.canariesPassed)
+      vol.packetsDone >= (vol.nextCanaryAt ?? 20 * vol.canariesPassed)
     const hasDispute = [...this.jobs.values()].some((j) =>
       j.spotChecks.some((s) => Boolean(s.dispute))
     )
@@ -239,6 +237,7 @@ export class PoolScheduler {
       return { ok: true, audit: true, tested, computeMs: computeDelta, job }
     }
     job.computeMs += computeDelta
+    job.actualComputeMs += computeDelta
     job.tested += tested
     job.completedPackets++
     job.matchesFound += rep.matches.length
@@ -266,6 +265,7 @@ export class PoolScheduler {
     job.matchesFound = Math.max(0, job.matchesFound - matches)
     job.tested = Math.max(0, job.tested - tested)
     job.computeMs = Math.max(0, job.computeMs - computeMs)
+    job.actualComputeMs = Math.max(0, job.actualComputeMs - computeMs)
     if (excludeVolId) job.excludedVolunteers.add(excludeVolId)
     pushReissue(job, start, end)
   }

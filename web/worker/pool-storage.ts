@@ -32,6 +32,7 @@ export function hydratePoolJobs(
   for (const row of stored)
     jobs.set(row.jobId, {
       ...row,
+      actualComputeMs: row.actualComputeMs ?? 0,
       reissue: sanitizeReissue(row.reissue),
       activeLeases: 0,
       rateRing: createRateRing(),
@@ -39,6 +40,7 @@ export function hydratePoolJobs(
       excludedVolunteers: new Set(),
       spotChecks: [],
       recentEmpty: [],
+      matchSamples: [],
       rejectCount: row.rejectCount ?? 0,
       completedPackets: row.completedPackets ?? 0,
     })
@@ -54,6 +56,7 @@ export function exportPoolJobs(jobs: Iterable<PoolJob>): StoredPoolJob[] {
     excludedVolunteers: _e,
     spotChecks: _sc,
     recentEmpty: _re,
+    matchSamples: _ms,
     ...rest
   } of jobs)
     out.push(

@@ -4,6 +4,7 @@ import type {
   PoolVolunteerEvent,
 } from '../src/features/environments/pool-protocol'
 import { TOTAL_SEEDS } from '../src/features/search/traversal'
+import type { MatchSample } from './pool-searcher'
 import type {
   EmptyLeaseRecord,
   LeaseAudit,
@@ -85,6 +86,7 @@ export interface StoredPoolJob {
   probability?: number
   cursor: number
   computeMs: number
+  actualComputeMs?: number
   matchesFound: number
   tested: number
   createdAt: number
@@ -132,6 +134,7 @@ export interface LeaseOutcome {
 }
 
 export interface PoolJob extends StoredPoolJob {
+  actualComputeMs: number
   reissue: SeedRange[]
   activeLeases: number
   rateRing: RateRing
@@ -139,6 +142,7 @@ export interface PoolJob extends StoredPoolJob {
   excludedVolunteers: Set<string>
   spotChecks: SpotCheckSeed[]
   recentEmpty: EmptyLeaseRecord[]
+  matchSamples: MatchSample[]
   rejectCount: number
   completedPackets: number
 }
@@ -178,12 +182,10 @@ export function targetPacketMs(volunteers: number): number {
   return volunteers <= 300 ? 30_000 : volunteers <= 1_000 ? 60_000 : 90_000
 }
 
-export function createRateRing(): RateRing {
-  return {
-    tested: new Float64Array(RATE_WINDOW_SECS),
-    secs: new Float64Array(RATE_WINDOW_SECS),
-  }
-}
+export const createRateRing = (): RateRing => ({
+  tested: new Float64Array(RATE_WINDOW_SECS),
+  secs: new Float64Array(RATE_WINDOW_SECS),
+})
 
 export function recordJobTested(job: PoolJob, now: number, tested: number) {
   if (tested <= 0) return
@@ -289,10 +291,8 @@ export function parsePoolJson(
 ): Record<string, unknown> | 'too_large' | null {
   if (Buffer.byteLength(message, 'utf8') > maxBytes) return 'too_large'
   try {
-    const parsed = JSON.parse(message)
-    return parsed && typeof parsed === 'object'
-      ? (parsed as Record<string, unknown>)
-      : null
+    const p = JSON.parse(message)
+    return p && typeof p === 'object' ? (p as Record<string, unknown>) : null
   } catch {
     return null
   }
