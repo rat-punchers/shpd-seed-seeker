@@ -7,6 +7,7 @@
 //! may not go through. The dialog draws that form, sends each control the
 //! user moves back as a [`Change`], and draws the answer.
 
+mod catalog;
 use std::cell::{Cell, Ref, RefCell};
 use std::rc::Rc;
 
@@ -25,6 +26,7 @@ struct Editor {
     banner: adw::Banner,
     category: adw::ComboRow,
     item_row: adw::ComboRow,
+    icon: gtk::Box,
     /// The item picker's choices, in the order its model lists them.
     items: RefCell<Vec<ItemChoice>>,
     tier_row: adw::ComboRow,
@@ -113,6 +115,7 @@ pub fn present(
     confirm.add_css_class("suggested-action");
     header.pack_start(&cancel);
     header.pack_end(&confirm);
+    header.pack_end(&catalog::picker(&editor));
 
     let page = adw::PreferencesPage::new();
     for group in groups(&editor) {
@@ -186,6 +189,7 @@ fn build(sheet: Sheet) -> Editor {
         banner: adw::Banner::new(""),
         category: combo_row("Category"),
         item_row: searchable_combo_row("Item"),
+        icon: gtk::Box::new(gtk::Orientation::Horizontal, 0),
         items: RefCell::new(Vec::new()),
         tier_row: combo_row("Tier"),
         tier_value: spin_row(""),
@@ -228,6 +232,10 @@ fn build(sheet: Sheet) -> Editor {
 fn groups(editor: &Rc<Editor>) -> Vec<adw::PreferencesGroup> {
     let item_group = adw::PreferencesGroup::builder().title("Item").build();
     item_group.add(&editor.category);
+    editor.item_row.add_prefix(&editor.icon);
+    editor
+        .resin_row
+        .add_prefix(&crate::sprites::arcane_resin_image());
     item_group.add(&editor.item_row);
     item_group.add(&editor.allow_transmutations);
     item_group.add(&editor.transmutations);
@@ -441,6 +449,11 @@ fn apply_form(editor: &Rc<Editor>) {
     editor
         .item_row
         .set_title(sheet::named_kind(&form).unwrap_or("Item"));
+    if before
+        .is_none_or(|old| old.item.value != form.item.value || old.kind.value != form.kind.value)
+    {
+        render_item(editor, &form);
+    }
     let resin = sheet::resin_choice(&form);
     editor.resin_group.set_visible(resin.is_some());
     if let Some(resin) = resin {
@@ -664,4 +677,22 @@ fn spin_row(title: &str) -> adw::SpinRow {
         .title(title)
         .adjustment(&gtk::Adjustment::new(1.0, 1.0, 1.0, 1.0, 1.0, 0.0))
         .build()
+}
+
+fn render_item(editor: &Editor, form: &Form) {
+    use crate::sprites::{ItemSprite, item_image, wildcard_image};
+    while let Some(old) = editor.icon.first_child() {
+        editor.icon.remove(&old);
+    }
+    let image = match form.item.value {
+        ItemChoice::Item(id) => item_image(
+            ItemSprite::from_catalog(shpd_seedfinder_core::catalog::item(id)),
+            None,
+        ),
+        ItemChoice::Any => {
+            wildcard_image(form.kind.value.family(), form.kind.value.weapon_category())
+        }
+        ItemChoice::ArcaneResin => crate::sprites::arcane_resin_image(),
+    };
+    editor.icon.append(&image);
 }

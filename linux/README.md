@@ -11,8 +11,43 @@ directory.
 The window is an adaptive triple-pane layout built from two nested `AdwNavigationSplitView`s,
 the libadwaita pattern for triple-pane navigation. Breakpoints collapse the panes into
 push/pop navigation as the window narrows, down to a fully single-pane phone-sized layout.
+Seed Seeker prefers its Shattered dark palette with slate surfaces, green actions,
+and yellow headings. An explicit light preference in GNOME uses the corresponding
+light palette.
 
-- **Query** (sidebar) builds the search declaratively: a board of requirement chips, plus
+### First search
+
+Choose a **Quick Search** from the empty Results pane to load an editable query.
+For example, the wand asks for a Wand of Disintegration at +1 or better by floor 4.
+Use **Undo** in the toast to restore your previous query before editing or starting.
+Press **Ctrl+Enter** to start or stop. Small windows also show **Stop Search**
+above the results when the sidebar is hidden. **Ctrl+O** opens a results file.
+**Ctrl+Shift+V** imports from the clipboard and **Ctrl+Shift+S** exports results.
+After exporting, choose **Show in Files** to reveal the file.
+
+Press **Ctrl+N**, then use the search icon to find a specific item across
+categories. **Enter** selects the first match. **Ctrl+P** opens presets, with
+an **Undo** action after deleting a saved preset. Under **Performance**,
+choose a CPU limit with **Quiet**, **Balanced** or **All Cores**, or adjust
+the exact worker count. Only distinct choices appear on smaller machines.
+
+### Scout without a search
+
+The Seed pane previews the four trinket choices for today’s UTC run. Scout it
+directly or use **Random Seed**, **Paste Seed**, or drop a code or YYYY-MM-DD date
+onto the pane. **Ctrl+L** focuses and selects the input. Use the calendar for
+another date or the home button to return to the daily preview.
+
+In a scouted seed, press **Ctrl+F** to find a floor by number, region or loot.
+Combine terms such as `secret wand` or `ring +2` to find them on the same item.
+**Only matched items** narrows the list to floors with a contributing item.
+Press **Enter** to jump to the first result, or choose a floor in the list.
+Open **Seed Information** to filter the appearance grid by item name, color
+or rune. Press **Enter** to inspect the first match.
+
+### Panes
+
+- **Search** (sidebar) builds the search declaratively: a board of requirement chips, plus
   floor limit, Wandmaker quest, and blacksmith scope controls. Dropping one chip
   on another makes an either/or cluster; dragging a member back onto the board pulls it out
   again. Every drag moves one item, so a stacked chip gives up one bare copy, drawn without
@@ -34,16 +69,19 @@ push/pop navigation as the window narrows, down to a fully single-pane phone-siz
   on the chosen number of cores with a rotated start, with live match probability,
   seeds-per-second, time-to-match, and a seeds-searched count. A **GPU** tag sits beside the
   speed only while the GPU is ruling out seeds. Impossible queries, empty completions, and
-  worker failures each get a dedicated status page. Sessions are cancellable and cap
-  accepted results at 1,024, like the other app frontends.
+  worker failures each get a dedicated status page. The list shows up to 1,024 rows.
+  A finishing worker can deliver extra matches. These stay in the pool for later
+  searches, and the summary reports the full match count.
 - **Seed** scouts one seed — typed in, or selected from the results — and lists every
   searchable item through depth 24, grouped by floor with region names, upgrade and
   enchantment tags, cursed state, source, and choice constraints. Items that jointly
-  satisfy the current requirements are highlighted. Special floor feelings appear as
-  game sprites beside the floor heading; normal floors have no icon. The magical catalyst appears on its
-  generated floor with its source, four square trinket choices, and a single smaller row
-  preserving the remaining deck order. Matched choices use a flat green fill and border.
-- **Environments** in the Query sidebar or main menu lets this computer control
+  satisfy the current requirements are highlighted. Each floor heading names the region
+  and any special feeling, such as Dark or Water. The magical catalyst lists its source,
+  four named trinket choices and the remaining deck in transmutation order. A check
+  marks a choice that meets a requirement. Select a trinket to apply it at +3. Select
+  it again to remove it. As you scroll past the catalyst, a trinket menu appears in
+  the seed toolbar. Choose **No trinket** there to clear the selection.
+- **Environments** in the Search sidebar or main menu lets this computer control
   a distributed search or contribute CPU workers to another controller.
 
 The engine is linked in-process through `shpd-seedfinder-session`. The shell also provides
@@ -59,16 +97,28 @@ Generation runs off the GTK thread with a bounded scene cache; hidden maps stop
 painting, and disabling system animations samples the complete scene at time zero.
 
 Drag to pan, scroll or pinch to zoom, and use the fit button (or `0`) to reset.
-The adaptive expanded dialog includes previous/next floor controls (`K`/`J`) and
-trinket shortcuts. Switching trinkets refreshes the map and loot while keeping the
-dialog's floor, zoom, pan and selected area when it remains available. Native branch tabs open the
-Blacksmith mine or Imp vault; the Secrets toggle reveals the alternative scene.
+The expanded dialog shows the seed and zoom level. Click the floor title to
+jump directly to a floor or step through floors with `K` and `J`. The trinket
+menu updates the map and loot while keeping the current floor, zoom, pan and
+selected area when it remains available. Use the area buttons to visit the
+Blacksmith Mine or Imp Vault. Turn on **Secrets** to reveal hidden areas.
 Load failures offer Retry. Choice-group letter chips sit beside match badges;
 only alternatives conflicting with a matched choice are dimmed.
 
+## Community
+
+Open **Community** to see public searches asking for help. Expand **This
+Computer** to set a device name and CPU limit before joining. Under **Private
+Searches**, expand **Join by Link** and paste a link or local address. The host
+preview omits the invitation token. Collapse the row to clear the entry.
+Only connect to a host you trust. **Stop Helping** disconnects the worker.
+
+**Host a Search** opens Environments to set up local hosting. Hosting on your
+network does not publish a public listing.
+
 ## Environments
 
-Host an open cluster directly on a trusted LAN or Tailnet, or connect to an
+Press **Ctrl+E** to open **Environments**. Host an open cluster directly on a trusted LAN or Tailnet, or connect to an
 optional [Bun web host](../docs/cluster.md) when including browser helpers.
 In **Environments**, choose one role. The app never saves external controller
 links.
@@ -77,7 +127,8 @@ links.
 
 1. Finish or stop any local search first, including checks of saved results.
    For native helpers (desktop apps, phones, or `seed-seeker --cluster-worker`),
-   keep **Bind IPv4** as `0.0.0.0` (or blank) and port `46003` (with an optional
+   expand **Network Settings** to change the defaults if needed. Keep
+   **Bind IPv4** as `0.0.0.0` (or blank) and port `46003` (with an optional
    host name) and click **Start Hosting** — no Bun, WASM build, or `#host=` link
    copy-paste is needed. The embedded Rust hub listens on private LAN/Tailnet
    interfaces and broadcasts its presence for auto-discovery. Alternatively,
@@ -108,7 +159,7 @@ new search explicitly to continue locally or with a different controller.
 ### Help
 
 Switching to **Help** automatically scans your LAN and Tailnet in the
-background and lists discovered controllers under **Nearby controllers** (use
+background and lists discovered controllers under **Nearby Controllers** (use
 **Refresh** to scan again). Choose a device name and CPU limit (one worker by
 default), then click **Join** beside a compatible controller, or enter a host
 address (such as `192.168.1.20:46003` or a Tailnet IP) and click
@@ -177,6 +228,10 @@ cargo clippy -p shpd-seedfinder-gtk --all-targets -- -D warnings
 cargo test -p shpd-seedfinder-gtk
 # Run the Environments widget test on a GTK display with a disposable clipboard.
 cargo test -p shpd-seedfinder-gtk environments::widget_tests -- --ignored --test-threads=1
+# Also test scout navigation, floor search, maps, and returning home on a GTK display.
+cargo test -p shpd-seedfinder-gtk scout_dock_tracks_scroll -- --ignored --test-threads=1
+# Exercise the Shattered palette and live light and dark style changes.
+cargo test -p shpd-seedfinder-gtk shattered_palette -- --ignored --test-threads=1
 desktop-file-validate linux/data/dev.seedseeker.SeedSeeker.desktop
 appstreamcli validate --no-net linux/data/dev.seedseeker.SeedSeeker.metainfo.xml
 ```

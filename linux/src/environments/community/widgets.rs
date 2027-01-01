@@ -3,30 +3,20 @@
 //! GTK/libadwaita widget builders for the Community tab.
 
 use adw::prelude::*;
-use gtk::pango;
+use gtk::glib;
 use shpd_seedfinder_cluster::{MAX_WORKERS, Snapshot};
 use shpd_seedfinder_session::available_workers;
 
 use super::super::lobby::PublicSearchListing;
-use super::super::ui::{button, note, speed};
+use super::super::ui::{button, counters, speed};
 use crate::format::group_digits;
 
-pub(super) struct IntroWidgets {
-    pub refresh_button: gtk::Button,
-    pub auto_join_button: gtk::Button,
-    pub auto_join_label: gtk::Label,
-    pub helper_error: gtk::Label,
-}
-
 pub(super) struct SettingsWidgets {
+    pub group: adw::PreferencesGroup,
+    pub expander: adw::ExpanderRow,
     pub name_row: adw::EntryRow,
     pub cpu_row: adw::SpinRow,
     pub max_workers: u16,
-}
-
-pub(super) struct ShareWidgets {
-    pub entry: adw::EntryRow,
-    pub join_button: gtk::Button,
 }
 
 pub(super) struct LiveStatus {
@@ -49,9 +39,8 @@ impl LiveStatus {
         let workers_row = adw::ActionRow::builder().title("Active workers").build();
         group.add(&status_row);
         group.add(&workers_row);
-        let rate = metric_row(&group, "Seeds per second");
-        let tested = metric_row(&group, "Seeds tested");
-        let matches = metric_row(&group, "Matches");
+        let (strip, [rate, tested, matches]) = counters();
+        group.add(&strip);
         let stop = button("Stop Helping", "destructive-action");
         group.add(&stop);
         page.add(&group);
@@ -82,59 +71,8 @@ impl LiveStatus {
     }
 }
 
-pub(super) fn build_intro(page: &adw::PreferencesPage) -> IntroWidgets {
-    let refresh_content = adw::ButtonContent::builder()
-        .icon_name("view-refresh-symbolic")
-        .label("Refresh")
-        .build();
-    let refresh_button = gtk::Button::builder()
-        .child(&refresh_content)
-        .css_classes(["flat"])
-        .tooltip_text("Refresh public searches")
-        .build();
-    let group = adw::PreferencesGroup::builder()
-        .title("Community Search")
-        .description(
-            "Volunteer spare CPU cores to help other players find rare Shattered Pixel Dungeon \
-             seeds. Your computer only runs the local seed engine, and you can stop anytime.",
-        )
-        .header_suffix(&refresh_button)
-        .build();
-    let auto_join_label = gtk::Label::builder()
-        .ellipsize(pango::EllipsizeMode::End)
-        .max_width_chars(44)
-        .build();
-    let content = gtk::Box::builder()
-        .spacing(8)
-        .halign(gtk::Align::Center)
-        .build();
-    content.append(&gtk::Image::from_icon_name("system-users-symbolic"));
-    content.append(&auto_join_label);
-    let auto_join_button = gtk::Button::builder()
-        .child(&content)
-        .css_classes(["pill", "suggested-action"])
-        .halign(gtk::Align::Center)
-        .margin_top(12)
-        .visible(false)
-        .build();
-    group.add(&auto_join_button);
-    let helper_error = note("");
-    helper_error.add_css_class("error");
-    helper_error.set_visible(false);
-    group.add(&helper_error);
-    page.add(&group);
-    IntroWidgets {
-        refresh_button,
-        auto_join_button,
-        auto_join_label,
-        helper_error,
-    }
-}
-
 pub(super) fn build_settings(page: &adw::PreferencesPage) -> SettingsWidgets {
-    let group = adw::PreferencesGroup::builder()
-        .title("Helper settings")
-        .build();
+    let group = adw::PreferencesGroup::builder().build();
     let name_row = adw::EntryRow::builder()
         .title("Device name")
         .text("Linux PC")
@@ -145,32 +83,48 @@ pub(super) fn build_settings(page: &adw::PreferencesPage) -> SettingsWidgets {
     cpu_row.set_subtitle("Maximum number of workers");
     cpu_row.set_value(1.0);
     cpu_row.set_sensitive(max_workers > 1);
-    group.add(&name_row);
-    group.add(&cpu_row);
+    let expander = adw::ExpanderRow::builder()
+        .title("This Computer")
+        .use_markup(false)
+        .build();
+    expander.add_prefix(&gtk::Image::from_icon_name("computer-symbolic"));
+    expander.add_row(&name_row);
+    expander.add_row(&cpu_row);
+    let update = glib::clone!(
+        #[weak]
+        expander,
+        #[weak]
+        name_row,
+        #[weak]
+        cpu_row,
+        move || {
+            let value = cpu_row.value();
+            let noun = if (value - 1.0).abs() < f64::EPSILON {
+                "worker"
+            } else {
+                "workers"
+            };
+            expander.set_subtitle(&format!(
+                "{} · {value:.0} CPU {noun}",
+                name_row.text().trim()
+            ));
+        }
+    );
+    update();
+    name_row.connect_changed({
+        let update = update.clone();
+        move |_| update()
+    });
+    cpu_row.connect_value_notify(move |_| update());
+    group.add(&expander);
     page.add(&group);
     SettingsWidgets {
+        group,
+        expander,
         name_row,
         cpu_row,
         max_workers,
     }
-}
-
-pub(super) fn build_share(page: &adw::PreferencesPage) -> ShareWidgets {
-    let group = adw::PreferencesGroup::builder()
-        .title("Have a share link?")
-        .description("Paste a community share link or LAN/Tailnet host address.")
-        .build();
-    let entry = adw::EntryRow::builder().title("Share link").build();
-    let join_button = gtk::Button::builder()
-        .label("Join")
-        .css_classes(["suggested-action"])
-        .valign(gtk::Align::Center)
-        .sensitive(false)
-        .build();
-    entry.add_suffix(&join_button);
-    group.add(&entry);
-    page.add(&group);
-    ShareWidgets { entry, join_button }
 }
 
 pub(super) fn loading_row() -> adw::ActionRow {
@@ -179,13 +133,6 @@ pub(super) fn loading_row() -> adw::ActionRow {
         .build();
     row.add_prefix(&gtk::Spinner::builder().spinning(true).build());
     row
-}
-
-pub(super) fn empty_row() -> adw::ActionRow {
-    adw::ActionRow::builder()
-        .title("No public searches right now")
-        .subtitle("Start a cloud cluster in Environments and toggle List in public lobby.")
-        .build()
 }
 
 pub(super) fn listing_row(
@@ -198,6 +145,12 @@ pub(super) fn listing_row(
         .title(&listing.title)
         .subtitle(listing.subtitle())
         .build();
+    let icon = if listing.searching {
+        "system-search-symbolic"
+    } else {
+        "alarm-symbolic"
+    };
+    row.add_prefix(&gtk::Image::from_icon_name(icon));
     let help = gtk::Button::builder()
         .label("Help")
         .css_classes(["suggested-action"])
@@ -207,15 +160,6 @@ pub(super) fn listing_row(
     help.connect_clicked(move |_| on_help(&listing));
     row.add_suffix(&help);
     row
-}
-
-fn metric_row(group: &adw::PreferencesGroup, title: &str) -> gtk::Label {
-    let row = adw::ActionRow::builder().title(title).build();
-    let value = gtk::Label::new(None);
-    value.add_css_class("numeric");
-    row.add_suffix(&value);
-    group.add(&row);
-    value
 }
 
 fn state_label(state: &str) -> &'static str {

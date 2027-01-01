@@ -79,6 +79,7 @@ impl Row {
             .use_markup(false)
             .subtitle_lines(0)
             .build();
+        expander.add_prefix(&gtk::Image::from_icon_name("computer-symbolic"));
         let enabled = adw::SwitchRow::builder()
             .title("Use for searches")
             .active(peer.enabled)

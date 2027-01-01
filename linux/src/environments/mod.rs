@@ -43,8 +43,20 @@ pub fn finder(
     app: &adw::Application,
     child: &impl IsA<gtk::Widget>,
     results: &Rc<ResultsPane>,
+    views: &adw::ViewStack,
 ) -> gtk::Box {
     let monitor = Monitor::new(results, controller::send);
+    // Hosting can start in the Community tab. Return to the search controls
+    // once the controller connects so its status and disconnect action are visible.
+    monitor.banner.connect_revealed_notify(glib::clone!(
+        #[weak]
+        views,
+        move |banner| {
+            if banner.is_revealed() {
+                views.set_visible_child_name("finder");
+            }
+        }
+    ));
     let finder = gtk::Box::new(gtk::Orientation::Vertical, 0);
     child.set_vexpand(true);
     finder.append(child);
@@ -80,6 +92,7 @@ pub fn sidebar_group() -> adw::PreferencesGroup {
         .action_name("app.environments")
         .activatable(true)
         .build();
+    row.add_prefix(&gtk::Image::from_icon_name("network-workgroup-symbolic"));
     row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
     let group = adw::PreferencesGroup::new();
     group.add(&row);
@@ -122,11 +135,12 @@ impl Monitor {
     }
 
     fn present(self: &Rc<Self>, parent: &adw::ApplicationWindow) {
-        let dialog = adw::PreferencesDialog::builder()
+        // PreferencesDialog enforces a 360px minimum inside the window frame.
+        // A single preferences page can also fit smaller bottom sheets.
+        let dialog = adw::Dialog::builder()
             .title("Environments")
-            .search_enabled(false)
             .content_width(480)
-            .content_height(620)
+            .content_height(610)
             .build();
         let page = adw::PreferencesPage::new();
         let role = adw::ToggleGroup::builder().homogeneous(true).build();
@@ -137,7 +151,12 @@ impl Monitor {
         page.add(&group);
         let control = control::Panel::new(&page, &role, self);
         let help = help::Panel::new(&page, &role);
-        dialog.add(&page);
+        let toolbar = adw::ToolbarView::new();
+        toolbar.add_top_bar(&adw::HeaderBar::new());
+        toolbar.set_content(Some(&page));
+        let toasts = adw::ToastOverlay::new();
+        toasts.set_child(Some(&toolbar));
+        dialog.set_child(Some(&toasts));
         self.panel.replace(Rc::downgrade(&control));
         self.send(Request::Controller);
         role.connect_active_notify(glib::clone!(

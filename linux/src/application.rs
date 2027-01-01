@@ -36,7 +36,13 @@ pub fn configure(app: &adw::Application) {
         dialog.set_developer_name("Seed Seeker contributors");
         dialog.set_license_type(gtk::License::Gpl30);
         dialog.set_version(env!("CARGO_PKG_VERSION"));
-        dialog.set_website("https://github.com/akhial/shpd-seed-seeker");
+        dialog.set_website("https://github.com/rat-punchers/shpd-seed-seeker");
+        dialog.set_issue_url("https://github.com/rat-punchers/shpd-seed-seeker/issues");
+        dialog.set_support_url("https://github.com/rat-punchers/shpd-seed-seeker/tree/main/linux");
+        dialog.add_link(
+            "Release History",
+            "https://github.com/rat-punchers/shpd-seed-seeker/releases",
+        );
 
         dialog.add_legal_section(
             "Item Artwork",
@@ -63,11 +69,17 @@ pub fn configure(app: &adw::Application) {
     });
     app.add_action(&quit);
 
+    app.set_accels_for_action("app.environments", &["<primary>e"]);
+    app.set_accels_for_action("win.presets", &["<primary>p"]);
+    app.set_accels_for_action("win.export-results", &["<primary><shift>s"]);
+    app.set_accels_for_action("win.import-clipboard", &["<primary><shift>v"]);
     app.set_accels_for_action("app.quit", &["<primary>q"]);
     app.set_accels_for_action("win.start-search", &["<primary>Return"]);
     app.set_accels_for_action("win.add-requirement", &["<primary>n"]);
     app.set_accels_for_action("win.challenges", &["<primary>comma"]);
     app.set_accels_for_action("win.focus-seed", &["<primary>l"]);
+    app.set_accels_for_action("win.find-loot", &["<primary>f"]);
+    app.set_accels_for_action("win.import-results", &["<primary>o"]);
     app.set_accels_for_action("win.shortcuts", &["<primary>question"]);
 }
 

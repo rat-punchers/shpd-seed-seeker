@@ -4,6 +4,7 @@
 //! navigation split views (query → results → seed), following GNOME's
 //! multi-pane navigation pattern.
 
+mod files;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -74,9 +75,9 @@ pub fn present(app: &adw::Application) {
         .max_sidebar_width(420.0)
         .sidebar_width_fraction(0.3)
         .build();
-    let finder_view = crate::environments::finder(app, &outer_split, &results);
-    let community_view = crate::environments::community();
     let view_stack = adw::ViewStack::new();
+    let finder_view = crate::environments::finder(app, &outer_split, &results, &view_stack);
+    let community_view = crate::environments::community();
     view_stack.add_titled_with_icon(
         &finder_view,
         Some("finder"),
@@ -336,6 +337,7 @@ pub fn present(app: &adw::Application) {
         let detail = Rc::clone(&detail);
         let results = Rc::clone(&results);
         move || {
+            results.unselect();
             let recipe = detail.entered_seed().and_then(|seed| results.recipe(&seed));
             if let (Some(recipe), Some(query)) = (recipe, results.displayed_query()) {
                 detail.scout_recipe(recipe, &AppState::from_query(&query));
@@ -432,6 +434,7 @@ pub fn present(app: &adw::Application) {
         let inner_split = inner_split.clone();
         let outer_split = outer_split.clone();
         let refresh_all = Rc::clone(&refresh_all);
+        let view_stack = view_stack.clone();
         move |_, _| {
             if results.is_running() {
                 results.cancel();
@@ -448,10 +451,13 @@ pub fn present(app: &adw::Application) {
                         {
                             gpu_link.load_info();
                         }
-                        outer_split.set_show_content(true);
-                        inner_split.set_show_content(false);
-                        refresh_all();
                     }
+                    // An impossible query can finish before starting a
+                    // session. Its explanation must be visible and clearable.
+                    view_stack.set_visible_child_name("finder");
+                    outer_split.set_show_content(true);
+                    inner_split.set_show_content(false);
+                    refresh_all();
                 }
                 Err(message) => toasts.add_toast(adw::Toast::new(&message)),
             }
@@ -524,6 +530,14 @@ pub fn present(app: &adw::Application) {
     });
     window.add_action(&challenges_action);
 
+    crate::starters::install(
+        &window,
+        &outer_split,
+        &state,
+        &results,
+        &toasts,
+        &refresh_all,
+    );
     let presets_action = gio::SimpleAction::new("presets", None);
     presets_action.connect_activate({
         let state = Rc::clone(&state);
@@ -640,10 +654,9 @@ pub fn present(app: &adw::Application) {
             let recipes = results.seed_recipes();
             let contents =
                 results_export::encode_recipes(&query, &recipes, env!("CARGO_PKG_VERSION"));
-            let dialog = gtk::FileDialog::builder()
-                .title("Export Results")
-                .initial_name("seed-seeker-results.json")
-                .build();
+            let dialog = files::picker("Export Results");
+            dialog.set_initial_name(Some("seed-seeker-results.json"));
+            let exported = recipes.len();
             let toasts = toasts.clone();
             dialog.save(Some(&window), gio::Cancellable::NONE, move |chosen| {
                 // Cancelling the dialog is not an error worth reporting.
@@ -655,7 +668,7 @@ pub fn present(app: &adw::Application) {
                     gio::FileCreateFlags::REPLACE_DESTINATION,
                     gio::Cancellable::NONE,
                 ) {
-                    Ok(_) => toasts.add_toast(adw::Toast::new("Results exported")),
+                    Ok(_) => files::exported(&toasts, &file, exported),
                     Err(error) => {
                         toasts.add_toast(adw::Toast::new(&format!("Export failed: {error}")));
                     }
@@ -671,6 +684,9 @@ pub fn present(app: &adw::Application) {
         let results = Rc::clone(&results);
         let refresh_all = Rc::clone(&refresh_all);
         let toasts = toasts.clone();
+        let view_stack = view_stack.clone();
+        let outer_split = outer_split.clone();
+        let inner_split = inner_split.clone();
         move |text| {
             // A search may have started while the clipboard or file read was pending.
             if results.is_running() {
@@ -682,6 +698,8 @@ pub fn present(app: &adw::Application) {
                 Ok(imported) if imported.bare_query => {
                     *state.borrow_mut() = AppState::load(&imported.query);
                     refresh_all();
+                    view_stack.set_visible_child_name("finder");
+                    outer_split.set_show_content(false);
                     toasts.add_toast(adw::Toast::new("Search loaded"));
                 }
                 Ok(imported) => {
@@ -693,6 +711,9 @@ pub fn present(app: &adw::Application) {
                     // imported query plus seeds, with no coverage.
                     results.load_imported(&codes, &imported.query, &imported.recipes);
                     refresh_all();
+                    view_stack.set_visible_child_name("finder");
+                    outer_split.set_show_content(true);
+                    inner_split.set_show_content(false);
                     let mut message = format!(
                         "Imported {} seed{}",
                         codes.len(),
@@ -734,7 +755,7 @@ pub fn present(app: &adw::Application) {
                 toasts.add_toast(adw::Toast::new("Stop the search before importing results"));
                 return;
             }
-            let dialog = gtk::FileDialog::builder().title("Import Results").build();
+            let dialog = files::picker("Import Results");
             let import_text = Rc::clone(&import_text);
             let toasts = toasts.clone();
             dialog.open(Some(&window), gio::Cancellable::NONE, move |chosen| {
@@ -777,12 +798,40 @@ pub fn present(app: &adw::Application) {
     });
     window.add_action(&clipboard_action);
 
+    let home_action = gio::SimpleAction::new("scout-home", None);
+    home_action.connect_activate({
+        let detail = Rc::clone(&detail);
+        let results = Rc::clone(&results);
+        move |_, _| {
+            results.unselect();
+            detail.home();
+        }
+    });
+    window.add_action(&home_action);
+
+    let find_action = gio::SimpleAction::new("find-loot", None);
+    find_action.connect_activate({
+        let detail = Rc::clone(&detail);
+        let window = window.downgrade();
+        move |_, _| {
+            if window
+                .upgrade()
+                .is_some_and(|window| window.visible_dialog().is_none())
+            {
+                detail.find();
+            }
+        }
+    });
+    window.add_action(&find_action);
+
     let focus_seed_action = gio::SimpleAction::new("focus-seed", None);
     focus_seed_action.connect_activate({
         let detail = Rc::clone(&detail);
         let inner_split = inner_split.clone();
         let outer_split = outer_split.clone();
+        let view_stack = view_stack.clone();
         move |_, _| {
+            view_stack.set_visible_child_name("finder");
             outer_split.set_show_content(true);
             inner_split.set_show_content(true);
             detail.focus_entry();
@@ -803,6 +852,10 @@ pub fn present(app: &adw::Application) {
     // Each way on appears only while its split view hides the page it leads to.
     outer_split
         .bind_property("collapsed", &query.results_button, "visible")
+        .sync_create()
+        .build();
+    outer_split
+        .bind_property("collapsed", &results.compact_actions, "visible")
         .sync_create()
         .build();
     inner_split
@@ -895,20 +948,48 @@ fn build_menu() -> gio::Menu {
 }
 
 fn present_shortcuts(window: &adw::ApplicationWindow) {
-    let section = adw::ShortcutsSection::new(None);
-    for (title, accelerator) in [
-        ("Add requirement", "<primary>n"),
-        ("Start or stop the search", "<primary>Return"),
-        ("Enter a seed code", "<primary>l"),
-        ("Scout the next search result", "j"),
-        ("Scout the previous search result", "k"),
-        ("Challenges", "<primary>comma"),
-        ("Keyboard shortcuts", "<primary>question"),
-        ("Quit", "<primary>q"),
-    ] {
-        section.add(adw::ShortcutsItem::new(title, accelerator));
-    }
     let dialog = adw::ShortcutsDialog::new();
-    dialog.add(section);
+    let add = |title: &str, keys: &[(&str, &str)]| {
+        let section = adw::ShortcutsSection::new(Some(title));
+        for (label, accelerator) in keys {
+            section.add(adw::ShortcutsItem::new(label, accelerator));
+        }
+        dialog.add(section);
+    };
+    add(
+        "Search",
+        &[
+            ("Add requirement", "<primary>n"),
+            ("Start or stop the search", "<primary>Return"),
+            ("Presets", "<primary>p"),
+            ("Challenges", "<primary>comma"),
+            ("Environments", "<primary>e"),
+        ],
+    );
+    add(
+        "Scout",
+        &[
+            ("Enter a seed code", "<primary>l"),
+            ("Find loot or jump to a floor", "<primary>f"),
+            ("Next result or expanded floor", "j"),
+            ("Previous result or expanded floor", "k"),
+            ("Fit the map", "0"),
+        ],
+    );
+    add(
+        "Files",
+        &[
+            ("Open results", "<primary>o"),
+            ("Import from clipboard", "<primary><shift>v"),
+            ("Export results", "<primary><shift>s"),
+        ],
+    );
+    add(
+        "Application",
+        &[
+            ("Keyboard shortcuts", "<primary>question"),
+            ("Quit", "<primary>q"),
+        ],
+    );
     dialog.present(Some(window));
 }

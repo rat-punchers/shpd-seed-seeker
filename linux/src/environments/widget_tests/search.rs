@@ -73,7 +73,14 @@ pub(super) fn exercise(
     view.borrow_mut()["state"] = json!("online");
     view.borrow_mut()["searching"] = json!(false);
     view.borrow_mut()["waiting"] = json!(false);
+    view.borrow_mut()["origin"] = json!("https://example.test");
     monitor.send(Request::Controller);
+    check_helper_address(
+        root,
+        "Cluster address",
+        "https://example.test",
+        "Helpers on your LAN or Tailnet can discover this cluster or join by address.",
+    );
     results.start_search(other.clone());
     assert!(results.is_running());
     assert!(!results.is_local_run());
@@ -125,17 +132,32 @@ fn exercise_direct_hosting(
     window: &adw::ApplicationWindow,
 ) {
     // Direct native hosting defaults to 0.0.0.0 (blank allowed), validates port/name,
-    // and broadcasts on LAN & Tailnet with Stop Hosting copy.
+    // and can report a loopback address when no network route is available.
     let bind_host = find::<adw::EntryRow>(root, &|row| row.title() == "Bind IPv4").unwrap();
     let port = find::<adw::EntryRow>(root, &|row| row.title() == "Port").unwrap();
     let host_name =
         find::<adw::EntryRow>(root, &|row| row.title() == "Host name (optional)").unwrap();
     let start_hosting = button(root, "Start Hosting");
     assert_eq!(bind_host.text(), "0.0.0.0");
+    let setup = bind_host
+        .ancestor(adw::PreferencesGroup::static_type())
+        .and_downcast::<adw::PreferencesGroup>()
+        .unwrap();
+    let default_description = setup.description();
+    bind_host.set_text(" 127.42.0.2 ");
+    assert!(setup.description().unwrap().contains("Only this computer"));
+    bind_host.set_text("192.168.1.20");
+    assert_eq!(setup.description(), default_description);
     assert_eq!(port.text(), "46003");
+    let options = find::<adw::ExpanderRow>(root, &|row| row.title() == "Network Settings").unwrap();
+    assert!(!options.is_expanded());
     port.set_text("0");
+    assert!(options.subtitle().contains("1 to 65535"));
+    assert!(port.has_css_class("error"));
     assert!(!start_hosting.is_sensitive());
     port.set_text("46003");
+    assert!(options.subtitle().contains("Port 46003"));
+    assert!(!port.has_css_class("error"));
     host_name.set_text(&"🌱".repeat(21));
     assert!(!start_hosting.is_sensitive());
     host_name.set_text(" Desk Host ");
@@ -154,14 +176,36 @@ fn exercise_direct_hosting(
         monitor.banner.title(),
         "Hosting · Distributed search · 0 helpers"
     );
-    let broadcast =
-        find::<adw::ActionRow>(root, &|row| row.title() == "Broadcasting on LAN & Tailnet")
-            .unwrap();
-    assert_eq!(
-        broadcast.subtitle().as_deref(),
-        Some("http://127.0.0.1:46003")
+    for origin in ["http://127.0.0.1:46003", "http://127.42.0.2"] {
+        view.borrow_mut()["origin"] = json!(origin);
+        monitor.send(Request::Controller);
+        check_helper_address(
+            root,
+            "Address for this computer only",
+            origin,
+            "Use a LAN or Tailnet address to connect helpers on other devices.",
+        );
+    }
+    view.borrow_mut()["origin"] = json!("http://192.168.1.20:46003");
+    monitor.send(Request::Controller);
+    check_helper_address(
+        root,
+        "Broadcasting on LAN & Tailnet",
+        "http://192.168.1.20:46003",
+        "Other Seed Seeker devices on your LAN or Tailnet discover this host automatically, or can join by address.",
     );
     button(root, "Stop Hosting").emit_clicked();
     confirm_action(window, "Stop Hosting");
     assert!(!monitor.banner.is_revealed());
+}
+
+fn check_helper_address(root: &gtk::Widget, title: &str, origin: &str, guidance: &str) {
+    let row = find::<adw::ActionRow>(root, &|row| row.title() == title).unwrap();
+    assert!(row.get_visible());
+    assert_eq!(row.subtitle().as_deref(), Some(origin));
+    let helpers = row
+        .ancestor(adw::PreferencesGroup::static_type())
+        .and_downcast::<adw::PreferencesGroup>()
+        .unwrap();
+    assert_eq!(helpers.description().as_deref(), Some(guidance));
 }

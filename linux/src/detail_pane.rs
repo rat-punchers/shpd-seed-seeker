@@ -2,6 +2,10 @@
 
 //! Seed pane: scout one seed and browse its item manifest by floor.
 
+mod daily;
+mod entry;
+mod finder;
+
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -23,8 +27,7 @@ use shpd_seedfinder_session::production_scout_world_selected;
 
 use crate::level_map_view::{FloorMapView, MapProfile};
 use crate::sprites::ItemSprite;
-use crate::square::SquareBin;
-use crate::state::{AppState, quest_rows, region};
+use crate::state::{AppState, feeling_label, quest_rows, region};
 use crate::{glow, sprites};
 
 #[derive(Clone, Copy)]
@@ -41,18 +44,20 @@ pub struct DetailPane {
     entry: gtk::Entry,
     scout_button: gtk::Button,
     copy_button: gtk::Button,
+    find_button: gtk::MenuButton,
     info_button: gtk::Button,
     stack: gtk::Stack,
     summary_items: gtk::Label,
     summary_matches: gtk::Label,
     manifest_box: gtk::Box,
     scroller: gtk::ScrolledWindow,
-    dock: gtk::Fixed,
+    dock: gtk::Stack,
     shortcuts: gtk::Box,
     nav: gtk::Box,
     nav_hint: gtk::Label,
-    nav_position: gtk::Label,
-    offers: RefCell<Option<gtk::Box>>,
+    previous: gtk::Button,
+    next: gtk::Button,
+    offers: RefCell<Option<gtk::Grid>>,
     sections: RefCell<Vec<(u8, gtk::Box)>>,
     saved_state: RefCell<Option<AppState>>,
     on_navigate: RefCell<Option<NavigateHandler>>,
@@ -64,7 +69,6 @@ pub struct DetailPane {
     /// The floor whose map was just opened, to scroll into view once the
     /// rebuilt manifest is laid out.
     reveal: Cell<Option<u8>>,
-    updating: Cell<bool>,
     toasts: adw::ToastOverlay,
     on_scout: RefCell<Option<Box<dyn Fn()>>>,
 }
@@ -112,7 +116,7 @@ impl DetailPane {
         let daily_popover = gtk::Popover::new();
         let daily_content = gtk::Box::new(gtk::Orientation::Vertical, 6);
         daily_content.append(&calendar);
-        let use_date = gtk::Button::with_label("Use date");
+        let use_date = gtk::Button::with_label("Use Date");
         daily_content.append(&use_date);
         daily_popover.set_child(Some(&daily_content));
         let daily_picker = gtk::MenuButton::builder()
@@ -121,24 +125,30 @@ impl DetailPane {
             .tooltip_text("Choose a daily run date (UTC), then Scout")
             .build();
         daily_picker.update_property(&[gtk::accessible::Property::Label("Choose daily run date")]);
-        let daily_today = gtk::Button::with_label("Today");
+        let daily_today = gtk::Button::with_label("Scout Today");
         daily_today.set_tooltip_text(Some("Scout today's daily run (UTC)"));
-        entry_area.append(&entry);
-        entry_area.append(&daily_picker);
-        entry_area.append(&daily_today);
+        daily_content.append(&daily_today);
+        let linked = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        linked.add_css_class("linked");
+        linked.append(&entry);
+        linked.append(&daily_picker);
+        entry_area.append(&linked);
         entry_area.append(&scout_button);
         let entry_clamp = adw::Clamp::builder()
             .child(&entry_area)
             .maximum_size(500)
             .build();
 
-        let placeholder = adw::StatusPage::builder()
-            .icon_name("mark-location-symbolic")
-            .title("No Seed Scouted")
-            .description(
-                "Enter a seed code, or select a search result, \
-                 to inspect its item manifest.",
+        let placeholder = daily::page(&entry, toasts);
+        let find_button = gtk::MenuButton::builder()
+            .child(
+                &adw::ButtonContent::builder()
+                    .icon_name("system-search-symbolic")
+                    .label("Find")
+                    .build(),
             )
+            .tooltip_text("Find Loot or Jump to Floor (Ctrl+F)")
+            .visible(false)
             .build();
 
         let summary_items = gtk::Label::builder()
@@ -199,9 +209,8 @@ impl DetailPane {
             .tooltip_text("Next result (J)")
             .css_classes(["flat"])
             .build();
-        let nav_position = gtk::Label::new(None);
+        nav.append(&find_button);
         nav.append(&previous);
-        nav.append(&nav_position);
         nav.append(&next);
         let spring = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spring.set_hexpand(true);
@@ -211,25 +220,17 @@ impl DetailPane {
             .css_classes(["caption", "dim-label"])
             .halign(gtk::Align::End)
             .build();
-        let dock = gtk::Fixed::builder()
-            .width_request(140)
-            .height_request(32)
-            .overflow(gtk::Overflow::Hidden)
+        let dock = gtk::Stack::builder()
+            .transition_type(gtk::StackTransitionType::Crossfade)
             .build();
-        let shortcuts = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        shortcuts.set_opacity(0.0);
-        shortcuts.set_sensitive(false);
-        dock.put(&shortcuts, 0.0, 32.0);
-        let nav_tools = gtk::Overlay::builder()
-            .child(&nav_hint)
-            .width_request(140)
-            .height_request(32)
-            .build();
-        nav_tools.add_overlay(&dock);
-        nav.append(&nav_tools);
+        let shortcuts = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        dock.add_named(&nav_hint, Some("hint"));
+        dock.add_named(&shortcuts, Some("picker"));
+        nav.append(&dock);
         let stack = gtk::Stack::builder()
             .transition_type(gtk::StackTransitionType::Crossfade)
             .build();
+        daily::accept_drops(&stack, &entry, toasts);
         stack.add_named(&placeholder, Some("empty"));
         stack.add_named(&manifest_area, Some("manifest"));
 
@@ -239,6 +240,15 @@ impl DetailPane {
             .show_start_title_buttons(false)
             .show_end_title_buttons(false)
             .build();
+        let home_button = gtk::Button::builder()
+            .icon_name("go-home-symbolic")
+            .tooltip_text("Return to Daily Run and Seed Actions")
+            .action_name("win.scout-home")
+            .build();
+        nav.bind_property("visible", &home_button, "visible")
+            .sync_create()
+            .build();
+        header_bar.pack_start(&home_button);
         header_bar.pack_end(&copy_button);
         header_bar.pack_end(&info_button);
         let toolbar_view = adw::ToolbarView::new();
@@ -262,6 +272,7 @@ impl DetailPane {
             entry,
             scout_button,
             copy_button,
+            find_button,
             info_button,
             stack,
             summary_items,
@@ -272,7 +283,8 @@ impl DetailPane {
             shortcuts,
             nav,
             nav_hint,
-            nav_position,
+            previous,
+            next,
             offers: RefCell::new(None),
             sections: RefCell::new(Vec::new()),
             saved_state: RefCell::new(None),
@@ -283,12 +295,12 @@ impl DetailPane {
             world_challenges: Cell::new(Challenges::NONE),
             open_map: RefCell::new(None),
             reveal: Cell::new(None),
-            updating: Cell::new(false),
             toasts: toasts.clone(),
             on_scout: RefCell::new(None),
         });
 
         use_date.connect_clicked({
+            let daily_popover = daily_popover.clone();
             let pane = Rc::clone(&pane);
             move |_| {
                 let date = calendar.date();
@@ -308,20 +320,16 @@ impl DetailPane {
             }
         });
         daily_today.connect_clicked({
-            let pane = Rc::clone(&pane);
+            let pane = Rc::downgrade(&pane);
             move |_| {
-                if let Ok(today) = glib::DateTime::now_utc() {
-                    pane.entry.set_text(&format!(
-                        "{:04}-{:02}-{:02}",
-                        today.year(),
-                        today.month(),
-                        today.day_of_month()
-                    ));
+                if let (Some(pane), Some(today)) = (pane.upgrade(), daily::today()) {
+                    daily_popover.popdown();
+                    pane.entry.set_text(&today.to_code());
                     pane.request_scout();
                 }
             }
         });
-        for (button, delta) in [(previous, -1), (next, 1)] {
+        for (button, delta) in [(&pane.previous, -1), (&pane.next, 1)] {
             let weak = Rc::downgrade(&pane);
             button.connect_clicked(move |_| {
                 if let Some(pane) = weak.upgrade()
@@ -339,23 +347,7 @@ impl DetailPane {
                 }
             }
         });
-        pane.entry.connect_changed({
-            let pane = Rc::clone(&pane);
-            move |entry| {
-                if pane.updating.get() {
-                    return;
-                }
-                pane.updating.set(true);
-                let formatted = format_input(&entry.text());
-                if formatted != entry.text() {
-                    entry.set_text(&formatted);
-                    entry.set_position(-1);
-                }
-                pane.scout_button
-                    .set_sensitive(DungeonSeed::from_scout_input(&formatted).is_ok());
-                pane.updating.set(false);
-            }
-        });
+        entry::connect(&pane.entry, &pane.scout_button);
         pane.entry.connect_activate({
             let pane = Rc::clone(&pane);
             move |_| pane.request_scout()
@@ -409,12 +401,8 @@ impl DetailPane {
                     / f64::from(bounds.height()))
                 .clamp(0.0, 1.0)
             });
-        self.shortcuts.set_opacity(progress);
-        self.shortcuts.set_sensitive(progress > 0.0);
-        self.shortcuts.set_can_target(progress > 0.0);
-        self.nav_hint.set_opacity(1.0 - progress);
         self.dock
-            .move_(&self.shortcuts, 0.0, (1.0 - progress) * 32.0);
+            .set_visible_child_name(if progress >= 0.5 { "picker" } else { "hint" });
     }
 
     pub fn scout_recipe(self: &Rc<Self>, recipe: SeedRecipe, state: &AppState) {
@@ -436,13 +424,37 @@ impl DetailPane {
         }
     }
 
+    pub fn home(&self) {
+        if let Some((_, map)) = self.open_map.borrow_mut().take() {
+            map.close();
+        }
+        self.world.take();
+        self.saved_state.take();
+        self.sections.borrow_mut().clear();
+        self.offers.take();
+        self.reveal.take();
+        self.find_button.set_popover(None::<&gtk::Popover>);
+        while let Some(child) = self.manifest_box.first_child() {
+            self.manifest_box.remove(&child);
+        }
+        self.nav.set_visible(false);
+        self.info_button.set_visible(false);
+        self.copy_button.set_visible(false);
+        self.stack.set_visible_child_name("empty");
+        self.title.set_title("Seed");
+        self.set_result_position(None);
+        self.entry.set_text("");
+        self.focus_entry();
+    }
+
     pub fn focus_entry(&self) {
         self.entry.grab_focus();
+        self.entry.select_region(0, -1);
     }
 
     /// The canonical code of the currently scouted seed, if any.
     pub fn entered_seed(&self) -> Option<String> {
-        DungeonSeed::from_scout_input(self.entry.text().as_str())
+        DungeonSeed::from_scout_input(&format_input(&self.entry.text()))
             .ok()
             .map(DungeonSeed::to_code)
     }
@@ -457,11 +469,17 @@ impl DetailPane {
     /// Shows where the scouted seed sits in the search results (0-based
     /// index and total), or clears the indicator when it is not one of them.
     pub fn set_result_position(&self, position: Option<(usize, usize)>) {
-        self.nav_position.set_label(&position.map_or_else(
-            || "Trinkets".into(),
-            |(index, total)| format!("{} of {total}", index + 1),
-        ));
-        self.nav_hint.set_visible(position.is_some());
+        self.previous.set_visible(position.is_some());
+        self.next.set_visible(position.is_some());
+        self.previous
+            .set_sensitive(position.is_some_and(|(index, _)| index > 0));
+        self.next
+            .set_sensitive(position.is_some_and(|(index, total)| index + 1 < total));
+        self.nav_hint.set_label(if position.is_some() {
+            "J / K to browse"
+        } else {
+            "Ctrl+F to search"
+        });
         match position {
             Some((index, total)) => self
                 .title
@@ -480,15 +498,12 @@ impl DetailPane {
 
     fn scout_with_override(self: &Rc<Self>, code: Option<&str>, state: &AppState) {
         if let Some(code) = code {
-            self.updating.set(true);
             self.entry.set_text(&format_input(code));
-            self.scout_button.set_sensitive(true);
-            self.updating.set(false);
         }
-        let text = self.entry.text();
-        let Ok(seed) = DungeonSeed::from_scout_input(text.trim()) else {
-            self.toasts
-                .add_toast(adw::Toast::new("Seed codes use the AAA-AAA-AAA format"));
+        let Ok(seed) = DungeonSeed::from_scout_input(&format_input(&self.entry.text())) else {
+            self.toasts.add_toast(adw::Toast::new(
+                "Enter an AAA-AAA-AAA seed or a YYYY-MM-DD date",
+            ));
             return;
         };
         let query = manifest_query(state);
@@ -532,6 +547,21 @@ impl DetailPane {
         false
     }
 
+    fn trinket_handler(
+        self: &Rc<Self>,
+        seed: DungeonSeed,
+        state: &AppState,
+    ) -> impl Fn(Option<ItemId>) + use<> {
+        let pane = Rc::downgrade(self);
+        let state = state.clone();
+        move |selected| {
+            if let Some(pane) = pane.upgrade() {
+                pane.trinket_override.set(TrinketOverride::Manual(selected));
+                pane.scout_with_override(Some(&seed.to_code()), &state);
+            }
+        }
+    }
+
     /// Re-renders the manifest, e.g. after the requirements changed.
     #[allow(clippy::too_many_lines)] // Native floor and item widget assembly.
     pub fn render(self: &Rc<Self>, state: &AppState) {
@@ -544,10 +574,12 @@ impl DetailPane {
         let Some(world) = world.as_ref() else {
             self.stack.set_visible_child_name("empty");
             self.copy_button.set_visible(false);
+            self.find_button.set_visible(false);
             self.info_button.set_visible(false);
             self.nav.set_visible(false);
             return;
         };
+        self.title.set_title(&world.seed.to_code());
         self.stack.set_visible_child_name("manifest");
         self.nav.set_visible(true);
         self.copy_button.set_visible(true);
@@ -574,6 +606,7 @@ impl DetailPane {
                 by_depth.entry(depth).or_default();
             }
         }
+        self.set_floors(world, &by_depth, &marks);
         let floors = by_depth
             .keys()
             .copied()
@@ -592,16 +625,7 @@ impl DetailPane {
         }
         if let Some((_, view)) = self.open_map.borrow().as_ref() {
             view.update_profile(profile);
-            let weak = Rc::downgrade(self);
-            let trinket_state = state.clone();
-            view.set_trinket_handler(move |id| {
-                if let Some(pane) = weak.upgrade() {
-                    pane.trinket_override.set(TrinketOverride::Manual(
-                        (pane.selected_trinket.get() != Some(id)).then_some(id),
-                    ));
-                    pane.scout_with_override(Some(&profile.seed.to_code()), &trinket_state);
-                }
-            });
+            view.set_trinket_handler(self.trinket_handler(profile.seed, state));
             let weak = Rc::downgrade(self);
             let state = state.clone();
             view.set_close_handler(move || {
@@ -658,32 +682,11 @@ impl DetailPane {
         while let Some(child) = self.shortcuts.first_child() {
             self.shortcuts.remove(&child);
         }
-        for id in &trinket_order(world.seed)[..4] {
-            let id = *id;
-            let button = gtk::ToggleButton::builder()
-                .active(self.selected_trinket.get() == Some(id))
-                .child(&sprites::item_image_sized(
-                    ItemSprite::from_catalog(item(id)),
-                    None,
-                    20,
-                ))
-                .tooltip_text(item(id).name)
-                .css_classes(["flat", "trinket-shortcut"])
-                .build();
-            button.update_property(&[gtk::accessible::Property::Label(item(id).name)]);
-            let weak = Rc::downgrade(self);
-            let state = state.clone();
-            let code = world.seed.to_code();
-            button.connect_clicked(move |_| {
-                if let Some(pane) = weak.upgrade() {
-                    pane.trinket_override.set(TrinketOverride::Manual(
-                        (pane.selected_trinket.get() != Some(id)).then_some(id),
-                    ));
-                    pane.scout_with_override(Some(&code), &state);
-                }
-            });
-            self.shortcuts.append(&button);
-        }
+        self.shortcuts.append(&crate::trinket_picker::picker(
+            world.seed,
+            self.selected_trinket.get(),
+            self.trinket_handler(world.seed, state),
+        ));
         while let Some(child) = self.manifest_box.first_child() {
             self.manifest_box.remove(&child);
         }
@@ -700,31 +703,42 @@ impl DetailPane {
                 .line_spacing(4)
                 .hexpand(true)
                 .build();
-            let identity = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-            identity.append(
+            labels.append(
                 &gtk::Label::builder()
                     .label(format!("Floor {depth}"))
                     .css_classes(["heading"])
                     .accessible_role(gtk::AccessibleRole::Heading)
                     .build(),
             );
-            if let Some(floor) = world.feelings.iter().find(|floor| floor.depth == *depth)
-                && let Some(icon) = sprites::feeling_image(floor.feeling)
-            {
-                identity.append(&icon);
-            }
-            labels.append(&identity);
+            let open = self
+                .open_map
+                .borrow()
+                .as_ref()
+                .is_some_and(|(d, _)| d == depth);
             labels.append(
                 &gtk::Label::builder()
                     .label(region(*depth))
                     .css_classes([region_class(*depth)])
                     .build(),
             );
-            if let Some(quest) = quests.iter().find(|quest| quest.depth == *depth) {
+            let mut details = Vec::new();
+            if let Some(floor) = world.feelings.iter().find(|floor| floor.depth == *depth)
+                && let Some(feeling) = feeling_label(floor.feeling)
+            {
+                details.push(feeling);
+            }
+            // The open map already labels the Imp Vault in its area switcher.
+            if let Some(quest) = quests.iter().find(|quest| quest.depth == *depth)
+                && !(open && world.quests.imp.is_some_and(|imp| imp.depth == *depth))
+            {
+                details.push(quest.variant);
+            }
+            if !details.is_empty() {
                 labels.append(
                     &gtk::Label::builder()
-                        .label(format!("· {}", quest.variant))
+                        .label(format!("· {}", details.join(" · ")))
                         .css_classes(["dim-label"])
+                        .wrap(true)
                         .build(),
                 );
             }
@@ -741,12 +755,7 @@ impl DetailPane {
             if floors.contains(depth) {
                 let map_button = gtk::ToggleButton::builder()
                     .child(&heading)
-                    .active(
-                        self.open_map
-                            .borrow()
-                            .as_ref()
-                            .is_some_and(|(d, _)| d == depth),
-                    )
+                    .active(open)
                     .css_classes(["flat"])
                     .tooltip_text(format!("Show or hide floor {depth} map"))
                     .build();
@@ -780,21 +789,17 @@ impl DetailPane {
                         view.close();
                     }
                     if !closing {
-                        let weak = Rc::downgrade(&pane);
-                        let state = state.clone();
                         let profile = MapProfile {
                             seed: profile.seed,
                             challenges: profile.challenges,
                             trinket: pane.selected_trinket.get(),
                         };
-                        let view = FloorMapView::new(profile, depth, floors.clone(), move |id| {
-                            if let Some(pane) = weak.upgrade() {
-                                pane.trinket_override.set(TrinketOverride::Manual(
-                                    (pane.selected_trinket.get() != Some(id)).then_some(id),
-                                ));
-                                pane.scout_with_override(Some(&profile.seed.to_code()), &state);
-                            }
-                        });
+                        let view = FloorMapView::new(
+                            profile,
+                            depth,
+                            floors.clone(),
+                            pane.trinket_handler(profile.seed, &state),
+                        );
                         pane.open_map.replace(Some((depth, view)));
                         pane.reveal.set(Some(depth));
                     }
@@ -830,19 +835,7 @@ impl DetailPane {
                     &marks.matched,
                     &marks.transmuted_trinkets,
                     self.selected_trinket.get(),
-                    {
-                        let pane = Rc::downgrade(self);
-                        let state = state.clone();
-                        let code = world.seed.to_code();
-                        move |id| {
-                            if let Some(pane) = pane.upgrade() {
-                                let selected =
-                                    (pane.selected_trinket.get() != Some(id)).then_some(id);
-                                pane.trinket_override.set(TrinketOverride::Manual(selected));
-                                pane.scout_with_override(Some(&code), &state);
-                            }
-                        }
-                    },
+                    self.trinket_handler(world.seed, state),
                 );
                 self.offers.replace(Some(offers));
                 group.add(&catalyst);
@@ -951,23 +944,23 @@ fn trinket_choices(
     matched: &[bool],
     transmuted: &[bool; 13],
     selected: Option<ItemId>,
-    on_select: impl Fn(ItemId) + 'static,
-) -> (gtk::ListBoxRow, gtk::Box) {
+    on_select: impl Fn(Option<ItemId>) + 'static,
+) -> (gtk::ListBoxRow, gtk::Grid) {
     let on_select = Rc::new(on_select);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     let mut catalyst = location.clone();
     catalyst.item = ItemId::TrinketCatalyst;
     content.append(&item_row(&catalyst, world.ring_gems, RowMatch::Unmatched));
-    let choices = gtk::Box::builder()
-        .orientation(gtk::Orientation::Horizontal)
-        .homogeneous(true)
-        .spacing(6)
+    let choices = gtk::Grid::builder()
+        .column_homogeneous(true)
+        .row_homogeneous(true)
+        .column_spacing(6)
+        .row_spacing(6)
         .margin_start(12)
         .margin_end(12)
-        .margin_top(2)
         .build();
     let order = trinket_order(world.seed);
-    for id in &order[..4] {
+    for (index, id) in order[..4].iter().enumerate() {
         let is_match = world
             .items
             .iter()
@@ -977,11 +970,10 @@ fn trinket_choices(
         button.connect_clicked({
             let id = *id;
             let on_select = Rc::clone(&on_select);
-            move |_| on_select(id)
+            move |_| on_select((selected != Some(id)).then_some(id))
         });
-        let square = SquareBin::new(&button);
-        square.set_hexpand(true);
-        choices.append(&square);
+        let index = i32::try_from(index).expect("four starting trinkets");
+        choices.attach(&button, index % 2, index / 2, 1, 1);
     }
     content.append(&choices);
     content.append(
@@ -1002,7 +994,7 @@ fn trinket_choices(
         .margin_bottom(12)
         .build();
     for (index, id) in order[4..].iter().enumerate() {
-        let tile = sprites::trinket_tile(item(*id), transmuted[index], false);
+        let tile = sprites::deck_tile(item(*id), transmuted[index]);
         let label = format!(
             "Transmutation #{}: {}{}",
             index + 1,
@@ -1030,40 +1022,55 @@ fn trinket_choices(
     (row, choices)
 }
 
-/// One of the four starting trinkets as a square card: its art and name,
-/// green when the requirements want it, and the accent with an "Applied +3"
-/// badge while it is the one applied.
+/// Show the full name at the system font size even in a narrow split view.
 fn trinket_choice(id: ItemId, is_match: bool, applied: bool) -> gtk::ToggleButton {
     let name = item(id).name;
-    let overlay = gtk::Overlay::new();
-    overlay.set_child(Some(&sprites::trinket_tile(item(id), is_match, true)));
+    let contents = gtk::Box::builder()
+        .margin_top(6)
+        .margin_bottom(6)
+        .margin_start(6)
+        .margin_end(6)
+        .spacing(4)
+        .halign(gtk::Align::Center)
+        .build();
+    if is_match {
+        let matched = gtk::Image::from_icon_name("emblem-ok-symbolic");
+        matched.add_css_class("success");
+        contents.append(&matched);
+    }
+    contents.append(
+        &gtk::Label::builder()
+            .label(name)
+            .wrap(true)
+            .justify(gtk::Justification::Center)
+            .build(),
+    );
     if applied {
-        overlay.add_overlay(
+        contents.append(
             &gtk::Label::builder()
-                .label("Applied +3")
+                .label("+3")
                 .css_classes(["trinket-applied-badge"])
-                .halign(gtk::Align::Center)
-                .valign(gtk::Align::Start)
-                .margin_top(4)
+                .valign(gtk::Align::Center)
                 .build(),
         );
     }
     let button = gtk::ToggleButton::builder()
-        .child(&overlay)
+        .child(&contents)
         .active(applied)
         .css_classes(["trinket-choice"])
+        .hexpand(true)
         .tooltip_text(if applied {
-            format!("{name} — applied at +3; select again to remove it")
+            format!("Remove {name} +3")
         } else {
             format!("Apply {name} at +3")
         })
         .build();
     if is_match {
         button.add_css_class("trinket-match");
+        button.update_property(&[gtk::accessible::Property::Description(
+            "Matches requirement",
+        )]);
     }
-    button.update_property(&[gtk::accessible::Property::Label(&format!(
-        "Apply {name} at +3"
-    ))]);
     button
 }
 
@@ -1265,7 +1272,7 @@ fn artifact_deck_view(
         let matched = marks.transmuted_artifacts.iter().any(|&(depth, position)| {
             shpd_seedfinder_core::artifacts::deck_at(world, depth).get(position) == Some(&id)
         });
-        let tile = sprites::trinket_tile(item(id), matched, false);
+        let tile = sprites::deck_tile(item(id), matched);
         if natural_artifacts.contains(&id) {
             tile.set_opacity(0.3);
             let label = format!(
@@ -1445,7 +1452,7 @@ mod tests {
             }
         };
         settle();
-        assert!(pane.shortcuts.opacity() < f64::EPSILON);
+        assert_eq!(pane.dock.visible_child_name().as_deref(), Some("hint"));
         let bounds = pane
             .offers
             .borrow()
@@ -1454,23 +1461,12 @@ mod tests {
             .compute_bounds(&pane.scroller)
             .unwrap();
         let adjustment = pane.scroller.vadjustment();
-        adjustment.set_value(f64::from(bounds.y() + bounds.height() * 0.5));
+        adjustment.set_value(f64::from(bounds.y() + bounds.height() * 0.75));
         settle();
-        assert!(
-            (pane.shortcuts.opacity() - 0.5).abs() < 0.05,
-            "progress={}, scroll={}, bounds={:?}",
-            pane.shortcuts.opacity(),
-            adjustment.value(),
-            pane.offers
-                .borrow()
-                .as_ref()
-                .unwrap()
-                .compute_bounds(&pane.scroller)
-        );
-        assert!((pane.nav_hint.opacity() - 0.5).abs() < 0.05);
+        assert_eq!(pane.dock.visible_child_name().as_deref(), Some("picker"));
         adjustment.set_value(adjustment.upper() * 0.65);
         settle();
-        assert!((pane.shortcuts.opacity() - 1.0).abs() < f64::EPSILON);
+        assert_eq!(pane.dock.visible_child_name().as_deref(), Some("picker"));
         let anchor = || {
             pane.sections
                 .borrow()
@@ -1484,16 +1480,16 @@ mod tests {
                 .unwrap()
         };
         let before = anchor();
-        let choice = |index: usize| {
-            let mut child = pane.shortcuts.first_child().unwrap();
-            for _ in 0..index {
-                child = child.next_sibling().unwrap();
-            }
-            child.downcast::<gtk::ToggleButton>().unwrap()
+        let picker = || {
+            pane.shortcuts
+                .first_child()
+                .unwrap()
+                .downcast::<gtk::DropDown>()
+                .unwrap()
         };
         // Mimic Tooth changes the item layout; the neutral first offer would
         // not exercise restoration after floors change height.
-        choice(1).emit_clicked();
+        picker().set_selected(2);
         settle();
         assert_eq!(
             pane.selected_trinket.get(),
@@ -1502,18 +1498,17 @@ mod tests {
         let after = anchor();
         assert_eq!(before.0, after.0);
         assert!((before.1 - after.1).abs() < 2.0);
-        choice(2).emit_clicked();
+        picker().set_selected(3);
         settle();
         assert_eq!(
             pane.selected_trinket.get(),
             Some(shpd_seedfinder_core::catalog::ItemId::ParchmentScrap)
         );
-        assert!(!choice(1).is_active());
-        assert!(choice(2).is_active());
-        choice(2).emit_clicked();
+        assert_eq!(picker().selected(), 3);
+        picker().set_selected(0);
         settle();
         assert!(pane.selected_trinket.get().is_none());
-        assert!((0..4).all(|index| !choice(index).is_active()));
+        assert_eq!(picker().selected(), 0);
         // Opening a map survives the manifest rebuild used by trinket changes.
         adjustment.set_value(0.0);
         let first_heading = pane.sections.borrow()[0]
@@ -1525,7 +1520,7 @@ mod tests {
         first_heading.emit_clicked();
         settle();
         let map = Rc::clone(&pane.open_map.borrow().as_ref().unwrap().1);
-        choice(1).emit_clicked();
+        picker().set_selected(2);
         settle();
         assert!(Rc::ptr_eq(
             &map,
@@ -1541,6 +1536,36 @@ mod tests {
         first_heading.emit_clicked();
         settle();
         assert!(pane.open_map.borrow().is_none());
+
+        // Jump using the keyboard without regenerating or dropping the seed.
+        pane.find();
+        settle();
+        let finder = pane.find_button.popover().unwrap();
+        let search = finder
+            .child()
+            .unwrap()
+            .first_child()
+            .and_downcast::<gtk::SearchEntry>()
+            .unwrap();
+        search.set_text("14");
+        search.emit_activate();
+        settle();
+        assert!(!finder.is_mapped());
+        let bounds = pane
+            .sections
+            .borrow()
+            .iter()
+            .find(|(depth, _)| *depth == 14)
+            .unwrap()
+            .1
+            .compute_bounds(&pane.scroller)
+            .unwrap();
+        assert!(bounds.y().abs() < 3.0, "floor 14 at {}", bounds.y());
+        assert_eq!(pane.current_seed().as_deref(), Some("AAA-AAA-AAA"));
+        pane.home();
+        settle();
+        assert!(pane.current_seed().is_none());
+        assert_eq!(pane.stack.visible_child_name().as_deref(), Some("empty"));
         window.close();
     }
 

@@ -128,21 +128,15 @@ pub struct QueryPane {
 impl QueryPane {
     #[allow(clippy::too_many_lines)] // Widget assembly is declarative and linear.
     pub fn new(menu_model: &gio::MenuModel) -> Rc<Self> {
-        let presets_group = adw::PreferencesGroup::builder().title("Presets").build();
-        let presets_row = adw::ActionRow::builder()
-            .title("Manage presets")
-            .subtitle("Load an included query or save the current one")
+        let presets = gtk::Button::builder()
+            .icon_name("starred-symbolic")
+            .tooltip_text("Browse or Save Presets")
             .action_name("win.presets")
-            .activatable(true)
             .build();
-        presets_row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-        presets_group.add(&presets_row);
-
         let requirements_group = adw::PreferencesGroup::builder()
             .title("Requirements")
             .description(
-                "Every requirement must be satisfiable in the same run. \
-                 Drop one chip on another for an either/or.",
+                "Find all of these in one run. Drop one item onto another to accept either.",
             )
             .build();
         let board = adw::WrapBox::builder()
@@ -183,7 +177,7 @@ impl QueryPane {
             .title("Blanket Requirements")
             .build();
         let help = gtk::Label::builder().label(
-            "Each blanket must match at least one item fulfilling your ordinary requirements or contributing Arcane Resin, without asking for an additional item. All filters in one blanket apply to the same item; separate blankets can match the same or different chosen items.\n\nFor example, require Lightning, Disintegration, and Frost at +2 or higher, then add an Any wand blanket at exactly +3 from the Wandmaker.")
+            "Apply an extra condition to one of your required items or a wand used for Arcane Resin. All filters in one blanket must match the same item. Another blanket can match that item or a different one.\n\nFor example, require three +2 wands. Add an Any wand blanket to make sure at least one is +3 from the Wandmaker.")
             .wrap(true).max_width_chars(42).xalign(0.0).margin_start(12).margin_end(12).margin_top(12).margin_bottom(12).build();
         let help_popover = gtk::Popover::builder().child(&help).build();
         let help_button = gtk::MenuButton::builder()
@@ -216,7 +210,6 @@ impl QueryPane {
 
         let depth_row = adw::SpinRow::builder()
             .title("Floor limit")
-            .subtitle("Search only the first floors")
             .adjustment(&gtk::Adjustment::new(
                 f64::from(MAX_SEARCH_DEPTH),
                 1.0,
@@ -226,8 +219,10 @@ impl QueryPane {
                 0.0,
             ))
             .build();
-        let auto_trinket_row = adw::SwitchRow::builder().title("AutoTrinket")
-            .subtitle("Applies a helpful trinket at +3 at the first brewing opportunity. Keeps it only when the match needs it.").margin_top(12).build();
+        let auto_trinket_row = adw::SwitchRow::builder()
+            .title("AutoTrinket")
+            .subtitle("Brew a +3 trinket at the first opportunity if the match needs it.")
+            .build();
         let blacksmith_row = adw::SwitchRow::builder()
             .title("Require accessible blacksmith")
             .subtitle("Always in range when searching 14 floors or more")
@@ -251,6 +246,7 @@ impl QueryPane {
             .title("Quest")
             .model(&gtk::StringList::new(&wandmaker_labels))
             .build();
+        wandmaker_row.add_prefix(&gtk::Image::from_icon_name("kind-wand-symbolic"));
         let wandmaker_group = adw::PreferencesGroup::builder().title("Wandmaker").build();
         wandmaker_group.add(&wandmaker_row);
 
@@ -287,6 +283,9 @@ impl QueryPane {
             .build();
         performance_group.add(&workers_row);
         performance_group.add(&gpu.row);
+        if ceiling > 1 {
+            performance_group.add(&cpu_shortcuts(&workers_row, ceiling));
+        }
 
         let rooms_expander = adw::ExpanderRow::builder()
             .title("Rooms and feelings")
@@ -295,6 +294,8 @@ impl QueryPane {
             .title("Ring of Wealth farming floors")
             .subtitle("Dark floor with a garden.")
             .build();
+        rooms_expander.add_prefix(&gtk::Image::from_icon_name("view-grid-symbolic"));
+        farming_row.add_prefix(&gtk::Image::from_icon_name("kind-ring-symbolic"));
         rooms_expander.add_row(&farming_row);
         let choices = gtk::Box::builder()
             .spacing(8)
@@ -320,7 +321,6 @@ impl QueryPane {
         rooms_group.add(&rooms_expander);
 
         let preferences_page = adw::PreferencesPage::new();
-        preferences_page.add(&presets_group);
         preferences_page.add(&requirements_group);
         preferences_page.add(&blankets_group);
         preferences_page.add(&scope_group);
@@ -376,6 +376,7 @@ impl QueryPane {
             .show_end_title_buttons(false)
             .build();
         header_bar.pack_start(&results_button);
+        header_bar.pack_start(&presets);
         header_bar.pack_end(&menu_button);
 
         let toolbar_view = adw::ToolbarView::new();
@@ -384,7 +385,7 @@ impl QueryPane {
         toolbar_view.set_content(Some(&preferences_page));
 
         let nav_page = adw::NavigationPage::builder()
-            .title("Seed Seeker")
+            .title("Search")
             .tag("query")
             .child(&toolbar_view)
             .build();
@@ -731,21 +732,17 @@ impl QueryPane {
         for (blanket, board) in [(false, &self.board), (true, &self.blanket_board)] {
             board.remove_all();
             if blanket {
-                self.blanket_expander
-                    .set_title(&format!("Blanket Requirements ({})", view.counts.blanket));
+                self.blanket_expander.set_title(&format!(
+                    "Blanket {}",
+                    requirements_title(view.counts.blanket)
+                ));
             } else {
                 self.requirements_group.set_title(&requirements_title(
                     view.counts.ordinary + usize::from(view.resin.is_some()),
                 ));
             }
-            if !blanket && view.items.is_empty() && view.resin.is_none() {
-                board.append(
-                    &gtk::Label::builder()
-                        .label("Nothing yet — add the item you are hunting for")
-                        .css_classes(["dim-label"])
-                        .build(),
-                );
-            }
+            let empty =
+                !blanket && view.items.iter().all(|item| item.blanket) && view.resin.is_none();
             for item in view.items.iter().filter(|item| item.blanket == blanket) {
                 if item.cluster.is_some() {
                     board.append(&self.cluster(item));
@@ -760,10 +757,14 @@ impl QueryPane {
                 .child(
                     &adw::ButtonContent::builder()
                         .icon_name("list-add-symbolic")
-                        .label("Add")
+                        .label(if empty { "Add Requirement" } else { "Add" })
                         .build(),
                 )
-                .css_classes(["chip", "chip-add"])
+                .css_classes(if empty {
+                    ["pill", "suggested-action"]
+                } else {
+                    ["chip", "chip-add"]
+                })
                 .action_name(if blanket {
                     "win.add-blanket"
                 } else {
@@ -1426,7 +1427,7 @@ fn chip_face(face: &ChipFace) -> gtk::Box {
         &gtk::Label::builder()
             .label(&face.name)
             .ellipsize(pango::EllipsizeMode::End)
-            .max_width_chars(18)
+            .max_width_chars(26)
             .build(),
     );
     for tag in &face.tags {
@@ -1674,6 +1675,37 @@ fn requirements_title(entries: usize) -> String {
     } else {
         format!("Requirements ({entries})")
     }
+}
+
+/// Preset buttons feed the regular spin row, so fine-tuning, persistence,
+/// and changes during a running search all take the same path.
+fn cpu_shortcuts(workers: &adw::SpinRow, ceiling: usize) -> gtk::Box {
+    let buttons = gtk::Box::builder()
+        .css_classes(["linked"])
+        .halign(gtk::Align::Center)
+        .margin_top(10)
+        .build();
+    for (title, count) in [
+        ("Quiet", 1),
+        ("Balanced", ceiling.div_ceil(2)),
+        ("All Cores", ceiling),
+    ] {
+        if count == 1 && title == "Balanced" {
+            continue;
+        }
+        let noun = if count == 1 { "worker" } else { "workers" };
+        let button = gtk::Button::builder()
+            .label(title)
+            .tooltip_text(format!("Set the CPU limit to {count} {noun}"))
+            .build();
+        button.connect_clicked(glib::clone!(
+            #[weak]
+            workers,
+            move |_| workers.set_value(usize_to_f64(count))
+        ));
+        buttons.append(&button);
+    }
+    buttons
 }
 
 /// The worker row's subtitle: how much of the machine the search will use,

@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::APP_ID;
 
-const RELEASES_PAGE: &str = "https://github.com/akhial/shpd-seed-seeker/releases/latest";
-const API_URL: &str = "https://api.github.com/repos/akhial/shpd-seed-seeker/releases/latest";
+const RELEASES_PAGE: &str = "https://github.com/rat-punchers/shpd-seed-seeker/releases/latest";
+const API_URL: &str = "https://api.github.com/repos/rat-punchers/shpd-seed-seeker/releases/latest";
 const CHECK_INTERVAL: Duration = Duration::from_hours(24);
 
 struct UpdateInfo {
@@ -64,17 +64,24 @@ pub fn check_on_startup(window: &adw::ApplicationWindow) {
 
 fn present_dialog(window: &adw::ApplicationWindow, update: &UpdateInfo) {
     let dialog = adw::AlertDialog::new(
-        Some("Update available"),
+        Some("A new version is available"),
         Some(&format!(
             "Seed Seeker {} is available on GitHub. You have {}.",
             update.version,
             env!("CARGO_PKG_VERSION")
         )),
     );
+    dialog.set_extra_child(Some(
+        &gtk::Image::builder()
+            .icon_name("software-update-available-symbolic")
+            .pixel_size(40)
+            .css_classes(["accent"])
+            .build(),
+    ));
     dialog.add_responses(&[
         ("skip", "Skip This Version"),
         ("later", "Not Now"),
-        ("download", "Download"),
+        ("download", "View Release"),
     ]);
     dialog.set_response_appearance("download", adw::ResponseAppearance::Suggested);
     dialog.set_default_response(Some("download"));

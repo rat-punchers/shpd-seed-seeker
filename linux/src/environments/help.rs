@@ -49,10 +49,8 @@ impl Panel {
     ) -> Rc<Self> {
         let discovered = DiscoveredGroup::new(page);
         let form = adw::PreferencesGroup::builder()
-            .title("Join as a helper")
-            .description(
-                "Pick a nearby controller above or enter a host address on your LAN or Tailnet.",
-            )
+            .title("Join by Address")
+            .description("Closing this panel stops helping.")
             .visible(false)
             .build();
         let name = adw::EntryRow::builder()
@@ -62,17 +60,15 @@ impl Panel {
         let max = u16::try_from(available_workers().min(1024)).unwrap();
         let cpu = adw::SpinRow::with_range(1.0, f64::from(max), 1.0);
         cpu.set_title("CPU limit");
-        cpu.set_subtitle("Maximum number of workers");
+        cpu.set_subtitle(&format!("Up to {max} workers on this computer"));
         cpu.set_value(1.0);
         cpu.set_sensitive(max > 1);
         let address = adw::EntryRow::builder().title("Host address").build();
+        address.add_suffix(&super::ui::paste_button(&address));
         form.add(&name);
         form.add(&cpu);
         form.add(&address);
-        form.add(&note(
-            "Enter a LAN or Tailnet address such as 192.168.1.20:46003. Only join a trusted \
-             controller on a private network. Closing this panel stops helping.",
-        ));
+        address.set_tooltip_text(Some("For example, 192.168.1.20:46003"));
         let message = note("");
         message.add_css_class("error");
         message.set_visible(false);
@@ -114,6 +110,11 @@ impl Panel {
             }
         });
         join.connect_clicked(glib::clone!(
+            #[weak]
+            panel,
+            move |_| panel.join_manual()
+        ));
+        panel.address.connect_entry_activated(glib::clone!(
             #[weak]
             panel,
             move |_| panel.join_manual()

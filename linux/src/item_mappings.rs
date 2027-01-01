@@ -31,11 +31,12 @@ pub static ARTWORK: LazyLock<Artwork> = LazyLock::new(|| {
         .expect("bundled journal artwork must be valid")
 });
 
+#[allow(clippy::too_many_lines)] // Grid, lookup and inspector share one focus order.
 pub fn present(parent: &impl IsA<gtk::Widget>, seed: DungeonSeed) -> adw::Dialog {
     let dialog = adw::Dialog::builder()
         .title("Seed Information")
-        .content_width(369)
-        .content_height(600)
+        .content_width(416)
+        .content_height(655)
         .build();
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -52,10 +53,18 @@ pub fn present(parent: &impl IsA<gtk::Widget>, seed: DungeonSeed) -> adw::Dialog
             .css_classes(["title-3", "monospace", "spd-heading"])
             .build(),
     );
+    let search = gtk::SearchEntry::builder()
+        .placeholder_text("Find an appearance or item")
+        .search_delay(0)
+        .build();
+    content.append(&search);
+    let mut tiles = Vec::new();
     let detail = gtk::Label::builder()
         .wrap(true)
         .xalign(0.0)
         .visible(false)
+        .selectable(true)
+        .css_classes(["heading", "accent"])
         .build();
     content.append(&detail);
     let mappings = item_mappings(seed);
@@ -92,6 +101,7 @@ pub fn present(parent: &impl IsA<gtk::Widget>, seed: DungeonSeed) -> adw::Dialog
                 .css_classes(["flat", "mapping-tile"])
                 .build();
             button.update_property(&[gtk::accessible::Property::Label(&label)]);
+            tiles.push((button.clone(), label.to_lowercase()));
             let detail = detail.clone();
             button.connect_clicked(move |_| {
                 let show = !detail.is_visible() || detail.text() != label;
@@ -105,6 +115,42 @@ pub fn present(parent: &impl IsA<gtk::Widget>, seed: DungeonSeed) -> adw::Dialog
         group.append(&grid);
         content.append(&group);
     }
+    let hits = gtk::Label::builder()
+        .css_classes(["dim-label", "caption"])
+        .visible(false)
+        .build();
+    content.insert_child_after(&hits, Some(&search));
+    let tiles = std::rc::Rc::new(tiles);
+    search.connect_search_changed({
+        let tiles = tiles.clone();
+        move |search| {
+            let value = search.text().trim().to_lowercase();
+            let mut count = 0;
+            for (tile, terms) in tiles.iter() {
+                let matched = value.split_whitespace().all(|query| terms.contains(query));
+                tile.set_opacity(if matched { 1.0 } else { 0.25 });
+                tile.set_sensitive(matched);
+                if matched {
+                    count += 1;
+                }
+            }
+            detail.set_visible(false);
+            hits.set_visible(!value.is_empty());
+            let noun = if count == 1 { "match" } else { "matches" };
+            hits.set_label(&format!(
+                "{count} {noun} · Press Enter to inspect the first match"
+            ));
+            if count == 0 {
+                hits.set_label("No matches. Try a different color, rune or name.");
+            }
+        }
+    });
+    search.connect_activate(move |_| {
+        if let Some((tile, _)) = tiles.iter().find(|(tile, _)| tile.is_sensitive()) {
+            tile.emit_clicked();
+            tile.grab_focus();
+        }
+    });
     let scroller = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .child(&content)
@@ -195,6 +241,7 @@ mod tests {
                 .filter_map(|w| w.downcast_ref::<gtk::Label>())
                 .any(|w| w.is_visible() && w.text() == label)
         );
+        exercise_filter(&nodes, &buttons, &label, settle);
         let snapshot = gtk::Snapshot::new();
         gtk::WidgetPaintable::new(Some(&window)).snapshot(
             &snapshot,
@@ -217,5 +264,34 @@ mod tests {
         );
         dialog.close();
         window.close();
+    }
+
+    fn exercise_filter(
+        nodes: &[gtk::Widget],
+        buttons: &[gtk::Button],
+        label: &str,
+        settle: impl Fn(),
+    ) {
+        let search = nodes
+            .iter()
+            .find_map(|w| w.downcast_ref::<gtk::SearchEntry>())
+            .unwrap();
+        search.set_text(label);
+        settle();
+        assert_eq!(buttons.iter().filter(|b| b.is_sensitive()).count(), 1);
+        search.emit_activate();
+        settle();
+        assert!(
+            nodes
+                .iter()
+                .filter_map(|w| w.downcast_ref::<gtk::Label>())
+                .any(|w| w.is_visible() && w.text() == label)
+        );
+        search.set_text("unknown-name-xyz");
+        settle();
+        assert!(buttons.iter().all(|b| !b.is_sensitive()));
+        search.set_text("");
+        settle();
+        assert!(buttons.iter().all(WidgetExt::is_sensitive));
     }
 }
