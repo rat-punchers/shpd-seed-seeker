@@ -7,7 +7,6 @@ import SwiftUI
 public struct iOSEnvironmentsView: View {
     private let session: ClusterSession
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selection = 0
 
     public init(session: ClusterSession) { self.session = session }
@@ -16,11 +15,18 @@ public struct iOSEnvironmentsView: View {
         ScrollView {
             VStack(spacing: 16) {
                 if session.canChangeRole {
-                    HStack(spacing: 4) {
-                        role("Control", symbol: "antenna.radiowaves.left.and.right", role: .control)
-                        role("Help", symbol: "hand.raised.fill", role: .help)
+                    Picker("Role", selection: Binding(
+                        get: { session.role },
+                        set: { role in
+                            guard role != session.role else { return }
+                            session.select(role)
+                            selection += 1
+                        }
+                    )) {
+                        Text("Control").tag(ClusterSession.Role.control)
+                        Text("Help").tag(ClusterSession.Role.help)
                     }
-                    .padding(4).background(NetworkInk.panel, in: .capsule)
+                    .pickerStyle(.segmented)
                     .padding(.horizontal, 18).padding(.top, 8)
                     .sensoryFeedback(.selection, trigger: selection)
                 }
@@ -29,11 +35,9 @@ public struct iOSEnvironmentsView: View {
                 } else if let status = session.status {
                     ControllerDashboard(session: session, status: status)
                 } else if session.role == .help {
-                    NetworkBanner(art: "Lighthouse", title: "Join a search", caption: "Share your CPU with a host", color: NetworkInk.mint)
                     HelperSetup(session: session)
                         .padding(.horizontal, 18)
                 } else {
-                    NetworkBanner(art: "SignalFire", title: "Lead a search", caption: "Bring your devices together")
                     ControllerSetup(session: session)
                         .padding(.horizontal, 18)
                 }
@@ -42,7 +46,7 @@ public struct iOSEnvironmentsView: View {
             .padding(.bottom, 32)
             .frame(maxWidth: .infinity)
         }
-        .background(NetworkInk.night)
+        .background(IOSDesign.background)
         .scrollDismissesKeyboard(.interactively)
         .onAppear { session.refresh() }
         .onDisappear { session.closePanel() }
@@ -51,30 +55,12 @@ public struct iOSEnvironmentsView: View {
         }
     }
 
-    private func role(_ title: String, symbol: String, role: ClusterSession.Role) -> some View {
-        let active = session.role == role
-        return Button {
-            guard !active else { return }
-            withAnimation(reduceMotion ? nil : .snappy) {
-                session.select(role)
-                selection += 1
-            }
-        } label: {
-            Label(title, systemImage: symbol).font(.headline)
-                .foregroundStyle(active ? (role == .control ? NetworkInk.gold : NetworkInk.mint) : Color.secondary)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, minHeight: 46)
-                .background(active ? NetworkInk.inset : Color.clear, in: .capsule)
-                .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(active ? .isSelected : [])
-    }
 }
 
 struct ControllerSetup: View {
     @Bindable var session: ClusterSession
     @State private var privateLink: ClusterLink?
+    @State private var showAddress = false
     @State private var invalid = false
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var type
@@ -87,14 +73,21 @@ struct ControllerSetup: View {
             }
             NetworkColumns {
                 NetworkPanel {
-                    NetworkHeading("Host on this device", "antenna.radiowaves.left.and.right")
-                    Text("Helpers on your LAN or tailnet can find this device and search alongside you.")
+                    NetworkHeading("Host on this device")
+                    Text("Share a search on a trusted LAN or tailnet.")
                         .font(.subheadline).foregroundStyle(.secondary)
-                    let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 10))
-                    layout {
-                        input("Bind IPv4", hint: "0.0.0.0", text: $session.hostAddress, port: false)
-                        input("Port", hint: "46003", text: $session.hostPortText, port: true)
-                            .frame(maxWidth: type.isAccessibilitySize ? .infinity : 114)
+                    Divider()
+                    DisclosureGroup(isExpanded: $showAddress) {
+                        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 10))
+                        layout {
+                            input("Bind IPv4", hint: "0.0.0.0", text: $session.hostAddress, port: false)
+                            input("Port", hint: "46003", text: $session.hostPortText, port: true)
+                                .frame(maxWidth: type.isAccessibilitySize ? .infinity : 114)
+                        }.padding(.vertical, 6)
+                        NetworkNote("0.0.0.0 listens on all private interfaces.", "lock.shield")
+                    } label: {
+                        LabeledContent("Address and port", value: hostSummary)
+                            .font(.subheadline).frame(minHeight: 34)
                     }
                     if !session.validHostPort {
                         NetworkNote("Use a port between 1 and 65535.", warning: true)
@@ -105,15 +98,11 @@ struct ControllerSetup: View {
                         clear()
                         session.startHosting()
                     }.disabled(!session.canStartHosting)
-                    NetworkNote("0.0.0.0 listens on all private interfaces. Only host on networks you trust.", "lock.shield")
                 }
             } right: {
                 NetworkPanel {
-                    NetworkHeading("External host", "network", NetworkInk.lilac)
-                    Text("Use the private controller link printed by your web host or HTTPS proxy.")
-                        .font(.subheadline).foregroundStyle(.secondary)
                     HStack {
-                        Label("Controller link", systemImage: "key.fill").font(.subheadline.weight(.medium))
+                        NetworkHeading("External controller")
                         Spacer()
                         PasteButton(payloadType: String.self) { strings in
                             editing = false
@@ -121,14 +110,15 @@ struct ControllerSetup: View {
                             invalid = privateLink == nil
                         }
                         .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
                         .accessibilityLabel("Paste private controller link")
                     }
                     if invalid {
                         NetworkNote("Paste a valid private controller link from the host terminal.", warning: true)
                     } else if let privateLink {
-                        Text(verbatim: privateLink.origin).font(.callout.monospaced()).privacySensitive()
+                        Text(verbatim: privateLink.origin).font(.callout.monospacedDigit()).privacySensitive()
                         NetworkNote("Check this host carefully. Connecting replaces its current controller.", warning: true)
-                        NetworkAction("Connect as controller", "network", color: NetworkInk.lilac) {
+                        NetworkAction("Connect as controller", "network") {
                             guard session.canChangeRole, !session.hasFinders, phase == .active else { return }
                             session.paste(privateLink.value)
                             clear()
@@ -137,7 +127,8 @@ struct ControllerSetup: View {
                         Button("Remove link", role: .cancel, action: clear).frame(maxWidth: .infinity, minHeight: 44)
                     }
                     if session.errorIsExternal, let error = session.error { NetworkNote(error, warning: true) }
-                    NetworkNote("Keep this link private. Only the host address appears here.", "lock.fill")
+                    Text("Use the private controller link from your host. Only its address will appear here.")
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
         }
@@ -151,6 +142,12 @@ struct ControllerSetup: View {
                 }
             }
         }
+    }
+
+    private var hostSummary: String {
+        let address = session.hostAddress
+        let label = address == "0.0.0.0" ? "All interfaces" : address
+        return "\(label) · \(session.hostPortText)"
     }
 
     private func clear() {

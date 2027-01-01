@@ -27,7 +27,7 @@ struct PresetsView: View {
                 if filter.isEmpty {
                     Section {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("On your board").font(.headline).foregroundStyle(AppTheme.seed)
+                            Text("On your board").font(.headline).foregroundStyle(AppTheme.accent)
                             Text(query.slotCount > 0 ? FinderResults.summary(of: query) : "No requirements")
                                 .font(.subheadline).lineLimit(3)
                             Text("Floor \(query.maximumDepth)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
@@ -98,7 +98,7 @@ struct PresetsView: View {
                     .frame(minHeight: 52)
                     .contentShape(.capsule)
                     .onTapGesture { naming = true }
-                    .glassEffect(.regular.tint(naming ? AppTheme.accent.opacity(0.1) : nil).interactive(), in: .capsule)
+                    .navigationGlass(.regular.tint(naming ? AppTheme.accent.opacity(0.1) : nil).interactive(), in: .capsule)
                     .glassEffectID("name", in: saveGlass)
                 if !trimmedName.isEmpty {
                     Button(action: savePreset) {
@@ -112,7 +112,7 @@ struct PresetsView: View {
                         .padding(.horizontal, 20)
                         .frame(minHeight: 52)
                         .contentShape(.capsule)
-                        .glassEffect(.regular.tint(AppTheme.accent.opacity(0.3)).interactive(), in: .capsule)
+                        .navigationGlass(.regular.tint(AppTheme.accent.opacity(0.14)).interactive(), in: .capsule)
                         .glassEffectID("save", in: saveGlass)
                         .glassEffectTransition(.matchedGeometry)
                     }
@@ -141,7 +141,7 @@ struct PresetsView: View {
                     if let first {
                         ItemSpriteView(item: first, pointSize: 36)
                     } else {
-                        Image(systemName: "square.stack.3d.up").foregroundStyle(AppTheme.lavender)
+                        Image(systemName: "square.stack.3d.up").foregroundStyle(AppTheme.accent)
                     }
                 }
                 .frame(width: 54, height: 54)

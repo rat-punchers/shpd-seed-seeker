@@ -9,15 +9,15 @@ struct FinderResults: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     private var controller: SearchController { model.controller }
 
-    /// Each entry under the name the core gives it and its count — a
-    /// cluster's members each with their own count, joined by "or"
-    /// (`Wand of Frost ×2 or Wand of Disintegration`), since stacks are the
-    /// chips' — and the resin chip as its amount tag (always its first) and
-    /// its name.
+    /// Preserve upgrade and stack constraints on each alternative. Resin
+    /// carries its amount separately in the first tag.
     static func summary(of query: SavedQuery) -> String {
         let board = query.board
         func counted(_ name: String, _ chip: BoardChip?) -> String {
-            name + (chip?.countBadge.map { " \($0.compactText)" } ?? "")
+            guard let chip else { return name }
+            let badges = [chip.countBadge, chip.totalBadge].compactMap { $0?.compactText }
+            let upgrades = chip.tags.filter(\.isUpgrade).map(\.text)
+            return ([name] + upgrades + badges).joined(separator: " ")
         }
         var parts = board.items.map { item -> String in
             let name = item.cluster == nil
@@ -59,9 +59,9 @@ struct FinderResults: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     if let query = controller.exportQuery {
-                        summaryCard(query)
+                        summaryCard(query).padding(.bottom, 10)
                     }
                     if controller.showsGpuIntro {
                         GpuIntroNote(controller: controller).transition(.opacity)
@@ -78,7 +78,11 @@ struct FinderResults: View {
                         listHeading(proxy)
                     }
                     ForEach(controller.results.enumerated(), id: \.element.seed) { index, result in
-                        resultRow(result, number: index + 1).id(result.seed)
+                        resultRow(result, number: index + 1)
+                            .overlay(alignment: .bottom) {
+                                if index + 1 < controller.results.count { Divider().padding(.leading, 48) }
+                            }
+                            .id(result.seed)
                     }
                 }
                 .frame(maxWidth: 680, alignment: .leading)
@@ -99,8 +103,7 @@ struct FinderResults: View {
                 Text(status).font(.headline)
                 Spacer()
                 Text("Floor \(query.maximumDepth)")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.seed)
-                    .shadow(color: .black, radius: 3)
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.accent)
             }
             if !summary.isEmpty {
                 Text(summary).lineLimit(3).font(.subheadline)
@@ -111,9 +114,8 @@ struct FinderResults: View {
             }
         }
         .padding(16)
-        .background { KeepPanorama().opacity(0.35) }
         .background(AppTheme.surface)
-        .clipShape(.rect(cornerRadius: 20))
+        .clipShape(.rect(cornerRadius: 16))
         .accessibilityElement(children: .combine)
     }
 
@@ -135,15 +137,11 @@ struct FinderResults: View {
                 .accessibilityHint("Scroll to \(seed)")
             }
         }
-        .frame(minHeight: 30)
+        .frame(minHeight: 40)
     }
 
     private var emptyResults: some View {
         VStack(spacing: 14) {
-            Image(systemName: controller.isImpossibleQuery ? "exclamationmark.magnifyingglass" : "binoculars.fill")
-                .font(.system(size: 34, weight: .medium))
-                .foregroundStyle(AppTheme.accent)
-                .symbolEffect(.breathe, options: .repeating, isActive: controller.isRunning && !reduceMotion)
             Text(emptyMessage).font(.subheadline).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
@@ -166,27 +164,27 @@ struct FinderResults: View {
                         .foregroundStyle(scouted ? AppTheme.accent : .secondary)
                         .frame(minWidth: 28)
                     }
-                    Text(result.seed).font(.system(.headline, design: .monospaced)).tracking(1)
-                        .foregroundStyle(AppTheme.seed)
+                    Text(result.seed).font(.body.monospacedDigit().weight(.medium))
+                        .foregroundStyle(AppTheme.accent)
                         .lineLimit(typeSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
                     if let trinket { ItemSpriteView(item: trinket, pointSize: 24) }
-                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 6)
-                .frame(minHeight: 62).contentShape(Rectangle())
+                .frame(minHeight: 52).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(result.seed)
             .accessibilityValue([scouted ? "Last viewed" : nil, trinket?.name].compactMap { $0 }.joined(separator: ", "))
             .accessibilityHint("Scout seed")
-            GlassCopyButton(text: result.seed, label: "Copy \(result.seed)", size: 44)
+            GlassCopyButton(text: result.seed, label: "Copy \(result.seed)", size: 44, inline: true)
         }
         .padding(.leading, 12).padding(.trailing, 9)
-        .background(scouted ? AppTheme.raised : AppTheme.surface, in: .rect(cornerRadius: 18))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18)
-                .strokeBorder(AppTheme.accent.opacity(scouted ? 0.65 : 0), lineWidth: 1)
-        }
+        .background(scouted ? AppTheme.accent.opacity(0.09) : AppTheme.surface)
+        .clipShape(UnevenRoundedRectangle(
+            topLeadingRadius: number == 1 ? 16 : 0,
+            bottomLeadingRadius: number == controller.results.count ? 16 : 0,
+            bottomTrailingRadius: number == controller.results.count ? 16 : 0,
+            topTrailingRadius: number == 1 ? 16 : 0))
     }
 }

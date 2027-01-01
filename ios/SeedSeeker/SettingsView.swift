@@ -14,8 +14,8 @@ struct SearchSettingsView: View {
     @AppStorage(GpuPersistence.defaultsKey) private var gpuEnabled = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private enum Page: String, CaseIterable { case dungeon = "Dungeon", challenges = "Challenges", power = "Power" }
-    @State private var page = Page.dungeon
+    enum Page: String, CaseIterable { case dungeon = "Dungeon", challenges = "Challenges", power = "Performance" }
+    @State var page = Page.dungeon
 
     private let workerCeiling = EngineInfo.availableWorkers
     private var workerCount: Int {
@@ -36,17 +36,6 @@ struct SearchSettingsView: View {
                     Section {
                         FinderDepthPicker(limit: $query.maximumDepth)
                             .disabled(!enabled)
-                        VStack(spacing: 12) {
-                            Slider(value: Binding(
-                                get: { Double(FloorLimits.index(of: query.maximumDepth)) },
-                                set: { query.maximumDepth = FloorLimits.options[Int($0.rounded())] }
-                            ), in: 0...Double(FloorLimits.options.count - 1), step: 1,
-                                   label: { Text("Max floor") }, tick: { SliderTick($0) })
-                                .accessibilityLabel("Max floor")
-                                .accessibilityValue("Floor \(query.maximumDepth)")
-                        }
-                        .padding(.vertical, 6)
-                        .disabled(!enabled)
                     }.listRowBackground(AppTheme.surface)
 
                     Section("Rooms and feelings") {
@@ -83,7 +72,7 @@ struct SearchSettingsView: View {
                     Section("Quests and items") {
                         SettingsToggle(
                             title: "AutoTrinket",
-                            supporting: "Applies a helpful trinket at +3 at the first brewing opportunity. Keeps it only when the match needs it.",
+                            supporting: "Apply a +3 trinket at the first brew if it helps match.",
                             isOn: $query.autoApplyTrinket
                         )
                         .disabled(!enabled)
@@ -118,10 +107,6 @@ struct SearchSettingsView: View {
                     }.listRowBackground(AppTheme.surface)
                 }
                 if page == .power {
-                    Section {
-                        Label("Performance", systemImage: "cpu").font(.title3.bold()).foregroundStyle(AppTheme.teal)
-                        Text("Adjust how much processing power Finder uses.").foregroundStyle(.secondary)
-                    }.listRowBackground(AppTheme.surface)
                     Section("Search hardware") {
                         if workerCeiling > 1 {
                             VStack(alignment: .leading, spacing: 12) {
@@ -146,34 +131,31 @@ struct SearchSettingsView: View {
                 }
 
                 if page == .challenges {
-                    Section {
-                        Label("Used in Finder and Scout", systemImage: "shield.lefthalf.filled")
-                            .foregroundStyle(AppTheme.lavender).font(.headline)
-                        if query.challenges != 0 {
-                            Button("Clear challenges") { query.challenges = 0 }
-                                .disabled(!enabled || !challengesEnabled)
+                    if query.challenges != 0 || !challengesEnabled {
+                        Section {
+                            if !challengesEnabled {
+                                settingsNotice("Finish the current search or scout to change challenges.")
+                            } else {
+                                Button("Clear all (\(query.challenges.nonzeroBitCount))") { query.challenges = 0 }
+                                    .disabled(!enabled)
+                            }
                         }
-                        if !challengesEnabled {
-                            settingsNotice("Challenges can be changed after the current search or scout stops.")
-                        }
-                        ForEach(Challenge.allCases, id: \.rawValue) { challenge in
-                            SettingsToggle(
-                                title: challenge.label,
-                                supporting: challenge.changesLevelGeneration
-                                    ? "Changes level generation" : "No effect on seed content",
-                                isOn: Binding(
+                    }
+                    ForEach([true, false], id: \.self) { affectsLevels in
+                        Section(affectsLevels ? "Changes level generation" : "No effect on seed content") {
+                            ForEach(Challenge.allCases.filter { $0.changesLevelGeneration == affectsLevels },
+                                    id: \.rawValue) { challenge in
+                                Toggle(challenge.label, isOn: Binding(
                                     get: { query.challenges & challenge.rawValue != 0 },
                                     set: { checked in
                                         if checked { query.challenges |= challenge.rawValue }
                                         else { query.challenges &= ~challenge.rawValue }
                                     }
-                                )
-                            )
-                            .disabled(!enabled || !challengesEnabled)
+                                ))
+                                .disabled(!enabled || !challengesEnabled)
+                            }
                         }
-                    } header: {
-                        Text("Challenges · \(query.challenges.nonzeroBitCount) on")
-                    }.listRowBackground(AppTheme.surface)
+                    }
                 }
             }
             .safeAreaInset(edge: .top) {
@@ -207,12 +189,12 @@ struct SearchSettingsView: View {
         } label: {
             Text("\(depth)").monospacedDigit()
                 .font(.headline)
-                .foregroundStyle(selected ? AppTheme.upgrade : Color.primary)
+                .foregroundStyle(selected ? AppTheme.accent : Color.primary)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .overlay(alignment: .trailing) {
                     Image(systemName: "checkmark")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(AppTheme.upgrade)
+                        .foregroundStyle(AppTheme.accent)
                         .scaleEffect(selected ? 1 : 0.3)
                         .opacity(selected ? 1 : 0)
                         .padding(.trailing, 14)
@@ -220,7 +202,7 @@ struct SearchSettingsView: View {
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.tint(selected ? AppTheme.accent.opacity(0.3) : nil).interactive(), in: .capsule)
+        .navigationGlass(.regular.tint(selected ? AppTheme.accent.opacity(0.14) : nil).interactive(), in: .capsule)
         .sensoryFeedback(.selection, trigger: selected)
         .accessibilityLabel("Floor \(depth)")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
@@ -235,7 +217,7 @@ struct SearchSettingsView: View {
     }
 
     private func settingsNotice(_ message: String) -> some View {
-        Text(message).font(.subheadline).foregroundStyle(.orange)
+        Text(message).font(.subheadline).foregroundStyle(AppTheme.curse)
     }
 
     private var floorProblem: String? {

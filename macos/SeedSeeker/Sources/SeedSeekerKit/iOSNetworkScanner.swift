@@ -24,21 +24,17 @@ struct NetworkScanner: View {
                         ZStack {
                             QrCameraPreview(onDetect: finish, onInvalid: { error = $0 })
                             Image(systemName: "viewfinder").resizable().scaledToFit()
-                                .foregroundStyle(NetworkInk.gold).opacity(0.85)
+                                .foregroundStyle(IOSDesign.accent).opacity(0.85)
                                 .frame(maxWidth: 270, maxHeight: 270)
                                 .accessibilityHidden(true)
                         }.clipShape(.rect(cornerRadius: 28)).padding(18)
                     }
                     ScrollView {
-                        if camera != .ready {
-                            NetworkBanner(art: "NightMarket", title: "Scan an invite", caption: "Seed Seeker QR codes")
-                        }
                         NetworkPanel {
                             if camera == .ready {
-                                NetworkHeading("Center the code in the frame", "qrcode.viewfinder")
+                                NetworkHeading("Center the code in the frame")
                             } else {
-                                NetworkHeading(camera == .denied ? "Camera access denied" : "Camera unavailable",
-                                               "camera.fill", NetworkInk.lilac)
+                                NetworkHeading(camera == .denied ? "Camera access denied" : "Camera unavailable")
                                 Text(camera == .denied ? "Allow camera access in Settings or choose a saved QR code."
                                      : "Choose a QR code from Photos to review its host.")
                                     .font(.subheadline).foregroundStyle(.secondary)
@@ -56,7 +52,7 @@ struct NetworkScanner: View {
                     .frame(maxHeight: camera == .ready ? 270 : .infinity)
                 }
             }
-            .background(NetworkInk.night)
+            .background(IOSDesign.background)
             .navigationTitle("Scan QR code").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .task {
@@ -83,7 +79,7 @@ struct NetworkScanner: View {
                 }
                 if !Task.isCancelled { finish(value) }
             }
-        }.presentationBackground(NetworkInk.night)
+        }.presentationBackground(IOSDesign.background)
     }
 
     private func finish(_ value: String) {

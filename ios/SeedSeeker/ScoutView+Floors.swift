@@ -10,8 +10,8 @@ extension ScoutView {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text(world.seed)
-                    .font(.system(size: 24 - 4 * headerProgress, weight: .medium, design: .monospaced))
-                    .foregroundStyle(AppTheme.seed)
+                    .font(.system(size: 24 - 4 * headerProgress, weight: .medium, design: .default))
+                    .foregroundStyle(AppTheme.accent)
                     .lineLimit(1).minimumScaleFactor(0.75)
                     .textSelection(.enabled)
                     .accessibilityIdentifier("scout-seed")
@@ -20,7 +20,7 @@ extension ScoutView {
                 if headerCollapsed, let matches = model.matches {
                     Image(systemName: matches.matchedRequirements == matches.totalRequirements ? "checkmark" : "info.circle")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(matches.matchedRequirements == matches.totalRequirements ? AppTheme.accent : AppTheme.seed)
+                        .foregroundStyle(matches.matchedRequirements == matches.totalRequirements ? AppTheme.accent : .secondary)
                         .frame(width: 28, height: 28)
                         .background(.secondary.opacity(0.12), in: Circle())
                         .transition(.scale(scale: 0.4).combined(with: .opacity))
@@ -32,7 +32,7 @@ extension ScoutView {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Color.primary.opacity(0.8))
                             .frame(width: 36, height: 36)
-                            .glassEffect(.regular.interactive(), in: .circle)
+                            .navigationGlass(.regular.interactive(), in: .circle)
                     }
                     .buttonStyle(.plain)
                     .matchedTransitionSource(id: "info", in: sheetZoom)
@@ -47,7 +47,7 @@ extension ScoutView {
                 Spacer(minLength: 0)
                 if let matches = model.matches {
                     ScoutBadge(text: matchText(matches),
-                               color: matches.matchedRequirements == matches.totalRequirements ? AppTheme.accent : AppTheme.seed)
+                               color: matches.matchedRequirements == matches.totalRequirements ? AppTheme.accent : .secondary)
                     .accessibilityIdentifier("scout-requirements")
                 }
             }
@@ -58,7 +58,6 @@ extension ScoutView {
             .accessibilityHidden(headerProgress > 0.9)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
-        .background { KeepPanorama(artwork: "Lighthouse").opacity(0.24) }
         .background(AppTheme.surface)
         .clipShape(.rect(cornerRadius: 20))
         .accessibilityIdentifier("scout-summary")
@@ -85,7 +84,7 @@ extension ScoutView {
                 }
                 .font(.subheadline.weight(.semibold))
                 .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .navigationGlass(.regular.interactive(), in: .capsule)
                 .animation(reduceMotion ? nil : .snappy, value: index)
             } else { Text("Trinkets").font(.caption) }
             Spacer(minLength: 4)

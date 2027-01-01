@@ -10,54 +10,37 @@ struct AnalyzeShortcuts: View {
     let selectResult: ((String) -> Void)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Quick start").font(.headline).accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 16) {
             VStack(spacing: 0) {
-                shortcut("Today’s daily run", subtitle: "Resets at midnight UTC", icon: "sunrise.fill",
-                         tint: AppTheme.accent, action: openToday)
-                Divider().padding(.leading, 72)
-                shortcut("Choose a date", subtitle: "Browse daily runs", icon: "calendar",
-                         tint: AppTheme.lavender, action: chooseDate)
-                Divider().padding(.leading, 72)
-                shortcut("Read a screenshot", subtitle: "Choose a hero stats image from Photos",
-                         icon: "text.viewfinder", tint: AppTheme.teal, action: openPhoto)
-            }
-            .background(AppTheme.surface, in: .rect(cornerRadius: 22))
+                shortcut("Today’s daily run", icon: "calendar", value: DailyRunDate.code(), action: openToday)
+                Divider().padding(.leading, 48)
+                shortcut("Choose a date", icon: "calendar.badge.clock", action: chooseDate)
+            }.fieldPanel()
+            Button(action: openPhoto) {
+                SettingsRow(symbol: "text.viewfinder", tint: AppTheme.accent, title: "Read a screenshot",
+                            caption: "Choose a hero stats image from Photos")
+            }.buttonStyle(.plain).fieldPanel()
             if let firstResult, let selectResult {
-                Text("From Finder").font(.headline).padding(.top, 8).accessibilityAddTraits(.isHeader)
-                shortcut(firstResult.seed, subtitle: "Open your first match", icon: "scope",
-                         tint: AppTheme.upgrade) {
+                shortcut("First Finder match", icon: "scope", value: firstResult.seed) {
                     selectResult(firstResult.seed)
-                }
-                .background(AppTheme.surface, in: .rect(cornerRadius: 22))
+                }.fieldPanel()
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 24)
+        .padding(.horizontal, 18).padding(.bottom, 20)
     }
 
-    private func shortcut(_ title: String, subtitle: String, icon: String, tint: Color,
+    private func shortcut(_ title: String, icon: String, value: String? = nil,
                           action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 14) {
-                Image(systemName: icon)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 42, height: 42)
-                    .background(tint.opacity(0.13), in: .rect(cornerRadius: 13))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.body.weight(.medium))
-                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
-                }
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
-            }
-            .padding(16)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
+            HStack(spacing: 12) {
+                Image(systemName: icon).foregroundStyle(AppTheme.accent).frame(width: 26)
+                ViewThatFits(in: .horizontal) {
+                    HStack { Text(title).fixedSize(); Spacer(); if let value { Text(value).foregroundStyle(.secondary).fixedSize() } }
+                    VStack(alignment: .leading) { Text(title); if let value { Text(value).foregroundStyle(.secondary) } }
+                }.frame(maxWidth: .infinity, alignment: .leading).font(.body)
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+            }.multilineTextAlignment(.leading).frame(minHeight: 48).contentShape(.rect)
+        }.buttonStyle(.plain)
     }
 }
 
@@ -82,10 +65,9 @@ struct DailyRunPicker: View {
                     open(code)
                 } label: {
                     Text("Analyze \(code)").font(.headline)
-                        .foregroundStyle(AppTheme.background)
-                        .frame(maxWidth: .infinity, minHeight: 42)
+                        .frame(maxWidth: .infinity, minHeight: 28)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(SeedActionStyle())
                 .disabled(!SeedCode.isScoutable(code))
                 .padding()
             }

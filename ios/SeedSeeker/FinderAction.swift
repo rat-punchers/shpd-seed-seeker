@@ -31,7 +31,7 @@ struct FinderAction: View {
                             .foregroundStyle(.red)
                             .frame(width: 54, height: 54)
                             .contentShape(.circle)
-                            .glassEffect(.regular.tint(.red.opacity(0.08)).interactive(), in: .circle)
+                            .navigationGlass(.regular.tint(.red.opacity(0.08)).interactive(), in: .circle)
                             .glassEffectID("stop", in: searchGlass)
                             .glassEffectTransition(.matchedGeometry)
                     }
@@ -42,17 +42,10 @@ struct FinderAction: View {
                         withAnimation(reduceMotion ? nil : .snappy(duration: 0.32)) { model.search() }
                     } label: {
                         Label("Search seeds", systemImage: "magnifyingglass")
-                            .font(.headline)
-                            .foregroundStyle(AppTheme.background)
-                            .frame(maxWidth: .infinity, minHeight: 56)
-                            .contentShape(Capsule())
-                            .glassEffect(.regular.tint(AppTheme.accent).interactive(), in: .capsule)
-                            .glassEffectID("action", in: searchGlass)
-                            .glassEffectTransition(.matchedGeometry)
+                            .frame(maxWidth: .infinity, minHeight: 30)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(SeedActionStyle())
                     .disabled(!canSearch)
-                    .opacity(canSearch ? 1 : 0.45)
                 }
             }
             .frame(maxWidth: 540)
@@ -61,41 +54,24 @@ struct FinderAction: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 20).padding(.vertical, 10)
-        .background {
-            LinearGradient(stops: [
-                .init(color: .clear, location: 0),
-                .init(color: AppTheme.background, location: 0.36),
-                .init(color: AppTheme.background, location: 1)
-            ], startPoint: .top, endPoint: .bottom)
-            .ignoresSafeArea(edges: .bottom)
-            .allowsHitTesting(false)
-        }
     }
 
-    /// Each find lands in the count with a small pulse while light sweeps
-    /// through the glass for as long as the engine is working.
     private var progressLens: some View {
         HStack(spacing: 12) {
             ZStack {
                 if controller.isPreparing {
-                    ProgressView().controlSize(.small).tint(AppTheme.seed)
+                    ProgressView().controlSize(.small).tint(AppTheme.accent)
                 } else {
                     Text(compactCount(Int64(controller.foundCount)))
                         .font(.subheadline.weight(.bold))
-                        .foregroundStyle(AppTheme.seed)
+                        .foregroundStyle(AppTheme.accent)
                         .contentTransition(.numericText(value: Double(controller.foundCount)))
                         .lineLimit(1).minimumScaleFactor(0.6)
                 }
             }
             .padding(.horizontal, 6)
             .frame(minWidth: 36, minHeight: 36)
-            .background(AppTheme.seed.opacity(0.13), in: .capsule)
-            .keyframeAnimator(initialValue: 1.0, trigger: reduceMotion ? 0 : controller.foundCount) { view, scale in
-                view.scaleEffect(scale)
-            } keyframes: { _ in
-                SpringKeyframe(1.2, duration: 0.12, spring: .snappy)
-                SpringKeyframe(1, duration: 0.35, spring: .bouncy)
-            }
+            .background(AppTheme.accent.opacity(0.13), in: .capsule)
             .accessibilityLabel("\(controller.foundCount) found")
             VStack(alignment: .leading, spacing: 3) {
                 Text(progressText).font(.caption.weight(.semibold))
@@ -109,8 +85,7 @@ struct FinderAction: View {
         }
         .padding(.leading, 9).padding(.trailing, 16).padding(.vertical, 8)
         .frame(minHeight: 54)
-        .background { GlassSheen(shape: Capsule()) }
-        .glassEffect(.regular.tint(AppTheme.accent.opacity(0.1)), in: .capsule)
+        .navigationGlass(.regular.tint(AppTheme.accent.opacity(0.1)), in: .capsule)
         .animation(reduceMotion ? nil : .snappy, value: controller.foundCount)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: controller.showsGpuTag)
         .accessibilityElement(children: .combine)
@@ -118,8 +93,8 @@ struct FinderAction: View {
 
     private var estimateText: String {
         if let progress = controller.refineProgress { return "\(progress.checked) of \(progress.total) checked" }
-        guard controller.matchProbability != nil, controller.seedsPerSecond > 0 else { return "p estimating… · est —" }
-        return "p \(controller.probabilityLabel) · \(shortEstimateText)"
+        guard controller.matchProbability != nil, controller.seedsPerSecond > 0 else { return "Estimating time…" }
+        return "\(controller.probabilityLabel) · \(shortEstimateText)"
     }
 
     private var shortEstimateText: String {

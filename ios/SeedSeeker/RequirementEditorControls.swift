@@ -148,7 +148,7 @@ struct RequirementSourceSelector: View {
             .padding(.horizontal, 16)
             .frame(minHeight: 52)
             .contentShape(.rect(cornerRadius: 18))
-            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 18))
+            .navigationGlass(.regular.interactive(), in: .rect(cornerRadius: 18))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)

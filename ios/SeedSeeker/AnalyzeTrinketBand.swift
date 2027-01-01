@@ -20,7 +20,7 @@ struct AnalyzeTrinketBand: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("Catalyst offers", systemImage: "sparkles").font(.headline).foregroundStyle(AppTheme.seed)
+                Text("Catalyst offers").font(.headline).foregroundStyle(AppTheme.accent)
                 Spacer()
                 if let note = selectionNote {
                     Text(note)
@@ -127,7 +127,7 @@ struct AnalyzeTrinketBand: View {
             } label: {
                 Image(systemName: "info.circle")
                     .font(.body)
-                    .foregroundStyle(AppTheme.lavender)
+                    .foregroundStyle(AppTheme.accent)
                     .frame(width: 44, height: 44).contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -157,12 +157,12 @@ struct AnalyzeTrinketBand: View {
                     .overlay {
                         RoundedRectangle(cornerRadius: 8)
                             .strokeBorder(
-                                ref.matched ? AppTheme.accent : Color.white.opacity(0.08),
+                                ref.matched ? AppTheme.accent : AppTheme.separator,
                                 lineWidth: ref.matched ? 1.5 : 1
                             )
                     }
                 Text("\(step)")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .font(.system(size: 10, weight: .bold, design: .default))
                     .foregroundStyle(.secondary)
                     .padding(3)
             }

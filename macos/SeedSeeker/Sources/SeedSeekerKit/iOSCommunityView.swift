@@ -85,21 +85,20 @@ public struct iOSCommunityView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(spacing: 12) {
+            VStack(spacing: 16) {
                 if let status = helper.status {
                     HelpingDashboard(helper: helper, status: status)
                 } else {
-                    NetworkBanner(art: "NightMarket", title: "Search together", caption: "Help other players find seeds", color: NetworkInk.lilac)
                     browse.padding(.horizontal, 18)
                 }
                 environmentButton.padding(.horizontal, 18)
             }
             .frame(maxWidth: 960)
-            .padding(.bottom, 24)
+            .padding(.top, 12).padding(.bottom, 18)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(NetworkInk.night)
+        .background(IOSDesign.background)
         .task(id: "\(polling)-\(refreshID)") {
             guard polling else { return }
             while !Task.isCancelled && polling {
@@ -134,7 +133,7 @@ public struct iOSCommunityView: View {
             NetworkColumns {
                 NetworkPanel {
                     HStack {
-                        NetworkHeading("Public searches", "person.3.fill", NetworkInk.lilac)
+                        NetworkHeading("Public searches")
                         Spacer()
                         if board.browsing {
                             if board.refreshing { ProgressView().controlSize(.small) }
@@ -147,10 +146,10 @@ public struct iOSCommunityView: View {
                     if board.browsing {
                         lobby
                     } else {
-                        Text("Pick a search and choose how many CPU workers to share.")
+                        Text("Choose a search and set how many CPU workers to share.")
                             .font(.subheadline).foregroundStyle(.secondary)
                         NetworkAction("Browse searches", "magnifyingglass") { board.browsing = true }
-                        NetworkNote("No account needed. Stop helping at any time.", "person.crop.circle")
+                        NetworkNote("No account required. Stop at any time.", "person.crop.circle")
                         if board.origin != CommunityLobby.defaultOrigin {
                             NetworkNote("Custom lobby · \(board.origin)", warning: true)
                         }
@@ -158,7 +157,7 @@ public struct iOSCommunityView: View {
                 }
             } right: {
                 NetworkPanel {
-                    NetworkHeading("Have an invite?", "link", NetworkInk.mint)
+                    NetworkHeading("Join by invitation")
                     InviteActions(onPaste: accept, scan: { camera = true })
                         .disabled(blocked != nil)
                     if invalid { NetworkNote(HelperInvitation.invalidMessage, warning: true) }
@@ -166,14 +165,13 @@ public struct iOSCommunityView: View {
                 }
                 Button { showSettings.toggle() } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "cpu").font(.title3).foregroundStyle(NetworkInk.mint)
                         Text("This device").font(.headline)
                         Spacer()
                         Text("\(helper.communityLimit) \(helper.communityLimit == 1 ? "worker" : "workers")").font(.subheadline).foregroundStyle(.secondary)
                         Image(systemName: showSettings ? "chevron.up" : "chevron.down").font(.caption.bold())
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 15)
-                    .background(NetworkInk.panel, in: .rect(cornerRadius: 18))
+                    .padding(.horizontal, 16).padding(.vertical, 14)
+                    .background(IOSDesign.surface, in: .rect(cornerRadius: 16))
                 }.buttonStyle(.plain)
                 if showSettings { DeviceSettings(helper: helper, workers: Bindable(helper).communityLimit) }
             }
@@ -183,7 +181,7 @@ public struct iOSCommunityView: View {
     @ViewBuilder private var lobby: some View {
         if let message = board.error {
             if board.listings.isEmpty {
-                NetworkHeading("Lobby unavailable", "wifi.exclamationmark", NetworkInk.gold)
+                NetworkHeading("Lobby unavailable")
             }
             NetworkNote(message, warning: true)
             if board.listings.isEmpty {
@@ -195,7 +193,7 @@ public struct iOSCommunityView: View {
                 Text("Looking for active searches…").foregroundStyle(.secondary)
             } else {
                 Label("No searches right now", systemImage: "moon.stars.fill")
-                    .font(.headline).foregroundStyle(NetworkInk.lilac)
+                    .font(.headline).foregroundStyle(IOSDesign.accent)
                 Text("This list updates every 15 seconds. You can also join by invite or host a private search.")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
@@ -211,7 +209,7 @@ public struct iOSCommunityView: View {
                     }
                 }
                 .padding(.horizontal, 12).frame(minHeight: 48)
-                .background(NetworkInk.night, in: .rect(cornerRadius: 14))
+                .background(IOSDesign.background, in: .rect(cornerRadius: 14))
             }
             if visibleListings.isEmpty { Text("No matching titles").foregroundStyle(.secondary) }
         }
@@ -223,9 +221,9 @@ public struct iOSCommunityView: View {
                     let state = listing.searching ? "Searching" : "Waiting"
                     Label("\(state) · \(listing.helpers) \(listing.helpers == 1 ? "helper" : "helpers")",
                           systemImage: listing.searching ? "waveform" : "clock")
-                        .font(.caption).foregroundStyle(listing.searching ? NetworkInk.mint : .secondary)
+                        .font(.caption).foregroundStyle(listing.searching ? IOSDesign.accent : .secondary)
                     if listing.id == board.listings.first?.id {
-                        Text("Recommended").font(.caption.bold()).foregroundStyle(NetworkInk.gold)
+                        Text("Recommended").font(.caption.bold()).foregroundStyle(IOSDesign.accent)
                     }
                 }
                 Spacer()
@@ -248,17 +246,17 @@ public struct iOSCommunityView: View {
             onOpenEnvironments()
         } label: {
             HStack(spacing: 14) {
-                Image(systemName: "network").font(.title2).foregroundStyle(NetworkInk.gold)
+                Image(systemName: "network").font(.body).foregroundStyle(IOSDesign.accent)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Environments").font(.headline)
                     Text(cluster.finderTitle ?? "Host or join a private search").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(NetworkInk.gold)
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(IOSDesign.accent)
             }
             .multilineTextAlignment(.leading)
             .padding(17)
-            .background(NetworkInk.panel, in: .rect(cornerRadius: 20))
+            .background(IOSDesign.surface, in: .rect(cornerRadius: 16))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Open Environments")

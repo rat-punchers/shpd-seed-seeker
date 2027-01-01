@@ -12,16 +12,16 @@ struct ControllerDashboard: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            NetworkBanner(art: "SignalFire", title: status.title, caption: status.hosting ? "Local controller" : "External controller")
+            NetworkStatusTitle(title: status.title, caption: status.hosting ? "Local controller" : "External controller")
             NetworkColumns {
                 NetworkPanel {
                     HStack {
-                        NetworkHeading("Controller", "antenna.radiowaves.left.and.right")
+                        NetworkHeading("Controller")
                         Spacer()
                         if !session.online { ProgressView() }
                     }
                     if let origin = session.origin {
-                        Text(verbatim: origin).font(.callout.monospaced()).textSelection(.enabled).privacySensitive()
+                        Text(verbatim: origin).font(.callout.monospacedDigit()).textSelection(.enabled).privacySensitive()
                         Button(copied ? "Copied" : "Copy address", systemImage: copied ? "checkmark" : "doc.on.doc") {
                             UIPasteboard.general.string = origin
                             copied = true
@@ -53,19 +53,19 @@ struct ControllerDashboard: View {
                 }
                 if status.state != .connecting {
                     NetworkPanel {
-                        NetworkHeading(status.searching ? "Current search" : "Search totals", "chart.bar.fill", NetworkInk.mint)
+                        NetworkHeading(status.searching ? "Current search" : "Search totals")
                         NetworkMetrics(rate: status.liveRate, tested: status.tested, matches: status.matches)
                         if status.waiting { NetworkNote("Enable this device or a helper to continue.", warning: true) }
                         Divider()
                         Toggle("Scan on this device", isOn: Binding(get: { status.local }, set: session.setLocal))
-                            .tint(NetworkInk.mint)
+                            .tint(IOSDesign.accent)
                         NetworkMetrics(rate: status.localRate, tested: status.localTested, matches: status.localMatches)
                     }
                 }
             } right: {
                 if status.state != .connecting {
                     NetworkPanel {
-                        NetworkHeading("Helpers · \(status.onlineHelperCount) online", "person.2.fill", NetworkInk.lilac)
+                        NetworkHeading("Helpers · \(status.onlineHelperCount) online")
                         Text(status.hosting ? "Other devices on your LAN or tailnet can find this host or use its address."
                              : "Share the host address with helpers on your private network.")
                             .font(.subheadline).foregroundStyle(.secondary)
@@ -99,7 +99,11 @@ struct PeerControls: View {
     var body: some View {
         NetworkPanel {
             HStack {
-                NetworkHeading(peer.name, symbol, peer.online && peer.enabled ? NetworkInk.mint : .secondary)
+                Label {
+                    NetworkHeading(peer.name)
+                } icon: {
+                    Image(systemName: symbol).foregroundStyle(peer.online && peer.enabled ? IOSDesign.accent : .secondary)
+                }
                 Spacer()
                 Button(editing ? "Cancel" : "Edit") {
                     if !editing {
@@ -117,7 +121,7 @@ struct PeerControls: View {
             if let error = peer.error { NetworkNote(error, warning: true) }
             if editing {
                 Divider()
-                Toggle("Enabled", isOn: $enabled).tint(NetworkInk.mint)
+                Toggle("Enabled", isOn: $enabled).tint(IOSDesign.accent)
                 TextField("Device name", text: $name).networkField()
                 if ClusterDeviceName.validated(name) == nil {
                     NetworkNote("Enter a device name of 1–40 characters.", warning: true)
@@ -145,23 +149,22 @@ struct HelpingDashboard: View {
     let status: ClusterStatus
     var body: some View {
         VStack(spacing: 16) {
-            NetworkBanner(art: "Lighthouse", title: status.state.title, caption: helper.activeTitle ?? "Helping a host",
-                          color: NetworkInk.mint)
+            NetworkStatusTitle(title: status.state.title, caption: helper.activeTitle ?? "Helping a host")
             NetworkColumns {
                 NetworkPanel {
-                    NetworkHeading("Your contribution", "chart.bar.fill", NetworkInk.mint)
+                    NetworkHeading("Your contribution")
                     NetworkMetrics(rate: status.rate, tested: status.tested, matches: status.matches)
                     Divider()
                     LabeledContent("Active workers", value: "\(status.active) of \(status.workers)")
                     ProgressView(value: Double(status.active), total: Double(max(1, status.workers)))
-                        .tint(NetworkInk.mint).accessibilityHidden(true)
+                        .tint(IOSDesign.accent).accessibilityHidden(true)
                     LabeledContent("Worker limit", value: status.capacity.formatted())
                 }
             } right: {
                 NetworkPanel {
-                    NetworkHeading(status.name, "cpu", NetworkInk.lilac)
+                    NetworkHeading(status.name)
                     if let host = helper.host {
-                        LabeledContent("Host") { Text(verbatim: host).font(.callout.monospaced()).privacySensitive() }
+                        LabeledContent("Host") { Text(verbatim: host).font(.callout.monospacedDigit()).privacySensitive() }
                     }
                     if let error = helper.error { NetworkNote(error, warning: true) }
                     NetworkNote("Helping keeps the screen awake and uses battery. Switching apps stops this session.", "battery.75percent")

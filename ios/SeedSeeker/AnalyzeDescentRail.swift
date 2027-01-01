@@ -2,8 +2,7 @@
 import SeedSeekerKit
 import SwiftUI
 
-/// Horizontal region-colored floor jump strip matching the web app's `DescentRail`:
-/// boss skull on 5/10/15/20/25, quest square marker, depth number, and 0–3 notable pips.
+/// The selected floor stays visible as the report scrolls.
 struct AnalyzeDescentRail: View {
     let report: SeedReportDocument
     let activeDepth: Int?
@@ -35,8 +34,9 @@ struct AnalyzeDescentRail: View {
                         }
                     }
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 3)
                 }
+                .scrollEdgeEffectHidden(for: .vertical)
                 .onChange(of: activeDepth) { _, depth in
                     guard let target = depth ?? report.floors.first?.depth else { return }
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
@@ -45,12 +45,11 @@ struct AnalyzeDescentRail: View {
                 }
             }
         }
-        .background(AppTheme.surface)
+        .background { AppTheme.background }
         .overlay(alignment: .bottom) { Divider() }
     }
 
     private func floorCell(_ floor: SeedReportDocument.Floor) -> some View {
-        let color = AnalyzeArt.regionColor(for: floor.depth)
         let isBoss = Self.bossDepths.contains(floor.depth)
         let hasQuest = questDepths.contains(floor.depth)
         let notableCount = AnalyzeReportHelpers.floorGroups(
@@ -62,39 +61,20 @@ struct AnalyzeDescentRail: View {
         return Button {
             onJump(floor.depth)
         } label: {
-            VStack(spacing: 2) {
-                Group {
-                    if isBoss {
-                        Image(systemName: "flame.fill")
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundStyle(AppTheme.curse)
-                    } else if hasQuest {
-                        RoundedRectangle(cornerRadius: 1.5)
-                            .fill(AppTheme.seed)
-                            .frame(width: 6, height: 6)
-                    } else {
-                        Color.clear.frame(width: 6, height: 6)
-                    }
-                }
-                .frame(height: 9)
-
-                Text("\(floor.depth)")
-                    .font(.system(.subheadline, design: .rounded, weight: .bold))
-                    .foregroundStyle(.primary)
-
+            VStack(spacing: 3) {
+                Text("\(floor.depth)").font(.body.monospacedDigit().weight(isActive ? .bold : .medium))
                 HStack(spacing: 2) {
-                    ForEach(0..<pips, id: \.self) { _ in
-                        Circle().fill(AppTheme.accent).frame(width: 3.5, height: 3.5)
-                    }
+                    if isBoss { Image(systemName: "flag.fill").font(.system(size: 8)) }
+                    if hasQuest { Rectangle().frame(width: 5, height: 5) }
+                    ForEach(0..<pips, id: \.self) { _ in Circle().frame(width: 3.5, height: 3.5) }
                 }
-                .frame(height: 5)
+                .foregroundStyle(isActive ? AppTheme.onAccent : AppTheme.accent)
+                .frame(height: 8)
             }
-            .frame(minWidth: 44, minHeight: 46)
-            .background(color.opacity(isActive ? 0.34 : 0.16), in: RoundedRectangle(cornerRadius: 12))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(isActive ? color : color.opacity(0.3), lineWidth: isActive ? 1.5 : 0.75)
-            }
+            .foregroundStyle(isActive ? AppTheme.onAccent : Color.primary)
+            .frame(minWidth: 44, minHeight: 44)
+            .background(isActive ? AppTheme.accent : .clear, in: .rect(cornerRadius: 12))
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isActive ? .isSelected : [])
@@ -107,7 +87,7 @@ struct AnalyzeDescentRail: View {
         hasQuest: Bool,
         notable: Int
     ) -> String {
-        var parts = ["Floor \(floor.depth)", AnalyzeArt.regionName(for: floor.depth)]
+        var parts = ["Floor \(floor.depth)", DungeonRegion.regionName(for: floor.depth)]
         if isBoss { parts.append("boss floor") }
         if hasQuest { parts.append("quest") }
         if notable > 0 { parts.append("\(notable) notable") }

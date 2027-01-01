@@ -43,67 +43,45 @@ struct RequirementsView: View {
 
     var body: some View {
         GlassEffectContainer(spacing: 10) {
-          VStack(alignment: .leading, spacing: 18) {
-            board(blanket: false)
-            if let notice {
-                Label(notice, systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
-                    .padding(.top, -8)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            } else if let boardHint {
-                Label(boardHint.text, systemImage: boardHint.symbol)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, -8)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-            VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                Button {
-                    withAnimation(boardSpring) { blanketsExpanded.toggle() }
-                } label: {
-                    HStack(spacing: 9) {
-                        Image(systemName: "square.3.layers.3d")
-                            .font(.subheadline)
-                        Text("Blanket filters")
-                        Text(snapshot.blanketCount.formatted())
-                            .font(.caption.bold()).foregroundStyle(AppTheme.lavender)
-                            .padding(.horizontal, 7).padding(.vertical, 3)
-                            .background(AppTheme.lavender.opacity(0.15), in: .capsule)
-                        Image(systemName: blanketsExpanded ? "chevron.up" : "chevron.down")
-                            .font(.caption2.weight(.semibold))
+            VStack(alignment: .leading, spacing: 10) {
+                board(blanket: false)
+                if let notice {
+                    Label(notice, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(AppTheme.curse)
+                } else if let boardHint {
+                    Text(boardHint).font(.footnote).foregroundStyle(.secondary)
+                }
+                Divider()
+                HStack(spacing: 8) {
+                    Button {
+                        withAnimation(boardSpring) { blanketsExpanded.toggle() }
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                .rotationEffect(.degrees(blanketsExpanded ? 90 : 0))
+                            Text("Blanket filters")
+                            Spacer(minLength: 0)
+                            if snapshot.blanketCount > 0 {
+                                Text(snapshot.blanketCount.formatted())
+                                    .monospacedDigit().foregroundStyle(AppTheme.accent)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(.rect)
                     }
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Color.primary.opacity(blanketsExpanded ? 1 : 0.85))
-                    .padding(.horizontal, 15)
-                    .frame(minHeight: 46)
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                    .glassEffectID("blanket-disclosure", in: glass)
+                    .buttonStyle(.plain)
+                    .background(frameReader(id: "blanket-disclosure"))
+                    .accessibilityValue(blanketsExpanded ? "Expanded" : "Collapsed")
+                    Button("About blanket requirements", systemImage: "info.circle") { blanketHelp = true }
+                        .labelStyle(.iconOnly)
+                        .frame(width: 44, height: 44)
+                        .background(frameReader(id: "blanket-help"))
                 }
-                .buttonStyle(.plain)
-                .background(frameReader(id: "blanket-disclosure"))
-                .accessibilityHint(blanketsExpanded ? "Collapse blankets" : "Expand blankets")
-                Button { blanketHelp = true } label: {
-                    Image(systemName: "info")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 46, height: 46)
-                        .glassEffect(.regular.interactive(), in: .circle)
-                        .glassEffectID("blanket-help", in: glass)
+                if blanketsExpanded {
+                    Text("Match an existing item or resin donor.").font(.footnote).foregroundStyle(.secondary)
+                    board(blanket: true)
                 }
-                .buttonStyle(.plain)
-                .background(frameReader(id: "blanket-help"))
-                .accessibilityLabel("About blanket requirements")
             }
-            if blanketsExpanded {
-                Text("Match an existing item or resin donor.").font(.footnote).foregroundStyle(.secondary)
-                    .padding(.vertical, 6)
-                board(blanket: true)
-            }
-            }
-            .padding(.bottom, blanketsExpanded ? 16 : 0)
-          }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
             boardFrame = $0
@@ -150,14 +128,14 @@ struct RequirementsView: View {
 
     /// Grouping is a gesture, so it is taught once, only when there are two
     /// chips to group, and never again after the first either/or group.
-    var boardHint: (text: String, symbol: String)? {
+    var boardHint: String? {
         let shown = snapshot
         if shown.ordinaryCount == 0 && !query.arcaneResinAuto && query.arcaneResin == 0 {
-            return ("Add the items a seed must contain.", "sparkles")
+            return "Choose an item to search for."
         }
         guard !learnedGrouping, shown.ordinaryCount >= 2,
               !shown.items.contains(where: { $0.cluster != nil }) else { return nil }
-        return ("Hold a chip and drop it on another for either/or.", "hand.draw")
+        return "Drag one item onto another to match either."
     }
 
     var boardSpring: Animation? {
@@ -165,7 +143,7 @@ struct RequirementsView: View {
     }
 
     func board(blanket: Bool) -> some View {
-        RequirementsFlowLayout(spacing: compactChips ? 10 : 12) {
+        RequirementsFlowLayout(spacing: compactChips ? 6 : 8) {
             ForEach(boardEntries(blanket: blanket)) { entry in
                 boardEntry(entry.item)
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
@@ -178,13 +156,12 @@ struct RequirementsView: View {
                                                  offerResin: true),
                            key: nil, source: blanket ? "add-blanket" : "add")
             } label: {
-                Label(blanket ? "Add blanket" : "Add", systemImage: "plus")
+                Label(blanket ? "Add blanket" : (snapshot.ordinaryCount == 0 ? "Add requirement" : "Add"), systemImage: "plus")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(AppTheme.accent)
-                    .padding(.horizontal, 20)
-                    .frame(minHeight: compactChips ? 46 : 54)
-                    .glassEffect(.regular.tint(AppTheme.accent.opacity(0.08)).interactive(), in: .capsule)
-                    .glassEffectID(blanket ? "add-blanket" : "add", in: glass)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .background(AppTheme.accent.opacity(0.09), in: .capsule)
             }
             .buttonStyle(.plain)
             .matchedTransitionSource(id: blanket ? "add-blanket" : "add", in: sheetZoom)
@@ -193,7 +170,6 @@ struct RequirementsView: View {
             .opacity(interaction.isDragging ? 0.4 : 1)
             .disabled(interaction.isDragging)
         }
-        .padding(.vertical, blanket ? 0 : 8)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

@@ -17,6 +17,7 @@ struct AnalyzeWorkspace: View {
     @State private var showingPhotoPicker = false
     @State private var hasPasteboardImage = UIPasteboard.general.hasImages
     @State private var headerHidden = false
+    @State private var editingSeed = false
     @FocusState private var seedFocused: Bool
 
     private var canSubmitDraft: Bool {
@@ -34,7 +35,7 @@ struct AnalyzeWorkspace: View {
         VStack(spacing: 0) {
             if !headerHidden, model.active != nil {
                 VStack(spacing: 0) {
-                    inputBar
+                    if editingSeed { inputBar }
                     if let position = resultPosition {
                         resultsBar(index: position.index, total: position.total)
                     }
@@ -54,7 +55,11 @@ struct AnalyzeWorkspace: View {
         .modifier(AnalyzeSessionTitle(model: model))
         .toolbar {
             if model.active != nil {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItemGroup(placement: .topBarLeading) {
+                    Button("Enter another seed", systemImage: "magnifyingglass") {
+                        editingSeed.toggle()
+                        seedFocused = editingSeed
+                    }
                     Button("Daily run", systemImage: "calendar") { showingCalendar = true }
                 }
             }
@@ -62,7 +67,7 @@ struct AnalyzeWorkspace: View {
         .sheet(isPresented: $showingCalendar) {
             DailyRunPicker { model.open(seeds: [$0]) }
         }
-        .onChange(of: model.activeID) { _, _ in setHeaderHidden(false) }
+        .onChange(of: model.activeID) { _, _ in editingSeed = false; setHeaderHidden(false) }
         .onChange(of: seedFocused) { _, focused in if focused { setHeaderHidden(false) } }
         .dropDestination(for: Data.self) { items, _ in
             guard let data = items.first else { return false }
@@ -140,7 +145,7 @@ struct AnalyzeWorkspace: View {
                 TextField("Seed or date", text: $model.seedDraft)
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
-                    .font(.body.monospaced())
+                    .font(.body.monospacedDigit())
                     .focused($seedFocused)
                     .onChange(of: model.seedDraft) { _, value in
                         model.seedDraft = SeedCode.formatInput(value)
@@ -153,17 +158,16 @@ struct AnalyzeWorkspace: View {
             .padding(.leading, 14)
             .padding(.trailing, 4)
             .frame(minHeight: Self.inputHeight)
-            .glassEffect(.regular, in: .capsule)
+            .navigationGlass(.regular, in: .capsule)
             Button {
                 submit()
             } label: {
                 Text("Analyze")
-                    .foregroundStyle(canSubmitDraft ? AppTheme.background : Color.white.opacity(0.72))
                     .font(.body.weight(.semibold))
                     .padding(.horizontal, 6)
-                    .frame(minHeight: Self.inputHeight - 14)
+                    .frame(minHeight: Self.inputHeight - 20)
             }
-            .buttonStyle(.glassProminent)
+            .buttonStyle(SeedActionStyle())
             .tint(AppTheme.accent)
             .disabled(!canSubmitDraft)
         }
@@ -178,6 +182,7 @@ struct AnalyzeWorkspace: View {
     private func submit() {
         guard canSubmitDraft else { return }
         seedFocused = false
+        editingSeed = false
         model.openDraft()
     }
 
@@ -234,7 +239,8 @@ struct AnalyzeWorkspace: View {
             .disabled(index <= 0)
             .accessibilityLabel("Previous result")
 
-            Text("Result \(index + 1) of \(total)")
+            Text("\(index + 1) of \(total)")
+                .accessibilityLabel("Result \(index + 1) of \(total)")
                 .font(.caption.monospacedDigit().weight(.semibold))
                 .foregroundStyle(.secondary)
 
@@ -257,8 +263,8 @@ struct AnalyzeWorkspace: View {
     private var emptyState: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                KeepTitle(title: "Explore", subtitle: "Loot, quests and floor maps", artwork: "Stargate")
-                inputBar
+
+                inputBar.padding(.top, 18)
                 AnalyzeShortcuts(
                     openToday: { model.open(seeds: [DailyRunDate.code()]) },
                     chooseDate: { showingCalendar = true },

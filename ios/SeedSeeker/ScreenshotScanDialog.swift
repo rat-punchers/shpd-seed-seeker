@@ -34,7 +34,6 @@ struct ScreenshotScanDialog: View {
                 switch scan {
                 case .reading:
                     VStack {
-                        KeepTitle(title: "Reading…", subtitle: "Looking for seed codes", artwork: "Lighthouse")
                         ProgressView("Analyzing on this device")
                     }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -90,20 +89,20 @@ struct ScreenshotScanDialog: View {
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-                                .font(.title2).foregroundStyle(chosen ? AppTheme.teal : .secondary)
+                                .font(.title2).foregroundStyle(chosen ? AppTheme.accent : .secondary)
                             VStack(alignment: .leading, spacing: 8) {
                                 if let crop = seed.cropImage {
                                     Image(uiImage: crop).interpolation(.none).resizable().scaledToFit()
                                         .frame(maxWidth: 190, maxHeight: 42, alignment: .leading).accessibilityHidden(true)
                                 }
-                                Text(seed.code).font(.headline.monospaced()).foregroundStyle(AppTheme.seed)
+                                Text(seed.code).font(.headline.monospacedDigit()).foregroundStyle(AppTheme.accent)
                                 if openSeeds.contains(seed.code) {
                                     Text("Already open").font(.caption.bold()).foregroundStyle(.secondary)
                                 }
                             }
                         }
                         .fieldPanel().overlay { RoundedRectangle(cornerRadius: 20)
-                            .strokeBorder(chosen ? AppTheme.teal.opacity(0.55) : .clear) }
+                            .strokeBorder(chosen ? AppTheme.accent.opacity(0.55) : .clear) }
                     }
                     .buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : [])
                 }
@@ -123,7 +122,7 @@ struct ScreenshotScanDialog: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                         .overlay {
                             RoundedRectangle(cornerRadius: 10)
-                                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                                .strokeBorder(AppTheme.separator, lineWidth: 1)
                         }
                         .accessibilityLabel("Captured screenshot preview")
                     VStack(spacing: 6) {
@@ -144,7 +143,7 @@ struct ScreenshotScanDialog: View {
             }
         } else {
             ScrollView {
-                KeepTitle(title: title, subtitle: "Screenshot reader", artwork: "Lighthouse")
+                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
                 Text(message).font(.subheadline).foregroundStyle(.secondary).padding()
                 if let onPickAnother {
                     Button("Try another screenshot", action: onPickAnother)

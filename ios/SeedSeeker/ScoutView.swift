@@ -123,30 +123,23 @@ struct ScoutView: View {
         }
     }
 
-    /// The field, Today and Scout are one cluster of glass. The field
-    /// brightens while it has focus; Scout is the tinted, primary shape.
     var seedInput: some View {
         let scoutable = SeedCode.isScoutable(model.input)
-        // Once its world is showing, the seed has nothing new to reveal.
-        let fresh = scoutable && model.world?.seed != model.input
         return GlassEffectContainer(spacing: 10) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
                     HStack(spacing: 6) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Seed / date").font(.caption).foregroundStyle(.secondary)
-                            TextField("Seed / YYYY-MM-DD", text: Binding(
-                                get: { model.input }, set: { model.editInput($0) }))
-                                .font(.system(.title3, design: .monospaced))
-                                .textInputAutocapitalization(.characters)
-                                .autocorrectionDisabled()
-                                .keyboardType(.asciiCapable)
-                                .submitLabel(.search)
-                                .focused($inputFocused)
-                                .onSubmit(scoutInput)
-                                .disabled(model.loading)
-                                .accessibilityIdentifier("scout-run-field")
-                        }
+                        TextField("Seed / YYYY-MM-DD", text: Binding(
+                            get: { model.input }, set: { model.editInput($0) }))
+                            .font(.system(.title3, design: .default))
+                            .textInputAutocapitalization(.characters)
+                            .autocorrectionDisabled()
+                            .keyboardType(.asciiCapable)
+                            .submitLabel(.search)
+                            .focused($inputFocused)
+                            .onSubmit(scoutInput)
+                            .disabled(model.loading)
+                            .accessibilityIdentifier("scout-run-field")
                         Button {
                             inputFocused = false
                             selectedDate = DailyRunDate.date(model.input) ?? Date()
@@ -164,10 +157,10 @@ struct ScoutView: View {
                         .accessibilityIdentifier("scout-date-picker")
                         .disabled(model.loading)
                     }
-                    .padding(.leading, 18).padding(.trailing, 6).padding(.vertical, 10)
+                    .padding(.leading, 18).padding(.trailing, 6).padding(.vertical, 4)
                     .contentShape(.rect(cornerRadius: 24))
                     .onTapGesture { inputFocused = true }
-                    .glassEffect(.regular.tint(inputFocused ? AppTheme.accent.opacity(0.1) : nil),
+                    .navigationGlass(.regular.tint(inputFocused ? AppTheme.accent.opacity(0.1) : nil),
                                  in: .rect(cornerRadius: 24))
                     .glassEffectID("field", in: inputGlass)
 
@@ -178,7 +171,7 @@ struct ScoutView: View {
                             .padding(.horizontal, 16)
                             .frame(maxHeight: .infinity)
                             .contentShape(.rect(cornerRadius: 24))
-                            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))
+                            .navigationGlass(.regular.interactive(), in: .rect(cornerRadius: 24))
                             .glassEffectID("today", in: inputGlass)
                     }
                     .buttonStyle(.plain)
@@ -189,31 +182,18 @@ struct ScoutView: View {
 
                 Button(action: scoutInput) {
                     HStack(spacing: 10) {
-                        if model.loading { ProgressView().tint(AppTheme.upgrade) }
+                        if model.loading { ProgressView().tint(.secondary) }
                         Text(model.loading ? "Generating world…" :
                              (model.input.first?.isNumber == true ? "Scout daily run" : "Scout seed"))
                             .contentTransition(.interpolate)
-                        if !model.loading {
-                            Image(systemName: "arrow.right")
-                                .font(.subheadline.weight(.bold))
-                                .offset(x: scoutable ? 0 : -4)
-                                .opacity(scoutable ? 1 : 0)
-                        }
                     }
-                    .font(.headline)
-                    .foregroundStyle(scoutable || model.loading ? Color.primary : Color.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .contentShape(.capsule)
-                    .glassEffect(.regular.tint(fresh || model.loading ? AppTheme.accent.opacity(0.3) : nil).interactive(),
-                                 in: .capsule)
-                    .glassEffectID("scout", in: inputGlass)
+                    .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SeedActionStyle())
                 .disabled(model.loading || !scoutable)
                 if let error = model.error { Text(error).font(.caption).foregroundStyle(.red) }
             }
             .animation(AppTheme.glassSpring(reduceMotion), value: scoutable)
-            .animation(AppTheme.glassSpring(reduceMotion), value: fresh)
             .animation(AppTheme.glassSpring(reduceMotion), value: model.loading)
             .animation(AppTheme.glassSpring(reduceMotion), value: inputFocused)
         }
@@ -229,15 +209,6 @@ struct ScoutView: View {
 
     var emptyState: some View {
         VStack(spacing: 14) {
-            KeepTitle(title: "Classic Scout", subtitle: "Explore loot through floor 24", artwork: "Lighthouse")
-            Button {
-                inputFocused = false
-                selectedDate = DailyRunDate.date(model.input) ?? Date()
-                choosingDate = true
-            } label: {
-                SettingsRow(symbol: "calendar", tint: AppTheme.lavender, title: "Browse daily runs",
-                            caption: "Choose a date in UTC").fieldPanel()
-            }.buttonStyle(.plain)
             if let first = results.first {
                 Button { onSelectResult(first.seed) } label: {
                     SettingsRow(symbol: "scope", tint: AppTheme.accent, title: first.seed,

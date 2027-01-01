@@ -19,13 +19,13 @@ struct BlanketGuide: View {
                                     ItemSpriteView(item: item, pointSize: 30)
                                     Text(item.name)
                                     Spacer()
-                                    Text("+2 or higher").font(.caption.bold()).foregroundStyle(AppTheme.upgrade)
+                                    Text("+2 or higher").font(.caption.bold()).foregroundStyle(AppTheme.accent)
                                 }
                             }
                         }
                         Divider()
                         Label("Blanket", systemImage: "square.3.layers.3d")
-                            .font(.headline).foregroundStyle(AppTheme.lavender)
+                            .font(.headline).foregroundStyle(AppTheme.accent)
                         Text("Any wand · Exactly +3 · Wandmaker")
                         Text("One of the three wands must be the Wandmaker’s +3 reward.")
                             .font(.subheadline).foregroundStyle(.secondary)

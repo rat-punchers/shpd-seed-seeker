@@ -31,12 +31,12 @@ extension LevelMapPanel {
             Label("Secrets · \(map?.document.secretCount ?? 0)", systemImage: secrets ? "eye" : "eye.slash")
                 .contentTransition(.symbolEffect(.replace))
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(secrets ? AppTheme.upgrade : Color.primary.opacity(available ? 0.85 : 0.4))
+                .foregroundStyle(Color.primary.opacity(available ? 1 : 0.4))
                 .padding(.horizontal, 14).padding(.vertical, 9)
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.tint(secrets ? AppTheme.accent.opacity(0.24) : nil).interactive(), in: .capsule)
+        .navigationGlass(.regular.interactive(), in: .capsule)
         .disabled(!available)
         .accessibilityHint(analyzeMode ? "Switch between pulsing and always revealed secret rooms" : "Toggle secret rooms")
         .sensoryFeedback(.selection, trigger: secrets)
@@ -116,7 +116,7 @@ extension LevelMapPanel {
                 Button("Expand map", systemImage: "arrow.up.left.and.arrow.down.right") { onExpand(branch, secrets) }
                     .labelStyle(.iconOnly)
                     .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.glass(.clear))
+                    .buttonStyle(.glass)
                     .buttonBorderShape(.circle)
                     .controlSize(.large)
                     .padding(10)
@@ -127,7 +127,6 @@ extension LevelMapPanel {
                 let prevEnabled = canStepPrevious ?? (floorIndex > 0)
                 let nextEnabled = canStepNext ?? (floorIndex < floors.count - 1)
                 let stepperLabel = analyzeStepperTitle ?? "Floor \(depth)"
-                // Clear glass lets the dungeon refract through the stepper.
                 HStack(spacing: 0) {
                     Button { navigate(-1) } label: {
                         Image(systemName: "chevron.left").frame(width: 52, height: 48).contentShape(.rect)
@@ -153,10 +152,10 @@ extension LevelMapPanel {
                         }
                     } label: {
                         HStack(spacing: 7) {
-                            Text(stepperLabel).font(.subheadline.weight(.semibold)).monospacedDigit()
+                            Text(analyzeMode ? "Jump to" : stepperLabel).font(.subheadline.weight(.semibold)).monospacedDigit()
                             Image(systemName: "chevron.up.chevron.down").font(.caption2.bold())
                         }
-                        .foregroundStyle(AppTheme.seed)
+                        .foregroundStyle(.primary)
                         .frame(minWidth: 76, minHeight: 48)
                     }.accessibilityLabel("Choose map").accessibilityValue(stepperLabel)
                     Button { navigate(1) } label: {
@@ -166,8 +165,8 @@ extension LevelMapPanel {
                     .accessibilityLabel("Next map")
                 }
                 .font(.headline).buttonStyle(.plain)
-                .foregroundStyle(.white)
-                .glassEffect(.regular.tint(AppTheme.background.opacity(0.7)).interactive(), in: .capsule)
+                .foregroundStyle(.primary)
+                .navigationGlass(.regular.interactive(), in: .capsule)
                 .animation(reduceMotion ? nil : .snappy, value: stepperLabel)
                 .sensoryFeedback(.selection, trigger: stepperLabel)
                 .padding(12)

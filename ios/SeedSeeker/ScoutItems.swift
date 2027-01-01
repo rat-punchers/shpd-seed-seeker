@@ -57,14 +57,14 @@ struct ScoutItemCard: View {
                     Text(item.item.name).font(.subheadline.weight(.semibold))
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.8)
                     if item.displayedUpgrade != 0 {
-                        ScoutBadge(text: "+\(item.displayedUpgrade)", color: AppTheme.upgrade, weight: .bold)
+                        ScoutBadge(text: "+\(item.displayedUpgrade)", color: AppTheme.accent, weight: .bold)
                     }
                     if item.cursed { ScoutBadge(text: "cursed", color: ScoutItemColors.curse, weight: .bold) }
                     if item.secret { ScoutBadge(text: "secret", color: ScoutItemColors.secret, weight: .bold) }
                 }
                 RequirementsFlowLayout(spacing: 6) {
                     if let effect = item.effect {
-                        Text(effect).foregroundStyle(ItemCatalog.cursesFor(item.item.kind).contains(effect) ? ScoutItemColors.curseEffect : AppTheme.teal)
+                        Text(effect).foregroundStyle(ItemCatalog.cursesFor(item.item.kind).contains(effect) ? ScoutItemColors.curseEffect : AppTheme.accent)
                     }
                     Text(item.source.label).foregroundStyle(.secondary)
                 }.font(.caption)
@@ -90,8 +90,8 @@ struct ScoutItemCard: View {
                         .accessibilityLabel("Arcane Resin donor match")
                     } else if matched {
                         Label("match", systemImage: "checkmark").font(.caption2.weight(.semibold))
-                            .foregroundStyle(AppTheme.softGreen).padding(.horizontal, 6).padding(.vertical, 3)
-                            .background(AppTheme.softGreen.opacity(0.12), in: Capsule())
+                            .foregroundStyle(AppTheme.accent).padding(.horizontal, 6).padding(.vertical, 3)
+                            .background(AppTheme.accent.opacity(0.12), in: Capsule())
                     }
                     ScoutChoiceBadge(accessibility: item.accessibility)
                 }
@@ -110,12 +110,12 @@ struct ScoutItemCard: View {
 }
 
 private enum ScoutItemColors {
-    static let curse = Color(red: 242 / 255, green: 149 / 255, blue: 138 / 255)
+    static let curse = AppTheme.curse
     static let curseEffect = AppTheme.curse
-    static let secret = Color(red: 201 / 255, green: 166 / 255, blue: 245 / 255)
+    static let secret = AppTheme.accent
     /// Arcane Resin donors: wands the resin requirement consumes, not keeps.
-    static let resinDonor = Color(red: 201 / 255, green: 166 / 255, blue: 245 / 255)
-    static let resinDonorTint = Color(red: 140 / 255, green: 100 / 255, blue: 220 / 255)
+    static let resinDonor = AppTheme.accent
+    static let resinDonorTint = AppTheme.accent
 }
 
 struct ScoutChoiceBadge: View {
@@ -153,7 +153,7 @@ struct ScoutTrinketCard: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Magical catalyst").font(.subheadline.weight(.semibold))
                         Text(placement.source.label).font(.caption).foregroundStyle(.secondary)
-                        if placement.secret { Text("Secret room").font(.caption2).foregroundStyle(.purple) }
+                        if placement.secret { Text("Secret room").font(.caption2).foregroundStyle(AppTheme.accent) }
                         if case let .scenarios(group, _) = placement.accessibility {
                             Text("Route group \(ScoutChoiceStatus.letter(group)) · access changes with room choices")
                                 .font(.caption2).foregroundStyle(.secondary)
@@ -170,7 +170,7 @@ struct ScoutTrinketCard: View {
                         let matched = choices.contains { $0.element.item.id == trinket.id && matches?.matched.contains($0.offset) == true }
                         Button { onSelect(applied ? "none" : trinket.id) } label: {
                             VStack(spacing: 3) {
-                                if applied { Text("Applied +3").font(.system(size: 10, weight: .bold)).foregroundStyle(AppTheme.upgrade) }
+                                if applied { Text("Applied +3").font(.system(size: 10, weight: .bold)).foregroundStyle(AppTheme.accent) }
                                 ItemSpriteView(item: trinket, pointSize: applied ? 32 : 40)
                                 Text(trinket.name).font(.system(size: 11)).lineLimit(1).minimumScaleFactor(0.25)
                                     .foregroundStyle(.primary)
@@ -179,7 +179,7 @@ struct ScoutTrinketCard: View {
                             .frame(maxWidth: .infinity, minHeight: 80, maxHeight: 80)
                             .overlay {
                                 RoundedRectangle(cornerRadius: 16)
-                                    .strokeBorder(AppTheme.softGreen.opacity(matched ? 0.7 : 0), lineWidth: 1.5)
+                                    .strokeBorder(AppTheme.accent.opacity(matched ? 0.7 : 0), lineWidth: 1.5)
                             }
                             .glassChoice(trinket.id, selected: applied, in: lens, shape: .rect(cornerRadius: 16))
                         }

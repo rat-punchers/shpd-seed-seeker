@@ -15,7 +15,7 @@ struct ScoutSeedInfoView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     HStack {
-                        Text(seed).font(.title3.monospaced().bold()).foregroundStyle(AppTheme.seed)
+                        Text(seed).font(.title3.monospacedDigit().bold()).foregroundStyle(AppTheme.accent)
                         Spacer()
                         GlassCopyButton(text: seed, label: "Copy seed", size: 44)
                     }.fieldPanel()
@@ -47,7 +47,7 @@ struct ScoutSeedInfoView: View {
             .textSelection(.enabled)
             .padding(.horizontal, 20).padding(.vertical, 12)
             .frame(minHeight: 48)
-            .glassEffect(.regular.tint(selected == nil ? nil : AppTheme.seed.opacity(0.08)), in: .capsule)
+            .navigationGlass(.regular.tint(selected == nil ? nil : AppTheme.accent.opacity(0.08)), in: .capsule)
             .padding(.horizontal, 20).padding(.bottom, 6)
             .animation(reduceMotion ? nil : .snappy, value: selected)
             .accessibilityIdentifier("mapping-detail")
@@ -56,7 +56,7 @@ struct ScoutSeedInfoView: View {
     private func group(_ title: String, category: String, entries: [ScoutItemMapping]) -> some View {
         let artwork = ItemMappingArtwork.shared
         return VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.headline).foregroundStyle(AppTheme.seed)
+            Text(title).font(.headline).foregroundStyle(AppTheme.accent)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 48, maximum: 80), spacing: 6)], spacing: 6) {
                 ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
                     Button {
@@ -77,8 +77,8 @@ struct ScoutSeedInfoView: View {
                         .background {
                             if selected == entry.label {
                                 RoundedRectangle(cornerRadius: 14)
-                                    .fill(AppTheme.seed.opacity(0.14))
-                                    .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(AppTheme.seed.opacity(0.4), lineWidth: 1) }
+                                    .fill(AppTheme.accent.opacity(0.14))
+                                    .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(AppTheme.accent.opacity(0.4), lineWidth: 1) }
                                     .matchedGeometryEffect(id: "selection", in: lens)
                             }
                         }

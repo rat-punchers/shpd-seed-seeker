@@ -81,14 +81,14 @@ struct AnalyzeDetailSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 styledTitle(parts: parts, effectColor: effectColor, level: item.displayedUpgrade)
                 Text(AnalyzeReportHelpers.humanize(item.category))
-                    .font(.caption).foregroundStyle(Color.white.opacity(0.83))
+                    .font(.caption).foregroundStyle(Color.secondary)
             }
         }
         itemBadges(item)
         if let description = item.description, !description.isEmpty {
             Text(description)
                 .font(.subheadline)
-                .foregroundStyle(Color.white.opacity(0.83))
+                .foregroundStyle(Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         sectionBox("Where to find") {
@@ -97,13 +97,13 @@ struct AnalyzeDetailSheet: View {
             if case .scenarios = item.accessibility {
                 Text("Reachable only in some of the run’s choice scenarios.")
                     .font(.caption)
-                    .foregroundStyle(Color.white.opacity(0.83))
+                    .foregroundStyle(Color.secondary)
             }
         }
         if let lines = rangeNotes(item.ranges), !lines.isEmpty {
             sectionBox("Not fixed by the seed") {
                 ForEach(lines, id: \.self) { line in
-                    Text(line).font(.caption).foregroundStyle(Color.white.opacity(0.83))
+                    Text(line).font(.caption).foregroundStyle(Color.secondary)
                 }
             }
         }
@@ -119,7 +119,7 @@ struct AnalyzeDetailSheet: View {
         let nameText = Text(parts.name)
         let suffixText = parts.suffix.map { Text($0).foregroundStyle(effectColor) } ?? Text("")
         let upgradeText = parts.upgrade.map {
-            Text(" \($0)").foregroundStyle(level < 0 ? AppTheme.curse : AppTheme.upgrade)
+            Text(" \($0)").foregroundStyle(level < 0 ? AppTheme.curse : AppTheme.accent)
         } ?? Text("")
         Text("\(prefixText)\(nameText)\(suffixText)\(upgradeText)")
             .font(.headline)
@@ -147,9 +147,9 @@ struct AnalyzeDetailSheet: View {
         var result: [(String, Color)] = []
         if item.matched { result.append(("Matches the query", AppTheme.accent)) }
         if item.cursed { result.append(("Cursed", AppTheme.curse)) }
-        if item.resinDonor { result.append(("Resin donor", AppTheme.teal)) }
+        if item.resinDonor { result.append(("Resin donor", AppTheme.accent)) }
         if item.excluded { result.append(("Excluded", .secondary)) }
-        if item.prediction == "variable" { result.append(("Varies with play", .orange)) }
+        if item.prediction == "variable" { result.append(("Varies with play", .secondary)) }
         return result
     }
 
@@ -177,7 +177,7 @@ struct AnalyzeDetailSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(entry.name).font(.headline)
                 Text(entry.appearance)
-                    .font(.caption.monospaced().weight(.semibold))
+                    .font(.caption.monospacedDigit().weight(.semibold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(Capsule().fill(AppTheme.raised))
@@ -186,7 +186,7 @@ struct AnalyzeDetailSheet: View {
         if let description = entry.description, !description.isEmpty {
             Text(description)
                 .font(.subheadline)
-                .foregroundStyle(Color.white.opacity(0.83))
+                .foregroundStyle(Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -206,7 +206,7 @@ struct AnalyzeDetailSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(ref.name).font(.headline)
                 if let stepNote {
-                    Text(stepNote).font(.caption).foregroundStyle(Color.white.opacity(0.83))
+                    Text(stepNote).font(.caption).foregroundStyle(Color.secondary)
                 }
                 if ref.matched {
                     Text("Used by the query")
@@ -221,7 +221,7 @@ struct AnalyzeDetailSheet: View {
         if let description = ref.description, !description.isEmpty {
             Text(description)
                 .font(.subheadline)
-                .foregroundStyle(Color.white.opacity(0.83))
+                .foregroundStyle(Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -229,14 +229,14 @@ struct AnalyzeDetailSheet: View {
     private var impStatueBody: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 14) {
-                ReportSpriteView(spriteIndex: AnalyzeArt.impStatueSpriteIndex, icon: nil, pointSize: 50)
+                ReportSpriteView(spriteIndex: 474, icon: nil, pointSize: 50)
                     .padding(8)
                     .background(AppTheme.raised, in: RoundedRectangle(cornerRadius: 16))
                 Text("Obsidian statuette").font(.headline)
             }
             Text("A small jet-black statue carved out of obsidian. It resembles the Imp who sent you down here, it even has their glowing green eyes. There is an inscription on the base of the statue in a language you've never seen before.")
                 .font(.subheadline)
-                .foregroundStyle(Color.white.opacity(0.83))
+                .foregroundStyle(Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -244,7 +244,7 @@ struct AnalyzeDetailSheet: View {
     private func sectionBox<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Label(title, systemImage: title == "Where to find" ? "mappin.and.ellipse" : "dice")
-                .font(.subheadline.bold()).foregroundStyle(AppTheme.seed)
+                .font(.subheadline.bold()).foregroundStyle(AppTheme.accent)
             content()
         }
         .padding(12)

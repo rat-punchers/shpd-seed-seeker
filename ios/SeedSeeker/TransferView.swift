@@ -27,7 +27,7 @@ struct TransferView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Current search").font(.headline).foregroundStyle(AppTheme.seed)
+                        Text("Current search").font(.headline).foregroundStyle(AppTheme.accent)
                         if model.query.slotCount > 0 {
                             Text(FinderResults.summary(of: model.query)).font(.subheadline).lineLimit(3)
                             Text("Through floor \(model.query.maximumDepth)").font(.footnote).foregroundStyle(.secondary)
@@ -40,24 +40,24 @@ struct TransferView: View {
                                         caption: "Send the search without its results")
                         }.disabled(model.query.slotCount == 0)
                         Button { perform(.copy) } label: {
-                            SettingsRow(symbol: "doc.on.doc", tint: AppTheme.lavender, title: "Copy search as JSON",
+                            SettingsRow(symbol: "doc.on.doc", tint: AppTheme.accent, title: "Copy search as JSON",
                                         caption: "Use in another app or the command line")
                         }.disabled(model.query.slotCount == 0)
                     }.fieldPanel()
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Saved results").font(.headline).foregroundStyle(AppTheme.seed)
+                        Text("Saved results").font(.headline).foregroundStyle(AppTheme.accent)
                         if let query = controller.exportQuery, !controller.results.isEmpty {
                             Text(FinderResults.summary(of: query)).font(.subheadline).lineLimit(3)
                         }
                         Button { perform(.export) } label: {
-                            SettingsRow(symbol: "doc.badge.arrow.up", tint: AppTheme.teal, title: "Export results",
+                            SettingsRow(symbol: "doc.badge.arrow.up", tint: AppTheme.accent, title: "Export results",
                                         caption: controller.results.isEmpty ? "Run a search to save matches"
                                             : "\(controller.results.count) seeds and their original query")
                         }
                         .disabled(controller.isRunning || controller.results.isEmpty)
                     }.fieldPanel()
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Import").font(.headline).foregroundStyle(AppTheme.seed)
+                        Text("Import").font(.headline).foregroundStyle(AppTheme.accent)
                         Text(controller.isRunning ? "Stop the search to import." :
                                 "Loading a search or results file replaces the current board and results.")
                             .font(.footnote).foregroundStyle(.secondary)

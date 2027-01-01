@@ -23,9 +23,8 @@ struct AnalyzeRunHeader: View {
                 }
             }
             .padding(14)
-            .background { KeepPanorama(artwork: "Stargate").opacity(0.32) }
             .background(AppTheme.surface)
-            .clipShape(.rect(cornerRadius: 20))
+            .clipShape(.rect(cornerRadius: 14))
             AnalyzeRunSettings(session: session, report: report, onPersist: onPersist)
             if report.hasSection("identities"), let identities = report.identities {
                 AnalyzeIdentitiesPanel(identities: identities, onInspect: onInspect)
@@ -38,17 +37,12 @@ struct AnalyzeRunHeader: View {
 
     private var titleRow: some View {
         HStack(alignment: .center, spacing: 10) {
+            let total = report.floors.reduce(0) { $0 + $1.items.count }
             VStack(alignment: .leading, spacing: 2) {
-                Text(report.seed.code)
-                    .font(.title2.monospaced().weight(.bold))
-                    .foregroundStyle(AppTheme.seed)
-                    .minimumScaleFactor(0.75)
-                    .textSelection(.enabled)
-                if report.seed.daily {
-                    Text("Daily run")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                }
+                Text(session.isResultsTab ? report.seed.code : (report.seed.daily ? "Daily run" : "Dungeon"))
+                    .font(.headline).accessibilityAddTraits(.isHeader)
+                Text("\(total) items · \(report.floors.count) floors")
+                    .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
             GlassCopyButton(text: report.seed.code, label: "Copy seed", size: 44)
@@ -70,11 +64,11 @@ struct AnalyzeRunHeader: View {
 
     private func queryMatchBadge(_ query: SeedReportDocument.QueryMatch) -> some View {
         let allMatched = query.matchedRequirements == query.totalRequirements
-        let tint: Color = allMatched ? AppTheme.upgrade : AppTheme.accent
+        let tint: Color = allMatched ? AppTheme.accent : .secondary
         return HStack(spacing: 6) {
             Image(systemName: allMatched ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .font(.caption)
-            Text("Matches \(query.matchedRequirements) of \(query.totalRequirements) query requirement\(query.totalRequirements == 1 ? "" : "s").")
+            Text("\(query.matchedRequirements) of \(query.totalRequirements) matched")
                 .font(.caption.weight(.semibold))
         }
         .foregroundStyle(tint)
@@ -148,11 +142,10 @@ struct AnalyzeRunSettings: View {
                 challengesSection
             } label: {
                 HStack(spacing: 10) {
-                    AnalyzeDungeonIcon(kind: activeCount > 0 ? .challengeOn : .challengeOff, pointSize: 24)
                     Text("Challenges").font(.headline)
                     Spacer()
                     Text(activeCount == 0 ? "None" : "\(activeCount) active")
-                        .font(.subheadline).foregroundStyle(Color.white.opacity(0.75))
+                        .font(.subheadline).foregroundStyle(Color.secondary)
                 }
                 .frame(minHeight: 36)
             }
@@ -173,13 +166,8 @@ struct AnalyzeRunSettings: View {
                     .background(AppTheme.curse.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 18))
-        .overlay {
-            if session.loading && session.report != nil {
-                GlassSheen(shape: RoundedRectangle(cornerRadius: 18))
-            }
-        }
+        .padding(.horizontal, 14).padding(.vertical, 6)
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 14))
         .disabled(session.loading)
     }
 
@@ -212,13 +200,13 @@ struct AnalyzeRunSettings: View {
             )
         } label: {
             HStack(alignment: .center, spacing: 10) {
-                challengeArt(wireName)
-                    .frame(width: 28, height: 28)
+                Image(systemName: active ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(active ? AppTheme.accent : .secondary)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(challenge.label)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(active ? AppTheme.upgrade : .primary)
-                        .lineLimit(1)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(active ? AppTheme.accent : .primary)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let effect = Self.challengeEffects[wireName] {
                         Text(effect)
                             .font(.caption2)
@@ -234,36 +222,17 @@ struct AnalyzeRunSettings: View {
             .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 10)
-                    .fill(active ? AppTheme.accent.opacity(0.24) : AppTheme.raised)
+                    .fill(active ? AppTheme.accent.opacity(0.14) : AppTheme.raised)
             )
             .overlay {
                 RoundedRectangle(cornerRadius: 10)
                     .strokeBorder(
-                        active ? AppTheme.accent.opacity(0.6) : Color.white.opacity(0.08),
+                        active ? AppTheme.accent.opacity(0.6) : AppTheme.separator,
                         lineWidth: 1
                     )
             }
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(active ? [.isSelected] : [])
-    }
-
-    @ViewBuilder
-    private func challengeArt(_ wireName: String) -> some View {
-        switch wireName {
-        case "barren_land":
-            ReportSpriteView(spriteIndex: 387, icon: nil, pointSize: 24)
-        case "into_darkness":
-            ReportSpriteView(spriteIndex: 51, icon: nil, pointSize: 24)
-        case "forbidden_runes":
-            let scroll = report.identities?.scrolls.first { $0.name == "Scroll of upgrade" }
-            ReportSpriteView(spriteIndex: scroll?.spriteIndex ?? 304, icon: scroll?.icon, pointSize: 24)
-        case "badder_bosses":
-            if let dm300 = AnalyzeArt.bossFilms[15] {
-                AnalyzeFilmSprite(spec: dm300, scale: 1.0, animated: false)
-            }
-        default:
-            EmptyView()
-        }
     }
 }

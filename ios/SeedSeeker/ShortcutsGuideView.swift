@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import SeedSeekerKit
 import SwiftUI
 
 /// Keep the guide tied to the action names offered by Shortcuts. Only
@@ -97,7 +98,7 @@ struct ShortcutsGuideView: View {
                     HStack(alignment: .top, spacing: 12) {
                         Text("\(index + 1)")
                             .font(.caption.monospacedDigit().bold())
-                            .foregroundStyle(.black)
+                            .foregroundStyle(AppTheme.onAccent)
                             .frame(minWidth: 24, minHeight: 24)
                             .padding(2)
                             .background(AppTheme.accent, in: .circle)

@@ -8,8 +8,10 @@ struct ReportStateView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                KeepTitle(title: session.loading ? "Exploring…" : (session.cancelled ? "Analysis cancelled" : "Couldn’t analyze"),
-                          subtitle: session.displaySeedCode, artwork: "Stargate")
+                if !session.loading {
+                    Text(session.cancelled ? "Analysis cancelled" : "Couldn’t analyze")
+                        .font(.headline)
+                }
                 VStack(spacing: 16) {
                     if session.loading {
                         ProgressView("Generating the dungeon")

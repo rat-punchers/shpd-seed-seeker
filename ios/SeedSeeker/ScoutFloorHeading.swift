@@ -23,32 +23,6 @@ struct ScoutFloorHeading: View {
     var mapExpanded = false
     var onMapToggle: (() -> Void)?
     var onCloseMap: (() -> Void)?
-    var region: String {
-        switch depth {
-        case ..<6: "Sewers"
-        case ..<11: "Prison"
-        case ..<16: "Caves"
-        case ..<21: "Dwarven City"
-        default: "Demon Halls"
-        }
-    }
-    var regionRGB: (red: Double, green: Double, blue: Double) {
-        switch depth {
-        case ..<6: (127, 226, 184)
-        case ..<11: (143, 183, 232)
-        case ..<16: (216, 162, 107)
-        case ..<21: (201, 166, 232)
-        default: (232, 143, 143)
-        }
-    }
-    var color: Color {
-        Color(red: regionRGB.red / 255, green: regionRGB.green / 255, blue: regionRGB.blue / 255)
-    }
-    var questColor: Color {
-        Color(red: (regionRGB.red * 0.84 + 234 * 0.16) / 255,
-              green: (regionRGB.green * 0.84 + 234 * 0.16) / 255,
-              blue: (regionRGB.blue * 0.84 + 234 * 0.16) / 255)
-    }
     var body: some View {
         Group {
             if let onMapToggle {
@@ -61,18 +35,10 @@ struct ScoutFloorHeading: View {
     }
     var content: some View {
         HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 3, height: 16)
-            Text("FLOOR \(depth)").font(.caption.weight(.bold)).tracking(0.25).fixedSize()
-            if let feeling = world.feelings[depth] { FloorFeelingSpriteView(feeling: feeling).fixedSize() }
-            Text(region).font(.caption).foregroundStyle(color.opacity(0.9))
-                .lineLimit(1).minimumScaleFactor(0.85)
+            FloorTitle(title: "Floor \(depth)", depth: depth, feeling: world.feelings[depth])
             if let quest = world.quests.first(where: { $0.depth == depth }) {
-                Text(quest.variant.label).font(.caption2.weight(.semibold))
-                    .foregroundStyle(questColor)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(color.opacity(0.11), in: Capsule())
-                    .overlay(Capsule().strokeBorder(color.opacity(0.3), lineWidth: 1))
+                Text(quest.variant.label).font(.caption.weight(.medium))
+                    .foregroundStyle(AppTheme.accent)
             }
             Spacer(minLength: 0)
             if world.isFarmingFloor(depth) { ScoutBadge(text: "Garden", color: AppTheme.accent) }

@@ -91,13 +91,13 @@ struct QuickAnalyzeSnippetView: View {
                     Label {
                         Text(line).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                     } icon: {
-                        Image(systemName: "flask.fill").foregroundStyle(.teal)
+                        Image(systemName: "flask.fill").foregroundStyle(AppTheme.accent)
                     }
                     .accessibilityLabel("Catalyst, \(line)")
                 }
                 if !summary.highlights.isEmpty {
                     Divider()
-                    Label("Early finds", systemImage: "sparkles").font(.subheadline.bold())
+                    Text("Early finds").font(.subheadline.bold())
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(summary.highlights) { item in
                             highlight(item)
@@ -106,7 +106,7 @@ struct QuickAnalyzeSnippetView: View {
                 }
                 if !summary.quests.isEmpty {
                     Divider()
-                    Label("Quests", systemImage: "scroll").font(.subheadline.bold())
+                    Text("Quests").font(.subheadline.bold())
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(summary.quests, id: \.self) { line in
                             Text(line).font(.caption).fixedSize(horizontal: false, vertical: true)
@@ -125,20 +125,20 @@ struct QuickAnalyzeSnippetView: View {
 
     private func code(_ summary: QuickAnalyzeSummary) -> some View {
         Text(summary.seedCode)
-            .font(.title3.monospaced().bold())
+            .font(.title3.monospacedDigit().bold()).foregroundStyle(AppTheme.accent)
             .accessibilityAddTraits(.isHeader)
     }
 
     private var version: some View {
         Text("SHPD v\(EngineInfo.shared.shpdVersion)")
-            .font(.caption2.monospaced()).foregroundStyle(.secondary)
+            .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
     }
 
     private func highlight(_ item: QuickAnalyzeSummary.Highlight) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text("F\(item.depth)").font(.caption.monospacedDigit().bold())
                 .padding(.horizontal, 6).padding(.vertical, 3)
-                .background(.teal.opacity(0.15), in: .capsule)
+                .foregroundStyle(AppTheme.accent)
                 .fixedSize()
             let name = Text(item.title).font(.caption.weight(.semibold))
             let origin = Text(item.detail).font(.caption2).foregroundStyle(.secondary)

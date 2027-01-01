@@ -9,6 +9,15 @@ implementation of the wire formats or query models.
 See the [iPhone screenshot gallery](../docs/ios/screenshots/README.md) for the
 Finder, requirement editors, search results, and Scout workflows.
 
+## Finder
+
+The interface follows system appearance, text size and accessibility settings.
+Edit a requirement or add another. Drag one item onto another to match either.
+Use the floor slider or the region menu for an exact limit. The numbered
+shortcuts select the last ordinary floor of each region. Tap **Quests & rooms**,
+**Challenges** or **Performance** to open the related search settings.
+On a wide iPad, Finder shows requirements and results side by side.
+
 ## Distributed searches
 
 Open **Finder → More options → Environments** or tap **Environments** in Community.
@@ -35,7 +44,7 @@ Grant local network access if prompted.
 **Analyze** generates a seed report for a code or daily date. Search identities by name,
 color, rune or gem. Tap a match to jump to its floor, inspect quest rewards, compare
 Catalyst offers or browse transmutations. Use the title menu to switch saved seeds.
-Tap the floor name on a map to jump between floors and branches, or fit the map to
+Tap **Jump to** on a map to move between floors and branches, or fit the map to
 restore its original zoom. Share a report with a `/analyze?seed=…` link. App settings
 include beta feedback and a switch back to Classic Scout.
 
@@ -160,7 +169,7 @@ arm64 iOS simulator and writes `dist/ios/simulator/Seed Seeker.app`.
 
 Open `ios/SeedSeeker.xcodeproj`, select the **SeedSeeker** scheme and an iOS 26
 or later simulator such as **iPhone 18 Pro**, then Run. Building directly from
-Xcode also builds the Rust archive and bundles the shared artwork automatically.
+Xcode also builds the Rust archive and bundles the catalog and item atlases.
 
 ## Device build
 
@@ -277,12 +286,9 @@ Debug. Shared randomized test samples retain the repository's CI test budget.
 - `../scripts/build-ios-native.sh`: builds the target-specific Rust static
   archive in `target/aarch64-apple-ios[-sim]/release/` and generates the engine
   revision header under `target/ios/generated/`.
-- `Assets.xcassets/`: app icon and About preview rendered from the existing
-  `assets/icon/seed-seeker-square.svg`. `scripts/generate-icons.sh` regenerates
-  them alongside the other platform icons.
+- `Assets.xcassets/` contains the app icon from `assets/icon/seed-seeker-square.svg`.
 
 The project bundles the canonical Android catalog, item atlases, metadata, and
 Shattered Pixel Dungeon license from
-`android/app/src/main/assets/third_party/shattered-pixel-dungeon/`. Dungeon icons
-come from the web frontend's shared assets. Both artwork attributions and the
+`android/app/src/main/assets/third_party/shattered-pixel-dungeon/`. Both artwork attributions and the
 full license ship in the application bundle. No Sparkle framework is included.

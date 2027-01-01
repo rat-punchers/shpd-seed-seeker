@@ -22,10 +22,10 @@ extension RequirementsView {
                                 showStack(member.key, source: "stack-\(member.key)")
                             } label: {
                                 Text(badge.compactText)
-                                    .font(.caption.monospaced().weight(.semibold))
-                                    .foregroundStyle(AppTheme.seed)
+                                    .font(.caption.monospacedDigit().weight(.semibold))
+                                    .foregroundStyle(AppTheme.accent)
                                     .padding(.horizontal, 12).frame(minHeight: 44)
-                                    .glassEffect(.regular.interactive(), in: .capsule)
+                                    .navigationGlass(.regular.interactive(), in: .capsule)
                             }
                             .buttonStyle(.plain)
                             .matchedTransitionSource(id: "stack-\(member.key)", in: sheetZoom)
@@ -36,8 +36,7 @@ extension RequirementsView {
                 }
             }
             .padding(8)
-            .glassEffect(.regular.tint(AppTheme.seed.opacity(0.10)), in: .rect(cornerRadius: 32))
-            .glassEffectID("group-\(cluster)", in: glass)
+            .background(AppTheme.accent.opacity(0.07), in: .rect(cornerRadius: 18))
             .id("group-\(cluster)")
         } else if let member = item.chips.first {
             chip(member)
@@ -68,8 +67,7 @@ extension RequirementsView {
             resinEditor = RequirementsResinPresentation(sheet: sheet, source: "resin")
         } label: {
             resinContent(resin)
-                .glassEffect(.regular.tint(.orange.opacity(0.05)).interactive(), in: .capsule)
-                .glassEffectID("resin", in: glass)
+                .background(AppTheme.raised, in: .capsule)
         }
         .buttonStyle(.plain)
         .matchedTransitionSource(id: "resin", in: sheetZoom)
@@ -85,7 +83,7 @@ extension RequirementsView {
     func resinContent(_ resin: BoardResinChip) -> some View {
         HStack(spacing: 8) {
             ItemSpriteView(item: CatalogItem(id: "arcane_resin", name: "Arcane Resin", kind: .wand, spriteIndex: 317),
-                           pointSize: compactChips ? 23 : 28)
+                           pointSize: compactChips ? 20 : 24)
             Text(resin.name)
                 .font(compactChips ? .caption.weight(.medium) : .subheadline.weight(.medium))
                 .lineLimit(1).minimumScaleFactor(0.85).layoutPriority(-1)
@@ -97,8 +95,8 @@ extension RequirementsView {
                 uncursedTag
             }
         }
-        .padding(.horizontal, compactChips ? 12 : 15)
-        .frame(minHeight: compactChips ? 44 : 52)
+        .padding(.horizontal, compactChips ? 9 : 12)
+        .frame(minHeight: compactChips ? 36 : 44)
     }
 
     func chip(_ chip: BoardChip) -> some View {
@@ -111,9 +109,7 @@ extension RequirementsView {
                        key: chip.key, source: id)
         } label: {
             chipContent(chip.face, badges: originBadges(chip), countBeside: memberCountBadge(chip) != nil)
-                .glassEffect(.regular.tint(chipTint(chip, hovered: hovered)).interactive(), in: .capsule)
-                .glassEffectID(id, in: glass)
-                .glassEffectUnion(id: id, namespace: glass)
+                .background(chipTint(chip, hovered: hovered), in: .capsule)
         }
         .buttonStyle(.plain)
         .matchedTransitionSource(id: id, in: sheetZoom)
@@ -144,10 +140,10 @@ extension RequirementsView {
 
     func chipTint(_ chip: BoardChip, hovered: Bool) -> Color {
         // A drop the core refuses warns rather than invites.
-        if hovered { return lift?.chip?.refusal(onto: chip.key) == nil ? AppTheme.seed.opacity(0.24) : Color.red.opacity(0.22) }
+        if hovered { return lift?.chip?.refusal(onto: chip.key) == nil ? AppTheme.accent.opacity(0.14) : Color.red.opacity(0.22) }
         if landedKey == chip.key { return AppTheme.accent.opacity(0.4) }
         if chip.problem != nil { return Color.red.opacity(0.14) }
-        return chip.inCluster ? AppTheme.seed.opacity(0.04) : .white.opacity(0.015)
+        return chip.inCluster ? AppTheme.surface : AppTheme.raised
     }
 
     /// A face with the stack `badges` given: a chip's own with those its
@@ -156,7 +152,7 @@ extension RequirementsView {
     /// as a button, shows only its Σ inline.
     func chipContent(_ face: ChipFace, badges: BoardBadges?, countBeside: Bool = false) -> some View {
         HStack(spacing: compactChips ? 6 : 8) {
-            RequirementsChipSprite(face: face, size: compactChips ? 23 : 28)
+            RequirementsChipSprite(face: face, size: compactChips ? 20 : 24)
             Text(face.name)
                 .font(compactChips ? .caption.weight(.medium) : .subheadline.weight(.medium))
                 .lineLimit(1)
@@ -175,7 +171,7 @@ extension RequirementsView {
             }
             .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.horizontal, compactChips ? 12 : 15)
-        .frame(minHeight: compactChips ? 44 : 52)
+        .padding(.horizontal, compactChips ? 9 : 12)
+        .frame(minHeight: compactChips ? 36 : 44)
     }
 }

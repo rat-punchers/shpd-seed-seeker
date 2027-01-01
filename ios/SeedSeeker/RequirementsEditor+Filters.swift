@@ -8,7 +8,7 @@ extension RequirementsEditor {
             VStack(alignment: .leading, spacing: 14) {
                 if form.blanket {
                     Label("Match one of your required items or an Arcane Resin donor.", systemImage: "square.3.layers.3d")
-                        .font(.subheadline).foregroundStyle(AppTheme.lavender)
+                        .font(.subheadline).foregroundStyle(AppTheme.accent)
                 }
                 if form.transmutations.visible || form.selectTrinket.visible { trinketControls.fieldPanel() }
                 if form.tier.visible { tierControls.fieldPanel() }
@@ -124,33 +124,22 @@ extension RequirementsEditor {
         .sensoryFeedback(.selection, trigger: choices)
     }
 
-    /// Each enchantment is glass tinted with the colour the item will glow in
-    /// the game, so the chosen set reads like the pulsing sprite it describes.
-    /// Its marker keeps one size, so choosing never reflows the chips.
     private func effectChip(_ effect: SheetEffectChoice, color: Color) -> some View {
         let selected = effect.selected
         return Button {
             withAnimation(AppTheme.glassSpring(reduceMotion)) { send(.toggleEffect(effect.value)) }
         } label: {
             HStack(spacing: 7) {
-                ZStack {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(Color.black.opacity(0.75), color)
-                        .scaleEffect(selected ? 1 : 0.4)
-                        .opacity(selected ? 1 : 0)
-                    Circle().fill(color).frame(width: 8, height: 8)
-                        .opacity(selected ? 0 : 0.9)
-                }
-                .frame(width: 16, height: 16)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(selected ? color : .secondary)
+                    .font(.subheadline).accessibilityHidden(true)
                 Text(effect.label).font(.subheadline.weight(.medium))
                     .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.8))
             }
             .padding(.leading, 11).padding(.trailing, 14)
             .frame(minHeight: 40)
             .contentShape(.capsule)
-            .glassEffect(.regular.tint(selected ? color.opacity(0.34) : nil).interactive(), in: .capsule)
+            .background(selected ? color.opacity(0.12) : AppTheme.surface, in: .capsule)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(effect.label)
@@ -205,7 +194,7 @@ extension RequirementsEditor {
         }
     }
 
-    private func heading(_ value: String) -> some View { Text(value).font(.headline).foregroundStyle(AppTheme.seed) }
+    private func heading(_ value: String) -> some View { Text(value).font(.headline).foregroundStyle(AppTheme.accent) }
     /// A help text of the form's, under what it explains; nothing for none.
     @ViewBuilder private func explanation(_ value: String?) -> some View {
         if let value {
@@ -217,7 +206,7 @@ extension RequirementsEditor {
             Text(title)
             Spacer()
             Text(value)
-                .foregroundStyle(isUpgrade ? AppTheme.upgrade : AppTheme.accent)
+                .foregroundStyle(isUpgrade ? AppTheme.accent : AppTheme.accent)
                 .fontWeight(isUpgrade ? .bold : .regular)
         }
         .font(.subheadline)

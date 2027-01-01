@@ -19,7 +19,6 @@ struct SeedSeekerApp: App {
         WindowGroup {
             SeedSeekerRootView(model: model)
                 .tint(AppTheme.accent)
-                .preferredColorScheme(.dark)
         }
     }
 }
@@ -72,10 +71,6 @@ struct SeedSeekerRootView: View {
                             Button("Settings", systemImage: "gearshape") { model.sheet = .settings }
                         }
                         .matchedTransitionSource(id: "settings-scout", in: sheetZoom)
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("About and licenses", systemImage: "info.circle") { model.sheet = .about }
-                        }
-                        .matchedTransitionSource(id: "about-scout", in: sheetZoom)
                     }
                 }
             }
@@ -90,10 +85,6 @@ struct SeedSeekerRootView: View {
                                 Button("Settings", systemImage: "gearshape") { model.sheet = .settings }
                             }
                             .matchedTransitionSource(id: "settings-community", in: sheetZoom)
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("About and licenses", systemImage: "info.circle") { model.sheet = .about }
-                            }
-                            .matchedTransitionSource(id: "about-community", in: sheetZoom)
                         }
                 }
             }
@@ -123,7 +114,7 @@ struct SeedSeekerRootView: View {
                 case .searchSettings:
                     SearchSettingsView(query: $model.query, controller: model.controller, gpu: model.gpu,
                                        enabled: !model.controller.isRunning,
-                                       challengesEnabled: !model.scout.loading)
+                                       challengesEnabled: !model.scout.loading, page: model.searchSection)
                 case .about: AboutView()
                 case .environments:
                     NavigationStack {
@@ -191,13 +182,7 @@ struct SeedSeekerRootView: View {
     private func zoomSource(_ sheet: AppSheet) -> String {
         switch sheet {
         case .settings: "settings-\(model.tab)"
-        case .about:
-            switch model.tab {
-            case .scout: "about-scout"
-            case .community: "about-community"
-            case .finder: "more-finder"
-            }
-        case .clipboardImport, .transfer: "more-finder"
+        case .about, .clipboardImport, .transfer: "more-finder"
         case .environments: model.tab == .community ? "environments-community" : (model.cluster.finderTitle == nil ? "more-finder" : "cluster-finder")
         case .searchSettings: "search-settings"
         case .presets: "presets"

@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// Shows progress while Photos supplies the original, including iCloud downloads.
 /// A second appearance during a handoff must not enqueue the same image again.
 final class ShareViewController: UIViewController {
-    private let indicator = UIActivityIndicatorView(style: .large)
+    private let indicator = UIActivityIndicatorView(style: .medium)
     private let symbol = UIImageView()
     private let heading = UILabel()
     private let detail = UILabel()
@@ -18,6 +18,20 @@ final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
+        // Extensions run in a separate process without the host app’s tint.
+        let accent = UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0x98 / 255, green: 0xED / 255, blue: 0xA2 / 255, alpha: 1)
+                : UIColor(red: 0x12 / 255, green: 0x53 / 255, blue: 0x31 / 255, alpha: 1)
+        }
+        view.tintColor = accent
+        indicator.color = accent
+        action.configuration?.baseBackgroundColor = accent
+        action.configuration?.baseForegroundColor = UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0x10 / 255, green: 0x29 / 255, blue: 0x18 / 255, alpha: 1)
+                : UIColor(red: 0xF3 / 255, green: 0xFF / 255, blue: 0xED / 255, alpha: 1)
+        }
         let scroll = UIScrollView()
         let stack = UIStackView(arrangedSubviews: [indicator, symbol, heading, detail, action, close])
         stack.axis = .vertical
@@ -67,7 +81,7 @@ final class ShareViewController: UIViewController {
         width.isActive = true
         close.configuration?.title = "Cancel"
         heading.text = "Preparing screenshot"
-        detail.text = "Seed Seeker will look for the dungeon seed in your image."
+        detail.text = "Reading the dungeon seed on this device."
         indicator.startAnimating()
     }
 

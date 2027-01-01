@@ -7,7 +7,6 @@ struct AppSettingsView: View {
     @AppStorage("compactChips") private var compactChips = false
     @AppStorage(AppModel.scoutUsesAnalyzeBetaKey) private var scoutUsesAnalyzeBeta = true
     @State private var showingAbout = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let feedback = URL(
         string: "https://github.com/rat-punchers/shpd-seed-seeker/issues/new?template=scout-beta-feedback.yml"
@@ -18,20 +17,7 @@ struct AppSettingsView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            if let wand = ItemCatalog.findById("wand_fireblast") {
-                                ItemSpriteView(item: wand, pointSize: compactChips ? 22 : 32)
-                            }
-                            Text("Wand of Fireblast").font(compactChips ? .caption : .subheadline.weight(.medium))
-                            Text("+3").font(.caption.bold()).foregroundStyle(AppTheme.upgrade)
-                        }
-                        .padding(.horizontal, compactChips ? 12 : 17).padding(.vertical, compactChips ? 6 : 10)
-                        .background(AppTheme.raised, in: .capsule)
-                        .frame(maxWidth: .infinity, minHeight: 64)
-                        .background(AppTheme.background, in: .rect(cornerRadius: 15))
-                        .accessibilityHidden(true)
-                        .animation(AppTheme.glassSpring(reduceMotion), value: compactChips)
-                        SettingsToggle(title: "Compact chips", supporting: "Fit more requirements on each line in Finder.",
+                        SettingsToggle(title: "Compact chips", supporting: "Fit more items on each line in Finder.",
                                        isOn: $compactChips)
                     }.fieldPanel()
                     VStack(alignment: .leading, spacing: 10) {
@@ -39,12 +25,12 @@ struct AppSettingsView: View {
                                        isOn: $scoutUsesAnalyzeBeta)
                         Divider()
                         NavigationLink { ShortcutsGuideView() } label: {
-                            SettingsRow(symbol: "rectangle.on.rectangle.angled", tint: AppTheme.teal,
+                            SettingsRow(symbol: "rectangle.on.rectangle.angled", tint: AppTheme.accent,
                                         title: "Screenshot Shortcut setup", caption: "Action Button, Back Tap or Control Center")
                         }
                         Divider()
                         Link(destination: Self.feedback) {
-                            SettingsRow(symbol: "bubble.left.and.bubble.right", tint: AppTheme.lavender,
+                            SettingsRow(symbol: "bubble.left.and.bubble.right", tint: AppTheme.accent,
                                         title: "Send beta feedback", caption: "Open a Scout issue on GitHub", external: true)
                         }
                     }.fieldPanel()
@@ -74,7 +60,7 @@ struct SettingsRow: View {
     var body: some View {
         HStack(spacing: 13) {
             Image(systemName: symbol).font(.title3).foregroundStyle(tint)
-                .frame(width: 42, height: 42).background(tint.opacity(0.13), in: .rect(cornerRadius: 13))
+                .frame(width: 26)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
                 Text(caption).font(.footnote).foregroundStyle(.secondary)
@@ -91,7 +77,7 @@ struct SettingsRow: View {
 extension View {
     func fieldPanel() -> some View {
         frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16).background(AppTheme.surface, in: .rect(cornerRadius: 20))
+            .padding(.horizontal, 16).padding(.vertical, 12).background(AppTheme.surface, in: .rect(cornerRadius: 16))
     }
 }
 
@@ -107,6 +93,6 @@ struct SettingsToggle: View {
                 Text(supporting).font(.subheadline).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }.padding(.vertical, 6)
-        }.tint(AppTheme.teal)
+        }.tint(AppTheme.accent)
     }
 }

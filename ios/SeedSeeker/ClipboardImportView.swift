@@ -1,3 +1,4 @@
+import SeedSeekerKit
 import SwiftUI
 
 /// The system paste control supplies user-authorized text even when direct
@@ -11,7 +12,7 @@ struct ClipboardImportView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Label("Search or results JSON", systemImage: "doc.on.clipboard")
-                        .font(.headline).foregroundStyle(AppTheme.seed)
+                        .font(.headline).foregroundStyle(AppTheme.accent)
                     Text("Paste to replace the current search and results. Seed Seeker only reads what you paste.")
                         .font(.subheadline).foregroundStyle(.secondary)
                     PasteButton(payloadType: String.self) { values in

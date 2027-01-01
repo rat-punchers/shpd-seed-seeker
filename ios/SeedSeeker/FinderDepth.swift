@@ -8,7 +8,7 @@ enum FinderDepth {
     static let stops = FloorLimits.options.filter { $0 % 5 == 4 }
 
     static func options(in region: Int) -> [Int] {
-        FloorLimits.options.filter { AnalyzeArt.regionIndex(for: $0) == region }
+        FloorLimits.options.filter { DungeonRegion.regionIndex(for: $0) == region }
     }
 }
 
@@ -18,22 +18,20 @@ struct FinderDepthPicker: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
             ViewThatFits(in: .horizontal) {
-                HStack {
-                    heading.fixedSize()
-                    Spacer()
-                    exactLimit.fixedSize()
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    heading
-                    exactLimit
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                HStack { heading.fixedSize(); Spacer(); exactLimit.fixedSize() }
+                VStack(alignment: .leading, spacing: 0) { heading; exactLimit }
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8),
+            Slider(value: Binding(
+                get: { Double(FloorLimits.index(of: limit)) },
+                set: { limit = FloorLimits.options[Int($0.rounded())] }
+            ), in: 0...Double(FloorLimits.options.count - 1), step: 1,
+                   label: { Text("Maximum floor") }, tick: { SliderTick($0) })
+                .accessibilityValue("Floor \(limit), \(DungeonRegion.regionName(for: limit))")
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6),
                                      count: typeSize.isAccessibilitySize ? 3 : FinderDepth.stops.count),
-                      spacing: 8) {
+                      spacing: 6) {
                 ForEach(FinderDepth.stops, id: \.self, content: regionButton)
             }
         }
@@ -41,14 +39,14 @@ struct FinderDepthPicker: View {
     }
 
     private var heading: some View {
-        Text("Maximum floor").font(.headline).accessibilityAddTraits(.isHeader)
+        Text("Floor limit").font(.body.weight(.medium)).accessibilityAddTraits(.isHeader)
     }
 
     private var exactLimit: some View {
         Menu {
             ForEach(FinderDepth.stops, id: \.self) { depth in
-                Section(AnalyzeArt.regionName(for: depth)) {
-                    ForEach(FinderDepth.options(in: AnalyzeArt.regionIndex(for: depth)), id: \.self) { floor in
+                Section(DungeonRegion.regionName(for: depth)) {
+                    ForEach(FinderDepth.options(in: DungeonRegion.regionIndex(for: depth)), id: \.self) { floor in
                         Button {
                             limit = floor
                         } label: {
@@ -63,54 +61,30 @@ struct FinderDepthPicker: View {
             }
         } label: {
             HStack(spacing: 6) {
-                Text("\(AnalyzeArt.regionName(for: limit)) · \(limit)")
+                Text("\(DungeonRegion.regionName(for: limit)) · \(limit)")
                 Image(systemName: "chevron.up.chevron.down").font(.caption2.bold())
             }
             .font(.subheadline.weight(.semibold))
             .frame(minHeight: 44)
         }
         .accessibilityLabel("Choose maximum floor")
-        .accessibilityValue("Floor \(limit), \(AnalyzeArt.regionName(for: limit))")
+        .accessibilityValue("Floor \(limit), \(DungeonRegion.regionName(for: limit))")
     }
 
     private func regionButton(_ depth: Int) -> some View {
-        let region = AnalyzeArt.regionIndex(for: depth)
         let selected = depth == limit
-        let shape = RoundedRectangle(cornerRadius: 15)
         return Button {
             withAnimation(AppTheme.glassSpring(reduceMotion)) { limit = depth }
         } label: {
             Text("\(depth)")
-                .font(.system(.headline, design: .rounded, weight: .bold))
-                .foregroundStyle(selected ? AppTheme.seed : .white)
-                .shadow(color: .black, radius: 2)
-                .padding(.vertical, 9)
-                .frame(maxWidth: .infinity, minHeight: 85, alignment: .bottom)
-                .background {
-                    Image(decorative: "Depth\(region)")
-                        .resizable().interpolation(.none)
-                        .overlay {
-                            LinearGradient(colors: [.clear, .black.opacity(0.6)],
-                                           startPoint: .center, endPoint: .bottom)
-                        }
-                }
-                .clipShape(shape)
-                .overlay {
-                    shape.strokeBorder(selected ? AppTheme.accent : Color.white.opacity(0.1),
-                                       lineWidth: selected ? 2 : 1)
-                }
-                .overlay(alignment: .topTrailing) {
-                    if selected {
-                        Image(systemName: "checkmark.circle.fill")
-                            .symbolRenderingMode(.palette)
-                            .foregroundStyle(AppTheme.background, AppTheme.accent)
-                            .font(.system(size: 17, weight: .bold))
-                            .padding(6)
-                    }
-                }
+                .font(.subheadline.monospacedDigit().weight(.semibold))
+                .foregroundStyle(selected ? AppTheme.onAccent : AppTheme.accent)
+                .frame(maxWidth: .infinity, minHeight: 34)
+                .background(selected ? AppTheme.accent : AppTheme.accent.opacity(0.08), in: .capsule)
+                .frame(minHeight: 44).contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(AnalyzeArt.regionName(for: depth)), floor \(depth)")
+        .accessibilityLabel("\(DungeonRegion.regionName(for: depth)), floor \(depth)")
         .accessibilityHint("Sets the maximum floor")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

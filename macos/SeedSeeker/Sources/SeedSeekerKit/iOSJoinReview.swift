@@ -70,12 +70,11 @@ struct JoinReview: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    NetworkBanner(art: "Lighthouse", title: "Ready to help?", caption: "Review this connection", color: NetworkInk.mint)
                     VStack(spacing: 16) {
                         NetworkPanel {
-                            NetworkHeading(invite.title ?? "Controller", "network")
+                            NetworkHeading(invite.title ?? "Controller")
                             Text(verbatim: invite.link.origin)
-                                .font(.callout.monospaced()).privacySensitive()
+                                .font(.callout.monospacedDigit()).privacySensitive()
                             if let caution = invite.caution { NetworkNote(caution, warning: true) }
                             NetworkNote("The host sees your IP address and device name, sends the search query and receives your matches.", "lock.shield")
                         }
@@ -89,20 +88,20 @@ struct JoinReview: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(NetworkInk.night)
+            .background(IOSDesign.background)
             .safeAreaInset(edge: .bottom) {
-                NetworkAction("Join as a helper", "hand.raised.fill", color: NetworkInk.mint) {
+                NetworkAction("Join as a helper", "hand.raised.fill") {
                     guard phase == .active else { return }
                     invite.join(session, workers: workers.wrappedValue, community: community)
                     dismiss()
                 }
                 .disabled(!helper.validName || !session.canChangeRole || session.hasFinders)
-                .padding(18).background(NetworkInk.night)
+                .padding(18).background(IOSDesign.background)
             }
             .navigationTitle("Confirm host").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
-        .presentationBackground(NetworkInk.night)
+        .presentationBackground(IOSDesign.background)
         .onChange(of: phase) { _, value in if value != .active { dismiss() } }
     }
 }

@@ -78,7 +78,7 @@ struct RequirementsEditor: View {
                                 .font(.subheadline.weight(.medium))
                                 .frame(minWidth: 66, minHeight: 48)
                                 .padding(.horizontal, 12)
-                                .glassEffect(.regular.interactive(), in: .capsule)
+                                .navigationGlass(.regular.interactive(), in: .capsule)
                         }
                         .buttonStyle(.plain)
                         .glassEffectID("back", in: editorGlass)
@@ -88,7 +88,7 @@ struct RequirementsEditor: View {
                                     .font(.system(size: 19, weight: .medium))
                                     .foregroundStyle(.red)
                                     .frame(width: 48, height: 48)
-                                    .glassEffect(.regular.tint(.red.opacity(0.07)).interactive(), in: .circle)
+                                    .navigationGlass(.regular.tint(.red.opacity(0.07)).interactive(), in: .circle)
                             }
                             .buttonStyle(.plain)
                             .tint(.red)
@@ -144,7 +144,7 @@ struct RequirementsEditor: View {
         }
         .padding(.horizontal, 17)
         .padding(.vertical, 14)
-        .glassEffect(.regular, in: .rect(cornerRadius: 26))
+        .background(AppTheme.surface, in: .rect(cornerRadius: 16))
     }
 
     private func primaryAction(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
@@ -154,13 +154,12 @@ struct RequirementsEditor: View {
                 Image(systemName: symbol).font(.subheadline.weight(.semibold))
             }
             .font(.headline)
-            .foregroundStyle(AppTheme.background)
+            .foregroundStyle(AppTheme.onAccent)
             .frame(minHeight: 52)
             .padding(.horizontal, 23)
-            .glassEffect(.regular.tint(AppTheme.accent).interactive(), in: .capsule)
+            .background(AppTheme.accent, in: .capsule)
         }
         .buttonStyle(.plain)
-        .glassEffectID("primary", in: editorGlass)
     }
 
     private func showItemPage() {

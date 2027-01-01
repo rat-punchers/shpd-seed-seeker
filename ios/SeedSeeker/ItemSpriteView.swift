@@ -1,46 +1,17 @@
 import SeedSeekerKit
 import SwiftUI
 
-/// The web's "Any" chip art: category silhouette under a shadowed green mark.
-/// It has no ring identity glyph or effect glow because it names no specific item.
+/// Wildcards have no item identity to show.
 struct WildcardSpriteView: View {
     var kind: ItemKind
     var pointSize: Int = 16
 
-    private var spriteIndex: Int {
-        switch kind {
-        case .weapon, .meleeWeapon: 112
-        case .thrownWeapon: 149
-        case .armor: 178
-        case .wand: 209
-        case .ring: 224
-        case .trinket: 70
-        case .artifact: 6
-        }
-    }
-
     var body: some View {
-        ZStack {
-            if let image = SpriteAtlas.bundled?.composedSprite(spriteIndex: spriteIndex,
-                                                             pointSize: pointSize, layer: .art) {
-                Image(decorative: image, scale: CGFloat(SpriteAtlas.pixelScale))
-                    .interpolation(.none)
-                    .antialiased(false)
-                    .grayscale(1)
-                    .opacity(0.3)
-            }
-            Circle().fill(RadialGradient(
-                stops: [.init(color: .black.opacity(0.4), location: 0),
-                        .init(color: .black.opacity(0.18), location: 0.45),
-                        .init(color: .clear, location: 1)],
-                center: .center, startRadius: 0, endRadius: CGFloat(pointSize) / 2))
-            Text("?")
-                .font(.system(size: CGFloat(pointSize) * 14 / 18, weight: .semibold))
-                .foregroundStyle(AppTheme.accent)
-                .shadow(color: Color(uiColor: .systemBackground), radius: 2, y: 1)
-        }
-        .frame(width: CGFloat(pointSize), height: CGFloat(pointSize))
-        .accessibilityHidden(true)
+        Image(systemName: "questionmark")
+            .font(.system(size: CGFloat(pointSize) * 0.65, weight: .medium))
+            .foregroundStyle(.secondary)
+            .frame(width: CGFloat(pointSize), height: CGFloat(pointSize))
+            .accessibilityHidden(true)
     }
 }
 

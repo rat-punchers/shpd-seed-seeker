@@ -80,7 +80,7 @@ final class NetworkSurfaceTests: XCTestCase {
     }
 
     func testPanelsAcrossCompactWideAndAccessibilityLayouts() throws {
-        for image in ["NightMarket", "SignalFire", "Lighthouse"] { XCTAssertNotNil(UIImage(named: image)) }
+        for image in ["NightMarket", "SignalFire", "Lighthouse"] { XCTAssertNil(UIImage(named: image)) }
         let commands = ClusterCommands()
         let session = ClusterSession(deviceName: "iPad", command: commands.send)
         session.select(.help)
@@ -167,10 +167,11 @@ final class NetworkSurfaceTests: XCTestCase {
     }
 
     private func capture<V: View>(_ view: V, width: CGFloat, name: String) throws {
+        let light = name.contains("Review-") || name.contains("Lobby-Active") || name.contains("Lobby-Empty")
         let content = view.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(AppTheme.background).environment(\.colorScheme, .dark).tint(AppTheme.accent)
+            .background(AppTheme.background).environment(\.colorScheme, light ? .light : .dark).tint(AppTheme.accent)
         let host = UIHostingController(rootView: content)
-        host.overrideUserInterfaceStyle = .dark
+        host.overrideUserInterfaceStyle = light ? .light : .dark
         host.view.frame = CGRect(x: 0, y: 0, width: width, height: 830)
         host.view.setNeedsLayout()
         host.view.layoutIfNeeded()

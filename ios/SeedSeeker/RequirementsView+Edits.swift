@@ -5,8 +5,8 @@ import UIKit
 
 extension RequirementsView {
     func tag(_ text: String, upgrade: Bool = false) -> some View {
-        let color = upgrade ? AppTheme.upgrade : AppTheme.seed
-        return Text(text).font(.caption2.monospaced().weight(upgrade ? .bold : .semibold))
+        let color = upgrade ? AppTheme.accent : Color.primary
+        return Text(text).font(.caption2.monospacedDigit().weight(upgrade ? .bold : .semibold))
             .foregroundStyle(color).padding(.horizontal, 5).padding(.vertical, 2)
             .background(color.opacity(upgrade ? 0.12 : 0.14), in: Capsule())
     }
@@ -14,8 +14,8 @@ extension RequirementsView {
     /// Uncursed is a green checkmark in the same capsule as the text tags.
     var uncursedTag: some View {
         Text(Image(systemName: "checkmark")).font(.caption2.weight(.bold))
-            .foregroundStyle(AppTheme.softGreen).padding(.horizontal, 5).padding(.vertical, 2)
-            .background(AppTheme.softGreen.opacity(0.14), in: Capsule())
+            .foregroundStyle(AppTheme.accent).padding(.horizontal, 5).padding(.vertical, 2)
+            .background(AppTheme.accent.opacity(0.14), in: Capsule())
             .accessibilityLabel("Uncursed")
     }
 

@@ -59,7 +59,7 @@ struct RequirementCatalog: View {
             }
             .padding(.leading, 14)
             .frame(minHeight: 46)
-            .background(AppTheme.raised, in: .capsule)
+            .background(AppTheme.surface, in: .rect(cornerRadius: 14))
             .padding(.horizontal, 18)
             .padding(.vertical, 6)
             if !filtering { itemSelectors }
@@ -90,7 +90,7 @@ struct RequirementCatalog: View {
                 ForEach(items) { option in itemCard(option, source: source) }
             } header: {
                 if let title {
-                    Text(title).font(.subheadline.bold()).foregroundStyle(AppTheme.lavender)
+                    Text(title).font(.subheadline.bold()).foregroundStyle(AppTheme.accent)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityAddTraits(.isHeader)
                 }
@@ -173,13 +173,13 @@ struct RequirementCatalog: View {
             VStack(spacing: 9) {
                 Group {
                     if option.isArcaneResin {
-                        ReportSpriteView(spriteIndex: 317, icon: nil, pointSize: 40)
+                        ReportSpriteView(spriteIndex: 317, icon: nil, pointSize: 32)
                     } else {
-                        ItemSpriteView(item: option.value.flatMap { ItemCatalog.findById($0) }, pointSize: 40)
+                        ItemSpriteView(item: option.value.flatMap { ItemCatalog.findById($0) }, pointSize: 32)
                     }
                 }
-                .frame(height: 48)
-                .scaleEffect(selected && !reduceMotion ? 1.14 : 1)
+                .frame(height: 38)
+                .scaleEffect(selected && !reduceMotion ? 1.05 : 1)
                 .offset(y: selected && !reduceMotion ? -2 : 0)
                 Text(option.label)
                     .font(.caption.weight(.medium))
@@ -187,16 +187,13 @@ struct RequirementCatalog: View {
                     .multilineTextAlignment(.center)
                     .frame(minHeight: 32)
             }
-            .frame(maxWidth: .infinity, minHeight: 106)
+            .frame(maxWidth: .infinity, minHeight: 88)
             .padding(7)
-            // The chosen item lifts out of the catalog into tinted glass.
-            .background(selected ? .clear : AppTheme.surface,
-                        in: .rect(cornerRadius: 18))
-            .glassEffect(selected ? .regular.tint(AppTheme.accent.opacity(0.2)).interactive() : .identity,
-                         in: .rect(cornerRadius: 18))
+            .background(selected ? AppTheme.accent.opacity(0.12) : AppTheme.surface,
+                        in: .rect(cornerRadius: 14))
             .overlay {
-                RoundedRectangle(cornerRadius: 18)
-                    .strokeBorder(selected ? AppTheme.accent.opacity(0.55) : Color.white.opacity(0.035), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 14)
+                    .strokeBorder(selected ? AppTheme.accent : .clear, lineWidth: 1)
             }
             .overlay(alignment: .topTrailing) {
                 if selected {

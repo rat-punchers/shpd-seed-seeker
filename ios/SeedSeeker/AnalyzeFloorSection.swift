@@ -60,12 +60,12 @@ struct AnalyzeFloorSection<TrinketContent: View>: View {
                             AnalyzeReportHelpers.branchLabel(branch.kind)
                         )
                     } label: {
-                        Label(AnalyzeReportHelpers.branchLabel(branch.kind), systemImage: "arrow.branch")
+                        Text(AnalyzeReportHelpers.branchLabel(branch.kind))
                             .font(.caption.weight(.semibold))
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.borderless)
                     .controlSize(.small)
-                    .tint(AppTheme.teal)
+                    .tint(AppTheme.accent)
                 }
             }
             .padding(.top, 8)

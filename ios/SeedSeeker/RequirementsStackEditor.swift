@@ -26,7 +26,7 @@ struct RequirementsStackEditor: View {
             Form {
                 Section {
                     Label("Copies in this alternative", systemImage: "square.on.square")
-                        .font(.headline).foregroundStyle(AppTheme.lavender)
+                        .font(.headline).foregroundStyle(AppTheme.accent)
                     Stepper(value: countBinding, in: stack.countRange) {
                         HStack {
                             if let label = control?.label { Text(label) }
@@ -35,7 +35,7 @@ struct RequirementsStackEditor: View {
                         }
                     }
                 } footer: {
-                    if let refusal { Text(refusal).foregroundStyle(.orange) }
+                    if let refusal { Text(refusal).foregroundStyle(AppTheme.curse) }
                 }.listRowBackground(AppTheme.surface)
                 if stack.canSetCopyDepth, let copyFloor = control?.copyDepth {
                     Section {

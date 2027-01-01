@@ -26,6 +26,7 @@ final class AppModel {
     var tab: AppTab = .finder
     var showResults = false
     var sheet: AppSheet?
+    var searchSection = SearchSettingsView.Page.dungeon
     var importNotice: String?
     var alertTitle = "Results transfer"
     var alertMessage: String?

@@ -19,7 +19,7 @@ struct HelperSetup: View {
             if let error = helper.error { NetworkNote(error, warning: true) }
             NetworkColumns {
                 NetworkPanel {
-                    NetworkHeading("Nearby controllers", "dot.radiowaves.left.and.right", NetworkInk.mint)
+                    NetworkHeading("Nearby controllers")
                     if helper.discovering {
                         HStack {
                             ProgressView()
@@ -28,7 +28,7 @@ struct HelperSetup: View {
                     } else {
                         if !scanned || helper.discovered.isEmpty {
                             Text(scanned ? "No hosts found. Check that the other device is hosting on your network."
-                                 : "Find a device hosting Seed Seeker on your LAN or tailnet.")
+                                 : "Find a host on your LAN or tailnet.")
                                 .font(.subheadline).foregroundStyle(.secondary)
                         } else {
                             ForEach(helper.discovered) { host in
@@ -36,8 +36,7 @@ struct HelperSetup: View {
                                 nearby(host)
                             }
                         }
-                        NetworkAction(scanned ? "Scan again" : "Find nearby hosts", "antenna.radiowaves.left.and.right",
-                                      color: NetworkInk.mint) {
+                        NetworkAction(scanned ? "Scan again" : "Find nearby hosts", "antenna.radiowaves.left.and.right") {
                             scanned = true
                             helper.refreshDiscovery()
                         }
@@ -46,7 +45,7 @@ struct HelperSetup: View {
                 DeviceSettings(helper: helper, workers: Bindable(helper).capacity)
             } right: {
                 NetworkPanel {
-                    NetworkHeading("Join with a link", "link", NetworkInk.lilac)
+                    NetworkHeading("Join by invitation")
                     InviteActions(onPaste: accept, scan: { camera = true })
                     Divider()
                     Text("Or enter a host address").font(.subheadline.weight(.semibold))
@@ -65,13 +64,14 @@ struct HelperSetup: View {
                     .textContentType(.none).keyboardType(.URL).networkField().accessibilityLabel("Host address")
                     .submitLabel(.continue).onSubmit { accept(address) }
                     if let target = HelperInvitation.parse(address, allowHTTPSOrigin: true) {
-                        Text(verbatim: target.link.origin).font(.caption.monospaced()).privacySensitive()
+                        Text(verbatim: target.link.origin).font(.caption.monospacedDigit()).privacySensitive()
                     }
                     if invalid { NetworkNote(HelperInvitation.invalidMessage, warning: true) }
-                    Button("Review host") { accept(address) }
-                        .buttonStyle(.bordered).frame(maxWidth: .infinity)
-                        .disabled(address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    NetworkNote("Enter a private IPv4 address with an optional port or an HTTPS host. Use Paste for private links.", "lock.shield")
+                    if !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Button("Review host") { accept(address) }
+                            .buttonStyle(.bordered).frame(maxWidth: .infinity)
+                    }
+                    NetworkNote("Use a private IPv4 address or HTTPS host.", "lock.shield")
                 }
             }
         }
@@ -102,10 +102,10 @@ struct HelperSetup: View {
             HStack {
                 Text(verbatim: host.name).font(.headline)
                 Spacer()
-                Text(host.sourceLabel).foregroundStyle(NetworkInk.mint).font(.caption.bold())
+                Text(host.sourceLabel).foregroundStyle(IOSDesign.accent).font(.caption.bold())
             }
             if let target = HelperInvitation.parse(host.origin, allowHTTPSOrigin: true)?.link {
-                Text(verbatim: target.origin).font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text(verbatim: target.origin).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 HStack {
                     Text("\(host.peers) \(host.peers == 1 ? "helper" : "helpers")").font(.footnote)
                     Spacer()
@@ -126,7 +126,7 @@ struct DeviceSettings: View {
     @Binding var workers: Int
     var body: some View {
         NetworkPanel {
-            NetworkHeading("This device", "cpu", NetworkInk.mint)
+            NetworkHeading("This device")
             TextField("Device name", text: $helper.name)
                 .networkField().accessibilityLabel("Device name").privacySensitive()
             if !helper.validName { NetworkNote("Enter a device name of 1–40 characters.", warning: true) }
@@ -134,10 +134,10 @@ struct DeviceSettings: View {
                 VStack(alignment: .leading) {
                     Text("CPU workers").font(.subheadline.weight(.medium))
                     Text("\(workers) of \(helper.maxWorkers)").font(.subheadline.monospacedDigit())
-                        .foregroundStyle(NetworkInk.mint)
+                        .foregroundStyle(IOSDesign.accent)
                 }
             }
-            NetworkNote("More workers use more battery. Switching apps stops helping.", "battery.75percent")
+            NetworkNote("More workers use more battery. Leaving the app stops helping.", "battery.75percent")
         }
     }
 }
@@ -150,11 +150,12 @@ struct InviteActions: View {
         let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 12))
         layout {
             PasteButton(payloadType: String.self) { values in onPaste(values.first ?? "") }
+                .buttonBorderShape(.capsule)
                 .accessibilityLabel("Paste helper link")
             Button(action: scan) { Label("Scan QR", systemImage: "qrcode.viewfinder") }
         }
         .buttonStyle(.bordered)
-        .controlSize(.large)
+        .controlSize(.regular)
         .frame(maxWidth: .infinity)
     }
 }

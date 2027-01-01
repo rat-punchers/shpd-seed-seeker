@@ -51,21 +51,17 @@ struct AnalyzeIdentitiesPanel: View {
             }.padding(.vertical, 8)
         } label: {
             HStack(spacing: 10) {
-                AnalyzeDungeonIcon(kind: .catalog, pointSize: 24)
                 Text("Identities").font(.headline)
                 Spacer()
                 if !type.isAccessibilitySize {
-                    HStack(spacing: 0) {
-                        ForEach(groups.compactMap(\.first).enumerated(), id: \.offset) { _, item in
-                            ReportSpriteView(spriteIndex: item.spriteIndex, icon: item.icon, pointSize: 24)
-                        }
-                    }.accessibilityHidden(true)
+                    Text(groups.reduce(0) { $0 + $1.count }.formatted())
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
-            }.frame(minHeight: 44)
+            }.frame(minHeight: 36)
         }
         .accessibilityHint("Search unidentified potions, scrolls and rings")
-        .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(AppTheme.surface, in: .rect(cornerRadius: 18))
+        .padding(.horizontal, 14).padding(.vertical, 6)
+        .background(AppTheme.surface, in: .rect(cornerRadius: 14))
     }
 
     private func identity(_ item: SeedReportDocument.Identity) -> some View {
@@ -74,7 +70,7 @@ struct AnalyzeIdentitiesPanel: View {
             HStack(spacing: 8) {
                 ReportSpriteView(spriteIndex: item.spriteIndex, icon: item.icon, pointSize: 30)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(appearance).font(.caption.weight(.bold)).foregroundStyle(AppTheme.seed)
+                    Text(appearance).font(.caption.weight(.bold)).foregroundStyle(AppTheme.accent)
                     Text(shortName(item.name)).font(.caption.weight(.medium))
                 }.fixedSize(horizontal: false, vertical: true)
             }
