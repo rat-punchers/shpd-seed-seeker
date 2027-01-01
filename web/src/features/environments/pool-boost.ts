@@ -1,5 +1,6 @@
 import clusterEngine from '../../generated/cluster-engine.json'
 import { recordProgress, runSaturated } from '../search/coordinator-state'
+import { PoolRate, withPoolRate } from '../search/rate'
 import { tabSearch, updateTabSearch } from '../search/tabs'
 import { plainError } from './client-frames'
 import { controller } from './controller'
@@ -15,9 +16,9 @@ import { solvePow } from './pool-pow'
 import {
   isValidPoolProbability,
   POOL_CHALLENGE_PATH,
-  POOL_PATH,
   POOL_VERSION,
   type PoolSearcherEvent,
+  poolWsUrl,
   validatePoolQuery,
 } from './pool-protocol'
 import { poolVolunteer } from './pool-volunteer'
@@ -36,17 +37,8 @@ export {
 
 const PING_MS = 25_000
 
-function poolWsUrl(origin: string): string {
-  const url = new URL(POOL_PATH, origin)
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-  return url.href
-}
-
-/**
- * Optional searcher client for the Seed Guild volunteer pool.
- * Waits through a local warm-up, skips searches averaging < 5 min/match locally,
- * then solves a short PoW and locally re-verifies every remote match.
- */
+/** Optional searcher client for the Seed Guild volunteer pool. Skips searches
+ * averaging < 5 min/match locally and re-verifies every remote match. */
 export class PoolBoostClient {
   private readonly abort = new AbortController()
   private socket?: WebSocket
@@ -55,6 +47,7 @@ export class PoolBoostClient {
   private controllerSub?: { unsubscribe: () => void }
   private jobId?: string
   private stopped = false
+  private poolRate?: PoolRate
 
   constructor(
     private readonly tab: number,
@@ -104,6 +97,17 @@ export class PoolBoostClient {
     this.warmupTimer = this.pingTimer = undefined
     this.controllerSub?.unsubscribe()
     this.controllerSub = undefined
+    this.poolRate = undefined
+    this.refreshRate()
+  }
+
+  /** Lets the rate fall once packets stop arriving. */
+  private refreshRate() {
+    const now = performance.now()
+    const rate = this.poolRate?.read(now) ?? 0
+    updateTabSearch(this.tab, (s) =>
+      s.sessionId === this.sessionId ? withPoolRate(s, rate, now) : s
+    )
   }
 
   private async start() {
@@ -137,7 +141,10 @@ export class PoolBoostClient {
           nonce,
         })
         if (this.socket === ws)
-          this.pingTimer = setInterval(() => this.send('ping'), PING_MS)
+          this.pingTimer = setInterval(() => {
+            this.send('ping')
+            this.refreshRate()
+          }, PING_MS)
       })
       ws.addEventListener('message', ({ data }) => {
         if (this.socket !== ws || typeof data !== 'string' || data === 'pong')
@@ -179,6 +186,7 @@ export class PoolBoostClient {
     if (msg.type === 'accepted') {
       if (this.jobId) return
       this.jobId = msg.jobId
+      this.poolRate = new PoolRate(performance.now())
       $poolBoostStatus.set({
         phase: 'active',
         helpers: msg.volunteers,
@@ -205,6 +213,8 @@ export class PoolBoostClient {
     if (!remoteMatchesValid(this.queryJson, matches))
       return this.send({ type: 'reject', jobId, leaseId })
     const now = performance.now()
+    this.poolRate?.add(tested, now)
+    const poolRate = this.poolRate?.read(now) ?? 0
     $poolBoostStatus.setState((prev) => ({
       ...prev,
       phase: 'active',
@@ -217,7 +227,7 @@ export class PoolBoostClient {
         return state
       const poolTested = (state.poolTested ?? 0) + tested
       return recordProgress(
-        { ...state, poolTested },
+        { ...state, poolTested, poolRate },
         state.tested + tested,
         matches,
         now
