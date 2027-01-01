@@ -5,29 +5,33 @@ import SeedSeekerKit
 extension RequirementsEditor {
     var detailsPage: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                if form.transmutations.visible || form.selectTrinket.visible { trinketControls }
-                if form.tier.visible { tierControls }
-                if form.upgrade.visible { upgradeControls }
-                if form.effect.visible { effectControls }
-                if form.uncursed.visible || form.source.visible || form.floorLimit.visible { placementControls }
+            VStack(alignment: .leading, spacing: 14) {
+                if form.blanket {
+                    Label("Match one of your required items or an Arcane Resin donor.", systemImage: "square.3.layers.3d")
+                        .font(.subheadline).foregroundStyle(AppTheme.lavender)
+                }
+                if form.transmutations.visible || form.selectTrinket.visible { trinketControls.fieldPanel() }
+                if form.tier.visible { tierControls.fieldPanel() }
+                if form.upgrade.visible { upgradeControls.fieldPanel() }
+                if form.effect.visible { effectControls.fieldPanel() }
+                if form.uncursed.visible || form.source.visible || form.floorLimit.visible { placementControls.fieldPanel() }
                 if form.allowExtraCopies.visible {
                     VStack(alignment: .leading, spacing: 8) {
                         Toggle(form.allowExtraCopies.label, isOn: flag(form.allowExtraCopies.value) { .allowExtraCopies($0) })
                         explanation(form.allowExtraCopies.caption)
-                    }
+                    }.fieldPanel()
                 }
                 if form.excludeResin.visible {
                     VStack(alignment: .leading, spacing: 8) {
                         Toggle(form.excludeResin.label, isOn: flag(form.excludeResin.value) { .excludeResin($0) })
                         explanation(form.excludeResin.caption)
-                    }
+                    }.fieldPanel()
                 }
                 // A cluster member's stack is its own, so its sheet shows it
                 // like a lone chip's.
-                if form.stack.visible { stackControls }
+                if form.stack.visible { stackControls.fieldPanel() }
             }
-            .padding(20)
+            .padding(16)
         }
     }
 
@@ -201,7 +205,7 @@ extension RequirementsEditor {
         }
     }
 
-    private func heading(_ value: String) -> some View { Text(value).font(.subheadline.weight(.semibold)) }
+    private func heading(_ value: String) -> some View { Text(value).font(.headline).foregroundStyle(AppTheme.seed) }
     /// A help text of the form's, under what it explains; nothing for none.
     @ViewBuilder private func explanation(_ value: String?) -> some View {
         if let value {

@@ -8,6 +8,8 @@ struct PresetsView: View {
     @Binding var query: SavedQuery
     @Binding var presets: [QueryPreset]
     @State private var presetName = ""
+    @State private var deleteCandidate: QueryPreset?
+    @State private var filter = ""
     @State private var saved = 0
     @FocusState private var naming: Bool
     @Namespace private var saveGlass
@@ -22,31 +24,53 @@ struct PresetsView: View {
     var body: some View {
         NavigationStack {
             List {
-                if !savedPresets.isEmpty {
+                if filter.isEmpty {
+                    Section {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("On your board").font(.headline).foregroundStyle(AppTheme.seed)
+                            Text(query.slotCount > 0 ? FinderResults.summary(of: query) : "No requirements")
+                                .font(.subheadline).lineLimit(3)
+                            Text("Floor \(query.maximumDepth)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 10)
+                    }.listRowBackground(AppTheme.surface)
+                }
+                if !savedPresets.filter(matches).isEmpty {
                     Section("My presets") {
-                        ForEach(savedPresets) { preset in
+                        ForEach(savedPresets.filter(matches)) { preset in
                             HStack {
                                 presetButton(preset)
                                 Button("Delete", systemImage: "trash", role: .destructive) {
-                                    remove(preset)
+                                    deleteCandidate = preset
                                 }
                                 .labelStyle(.iconOnly)
                                 .buttonStyle(.borderless)
                                 .accessibilityLabel("Delete \(preset.name)")
                             }
                             .swipeActions {
-                                Button("Delete", role: .destructive) { remove(preset) }
+                                Button("Delete", role: .destructive) { deleteCandidate = preset }
                             }
                             .listRowBackground(AppTheme.surface)
                         }
                     }
                 }
                 Section("Built-in searches") {
-                    ForEach(BuiltInPresets.all) { preset in
+                    ForEach(BuiltInPresets.all.filter(matches)) { preset in
                         presetButton(preset)
                             .listRowBackground(AppTheme.surface)
                     }
                 }
+            }
+            .searchable(text: $filter, prompt: "Preset or item")
+            .overlay {
+                if !filter.isEmpty && !(savedPresets + BuiltInPresets.all).contains(where: matches) {
+                    ContentUnavailableView.search(text: filter)
+                }
+            }
+            .confirmationDialog("Delete this preset?", isPresented: Binding(
+                get: { deleteCandidate != nil }, set: { if !$0 { deleteCandidate = nil } }
+            ), titleVisibility: .visible, presenting: deleteCandidate) { preset in
+                Button("Delete \(preset.name)", role: .destructive) { remove(preset) }
             }
             .scrollContentBackground(.hidden)
             .background(AppTheme.background)
@@ -137,6 +161,11 @@ struct PresetsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint("Load this search")
+    }
+
+    private func matches(_ preset: QueryPreset) -> Bool {
+        filter.isEmpty || preset.name.localizedCaseInsensitiveContains(filter)
+            || FinderResults.summary(of: preset.query).localizedCaseInsensitiveContains(filter)
     }
 
     private func remove(_ preset: QueryPreset) {

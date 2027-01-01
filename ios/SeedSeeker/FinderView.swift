@@ -12,6 +12,7 @@ struct FinderView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSize
     @Namespace private var selection
+    @State private var confirmClear = false
     @State private var wide = false
 
     private var controller: SearchController { model.controller }
@@ -91,6 +92,14 @@ struct FinderView: View {
         .overlay { RequirementsLiftOverlay(interaction: boardInteraction) }
         .sensoryFeedback(.impact(weight: .medium), trigger: controller.isRunning) { _, running in running }
         .sensoryFeedback(.success, trigger: controller.state) { _, state in state == .completed }
+        .confirmationDialog("Clear saved matches?", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("Clear results", role: .destructive) {
+                guard controller.canClearResults else { return }
+                controller.clearResults()
+                model.importNotice = nil
+                model.showResults = false
+            }
+        } message: { Text("Your requirements will stay on the board.") }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Presets") { model.sheet = .presets }.disabled(controller.isRunning)
@@ -102,6 +111,8 @@ struct FinderView: View {
             .matchedTransitionSource(id: "settings-finder", in: sheetZoom)
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button("Share & transfer", systemImage: "arrow.left.arrow.right") { model.sheet = .transfer }
+                    Divider()
                     Button("Share search…", systemImage: "square.and.arrow.up", action: model.share)
                         .disabled(model.query.slotCount == 0)
                     Button("Copy search", systemImage: "doc.on.doc", action: model.copySearch)
@@ -113,7 +124,7 @@ struct FinderView: View {
                     Button("Export results…", systemImage: "doc.badge.arrow.up", action: model.export)
                         .disabled(controller.isRunning || controller.results.isEmpty)
                     Button("Clear results", systemImage: "trash") {
-                        controller.clearResults(); model.importNotice = nil; model.showResults = false
+                        confirmClear = true
                     }.disabled(!controller.canClearResults)
                     Divider()
                     Button("Environments", systemImage: "network") { model.sheet = .environments }
@@ -176,6 +187,15 @@ struct FinderView: View {
     private var queryPage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                if let notice = model.importNotice, controller.results.isEmpty {
+                    HStack {
+                        Label(notice, systemImage: "checkmark.circle.fill")
+                            .font(.footnote.weight(.medium)).foregroundStyle(AppTheme.teal)
+                        Spacer()
+                        Button("Dismiss", systemImage: "xmark") { model.importNotice = nil }
+                            .labelStyle(.iconOnly).frame(width: 44, height: 44)
+                    }
+                }
                 RequirementsView(query: $model.query, interaction: boardInteraction)
                     .disabled(controller.isRunning)
                 if let message = controller.startBlockedMessage ?? model.validationMessage,

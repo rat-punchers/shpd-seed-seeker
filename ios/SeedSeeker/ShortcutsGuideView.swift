@@ -1,108 +1,149 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
 
-/// Step-by-step guide for triggering screenshot OCR from Apple Shortcuts,
-/// Action Button, Back Tap, or Control Center while playing SHPD.
+/// Keep the guide tied to the action names offered by Shortcuts. Only
+/// Control Center needs the extra actions before taking the screenshot.
+struct ScreenshotShortcutRecipe {
+    enum Destination: String, CaseIterable {
+        case peek = "Quick look"
+        case report = "Full report"
+
+        var action: String {
+            switch self {
+            case .peek: "Peek Seed from Screenshot"
+            case .report: "Analyze Screenshot"
+            }
+        }
+
+        var detail: String {
+            switch self {
+            case .peek: "See early loot and quests without leaving the game."
+            case .report: "Open the dungeon in Seed Seeker to explore maps and items."
+            }
+        }
+    }
+
+    enum Trigger: String, CaseIterable {
+        case backTap = "Back Tap"
+        case actionButton = "Action Button"
+        case controlCenter = "Control Center"
+
+        var icon: String {
+            switch self {
+            case .backTap: "hand.tap"
+            case .actionButton: "button.vertical.left.press"
+            case .controlCenter: "switch.2"
+            }
+        }
+
+        var instructions: String {
+            switch self {
+            case .backTap:
+                "In Settings, open Accessibility → Touch → Back Tap. Choose Double Tap or Triple Tap, then select your shortcut."
+            case .actionButton:
+                "On a supported iPhone, open Settings → Action Button. Choose Shortcut and select your new shortcut."
+            case .controlCenter:
+                "Open Control Center, tap + and choose Add a Control. Add Shortcut, then select your new shortcut."
+            }
+        }
+    }
+
+    var destination: Destination = .peek
+    var trigger: Trigger = .controlCenter
+
+    var steps: [(action: String, detail: String)] {
+        var actions: [(String, String)] = []
+        if trigger == .controlCenter {
+            actions.append(("Hide Control Center", "Close the controls so they won’t cover the seed."))
+            actions.append(("Wait", "Set the delay to 1 second."))
+        }
+        actions.append(("Take Screenshot", "Capture the game with the hero stats window open."))
+        actions.append((destination.action, "Select this Seed Seeker action and use the screenshot from the previous step."))
+        return actions
+    }
+}
+
 struct ShortcutsGuideView: View {
     @Environment(\.openURL) private var openURL
-
-    private static let shortcutsURL = URL(string: "shortcuts://")!
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var recipe = ScreenshotShortcutRecipe()
+    @State private var unavailable = false
 
     var body: some View {
         Form {
             Section {
-                stepRow(
-                    number: "1",
-                    title: "Create a Shortcut",
-                    detail: "Open Apple Shortcuts, tap +, and name it “Analyze Seed”."
-                )
-                stepRow(
-                    number: "2",
-                    title: "Hide Control Center + Wait (1s)",
-                    detail: "Recommended when launching from Control Center so the menu fully dismisses before capture."
-                )
-                stepRow(
-                    number: "3",
-                    title: "Add Take Screenshot",
-                    detail: "Captures the active hero stats window showing the Dungeon Seed."
-                )
-                stepRow(
-                    number: "4",
-                    title: "Add Analyze Screenshot",
-                    detail: "Search Seed Seeker and pick Analyze Screenshot (opens the full report) or Peek Seed from Screenshot (quick popup without leaving the game). Avoid Analyze Seed Code, which takes text."
-                )
+                Picker("Show", selection: $recipe.destination) {
+                    ForEach(ScreenshotShortcutRecipe.Destination.allCases, id: \.self) { option in
+                        Text(option.rawValue).tag(option)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityLabel("What to show")
+                Text(recipe.destination.detail).font(.subheadline).foregroundStyle(.secondary)
+                Picker("Run with", selection: $recipe.trigger) {
+                    ForEach(ScreenshotShortcutRecipe.Trigger.allCases, id: \.self) { trigger in
+                        Label(trigger.rawValue, systemImage: trigger.icon).tag(trigger)
+                    }
+                }
+                .pickerStyle(.menu)
             } header: {
-                Text("Build the Shortcut")
-            } footer: {
-                Text("If you copy a screenshot to the clipboard first, Analyze Screenshot also reads it automatically when no image input is passed.")
-            }
-
-            Section("Quick triggers") {
-                triggerRow(
-                    icon: "button.vertical.left.press",
-                    title: "Action Button",
-                    detail: "Settings → Action Button → Shortcut → Analyze Seed."
-                )
-                triggerRow(
-                    icon: "hand.tap",
-                    title: "Back Tap",
-                    detail: "Settings → Accessibility → Touch → Back Tap → Double or Triple Tap → Analyze Seed."
-                )
-                triggerRow(
-                    icon: "slider.horizontal.3",
-                    title: "Control Center",
-                    detail: "Swipe down from top-right → + → Add a Control → Shortcut → Analyze Seed."
-                )
+                Text("While playing")
             }
 
             Section {
-                Button {
-                    openURL(Self.shortcutsURL)
-                } label: {
-                    Label("Open Shortcuts app", systemImage: "arrow.up.forward.app")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, alignment: .center)
+                let steps = recipe.steps
+                ForEach(steps.indices, id: \.self) { index in
+                    let step = steps[index]
+                    HStack(alignment: .top, spacing: 12) {
+                        Text("\(index + 1)")
+                            .font(.caption.monospacedDigit().bold())
+                            .foregroundStyle(.black)
+                            .frame(minWidth: 24, minHeight: 24)
+                            .padding(2)
+                            .background(AppTheme.accent, in: .circle)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(step.action).font(.headline)
+                            Text(step.detail).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 4)
+                    .accessibilityElement(children: .combine)
                 }
+            } header: {
+                Text("Add these actions in order")
+            } footer: {
+                Text("Create a shortcut in Apple Shortcuts and give it a name you’ll recognize, like “Check my seed”.")
+            }
+
+            Section {
+                Label(recipe.trigger.rawValue, systemImage: recipe.trigger.icon).font(.headline)
+                Text(recipe.trigger.instructions).font(.subheadline)
+            } footer: {
+                Text("Try it with Dungeon Seed visible on the hero stats screen. You can also copy an image and run the Seed Seeker action without an input.")
             }
         }
-        .navigationTitle("Screenshot Shortcut")
+        .safeAreaInset(edge: .bottom) {
+            Button {
+                openURL(URL(string: "shortcuts://create-shortcut")!) { accepted in
+                    if !accepted { unavailable = true }
+                }
+            } label: {
+                Label("Create in Shortcuts", systemImage: "arrow.up.forward.app")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 40)
+            }
+            .buttonStyle(.glassProminent)
+            .padding(.horizontal, typeSize.isAccessibilitySize ? 12 : 20)
+            .padding(.vertical, 8)
+        }
+        .alert("Couldn’t open Shortcuts", isPresented: $unavailable) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Open Apple Shortcuts and tap + to create your shortcut. Install Shortcuts from the App Store if you removed it.")
+        }
+        .navigationTitle("Screenshot shortcut")
         .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func stepRow(number: String, title: String, detail: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Text(number)
-                .font(.caption.monospaced().weight(.bold))
-                .foregroundStyle(.black)
-                .frame(width: 22, height: 22)
-                .background(AppTheme.accent, in: Circle())
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.headline)
-                Text(detail)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(.vertical, 4)
-    }
-
-    private func triggerRow(icon: String, title: String, detail: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: icon)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(AppTheme.accent)
-                .frame(width: 24)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.headline)
-                Text(detail)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(.vertical, 4)
     }
 }

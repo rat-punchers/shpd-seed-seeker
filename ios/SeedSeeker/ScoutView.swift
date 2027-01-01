@@ -8,27 +8,27 @@ struct ScoutView: View {
     let query: SavedQuery
     let results: [SeedResult]
     let onSelectResult: (String) -> Void
-    @State private var choosingDate = false
-    @State private var selectedDate = Date()
-    @State private var showingInfo = false
-    @State private var openMapDepth: Int?
-    @State private var headerProgress: CGFloat = 0
-    @State private var inputHeight: CGFloat = 172
-    @State private var scrollPosition = ScrollPosition(edge: .top)
-    @State private var scrollOffset: CGFloat = 0
-    @State private var headerDragOrigin: CGFloat?
-    @FocusState private var inputFocused: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var sheetZoom
-    @Namespace private var inputGlass
+    @State var choosingDate = false
+    @State var selectedDate = Date()
+    @State var showingInfo = false
+    @State var openMapDepth: Int?
+    @State var headerProgress: CGFloat = 0
+    @State var inputHeight: CGFloat = 172
+    @State var scrollPosition = ScrollPosition(edge: .top)
+    @State var scrollOffset: CGFloat = 0
+    @State var headerDragOrigin: CGFloat?
+    @FocusState var inputFocused: Bool
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
+    @Namespace var sheetZoom
+    @Namespace var inputGlass
 
     /// Past halfway the header swaps its detail for compact controls. The
     /// swap animates on this flag, not on the scroll-driven progress.
-    private var headerCollapsed: Bool { headerProgress > 0.5 }
-    private var resultIndex: Int? {
+    var headerCollapsed: Bool { headerProgress > 0.5 }
+    var resultIndex: Int? {
         results.firstIndex { $0.seed == model.requestedSeed }
     }
-    private var floors: [Int] {
+    var floors: [Int] {
         guard let world = model.world else { return [] }
         var depths = Set(world.items.map(\.depth))
         depths.formUnion(world.feelings.keys.filter { EngineInfo.shared.levelMapDepths.contains($0) })
@@ -125,7 +125,7 @@ struct ScoutView: View {
 
     /// The field, Today and Scout are one cluster of glass. The field
     /// brightens while it has focus; Scout is the tinted, primary shape.
-    private var seedInput: some View {
+    var seedInput: some View {
         let scoutable = SeedCode.isScoutable(model.input)
         // Once its world is showing, the seed has nothing new to reveal.
         let fresh = scoutable && model.world?.seed != model.input
@@ -221,295 +221,29 @@ struct ScoutView: View {
         .accessibilityIdentifier("scout-input")
     }
 
-    private func scoutInput() {
+    func scoutInput() {
         guard !model.loading, SeedCode.isScoutable(model.input) else { return }
         inputFocused = false
         onSelectResult(model.input)
     }
 
-    private var emptyState: some View {
+    var emptyState: some View {
         VStack(spacing: 14) {
-            Image(systemName: "mappin.and.ellipse").font(.system(size: 40)).foregroundStyle(AppTheme.accent)
-            Text("Enter a seed or tap a search result to list its items through floor 24.")
-                .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(24)
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 22))
-    }
-
-    private func summary(_ world: ScoutWorld) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text(world.seed)
-                    .font(.system(size: 24 - 4 * headerProgress, weight: .medium, design: .monospaced))
-                    .foregroundStyle(AppTheme.seed)
-                    .lineLimit(1).minimumScaleFactor(0.75)
-                    .textSelection(.enabled)
-                    .accessibilityIdentifier("scout-seed")
-                    .transaction { $0.animation = nil }
-                Spacer(minLength: 0)
-                if headerCollapsed, let matches = model.matches {
-                    Image(systemName: matches.matchedRequirements == matches.totalRequirements ? "checkmark" : "info.circle")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(matches.matchedRequirements == matches.totalRequirements ? AppTheme.accent : AppTheme.seed)
-                        .frame(width: 28, height: 28)
-                        .background(.secondary.opacity(0.12), in: Circle())
-                        .transition(.scale(scale: 0.4).combined(with: .opacity))
-                        .accessibilityLabel(matchText(matches))
-                }
-                if world.itemMappings != nil {
-                    Button { showingInfo = true } label: {
-                        Image(systemName: "info")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Color.primary.opacity(0.8))
-                            .frame(width: 36, height: 36)
-                            .glassEffect(.regular.interactive(), in: .circle)
-                    }
-                    .buttonStyle(.plain)
-                    .matchedTransitionSource(id: "info", in: sheetZoom)
-                    .accessibilityLabel("Seed information")
-                }
-                GlassCopyButton(text: world.seed, label: "Copy", size: 36)
+            KeepTitle(title: "Classic Scout", subtitle: "Explore loot through floor 24", artwork: "Lighthouse")
+            Button {
+                inputFocused = false
+                selectedDate = DailyRunDate.date(model.input) ?? Date()
+                choosingDate = true
+            } label: {
+                SettingsRow(symbol: "calendar", tint: AppTheme.lavender, title: "Browse daily runs",
+                            caption: "Choose a date in UTC").fieldPanel()
+            }.buttonStyle(.plain)
+            if let first = results.first {
+                Button { onSelectResult(first.seed) } label: {
+                    SettingsRow(symbol: "scope", tint: AppTheme.accent, title: first.seed,
+                                caption: "Open your first Finder match").fieldPanel()
+                }.buttonStyle(.plain)
             }
-            .animation(AppTheme.glassSpring(reduceMotion), value: headerCollapsed)
-            HStack(spacing: 8) {
-                ScoutBadge(text: "\(world.items.count) items")
-                ScoutBadge(text: "\(Set(world.items.map(\.depth)).count) floors")
-                Spacer(minLength: 0)
-                if let matches = model.matches {
-                    ScoutBadge(text: matchText(matches),
-                               color: matches.matchedRequirements == matches.totalRequirements ? AppTheme.accent : AppTheme.seed)
-                    .accessibilityIdentifier("scout-requirements")
-                }
-            }
-            .padding(.top, 8)
-            .opacity(1 - headerProgress)
-            .frame(height: 34 * (1 - headerProgress), alignment: .top)
-            .clipped()
-            .accessibilityHidden(headerProgress > 0.9)
-        }
-        .padding(.horizontal, 16).padding(.vertical, 10)
-        .background(AppTheme.raised, in: RoundedRectangle(cornerRadius: 20))
-        .accessibilityIdentifier("scout-summary")
-    }
-
-    private func navigation(_ world: ScoutWorld) -> some View {
-        HStack(spacing: 8) {
-            if let index = resultIndex {
-                HStack(spacing: 0) {
-                    Button { step(-1) } label: {
-                        Image(systemName: "chevron.left").frame(width: 38, height: 38).contentShape(.rect)
-                    }
-                    .disabled(index == 0).opacity(index == 0 ? 0.3 : 1)
-                    .accessibilityLabel("Previous result")
-                    Text("\(index + 1) of \(results.count)")
-                        .font(.caption.weight(.semibold)).monospacedDigit()
-                        .contentTransition(.numericText(value: Double(index)))
-                        .frame(minWidth: 52)
-                    Button { step(1) } label: {
-                        Image(systemName: "chevron.right").frame(width: 38, height: 38).contentShape(.rect)
-                    }
-                    .disabled(index == results.count - 1).opacity(index == results.count - 1 ? 0.3 : 1)
-                    .accessibilityLabel("Next result")
-                }
-                .font(.subheadline.weight(.semibold))
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .capsule)
-                .animation(reduceMotion ? nil : .snappy, value: index)
-            } else { Text("Trinkets").font(.caption) }
-            Spacer(minLength: 4)
-            if headerCollapsed || resultIndex == nil {
-                TrinketGlassShortcuts(world: world, enabled: !model.loading, size: 36, onSelect: model.selectTrinket)
-                    .transition(.scale(scale: 0.7, anchor: .trailing).combined(with: .opacity))
-            } else {
-                Text("swipe to browse").font(.caption2).foregroundStyle(.secondary)
-                    .transition(.opacity)
-            }
-        }
-        .frame(height: 44)
-        .animation(AppTheme.glassSpring(reduceMotion), value: headerCollapsed)
-        .accessibilityIdentifier("scout-navigation")
-    }
-
-    private func step(_ delta: Int) {
-        guard let current = resultIndex, results.indices.contains(current + delta) else { return }
-        onSelectResult(results[current + delta].seed)
-    }
-
-    private func matchText(_ matches: ScoutMatches) -> String {
-        "\(matches.matchedRequirements) of \(matches.totalRequirements) requirement\(matches.totalRequirements == 1 ? "" : "s")"
-    }
-
-    private func floorHeading(_ world: ScoutWorld, depth: Int) -> some View {
-        let toggle: (() -> Void)? = EngineInfo.shared.levelMapDepths.contains(depth) ? {
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) {
-                openMapDepth = openMapDepth == depth ? nil : depth
-            }
-        } : nil
-        return ScoutFloorHeading(depth: depth, world: world, mapExpanded: openMapDepth == depth,
-                                 onMapToggle: toggle)
-            .background(AppTheme.background)
-    }
-
-    private func floorContent(_ world: ScoutWorld, depth: Int) -> some View {
-        let items = Array(world.items.enumerated()).filter { $0.element.depth == depth }
-        let choices = ScoutChoiceStatus(items: world.items, matched: model.matches?.matched ?? [],
-                                        excluded: model.matches?.excluded ?? [])
-        let trinkets = items.filter { $0.element.item.kind == .trinket }
-        return VStack(spacing: 8) {
-            if openMapDepth == depth {
-                LevelMapView(world: world, depth: depth,
-                             floors: floors.filter { EngineInfo.shared.levelMapDepths.contains($0) },
-                             challenges: model.renderedChallenges,
-                             changingTrinket: model.loading, onSelectTrinket: model.selectTrinket)
-                    .transition(.asymmetric(insertion: .scale(scale: 0.96, anchor: .top).combined(with: .opacity),
-                                            removal: .opacity))
-            }
-            if items.isEmpty {
-                Text("No notable items on this floor.").font(.caption).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
-            }
-            if !trinkets.isEmpty {
-                ScoutTrinketCard(world: world, choices: trinkets, matches: model.matches,
-                                 enabled: !model.loading, onSelect: model.selectTrinket)
-            }
-            ForEach(items.filter { $0.element.item.kind != .trinket }, id: \.offset) { entry in
-                let matched = model.matches?.matched.contains(entry.offset) == true
-                ScoutItemCard(item: entry.element, ringGems: world.ringGems, matched: matched,
-                              resinDonor: model.matches?.resinDonors.contains(entry.offset) == true,
-                              dimmed: choices.isDimmed(at: entry.offset, entry.element.accessibility, matched: matched))
-            }
-        }.padding(.bottom, 8)
-    }
-
-    private var datePicker: some View {
-        NavigationStack {
-            DatePicker("Daily run date (UTC)", selection: $selectedDate,
-                       in: DailyRunDate.date("1970-01-01")!...DailyRunDate.date("9999-12-31")!,
-                       displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .environment(\.calendar, DailyRunDate.calendar)
-                .environment(\.timeZone, DailyRunDate.calendar.timeZone)
-                .padding()
-                .navigationTitle("Daily run date (UTC)")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { choosingDate = false }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Use date") {
-                            model.editInput(DailyRunDate.code(selectedDate))
-                            choosingDate = false
-                        }
-                    }
-                }
-        }
-        .presentationDetents([.medium, .large])
-    }
-}
-
-struct ScoutBadge: View {
-    let text: String
-    var color: Color = .secondary
-    var weight: Font.Weight = .medium
-    var body: some View {
-        Text(text).font(.caption2.weight(weight)).foregroundStyle(color)
-            .padding(.horizontal, 7).padding(.vertical, 4)
-            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
-            .lineLimit(1).minimumScaleFactor(0.7)
-    }
-}
-
-struct ScoutFloorHeading: View {
-    let depth: Int
-    let world: ScoutWorld
-    var mapExpanded = false
-    var onMapToggle: (() -> Void)?
-    var onCloseMap: (() -> Void)?
-    private var region: String {
-        switch depth {
-        case ..<6: "Sewers"
-        case ..<11: "Prison"
-        case ..<16: "Caves"
-        case ..<21: "Dwarven City"
-        default: "Demon Halls"
-        }
-    }
-    private var regionRGB: (red: Double, green: Double, blue: Double) {
-        switch depth {
-        case ..<6: (127, 226, 184)
-        case ..<11: (143, 183, 232)
-        case ..<16: (216, 162, 107)
-        case ..<21: (201, 166, 232)
-        default: (232, 143, 143)
-        }
-    }
-    private var color: Color {
-        Color(red: regionRGB.red / 255, green: regionRGB.green / 255, blue: regionRGB.blue / 255)
-    }
-    private var questColor: Color {
-        Color(red: (regionRGB.red * 0.84 + 234 * 0.16) / 255,
-              green: (regionRGB.green * 0.84 + 234 * 0.16) / 255,
-              blue: (regionRGB.blue * 0.84 + 234 * 0.16) / 255)
-    }
-    var body: some View {
-        Group {
-            if let onMapToggle {
-                Button(action: onMapToggle) { content }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(mapExpanded ? "Hide" : "Show") floor \(depth) map")
-                    .accessibilityValue(mapExpanded ? "Map expanded" : "Map collapsed")
-            } else { content }
-        }.frame(minHeight: 48)
-    }
-    private var content: some View {
-        HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 3, height: 16)
-            Text("FLOOR \(depth)").font(.caption.weight(.bold)).tracking(0.25).fixedSize()
-            if let feeling = world.feelings[depth] { FloorFeelingSpriteView(feeling: feeling).fixedSize() }
-            Text(region).font(.caption).foregroundStyle(color.opacity(0.9))
-                .lineLimit(1).minimumScaleFactor(0.85)
-            if let quest = world.quests.first(where: { $0.depth == depth }) {
-                Text(quest.variant.label).font(.caption2.weight(.semibold))
-                    .foregroundStyle(questColor)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(color.opacity(0.11), in: Capsule())
-                    .overlay(Capsule().strokeBorder(color.opacity(0.3), lineWidth: 1))
-            }
-            Spacer(minLength: 0)
-            if world.isFarmingFloor(depth) { ScoutBadge(text: "Garden", color: AppTheme.accent) }
-            let count = world.items.filter { $0.depth == depth }.count
-            Text(count == 1 ? "1 item" : "\(count) items").font(.caption2).foregroundStyle(.secondary).fixedSize()
-            if let onCloseMap {
-                Button("Close map", systemImage: "xmark", action: onCloseMap)
-                    .labelStyle(.iconOnly)
-                    .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
-            } else if onMapToggle != nil {
-                Image(systemName: "chevron.right")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(mapExpanded ? 90 : 0))
-            }
-        }
-        .padding(.vertical, 6)
-        .contentShape(Rectangle())
-    }
-}
-
-/// Hides the part of the seed input scrolled above the header. Only the top
-/// edge ever needs cutting, so the other sides leave room for interactive
-/// glass to stretch when pressed.
-private struct CollapseClip: Shape {
-    var clipsTop: Bool
-
-    func path(in rect: CGRect) -> Path {
-        let slack: CGFloat = 32
-        return Path(CGRect(x: rect.minX - slack, y: clipsTop ? rect.minY : rect.minY - slack,
-                           width: rect.width + slack * 2,
-                           height: rect.height + (clipsTop ? slack : slack * 2)))
+        }.frame(maxWidth: 600)
     }
 }

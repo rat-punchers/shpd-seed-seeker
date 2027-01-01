@@ -20,35 +20,8 @@ struct SeedReportView: View {
 
     var body: some View {
         Group {
-            if session.loading && session.report == nil {
-                VStack(spacing: 14) {
-                    ProgressView("Analyzing \(session.displaySeedCode)…")
-                    Button("Cancel analysis", role: .destructive) {
-                        session.cancel()
-                    }
-                    .buttonStyle(.bordered)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if session.cancelled && session.report == nil {
-                ContentUnavailableView {
-                    Label("Analysis cancelled", systemImage: "xmark.circle")
-                } description: {
-                    Text("Retry to generate the report for \(session.displaySeedCode).")
-                } actions: {
-                    Button("Retry") { session.load(onComplete: onPersist) }
-                        .buttonStyle(.borderedProminent)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let error = session.error, session.report == nil {
-                ContentUnavailableView {
-                    Label("Could not analyze", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(error)
-                } actions: {
-                    Button("Retry") { session.load(onComplete: onPersist) }
-                        .buttonStyle(.borderedProminent)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if session.report == nil {
+                ReportStateView(session: session, onPersist: onPersist)
             } else if let report = session.report {
                 reportContent(report)
             }
@@ -84,7 +57,8 @@ struct SeedReportView: View {
                     analyzeFeeling: feeling,
                     analyzeAlchemyPots: pots,
                     canStepPrevious: targetIndex > 0,
-                    canStepNext: targetIndex < targets.count - 1
+                    canStepNext: targetIndex < targets.count - 1,
+                    mapTargets: targets
                 )
                 .id(target)
                 .background {

@@ -24,6 +24,15 @@ struct AnalyzeDetailSheet: View {
     let target: AnalyzeDetailTarget
     @Environment(\.dismiss) private var dismiss
 
+    private var heading: String {
+        switch target {
+        case .item(let item, _): "Floor \(item.depth)"
+        case .identity: "Identity"
+        case .trinket: "Trinket"
+        case .impStatue: "Quest item"
+        }
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -39,17 +48,19 @@ struct AnalyzeDetailSheet: View {
                         impStatueBody
                     }
                 }
+                .textSelection(.enabled)
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(AppTheme.background)
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(heading).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
             }
         }
+        .presentationBackground(AppTheme.background)
         .presentationDetents([.medium, .large])
     }
 
@@ -64,20 +75,20 @@ struct AnalyzeDetailSheet: View {
             return .primary
         }()
         HStack(alignment: .center, spacing: 14) {
-            AnalyzeItemSpriteView(item: item, ringGems: ringGems, pointSize: 36)
+            AnalyzeItemSpriteView(item: item, ringGems: ringGems, pointSize: 50)
                 .padding(8)
-                .background(AppTheme.raised, in: RoundedRectangle(cornerRadius: 10))
+                .background(AppTheme.raised, in: RoundedRectangle(cornerRadius: 16))
             VStack(alignment: .leading, spacing: 4) {
                 styledTitle(parts: parts, effectColor: effectColor, level: item.displayedUpgrade)
                 Text(AnalyzeReportHelpers.humanize(item.category))
-                    .font(.caption).foregroundStyle(Color.white.opacity(0.76))
+                    .font(.caption).foregroundStyle(Color.white.opacity(0.83))
             }
         }
         itemBadges(item)
         if let description = item.description, !description.isEmpty {
             Text(description)
                 .font(.subheadline)
-                .foregroundStyle(Color.white.opacity(0.76))
+                .foregroundStyle(Color.white.opacity(0.83))
                 .fixedSize(horizontal: false, vertical: true)
         }
         sectionBox("Where to find") {
@@ -86,13 +97,13 @@ struct AnalyzeDetailSheet: View {
             if case .scenarios = item.accessibility {
                 Text("Reachable only in some of the run’s choice scenarios.")
                     .font(.caption)
-                    .foregroundStyle(Color.white.opacity(0.76))
+                    .foregroundStyle(Color.white.opacity(0.83))
             }
         }
         if let lines = rangeNotes(item.ranges), !lines.isEmpty {
             sectionBox("Not fixed by the seed") {
                 ForEach(lines, id: \.self) { line in
-                    Text(line).font(.caption).foregroundStyle(Color.white.opacity(0.76))
+                    Text(line).font(.caption).foregroundStyle(Color.white.opacity(0.83))
                 }
             }
         }
@@ -160,9 +171,9 @@ struct AnalyzeDetailSheet: View {
     @ViewBuilder
     private func identityBody(_ entry: SeedReportDocument.Identity) -> some View {
         HStack(alignment: .center, spacing: 14) {
-            ReportSpriteView(spriteIndex: entry.spriteIndex, icon: entry.icon, pointSize: 36)
+            ReportSpriteView(spriteIndex: entry.spriteIndex, icon: entry.icon, pointSize: 50)
                 .padding(8)
-                .background(AppTheme.raised, in: RoundedRectangle(cornerRadius: 10))
+                .background(AppTheme.raised, in: RoundedRectangle(cornerRadius: 16))
             VStack(alignment: .leading, spacing: 6) {
                 Text(entry.name).font(.headline)
                 Text(entry.appearance)
@@ -175,7 +186,7 @@ struct AnalyzeDetailSheet: View {
         if let description = entry.description, !description.isEmpty {
             Text(description)
                 .font(.subheadline)
-                .foregroundStyle(Color.white.opacity(0.76))
+                .foregroundStyle(Color.white.opacity(0.83))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -185,17 +196,17 @@ struct AnalyzeDetailSheet: View {
         HStack(alignment: .center, spacing: 14) {
             Group {
                 if let item = ItemCatalog.findById(ref.id) {
-                    ItemSpriteView(item: item, pointSize: 36)
+                    ItemSpriteView(item: item, pointSize: 50)
                 } else {
-                    ReportSpriteView(spriteIndex: ref.spriteIndex, icon: nil, pointSize: 36)
+                    ReportSpriteView(spriteIndex: ref.spriteIndex, icon: nil, pointSize: 50)
                 }
             }
             .padding(8)
-            .background(AppTheme.raised, in: RoundedRectangle(cornerRadius: 10))
+            .background(AppTheme.raised, in: RoundedRectangle(cornerRadius: 16))
             VStack(alignment: .leading, spacing: 4) {
                 Text(ref.name).font(.headline)
                 if let stepNote {
-                    Text(stepNote).font(.caption).foregroundStyle(Color.white.opacity(0.76))
+                    Text(stepNote).font(.caption).foregroundStyle(Color.white.opacity(0.83))
                 }
                 if ref.matched {
                     Text("Used by the query")
@@ -210,7 +221,7 @@ struct AnalyzeDetailSheet: View {
         if let description = ref.description, !description.isEmpty {
             Text(description)
                 .font(.subheadline)
-                .foregroundStyle(Color.white.opacity(0.76))
+                .foregroundStyle(Color.white.opacity(0.83))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -218,25 +229,26 @@ struct AnalyzeDetailSheet: View {
     private var impStatueBody: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 14) {
-                ReportSpriteView(spriteIndex: AnalyzeArt.impStatueSpriteIndex, icon: nil, pointSize: 36)
+                ReportSpriteView(spriteIndex: AnalyzeArt.impStatueSpriteIndex, icon: nil, pointSize: 50)
                     .padding(8)
-                    .background(AppTheme.raised, in: RoundedRectangle(cornerRadius: 10))
+                    .background(AppTheme.raised, in: RoundedRectangle(cornerRadius: 16))
                 Text("Obsidian statuette").font(.headline)
             }
             Text("A small jet-black statue carved out of obsidian. It resembles the Imp who sent you down here, it even has their glowing green eyes. There is an inscription on the base of the statue in a language you've never seen before.")
                 .font(.subheadline)
-                .foregroundStyle(Color.white.opacity(0.76))
+                .foregroundStyle(Color.white.opacity(0.83))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func sectionBox<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Color.white.opacity(0.76))
+            Label(title, systemImage: title == "Where to find" ? "mappin.and.ellipse" : "dice")
+                .font(.subheadline.bold()).foregroundStyle(AppTheme.seed)
             content()
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 10))
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
     }
 }

@@ -26,7 +26,7 @@ struct SeedSeekerApp: App {
 
 enum AppTab: Hashable { case finder, scout, community }
 enum AppSheet: String, Identifiable {
-    case settings, searchSettings, about, presets, clipboardImport, environments
+    case settings, searchSettings, about, presets, clipboardImport, environments, transfer
     var id: String { rawValue }
 }
 
@@ -34,7 +34,7 @@ struct SeedSeekerRootView: View {
     @Bindable var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AppModel.scoutUsesAnalyzeBetaKey) private var scoutUsesAnalyzeBeta = true
-    @State private var pastedResults: String?
+    @State private var transfer: TransferAction?
     @Namespace private var sheetZoom
 
     private var showScoutAnalyze: Bool { scoutUsesAnalyzeBeta || model.forceScoutAnalyze }
@@ -81,7 +81,8 @@ struct SeedSeekerRootView: View {
             }
             Tab("Community", systemImage: "person.3", value: AppTab.community) {
                 NavigationStack {
-                    CommunityView(cluster: model.cluster, onOpenEnvironments: { model.sheet = .environments })
+                    iOSCommunityView(cluster: model.cluster, onOpenEnvironments: { model.sheet = .environments })
+                        .matchedTransitionSource(id: "environments-community", in: sheetZoom)
                         .navigationTitle("Community")
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
@@ -112,10 +113,9 @@ struct SeedSeekerRootView: View {
         // floor list lets the bar shrink away.
         .tabBarMinimizeBehavior(model.tab == .scout ? .onScrollDown : .never)
         .sheet(item: $model.sheet, onDismiss: {
-            // Present any import error after the paste sheet has dismissed.
-            guard let text = pastedResults else { return }
-            pastedResults = nil
-            model.importClipboard(text)
+            // System pickers and share sheets need a free presenter.
+            transfer?.perform(model)
+            transfer = nil
         }) { destination in
             Group {
                 switch destination {
@@ -127,7 +127,7 @@ struct SeedSeekerRootView: View {
                 case .about: AboutView()
                 case .environments:
                     NavigationStack {
-                        EnvironmentsView(session: model.cluster)
+                        iOSEnvironmentsView(session: model.cluster)
                             .navigationTitle("Environments")
                             .navigationBarTitleDisplayMode(.inline)
                             .toolbar {
@@ -137,9 +137,14 @@ struct SeedSeekerRootView: View {
                             }
                     }
                 case .presets: PresetsView(query: $model.query, presets: $model.presets)
+                case .transfer:
+                    TransferView(model: model) { action in
+                        transfer = action
+                        model.sheet = nil
+                    }
                 case .clipboardImport:
                     ClipboardImportView { text in
-                        pastedResults = text
+                        transfer = .paste(text)
                         model.sheet = nil
                     }
                 }
@@ -192,8 +197,8 @@ struct SeedSeekerRootView: View {
             case .community: "about-community"
             case .finder: "more-finder"
             }
-        case .clipboardImport: "more-finder"
-        case .environments: model.cluster.finderTitle == nil ? "more-finder" : "cluster-finder"
+        case .clipboardImport, .transfer: "more-finder"
+        case .environments: model.tab == .community ? "environments-community" : (model.cluster.finderTitle == nil ? "more-finder" : "cluster-finder")
         case .searchSettings: "search-settings"
         case .presets: "presets"
         }

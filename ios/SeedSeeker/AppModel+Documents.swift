@@ -16,7 +16,9 @@ extension AppModel {
         }
         if url.scheme?.lowercased() == DeepLink.scheme,
            url.host?.lowercased() == "analyze-screenshot" {
-            consumePendingScreenshot(allowPasteboard: true)
+            // On a cold launch the scene may already have consumed the
+            // group inbox. Never substitute a different image in that case.
+            consumePendingScreenshot(allowPasteboard: ScreenshotInbox.allowsPasteboard(from: url))
             return
         }
         if let seedLink = AnalyzeSeedLink.parse(url) {

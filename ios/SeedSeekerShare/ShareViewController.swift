@@ -2,74 +2,172 @@
 import UIKit
 import UniformTypeIdentifiers
 
-/// Accepts a shared image, parks it in the screenshot inbox, and opens Analyze.
+/// Shows progress while Photos supplies the original, including iCloud downloads.
+/// A second appearance during a handoff must not enqueue the same image again.
 final class ShareViewController: UIViewController {
+    private let indicator = UIActivityIndicatorView(style: .large)
+    private let symbol = UIImageView()
+    private let heading = UILabel()
+    private let detail = UILabel()
+    private let action = UIButton(configuration: .filled())
+    private let close = UIButton(configuration: .plain())
+    private var started = false
+    private var finished = false
+    private var pendingImage: Data?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        let scroll = UIScrollView()
+        let stack = UIStackView(arrangedSubviews: [indicator, symbol, heading, detail, action, close])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 14
+        stack.isLayoutMarginsRelativeArrangement = true
+        stack.directionalLayoutMargins = .init(top: 30, leading: 24, bottom: 20, trailing: 24)
+        stack.setCustomSpacing(22, after: detail)
+        symbol.preferredSymbolConfiguration = .init(textStyle: .largeTitle)
+        symbol.isAccessibilityElement = false
+        heading.font = .preferredFont(forTextStyle: .title2)
+        detail.font = .preferredFont(forTextStyle: .body)
+        detail.textColor = .secondaryLabel
+        for label in [heading, detail] {
+            label.textAlignment = .center
+            label.adjustsFontForContentSizeCategory = true
+            label.numberOfLines = 0
+        }
+        heading.accessibilityTraits.insert(.header)
+        action.configuration?.cornerStyle = .capsule
+        action.configuration?.buttonSize = .large
+        action.addTarget(self, action: #selector(copyAndOpen), for: .touchUpInside)
+        close.addTarget(self, action: #selector(finish), for: .touchUpInside)
+        action.isHidden = true
+        symbol.isHidden = true
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scroll)
+        scroll.addSubview(stack)
+        let bounds = view.safeAreaLayoutGuide
+        let content = scroll.contentLayoutGuide
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: bounds.topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: bounds.bottomAnchor),
+            scroll.centerXAnchor.constraint(equalTo: bounds.centerXAnchor),
+            scroll.widthAnchor.constraint(lessThanOrEqualToConstant: 480),
+            scroll.widthAnchor.constraint(lessThanOrEqualTo: bounds.widthAnchor),
+            stack.topAnchor.constraint(equalTo: content.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+            close.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+        ])
+        let width = scroll.widthAnchor.constraint(equalTo: bounds.widthAnchor)
+        width.priority = .defaultHigh
+        width.isActive = true
+        close.configuration?.title = "Cancel"
+        heading.text = "Preparing screenshot"
+        detail.text = "Seed Seeker will look for the dungeon seed in your image."
+        indicator.startAnimating()
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        guard !started else { return }
+        started = true
         Task { await handOff() }
     }
 
     private func handOff() async {
-        defer { extensionContext?.completeRequest(returningItems: nil) }
-        guard let item = extensionContext?.inputItems.first as? NSExtensionItem,
-              let provider = item.attachments?.first(where: {
-                  $0.hasItemConformingToTypeIdentifier(UTType.image.identifier)
-              })
-        else { return }
-
-        let loaded = try? await provider.loadItem(forTypeIdentifier: UTType.image.identifier)
-        let image: UIImage?
-        if let imageValue = loaded as? UIImage {
-            image = imageValue
-        } else if let url = loaded as? URL, let data = try? Data(contentsOf: url) {
-            image = UIImage(data: data)
-        } else if let data = loaded as? Data {
-            image = UIImage(data: data)
-        } else {
-            image = nil
+        let provider = (extensionContext?.inputItems as? [NSExtensionItem])?
+            .flatMap { $0.attachments ?? [] }
+            .first { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
+        guard let provider, let image = await load(provider), let data = image.pngData() else {
+            show("Couldn’t read this image", "Try sharing the original screenshot from Photos, or choose it in Analyze.",
+                 icon: "photo.badge.exclamationmark")
+            return
         }
-        guard let image, let data = image.pngData() else { return }
-        // App Group when signed; pasteboard always as a sideload-safe fallback.
-        try? ScreenshotInbox.save(imageData: data)
-        UIPasteboard.general.image = image
-        await openHost()
+        guard !finished else { return }
+        if let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.dev.seedseeker.ios") {
+            do {
+                try data.write(to: group.appendingPathComponent("pending-screenshot.png"), options: .atomic)
+                // An earlier Shortcuts request may have opted into immediate analysis.
+                try? FileManager.default.removeItem(at: group.appendingPathComponent("pending-screenshot-auto.flag"))
+                await openHost(inbox: true)
+                return
+            } catch {
+                // A sideload may not have access to the shared container.
+            }
+        }
+        pendingImage = data
+        show("Copy this screenshot?", "Seed Seeker needs the clipboard to receive this image. This replaces what you copied. The clipboard copy expires after two minutes and stays on this device.",
+             icon: "doc.on.clipboard")
+        action.configuration?.title = "Copy and open Seed Seeker"
+        action.isHidden = false
+        close.configuration?.title = "Cancel"
     }
 
-    @MainActor
-    private func openHost() async {
-        guard let url = URL(string: "seedseeker://analyze-screenshot") else { return }
+    private func load(_ provider: NSItemProvider) async -> UIImage? {
+        let item = try? await provider.loadItem(forTypeIdentifier: UTType.image.identifier)
+        if let image = item as? UIImage { return image }
+        if let url = item as? URL, url.isFileURL, let data = try? Data(contentsOf: url) { return UIImage(data: data) }
+        if let data = item as? Data { return UIImage(data: data) }
+        return nil
+    }
+
+    @objc private func copyAndOpen() {
+        guard let data = pendingImage, !finished else { return }
+        pendingImage = nil
+        UIPasteboard.general.setItems([[UTType.png.identifier: data]], options: [
+            .localOnly: true, .expirationDate: Date().addingTimeInterval(120),
+        ])
+        Task { await openHost(inbox: false) }
+    }
+
+    private func openHost(inbox: Bool) async {
+        guard !finished else { return }
+        action.isHidden = true
+        close.isHidden = true
+        symbol.isHidden = true
+        indicator.startAnimating()
+        heading.text = "Opening Seed Seeker"
+        detail.text = nil
+        let link = "seedseeker://analyze-screenshot" + (inbox ? "?source=inbox" : "")
+        if let url = URL(string: link), await launch(url) {
+            finish()
+        } else {
+            let instructions = inbox
+                ? "Open Seed Seeker to review the screenshot you shared."
+                : "Within two minutes, open Analyze in Seed Seeker and choose Paste Image from the screenshot menu."
+            show(inbox ? "Screenshot saved" : "Screenshot copied", instructions, icon: "checkmark.circle.fill")
+        }
+    }
+
+    private func launch(_ url: URL) async -> Bool {
         var responder: UIResponder? = self
         while let current = responder {
-            if let application = current as? UIApplication {
-                await application.open(url)
-                return
-            }
-            // Share extensions use the responder chain openURL selector.
-            let selector = sel_registerName("openURL:")
-            if current.responds(to: selector) {
-                _ = current.perform(selector, with: url)
-                return
-            }
+            if let application = current as? UIApplication { return await application.open(url) }
             responder = current.next
         }
-await extensionContext?.open(url)
-    }
-}
-
-/// Duplicated inbox helpers so the appex does not link SeedSeekerKit / Rust.
-private enum ScreenshotInbox {
-    static let appGroupID = "group.dev.seedseeker.ios"
-    static let pendingName = "pending-screenshot.png"
-
-    static var directory: URL {
-        if let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) {
-            return group
-        }
-        return FileManager.default.temporaryDirectory
+        return await extensionContext?.open(url) ?? false
     }
 
-    static func save(imageData: Data) throws {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try imageData.write(to: directory.appendingPathComponent(pendingName), options: .atomic)
+    private func show(_ title: String, _ message: String, icon: String) {
+        guard !finished else { return }
+        indicator.stopAnimating()
+        symbol.image = UIImage(systemName: icon)
+        symbol.isHidden = false
+        heading.text = title
+        detail.text = message
+        close.configuration?.title = "Done"
+        close.isHidden = false
+        UIAccessibility.post(notification: .screenChanged, argument: heading)
+    }
+
+    @objc private func finish() {
+        guard !finished else { return }
+        finished = true
+        pendingImage = nil
+        extensionContext?.completeRequest(returningItems: nil)
     }
 }

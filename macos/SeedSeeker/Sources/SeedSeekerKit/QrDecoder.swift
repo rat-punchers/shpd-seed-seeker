@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
+#if os(iOS)
+import CoreImage
+#endif
 #if canImport(Vision)
 import Vision
 #endif
@@ -13,15 +16,38 @@ public enum QrDecoder {
         let request = VNDetectBarcodesRequest()
         request.symbologies = [.qr]
         let handler = VNImageRequestHandler(data: imageData, options: [:])
-        guard (try? handler.perform([request])) != nil else { return [] }
-        return (request.results ?? []).compactMap { observation in
+        let completed = (try? handler.perform([request])) != nil
+        let payloads: [String] = (completed ? request.results ?? [] : []).compactMap { observation in
             let value = observation.payloadStringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
             return value?.isEmpty == false ? value : nil
         }
+        #if os(iOS)
+        if payloads.isEmpty { return decodeWithCoreImage(imageData) }
+        #endif
+        return payloads
         #else
         return []
         #endif
     }
+
+    #if os(iOS)
+    /// Vision can return no observations for a valid QR image on iOS.
+    /// Only retry empty scans, preserving Vision's payload order on success.
+    private static func decodeWithCoreImage(_ data: Data) -> [String] {
+        guard let image = CIImage(data: data, options: [.applyOrientationProperty: true]) else { return [] }
+        #if targetEnvironment(simulator)
+        let context = CIContext(options: [.useSoftwareRenderer: true])
+        #else
+        let context = CIContext()
+        #endif
+        let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: context,
+                                  options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+        return (detector?.features(in: image) ?? []).compactMap { feature in
+            let value = (feature as? CIQRCodeFeature)?.messageString?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return value?.isEmpty == false ? value : nil
+        }
+    }
+    #endif
 
     /// Returns the first decoded QR payload matching `preferring`, falling back
     /// to the first non-empty QR payload if none match.

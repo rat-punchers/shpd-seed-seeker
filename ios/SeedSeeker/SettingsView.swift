@@ -14,6 +14,9 @@ struct SearchSettingsView: View {
     @AppStorage(GpuPersistence.defaultsKey) private var gpuEnabled = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private enum Page: String, CaseIterable { case dungeon = "Dungeon", challenges = "Challenges", power = "Power" }
+    @State private var page = Page.dungeon
+
     private let workerCeiling = EngineInfo.availableWorkers
     private var workerCount: Int {
         WorkerPersistence.resolve(saved: savedWorkers, ceiling: workerCeiling)
@@ -29,91 +32,97 @@ struct SearchSettingsView: View {
                 if !enabled {
                     Section { settingsNotice("Stop the search to change its other settings.") }
                 }
-                Section("Dungeon") {
-                    VStack(spacing: 12) {
-                        settingsValue("Max floor", value: "\(query.maximumDepth)")
-                        Slider(value: Binding(
-                            get: { Double(FloorLimits.index(of: query.maximumDepth)) },
-                            set: { query.maximumDepth = FloorLimits.options[Int($0.rounded())] }
-                        ), in: 0...Double(FloorLimits.options.count - 1), step: 1,
-                               label: { Text("Max floor") }, tick: { SliderTick($0) })
-                            .accessibilityLabel("Max floor")
-                            .accessibilityValue("Floor \(query.maximumDepth)")
-                    }
-                    .padding(.vertical, 6)
-                    .disabled(!enabled)
-                }
-
-                Section("Rooms and feelings") {
-                    VStack(alignment: .leading, spacing: 16) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Ring of Wealth farming floors").font(.headline)
-                            Text("Dark floor with a garden.")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                if page == .dungeon {
+                    Section {
+                        FinderDepthPicker(limit: $query.maximumDepth)
+                            .disabled(!enabled)
+                        VStack(spacing: 12) {
+                            Slider(value: Binding(
+                                get: { Double(FloorLimits.index(of: query.maximumDepth)) },
+                                set: { query.maximumDepth = FloorLimits.options[Int($0.rounded())] }
+                            ), in: 0...Double(FloorLimits.options.count - 1), step: 1,
+                                   label: { Text("Max floor") }, tick: { SliderTick($0) })
+                                .accessibilityLabel("Max floor")
+                                .accessibilityValue("Floor \(query.maximumDepth)")
                         }
-                        GlassEffectContainer(spacing: 10) {
-                            HStack(spacing: 10) {
-                                ForEach(FloorRequirement.farmingFloors, id: \.self) { depth in
-                                    farmingFloorButton(depth)
+                        .padding(.vertical, 6)
+                        .disabled(!enabled)
+                    }.listRowBackground(AppTheme.surface)
+
+                    Section("Rooms and feelings") {
+                        VStack(alignment: .leading, spacing: 16) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Ring of Wealth farming floors").font(.headline)
+                                Text("Dark floor with a garden.")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            GlassEffectContainer(spacing: 10) {
+                                HStack(spacing: 10) {
+                                    ForEach(FloorRequirement.farmingFloors, id: \.self) { depth in
+                                        farmingFloorButton(depth)
+                                    }
                                 }
                             }
                         }
-                    }
-                    .padding(.vertical, 6)
-                    .disabled(!enabled)
+                        .padding(.vertical, 6)
+                        .disabled(!enabled)
 
-                    ForEach(query.floorRequirements.filter { !$0.isFarming }, id: \.depth) { floor in
-                        HStack {
-                            Text(floorDescription(floor)).font(.subheadline)
-                            Spacer()
-                            Button("Remove", role: .destructive) {
-                                query.floorRequirements.removeAll { $0.depth == floor.depth }
+                        ForEach(query.floorRequirements.filter { !$0.isFarming }, id: \.depth) { floor in
+                            HStack {
+                                Text(floorDescription(floor)).font(.subheadline)
+                                Spacer()
+                                Button("Remove", role: .destructive) {
+                                    query.floorRequirements.removeAll { $0.depth == floor.depth }
+                                }
+                                .disabled(!enabled)
                             }
-                            .disabled(!enabled)
                         }
-                    }
-                    if let floorProblem { settingsNotice(floorProblem) }
-                }
+                        if let floorProblem { settingsNotice(floorProblem) }
+                    }.listRowBackground(AppTheme.surface)
 
-                Section("Quests and items") {
-                    SettingsToggle(
-                        title: "AutoTrinket",
-                        supporting: "Applies a helpful trinket at +3 at the first brewing opportunity. Keeps it only when the match needs it.",
-                        isOn: $query.autoApplyTrinket
-                    )
-                    .disabled(!enabled)
-
-                    Picker("Wandmaker quest", selection: $query.wandmakerQuest) {
-                        Text("Any quest").tag(Optional<WandmakerQuest>.none)
-                        ForEach(WandmakerQuest.allCases, id: \.rawValue) { quest in
-                            Text(quest.label).tag(Optional(quest))
-                        }
-                    }
-                    .pickerStyle(.navigationLink)
-                    .disabled(!enabled)
-
-                    SettingsToggle(
-                        title: "Blacksmith reachable",
-                        supporting: blacksmithGuaranteed
-                            ? "Already included at this floor limit."
-                            : "Reach the Blacksmith within your floor limit.",
-                        isOn: Binding(
-                            get: { blacksmithGuaranteed || query.requireBlacksmith },
-                            set: { query.requireBlacksmith = $0 }
+                    Section("Quests and items") {
+                        SettingsToggle(
+                            title: "AutoTrinket",
+                            supporting: "Applies a helpful trinket at +3 at the first brewing opportunity. Keeps it only when the match needs it.",
+                            isOn: $query.autoApplyTrinket
                         )
-                    )
-                    .disabled(!enabled || blacksmithGuaranteed)
+                        .disabled(!enabled)
 
-                    SettingsToggle(
-                        title: "Exclude smith rewards",
-                        supporting: "Items may not come from the 2,000-favor Smith trade.",
-                        isOn: $query.excludeBlacksmithRewards
-                    )
-                    .disabled(!enabled)
+                        Picker("Wandmaker quest", selection: $query.wandmakerQuest) {
+                            Text("Any quest").tag(Optional<WandmakerQuest>.none)
+                            ForEach(WandmakerQuest.allCases, id: \.rawValue) { quest in
+                                Text(quest.label).tag(Optional(quest))
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .disabled(!enabled)
+
+                        SettingsToggle(
+                            title: "Blacksmith reachable",
+                            supporting: blacksmithGuaranteed
+                                ? "Already included at this floor limit."
+                                : "Reach the Blacksmith within your floor limit.",
+                            isOn: Binding(
+                                get: { blacksmithGuaranteed || query.requireBlacksmith },
+                                set: { query.requireBlacksmith = $0 }
+                            )
+                        )
+                        .disabled(!enabled || blacksmithGuaranteed)
+
+                        SettingsToggle(
+                            title: "Exclude smith rewards",
+                            supporting: "Items may not come from the 2,000-favor Smith trade.",
+                            isOn: $query.excludeBlacksmithRewards
+                        )
+                        .disabled(!enabled)
+                    }.listRowBackground(AppTheme.surface)
                 }
-
-                if workerCeiling > 1 || gpuSetting.isVisible {
-                    Section("Performance") {
+                if page == .power {
+                    Section {
+                        Label("Performance", systemImage: "cpu").font(.title3.bold()).foregroundStyle(AppTheme.teal)
+                        Text("Adjust how much processing power Finder uses.").foregroundStyle(.secondary)
+                    }.listRowBackground(AppTheme.surface)
+                    Section("Search hardware") {
                         if workerCeiling > 1 {
                             VStack(alignment: .leading, spacing: 12) {
                                 settingsValue("Workers", value: "\(workerCount) / \(workerCeiling)")
@@ -133,37 +142,52 @@ struct SearchSettingsView: View {
                         if gpuSetting.isVisible {
                             GpuSettingRows(setting: gpuSetting, controller: controller)
                         }
-                    }
+                    }.listRowBackground(AppTheme.surface)
                 }
 
-                Section {
-                    Text("Used for both searches and scouting.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    if !challengesEnabled {
-                        settingsNotice("Challenges can be changed after the current search or scout stops.")
-                    }
-                    ForEach(Challenge.allCases, id: \.rawValue) { challenge in
-                        SettingsToggle(
-                            title: challenge.label,
-                            supporting: challenge.changesLevelGeneration
-                                ? "Changes level generation" : "No effect on seed content",
-                            isOn: Binding(
-                                get: { query.challenges & challenge.rawValue != 0 },
-                                set: { checked in
-                                    if checked { query.challenges |= challenge.rawValue }
-                                    else { query.challenges &= ~challenge.rawValue }
-                                }
+                if page == .challenges {
+                    Section {
+                        Label("Used in Finder and Scout", systemImage: "shield.lefthalf.filled")
+                            .foregroundStyle(AppTheme.lavender).font(.headline)
+                        if query.challenges != 0 {
+                            Button("Clear challenges") { query.challenges = 0 }
+                                .disabled(!enabled || !challengesEnabled)
+                        }
+                        if !challengesEnabled {
+                            settingsNotice("Challenges can be changed after the current search or scout stops.")
+                        }
+                        ForEach(Challenge.allCases, id: \.rawValue) { challenge in
+                            SettingsToggle(
+                                title: challenge.label,
+                                supporting: challenge.changesLevelGeneration
+                                    ? "Changes level generation" : "No effect on seed content",
+                                isOn: Binding(
+                                    get: { query.challenges & challenge.rawValue != 0 },
+                                    set: { checked in
+                                        if checked { query.challenges |= challenge.rawValue }
+                                        else { query.challenges &= ~challenge.rawValue }
+                                    }
+                                )
                             )
-                        )
-                        .disabled(!enabled || !challengesEnabled)
-                    }
-                } header: {
-                    Text("Challenges · \(query.challenges.nonzeroBitCount) on")
+                            .disabled(!enabled || !challengesEnabled)
+                        }
+                    } header: {
+                        Text("Challenges · \(query.challenges.nonzeroBitCount) on")
+                    }.listRowBackground(AppTheme.surface)
                 }
+            }
+            .safeAreaInset(edge: .top) {
+                let pages = Page.allCases.filter { $0 != .power || workerCeiling > 1 || gpuSetting.isVisible }
+                Picker("Settings section", selection: $page) {
+                    ForEach(pages, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 18).padding(.vertical, 10)
+                .background(AppTheme.background)
             }
             .scrollContentBackground(.hidden)
             .background(AppTheme.background)
-            .navigationTitle("Search settings")
+            .navigationTitle("Search settings").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

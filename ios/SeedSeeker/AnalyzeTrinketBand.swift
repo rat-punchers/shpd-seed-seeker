@@ -20,7 +20,7 @@ struct AnalyzeTrinketBand: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Catalyst offers").font(.headline)
+                Label("Catalyst offers", systemImage: "sparkles").font(.headline).foregroundStyle(AppTheme.seed)
                 Spacer()
                 if let note = selectionNote {
                     Text(note)
@@ -48,14 +48,11 @@ struct AnalyzeTrinketBand: View {
                     Text("Transmutation order")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(Array(trinkets.transmutationOrder.enumerated()), id: \.offset) { index, ref in
-                                transmutationChip(ref, step: index + 1)
-                            }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: 6)], spacing: 6) {
+                        ForEach(Array(trinkets.transmutationOrder.enumerated()), id: \.offset) { index, ref in
+                            transmutationChip(ref, step: index + 1)
                         }
                     }
-                    .edgeToEdgeInCard()
                 }
             }
         }
@@ -129,8 +126,9 @@ struct AnalyzeTrinketBand: View {
                 onInspect(.trinket(offer, stepNote: "Catalyst offer"))
             } label: {
                 Image(systemName: "info.circle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.body)
+                    .foregroundStyle(AppTheme.lavender)
+                    .frame(width: 44, height: 44).contentShape(.rect)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Inspect \(offer.name)")
@@ -153,8 +151,8 @@ struct AnalyzeTrinketBand: View {
             onInspect(.trinket(ref, stepNote: "Transmutation #\(step)"))
         } label: {
             ZStack(alignment: .topLeading) {
-                trinketSprite(ref, size: 26)
-                    .frame(width: 42, height: 42)
+                trinketSprite(ref, size: 28)
+                    .frame(width: 52, height: 52)
                     .background(AppTheme.raised, in: RoundedRectangle(cornerRadius: 8))
                     .overlay {
                         RoundedRectangle(cornerRadius: 8)
@@ -164,7 +162,7 @@ struct AnalyzeTrinketBand: View {
                             )
                     }
                 Text("\(step)")
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .padding(3)
             }

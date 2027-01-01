@@ -73,7 +73,7 @@ private struct MapItemOverlay: View {
                     }
                     .frame(width: card.frame.width, height: card.frame.height)
                     .clipShape(.rect(cornerRadius: 20))
-                    .glassEffect(.regular.tint(AppTheme.surface.opacity(0.35)), in: .rect(cornerRadius: 20))
+                    .glassEffect(.regular.tint(AppTheme.surface.opacity(0.78)), in: .rect(cornerRadius: 20))
                     .glassEffectID(card.tip.cell, in: glassNamespace)
                     .glassEffectTransition(.materialize)
                     .offset(x: card.frame.minX, y: card.frame.minY)
@@ -99,9 +99,9 @@ struct MapItemCard: View {
     var header: some View {
         HStack {
             if !tip.label.isEmpty {
-                Text(tip.label)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+                Label(tip.label, systemImage: "mappin.and.ellipse")
+                    .font(.caption.bold())
+                    .foregroundStyle(AppTheme.seed)
             }
             Spacer(minLength: 0)
             Button("Close", systemImage: "xmark", action: onClose)
@@ -121,7 +121,7 @@ struct MapItemCard: View {
                 if item.cursed == true || item.curse != nil {
                     Text(item.cursed == true ? "Cursed" : "Curse")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(AppTheme.curse)
                         .padding(.horizontal, 7).padding(.vertical, 3)
                         .background(.red.opacity(0.12), in: .rect(cornerRadius: 6))
                 }
@@ -148,6 +148,7 @@ private struct MapItemHeading: View {
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             MapItemSpriteView(item: item)
+                .padding(6).background(AppTheme.raised, in: .rect(cornerRadius: 12))
             title
                 .font(.headline.bold())
                 .fixedSize(horizontal: false, vertical: true)

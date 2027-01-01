@@ -51,7 +51,7 @@ struct RequirementsEditor: View {
                 }
             }
             .safeAreaBar(edge: .bottom, spacing: 0) {
-                if itemFilter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { footer }
+                if details || itemFilter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { footer }
             }
             .scrollEdgeEffectStyle(.soft, for: .vertical)
             .background(AppTheme.background)

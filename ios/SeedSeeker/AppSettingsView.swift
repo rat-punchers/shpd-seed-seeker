@@ -4,59 +4,94 @@ import SwiftUI
 
 struct AppSettingsView: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
     @AppStorage("compactChips") private var compactChips = false
     @AppStorage(AppModel.scoutUsesAnalyzeBetaKey) private var scoutUsesAnalyzeBeta = true
+    @State private var showingAbout = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let scoutBetaFeedbackURL = URL(
+    private static let feedback = URL(
         string: "https://github.com/rat-punchers/shpd-seed-seeker/issues/new?template=scout-beta-feedback.yml"
     )!
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Appearance") {
-                    SettingsToggle(
-                        title: "Compact chips",
-                        supporting: "Shorter chips with smaller sprites and text, so more of the board fits on a line.",
-                        isOn: $compactChips
-                    )
-                }
-                Section("Analyze") {
-                    SettingsToggle(
-                        title: "Scout beta (Analyze)",
-                        supporting: "Seed report, floor descent, and screenshot OCR in the Analyze tab. Turn off to restore Classic Scout.",
-                        isOn: $scoutUsesAnalyzeBeta
-                    )
-                    NavigationLink(destination: ShortcutsGuideView()) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Screenshot Shortcut setup").font(.headline)
-                            Text("Capture from SHPD via Action Button, Back Tap, or Control Center.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }.padding(.vertical, 4)
-                    }
-                    Button { openURL(Self.scoutBetaFeedbackURL) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Send Scout beta feedback").font(.headline)
-                            Text("Opens a GitHub issue template for the Scout Analyze beta.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            if let wand = ItemCatalog.findById("wand_fireblast") {
+                                ItemSpriteView(item: wand, pointSize: compactChips ? 22 : 32)
+                            }
+                            Text("Wand of Fireblast").font(compactChips ? .caption : .subheadline.weight(.medium))
+                            Text("+3").font(.caption.bold()).foregroundStyle(AppTheme.upgrade)
                         }
-                        .padding(.vertical, 4)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(.rect)
-                    }.buttonStyle(.plain)
+                        .padding(.horizontal, compactChips ? 12 : 17).padding(.vertical, compactChips ? 6 : 10)
+                        .background(AppTheme.raised, in: .capsule)
+                        .frame(maxWidth: .infinity, minHeight: 64)
+                        .background(AppTheme.background, in: .rect(cornerRadius: 15))
+                        .accessibilityHidden(true)
+                        .animation(AppTheme.glassSpring(reduceMotion), value: compactChips)
+                        SettingsToggle(title: "Compact chips", supporting: "Fit more requirements on each line in Finder.",
+                                       isOn: $compactChips)
+                    }.fieldPanel()
+                    VStack(alignment: .leading, spacing: 10) {
+                        SettingsToggle(title: "Use Analyze", supporting: "Turn off the beta to return to Classic Scout.",
+                                       isOn: $scoutUsesAnalyzeBeta)
+                        Divider()
+                        NavigationLink { ShortcutsGuideView() } label: {
+                            SettingsRow(symbol: "rectangle.on.rectangle.angled", tint: AppTheme.teal,
+                                        title: "Screenshot Shortcut setup", caption: "Action Button, Back Tap or Control Center")
+                        }
+                        Divider()
+                        Link(destination: Self.feedback) {
+                            SettingsRow(symbol: "bubble.left.and.bubble.right", tint: AppTheme.lavender,
+                                        title: "Send beta feedback", caption: "Open a Scout issue on GitHub", external: true)
+                        }
+                    }.fieldPanel()
+                    Button { showingAbout = true } label: {
+                        SettingsRow(symbol: "info.circle", tint: AppTheme.accent,
+                                    title: "About & licenses", caption: "Seed Seeker · SHPD v\(EngineInfo.shared.shpdVersion)")
+                            .fieldPanel()
+                    }
                 }
+                .buttonStyle(.plain).frame(maxWidth: 620).padding(18)
+                .frame(maxWidth: .infinity)
             }
-            .scrollContentBackground(.hidden)
             .background(AppTheme.background)
-            .navigationTitle("App settings")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
+            .navigationTitle("App settings").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(isPresented: $showingAbout) { AboutView() }
         }
+    }
+}
+
+struct SettingsRow: View {
+    let symbol: String
+    let tint: Color
+    let title: String
+    let caption: String
+    var external = false
+    var body: some View {
+        HStack(spacing: 13) {
+            Image(systemName: symbol).font(.title3).foregroundStyle(tint)
+                .frame(width: 42, height: 42).background(tint.opacity(0.13), in: .rect(cornerRadius: 13))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                Text(caption).font(.footnote).foregroundStyle(.secondary)
+            }.fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Image(systemName: external ? "arrow.up.right" : "chevron.right")
+                .font(.caption.bold()).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 5).multilineTextAlignment(.leading)
+        .contentShape(.rect)
+    }
+}
+
+extension View {
+    func fieldPanel() -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16).background(AppTheme.surface, in: .rect(cornerRadius: 20))
     }
 }
 
@@ -71,8 +106,7 @@ struct SettingsToggle: View {
                 Text(title).font(.headline)
                 Text(supporting).font(.subheadline).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.vertical, 6)
-        }
+            }.padding(.vertical, 6)
+        }.tint(AppTheme.teal)
     }
 }

@@ -8,6 +8,26 @@ import XCTest
 @testable import SeedSeeker
 
 @MainActor final class ShortcutsIntentTests: XCTestCase {
+    func testShareExtensionConsumesOnlyTheChosenImageSource() throws {
+        let inbox = try XCTUnwrap(URL(string: "seedseeker://analyze-screenshot?source=inbox"))
+        let other = try XCTUnwrap(URL(string: "seedseeker://analyze"))
+        XCTAssertFalse(ScreenshotInbox.allowsPasteboard(from: inbox))
+        XCTAssertFalse(ScreenshotInbox.allowsPasteboard(from: other))
+        XCTAssertTrue(ScreenshotInbox.allowsPasteboard(from: ScreenshotInbox.analyzeURL))
+    }
+
+    func testShortcutGuideMatchesTheSelectedTriggerAndIntent() {
+        var recipe = ScreenshotShortcutRecipe()
+        for trigger in ScreenshotShortcutRecipe.Trigger.allCases {
+            recipe.trigger = trigger
+            let prefix = trigger == .controlCenter ? ["Hide Control Center", "Wait"] : []
+            recipe.destination = .peek
+            XCTAssertEqual(recipe.steps.map { $0.action }, prefix + ["Take Screenshot", "Peek Seed from Screenshot"])
+            recipe.destination = .report
+            XCTAssertEqual(recipe.steps.map { $0.action }, prefix + ["Take Screenshot", "Analyze Screenshot"])
+        }
+    }
+
     private func renderSystemFontScreenshot(text: String) -> Data {
         let size = CGSize(width: 760, height: 180)
         let format = UIGraphicsImageRendererFormat()

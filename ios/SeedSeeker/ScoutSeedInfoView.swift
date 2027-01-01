@@ -14,7 +14,11 @@ struct ScoutSeedInfoView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Text(seed).font(.system(.title3, design: .monospaced)).foregroundStyle(AppTheme.seed)
+                    HStack {
+                        Text(seed).font(.title3.monospaced().bold()).foregroundStyle(AppTheme.seed)
+                        Spacer()
+                        GlassCopyButton(text: seed, label: "Copy seed", size: 44)
+                    }.fieldPanel()
                     group("Potions", category: "potions", entries: mappings.potions)
                     group("Scrolls", category: "scrolls", entries: mappings.scrolls)
                     group("Rings", category: "rings", entries: mappings.rings)
@@ -53,7 +57,7 @@ struct ScoutSeedInfoView: View {
         let artwork = ItemMappingArtwork.shared
         return VStack(alignment: .leading, spacing: 10) {
             Text(title).font(.headline).foregroundStyle(AppTheme.seed)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 6), spacing: 3) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 48, maximum: 80), spacing: 6)], spacing: 6) {
                 ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
                     Button {
                         withAnimation(AppTheme.glassSpring(reduceMotion)) {
@@ -78,6 +82,7 @@ struct ScoutSeedInfoView: View {
                                     .matchedGeometryEffect(id: "selection", in: lens)
                             }
                         }
+                        .background(AppTheme.surface, in: .rect(cornerRadius: 14))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

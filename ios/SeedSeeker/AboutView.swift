@@ -4,60 +4,61 @@ import SwiftUI
 
 struct AboutView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var showingLicense = false
     @State private var licenseText = ""
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    HStack(spacing: 16) {
-                        Image("AppIconPreview")
-                            .resizable().scaledToFit().frame(width: 68, height: 68)
-                            .clipShape(.rect(cornerRadius: 18))
-                            .accessibilityHidden(true)
-                        Link("Seed Seeker", destination: URL(string: "https://github.com/rat-punchers/shpd-seed-seeker")!)
-                            .font(.title2.weight(.semibold)).foregroundStyle(.primary)
-                    }
-                    .padding(.vertical, 6)
-                    Text("An extremely fast seed finder for Shattered Pixel Dungeon, written in Rust — with native apps for Android, Linux, macOS, and Windows.")
-                        .foregroundStyle(.secondary)
-                }
-
-                Section("Acknowledgements") {
-                    Text("Seed Seeker reimplements the generation of Shattered Pixel Dungeon by Evan Debenham, itself based on Pixel Dungeon by Oleg Dolya.")
-                    Text("Elektrochecker's shpd-seed-finder serves as an oracle for this project's parity tests.")
-                }
-
-                Section("License and identity") {
-                    Text("This project is GPL-3.0-or-later. It contains a derived generation implementation and an unchanged item sprite atlas from Shattered Pixel Dungeon.")
-                    attribution("Pixel Dungeon", value: "© 2012–2015 Oleg Dolya / Watabou",
-                                url: "https://github.com/watabou/pixel-dungeon")
-                    attribution("Shattered Pixel Dungeon", value: "© 2014–2026 Evan Debenham",
-                                url: "https://github.com/00-Evan/shattered-pixel-dungeon")
-                    attribution("Upstream", value: "Shattered Pixel Dungeon v\(EngineInfo.shared.shpdVersion)")
-                    attribution("Release JAR SHA-256", value: EngineInfo.shared.shpdCommit)
-                    attribution("Atlas SHA-256", value: "4774791518f960a4…7e8e7b5706")
-                    attribution("Icon SHA-256", value: "38df728d32842d9f…24d7eb9b72")
-                    Button(showingLicense ? "Hide full license" : "Read full license") {
-                        showingLicense.toggle()
-                    }
-                    if showingLicense {
-                        Text(licenseText)
-                            .font(.system(.caption, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-
-                Section {
-                    Text("Seed Seeker \(appVersion) · Shattered Pixel Dungeon v\(EngineInfo.shared.shpdVersion) profile")
-                        .font(.caption).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity).multilineTextAlignment(.center)
-                }
-                .listRowBackground(Color.clear)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    KeepTitle(title: "Seed Seeker", subtitle: "Version \(appVersion)", artwork: "Moonkeep")
+                    VStack(alignment: .leading, spacing: 20) {
+                        Link(destination: URL(string: "https://github.com/rat-punchers/shpd-seed-seeker")!) {
+                            HStack(spacing: 14) {
+                                Image("AppIconPreview").resizable().scaledToFit().frame(width: 58, height: 58)
+                                    .clipShape(.rect(cornerRadius: 16)).accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text("Project on GitHub").font(.headline)
+                                    Text("Rust engine · SHPD v\(EngineInfo.shared.shpdVersion)")
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "arrow.up.right")
+                            }.fieldPanel()
+                        }
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text("Credits").font(.title2.bold())
+                            Text("Seed Seeker reimplements Shattered Pixel Dungeon’s generation. Elektrochecker’s shpd-seed-finder is the reference for parity tests.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            attribution("Pixel Dungeon", value: "© 2012–2015 Oleg Dolya / Watabou",
+                                        url: "https://github.com/watabou/pixel-dungeon")
+                            attribution("Shattered Pixel Dungeon", value: "© 2014–2026 Evan Debenham",
+                                        url: "https://github.com/00-Evan/shattered-pixel-dungeon")
+                        }.fieldPanel()
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("License & identity").font(.headline)
+                            Text("GPL-3.0-or-later. Includes a derived generation implementation and an unchanged item atlas from Shattered Pixel Dungeon.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            NavigationLink {
+                                ScrollView {
+                                    Text(licenseText).font(.system(.caption, design: .monospaced))
+                                        .textSelection(.enabled).padding(18)
+                                }.background(AppTheme.background).navigationTitle("Full license")
+                            } label: {
+                                Label("Read full license", systemImage: "doc.plaintext").frame(minHeight: 44)
+                            }
+                            DisclosureGroup("Build details") {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    attribution("Upstream", value: "Shattered Pixel Dungeon v\(EngineInfo.shared.shpdVersion)")
+                                    attribution("Release JAR SHA-256", value: EngineInfo.shared.shpdCommit)
+                                    attribution("Atlas SHA-256", value: "4774791518f960a4…7e8e7b5706")
+                                    attribution("Icon SHA-256", value: "38df728d32842d9f…24d7eb9b72")
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }.fieldPanel()
+                    }.padding(.horizontal, 18).padding(.bottom, 18)
+                }.frame(maxWidth: 620).frame(maxWidth: .infinity)
             }
+            .background(AppTheme.background)
             .navigationTitle("About & licenses")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

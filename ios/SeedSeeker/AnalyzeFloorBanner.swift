@@ -59,17 +59,20 @@ struct AnalyzeAlchemyPotButton: View {
                         .foregroundStyle(AppTheme.teal)
                 }
             }
-            .frame(width: 32, height: 34, alignment: .bottom)
-            .background(AppTheme.raised, in: RoundedRectangle(cornerRadius: 7))
+            .frame(width: 36, height: 36, alignment: .center)
+            .background(AppTheme.raised, in: RoundedRectangle(cornerRadius: 9))
+            .frame(width: 44, height: 44).contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(description)
         .popover(isPresented: $showingInfo) {
-            Text(description)
-                .font(.caption)
-                .padding(12)
-                .frame(maxWidth: 240)
-                .presentationCompactAdaptation(.popover)
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Alchemy · Floor \(depth)", systemImage: "flask.fill")
+                    .font(.headline).foregroundStyle(AppTheme.teal)
+                Text(description).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(16).frame(maxWidth: 275)
+            .presentationBackground(AppTheme.surface).presentationCompactAdaptation(.popover)
         }
     }
 }
