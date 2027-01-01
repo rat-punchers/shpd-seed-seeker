@@ -88,9 +88,9 @@ fn dispatch_step(
     }
 
     #[cfg(target_arch = "aarch64")]
-    if !check_valid && w <= 21 && h <= 24 {
-        crate::maze_tail_masks::skip_saturated(cols, x_bound, y_bound, remaining, generator);
-        return None;
+    if w <= 32 && h <= 32 {
+        let g = (cols, valid_cols, x_bound, y_bound);
+        return crate::maze_tail_masks::skip_saturated(g, remaining, check_valid, generator);
     }
 
     step_scalar(

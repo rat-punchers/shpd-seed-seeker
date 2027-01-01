@@ -70,85 +70,18 @@ impl Default for PackedBounds {
 const BACK: u8 = 1;
 const FRONT: u8 = 2;
 const CORNER: u8 = 4;
-#[cfg(any(test, not(all(target_arch = "x86_64", target_feature = "avx2"))))]
+#[cfg(any(
+    test,
+    target_arch = "aarch64",
+    not(all(target_arch = "x86_64", target_feature = "avx2"))
+))]
 const INSIDE: u8 = 8;
 
-#[cfg(not(target_arch = "x86_64"))]
-#[derive(Default)]
-struct Scan {
-    full: u64,
-    half: u64,
-    contacts: u8,
-}
-
 #[cfg(target_arch = "aarch64")]
-#[inline]
-fn scan(soa: &CollisionSoa, start: Point, radius: i8, dir: Direction) -> Scan {
-    use std::arch::aarch64::{
-        vandq_u8, vbslq_s8, vbslq_u8, vceqzq_s8, vcltq_s8, vcltzq_s8, vdupq_n_s8, vdupq_n_u8,
-        vgetq_lane_u32, vgetq_lane_u64, vld1q_s8, vld1q_u8, vmaxq_s8, vorrq_u8, vpaddq_u8,
-        vqsubq_s8, vreinterpretq_u32_u8, vreinterpretq_u64_u8,
-    };
-    let bounds = &soa.packed;
-    let mut result = Scan::default();
-    // SAFETY: NEON is baseline on aarch64. CAP is a multiple of 16, so even
-    // the last partial block has 16 readable lanes in every bounds array.
-    assert!(soa.len() <= CAP);
-    unsafe {
-        let weights = vld1q_u8([1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128].as_ptr());
-        let sx = vdupq_n_s8(start.x as i8);
-        let sy = vdupq_n_s8(start.y as i8);
-        let mut flags = vdupq_n_u8(0);
-        let horizontal = vdupq_n_u8(if matches!(dir, Direction::Left | Direction::Right) {
-            255
-        } else {
-            0
-        });
-        let low = vdupq_n_u8(if matches!(dir, Direction::Left | Direction::Top) {
-            255
-        } else {
-            0
-        });
-        for i in (0..soa.len()).step_by(16) {
-            let left = vqsubq_s8(vld1q_s8(bounds.left.as_ptr().add(i)), sx);
-            let right = vqsubq_s8(sx, vld1q_s8(bounds.right.as_ptr().add(i)));
-            let top = vqsubq_s8(vld1q_s8(bounds.top.as_ptr().add(i)), sy);
-            let bottom = vqsubq_s8(sy, vld1q_s8(bounds.bottom.as_ptr().add(i)));
-            let dx = vmaxq_s8(left, right);
-            let dy = vmaxq_s8(top, bottom);
-            let distance = vmaxq_s8(dx, dy);
-            let hit = vcltq_s8(distance, vdupq_n_s8(radius));
-            let perp = vbslq_s8(horizontal, dy, dx);
-            let along = vbslq_s8(
-                horizontal,
-                vbslq_s8(low, left, right),
-                vbslq_s8(low, top, bottom),
-            );
-            let ahead = vcltzq_s8(along);
-            let touch = vceqzq_s8(distance);
-            let face = vbslq_u8(ahead, vdupq_n_u8(FRONT), vdupq_n_u8(BACK));
-            let corner = vandq_u8(vceqzq_s8(perp), vdupq_n_u8(CORNER));
-            let inside = vandq_u8(vcltzq_s8(distance), vdupq_n_u8(INSIDE));
-            flags = vorrq_u8(
-                flags,
-                vorrq_u8(inside, vandq_u8(touch, vorrq_u8(face, corner))),
-            );
-            // Reduce both 16-bit masks together, moving one word to the CPU.
-            let full = vandq_u8(weights, hit);
-            let pairs = vpaddq_u8(full, vandq_u8(full, ahead));
-            let quads = vpaddq_u8(pairs, pairs);
-            let masks = vgetq_lane_u32::<0>(vreinterpretq_u32_u8(vpaddq_u8(quads, quads)));
-            result.full |= u64::from(masks & 0xffff) << i;
-            result.half |= u64::from(masks >> 16) << i;
-        }
-        let pairs = vreinterpretq_u64_u8(flags);
-        let both = vgetq_lane_u64::<0>(pairs) | vgetq_lane_u64::<1>(pairs);
-        let words = both | (both >> 32);
-        let shorts = words | (words >> 16);
-        result.contacts = (shorts | (shorts >> 8)) as u8;
-    }
-    result
-}
+#[path = "builder_compact_neon.rs"]
+mod neon;
+#[cfg(target_arch = "aarch64")]
+pub(crate) use neon::filter;
 
 #[cfg(target_arch = "x86_64")]
 #[path = "builder_compact_x86.rs"]
@@ -164,6 +97,7 @@ pub(crate) fn can_scan(soa: &CollisionSoa, start: Point, radius: i32) -> bool {
         && start.x.unsigned_abs().max(start.y.unsigned_abs()) <= (127 - radius).cast_unsigned()
 }
 
+#[cfg(target_arch = "x86_64")]
 #[inline]
 pub(crate) fn filter(
     soa: &CollisionSoa,
@@ -174,45 +108,7 @@ pub(crate) fn filter(
     out: &mut [u64],
 ) -> Option<(usize, Rect)> {
     debug_assert!(can_scan(soa, start, radius));
-    #[cfg(target_arch = "x86_64")]
-    {
-        x86::filter(soa, start, radius as i8, space, dir, out)
-    }
-    #[cfg(not(target_arch = "x86_64"))]
-    {
-        let result = scan(soa, start, radius as i8, dir);
-        if result.contacts & INSIDE != 0 {
-            return None;
-        }
-        let (mut mask, effective) = match result.contacts {
-            BACK => (
-                result.half,
-                crate::builder_simd::half_space_for_dir(space, start, dir as u8),
-            ),
-            both if both == BACK | FRONT => {
-                let sliver = if matches!(dir, Direction::Left | Direction::Right) {
-                    Rect::new(start.x, space.top, start.x, space.bottom)
-                } else {
-                    Rect::new(space.left, start.y, space.right, start.y)
-                };
-                return Some((0, sliver));
-            }
-            _ => (result.full, space),
-        };
-        let mut kept = 0;
-        while mask != 0 {
-            let i = mask.trailing_zeros() as usize;
-            mask &= mask - 1;
-            let b = soa.rects[i];
-            // All live SoA rectangles have positive spans.
-            let dx = start.x.max(b.left).min(b.right) - start.x;
-            let dy = start.y.max(b.top).min(b.bottom) - start.y;
-            out[kept] =
-                (u64::from((dx * dx + dy * dy).cast_unsigned()) << 32) | u64::from(soa.key_lo[i]);
-            kept += 1;
-        }
-        Some((kept, effective))
-    }
+    x86::filter(soa, start, radius as i8, space, dir, out)
 }
 
 #[cfg(test)]

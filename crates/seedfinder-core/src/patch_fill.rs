@@ -5,6 +5,10 @@
 
 use crate::rng::{FastBound, JUMP_32, JavaRandom, fast_rem_u32};
 
+#[cfg(target_arch = "aarch64")]
+#[path = "patch_fill_neon.rs"]
+mod neon;
+
 #[inline]
 #[allow(clippy::cast_possible_truncation)]
 const fn lcg_bits31(state: u64) -> u32 {
@@ -23,7 +27,7 @@ fn coordinate(bits: u32, bound: &FastBound) -> usize {
     fast_rem_u32(bits, span, bound.magic) as usize + 1
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[cold]
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
@@ -119,6 +123,10 @@ pub(crate) fn correct_fill_bits(
     #[cfg(target_arch = "x86_64")]
     if crate::patch_fill_x86::try_correct_fill_x86(rows, width, height, fill_difference, generator)
     {
+        return;
+    }
+    #[cfg(target_arch = "aarch64")]
+    if neon::try_correct_fill_neon(rows, width, height, fill_difference, generator) {
         return;
     }
 
