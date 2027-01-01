@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -1151,12 +1150,26 @@ private fun Modifier.dashedOutline(
     )
 }
 
-/** Every tag's square-cornered shape; Scout's item cards set their tags in it too. */
+/** Shape for the uncursed icon and Scout choice groups. */
 internal val TagShape = RoundedCornerShape(6.dp)
 
-/** A tag's insets around its label at the current chip size (outside a board, the regular size). */
-internal val tagInsets: PaddingValues
-    @Composable get() = LocalChipMetrics.current.tagPadding.let { PaddingValues(horizontal = it, vertical = it - 4.dp) }
+internal val itemTagStyle: TextStyle
+    @Composable get() = chipLabelStyle.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+
+internal val itemTagPadding: Dp
+    @Composable get() = LocalChipMetrics.current.tagPadding
+
+/** Finder qualifiers and Scout statuses share a pill, including the text metrics. */
+@Composable
+internal fun ItemTag(text: String, container: Color, content: Color, modifier: Modifier = Modifier) {
+    val padding = itemTagPadding
+    Surface(shape = CircleShape, color = container, modifier = modifier) {
+        Text(
+            text, modifier = Modifier.padding(horizontal = padding, vertical = padding - 4.dp),
+            style = itemTagStyle, color = content,
+        )
+    }
+}
 
 /** An upgrade tag, as a chip wears it beside its name; Scout's item cards wear it too. */
 @Composable
@@ -1189,16 +1202,7 @@ private fun ChipTag(tag: TagView) {
         TagStyle.PLAIN, TagStyle.CREDIT -> MaterialTheme.colorScheme.onTertiaryContainer
     }
     HoverTooltip(tag.tooltip) { modifier ->
-        Surface(shape = CircleShape, color = container, modifier = modifier) {
-            Text(
-                tag.text,
-                modifier = Modifier.padding(tagInsets),
-                style = chipLabelStyle,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.SemiBold,
-                color = content,
-            )
-        }
+        ItemTag(tag.text, container, content, modifier)
     }
 }
 

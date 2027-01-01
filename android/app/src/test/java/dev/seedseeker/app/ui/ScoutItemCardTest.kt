@@ -187,10 +187,7 @@ class ScoutItemCardTest {
                 }
             }
         }
-        // The upgrade wears the requirement board's upgrade tag: monospace, semibold.
-        val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText("+3").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        val style = layouts.single().layoutInput.style
+        val style = tagLayout("+3").layoutInput.style
         assertEquals(FontFamily.Monospace, style.fontFamily)
         assertEquals(FontWeight.SemiBold, style.fontWeight)
         for (scale in listOf(1f, 1.5f, 2f)) {
@@ -203,6 +200,12 @@ class ScoutItemCardTest {
             }
             assertEquals("Tags must not grow the card at $scale", heights[1], heights[0], 0.5f)
         }
+    }
+
+    private fun tagLayout(label: String): TextLayoutResult {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(label).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        return layouts.single()
     }
 
     @Test fun longNamesStayCompleteWithBadgesAndLargeFonts() {
@@ -242,10 +245,17 @@ class ScoutItemCardTest {
                     assertEquals(item.item.name.length, layout.getLineEnd(0))
                     val titleBounds = title.fetchSemanticsNode().boundsInRoot
                     val upgrade = compose.onNodeWithText("+1").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                    val style = tagLayout("+1").layoutInput.style
                     assertTrue("Upgrade must follow the title", upgrade.left >= titleBounds.right)
                     assertTrue("Upgrade must remain on the title row", upgrade.top < titleBounds.bottom && upgrade.bottom > titleBounds.top)
                     for (label in listOf("cursed", "secret")) {
                         val badge = compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                        val statusStyle = tagLayout(label).layoutInput.style
+                        assertEquals(style.fontFamily, statusStyle.fontFamily)
+                        assertEquals(style.fontWeight, statusStyle.fontWeight)
+                        assertEquals(style.fontSize, statusStyle.fontSize)
+                        assertEquals(style.lineHeight, statusStyle.lineHeight)
+                        assertEquals(upgrade.height, badge.height, 0.5f)
                         assertTrue("$label must be below the title", badge.top >= titleBounds.bottom)
                     }
                     if (isMatch) compose.onNodeWithText("match").assertIsDisplayed()

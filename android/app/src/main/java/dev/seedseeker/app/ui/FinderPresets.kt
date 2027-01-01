@@ -201,11 +201,10 @@ private fun PresetRow(preset: QueryPreset, onApply: () -> Unit, onDelete: () -> 
         Row(Modifier.padding(start = 8.dp, top = 6.dp, bottom = 6.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             PresetSprites(preset)
             Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text(preset.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("Through floor ${preset.query.maximumDepth}", style = MaterialTheme.typography.bodySmall,
-                    color = floorRegionColor(preset.query.maximumDepth))
-            }
+            Text(
+                preset.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
             if (!preset.isBuiltIn) {
                 FilledTonalIconButton(
                     onClick = onDelete,

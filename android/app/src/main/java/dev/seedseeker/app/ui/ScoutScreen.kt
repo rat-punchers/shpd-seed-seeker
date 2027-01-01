@@ -725,18 +725,18 @@ internal fun ScoutItemCard(
             val measurer = rememberTextMeasurer()
             val typography = MaterialTheme.typography
             val density = LocalDensity.current
+            val tagStyle = itemTagStyle
+            val tagPadding = itemTagPadding
             fun textWidth(text: String, style: androidx.compose.ui.text.TextStyle) =
                 measurer.measure(text, style, softWrap = false).size.width
             val stackedBadges = with(density) {
                 val titleWidth = textWidth(scoutItem.item.name, typography.titleMedium)
-                // Each tag: its label, its insets and the gap before it.
+                fun tagWidth(label: String) = textWidth(label, tagStyle) + 2 * tagPadding.roundToPx() + 8.dp.roundToPx()
                 val upgradeWidth = if (scoutItem.displayedUpgrade != 0) {
-                    textWidth("+${scoutItem.displayedUpgrade}",
-                        typography.labelMedium.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)) +
-                        18.dp.roundToPx()
+                    tagWidth("+${scoutItem.displayedUpgrade}")
                 } else 0
-                val curseWidth = if (scoutItem.cursed) textWidth("cursed", typography.labelSmall) + 18.dp.roundToPx() else 0
-                val secretWidth = if (scoutItem.secret) textWidth("secret", typography.labelSmall) + 18.dp.roundToPx() else 0
+                val curseWidth = if (scoutItem.cursed) tagWidth("cursed") else 0
+                val secretWidth = if (scoutItem.secret) tagWidth("secret") else 0
                 val matchWidth = textWidth("match", typography.labelSmall) + 28.dp.roundToPx()
                 val choiceWidth = (scoutItem.accessibility as? ScoutAccessibility.Choice)?.let {
                     textWidth(scoutGroupLetter(it.group).toString(), typography.labelSmall) + 28.dp.roundToPx()
@@ -873,32 +873,8 @@ private fun ScoutItemTitle(name: String, modifier: Modifier = Modifier) {
 
 @Composable
 private fun ScoutItemBadges(scoutItem: ScoutItem) {
-    if (scoutItem.cursed) {
-        Surface(
-            shape = CircleShape,
-            color = SpdDanger.copy(alpha = 0.16f),
-        ) {
-            Text(
-                "cursed",
-                modifier = Modifier.padding(tagInsets),
-                style = MaterialTheme.typography.labelSmall,
-                color = SpdCurse,
-            )
-        }
-    }
-    if (scoutItem.secret) {
-        Surface(
-            shape = CircleShape,
-            color = SpdSecret.copy(alpha = 0.16f),
-        ) {
-            Text(
-                "secret",
-                modifier = Modifier.padding(tagInsets),
-                style = MaterialTheme.typography.labelSmall,
-                color = SpdSecret,
-            )
-        }
-    }
+    if (scoutItem.cursed) ItemTag("cursed", SpdDanger.copy(alpha = 0.16f), SpdCurse)
+    if (scoutItem.secret) ItemTag("secret", SpdSecret.copy(alpha = 0.16f), SpdSecret)
 }
 
 /**

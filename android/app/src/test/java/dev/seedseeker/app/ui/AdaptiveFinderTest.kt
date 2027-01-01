@@ -98,6 +98,9 @@ class AdaptiveFinderTest {
         fun tap(label: String) = compose.onNodeWithText(label).performClick()
         fun delete() = compose.onNodeWithContentDescription("Delete Wand run").assertIsDisplayed().performClick()
         tap("Presets")
+        compose.onNodeWithText("DISINTEGRATE").assertIsDisplayed()
+        compose.onNodeWithText("Through floor", substring = true).assertDoesNotExist()
+        capture("preset-list", requireNotNull(ShadowDialog.getLatestDialog().window))
         compose.onNodeWithText("Name or item").performTextInput("disintegration")
         tap("DISINTEGRATE")
         tap("Cancel")
@@ -107,6 +110,8 @@ class AdaptiveFinderTest {
             tap("Save")
         }
         save()
+        compose.onNodeWithContentDescription("Delete Wand run").assertIsDisplayed()
+        compose.onNodeWithText("Through floor", substring = true).assertDoesNotExist()
         save()
         compose.onNodeWithText("Replace preset?").assertIsDisplayed()
         compose.onAllNodesWithText("Cancel").onLast().performClick()
