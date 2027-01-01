@@ -31,6 +31,7 @@ mod results_pane;
 mod sheet;
 mod sprites;
 mod square;
+mod starters;
 mod state;
 mod update;
 mod window;
@@ -51,8 +52,6 @@ fn main() -> glib::ExitCode {
         .flags(gio::ApplicationFlags::HANDLES_OPEN)
         .build();
     app.connect_startup(|_| {
-        // Dark like the web and Android apps, unless the system asks for light.
-        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::PreferDark);
         load_stylesheet();
     });
     application::configure(&app);
@@ -88,9 +87,8 @@ fn load_stylesheet() {
         &provider,
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
-    // The web's palette lies over the dark style only. GTK's
-    // prefers-color-scheme media query does not follow libadwaita's
-    // color scheme, so the style manager switches the sheet in and out.
+    // Only item and region tints vary. Leave surfaces, system accent and
+    // contrast preferences to the desktop.
     let dark = gtk::CssProvider::new();
     dark.load_from_resource(&format!("{RESOURCE_BASE_PATH}/style/style-dark.css"));
     let follow = move |manager: &adw::StyleManager| {

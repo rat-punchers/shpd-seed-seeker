@@ -49,10 +49,13 @@ mod imp {
                 .first_child()
                 .map_or(0, |child| child.measure(orientation, -1).0);
             let minimum = child_minimum.max(MINIMUM);
-            if orientation == gtk::Orientation::Horizontal {
+            // An unconstrained height must allow every supported width.
+            // Otherwise GTK treats 96 px as a hard minimum, even in a
+            // collapsed split view with room for smaller square tiles.
+            if orientation == gtk::Orientation::Horizontal || for_size < 0 {
                 return (minimum, NATURAL.max(minimum), -1, -1);
             }
-            let side = if for_size < 0 { NATURAL } else { for_size }.max(minimum);
+            let side = for_size.max(minimum);
             (side, side, -1, -1)
         }
 
@@ -76,5 +79,21 @@ impl SquareBin {
         let bin: Self = glib::Object::new();
         child.set_parent(&bin);
         bin
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires a GTK display"]
+    fn a_compact_row_can_shrink_below_the_natural_height() {
+        gtk::init().unwrap();
+        let bin = SquareBin::new(&gtk::Label::new(Some("A")));
+        let (min, natural, ..) = bin.measure(gtk::Orientation::Vertical, -1);
+        assert!(min <= 72 && natural >= 96);
+        let (height, ..) = bin.measure(gtk::Orientation::Vertical, 72);
+        assert_eq!(height, 72);
     }
 }

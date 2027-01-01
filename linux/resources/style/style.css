@@ -1,20 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
-/* ---------- Palette ----------
- *
- * The original web app's colours, which are Shattered
- * Pixel Dungeon's own: slate surfaces, the game's yellow for tags and
- * headings, its green for primary actions, the brighter upgrade green for
- * +N, teal for enchantments and a soft red for curses. Like the web and
- * Android apps, Seed Seeker prefers the dark style; a system that asks for
- * light gets the same hues, darkened to read on Adwaita's light surfaces.
- * These are those light counterparts; style-dark.css holds that app's own
- * values and is loaded on top while the style is dark.
- */
+@import url("resource:///dev/seedseeker/SeedSeeker/style/board.css");
+
+/* Keep the system palette, including the user's chosen accent. */
 :root {
-  --accent-bg-color: #3f9a3c;
-  --accent-fg-color: #ffffff;
-  --accent-color: #2f7a2c;
   --upgrade-color: #2b8a1e;
   --enchant-color: #1d7a70;
   --curse-color: var(--error-color);
@@ -143,178 +132,19 @@ row.item-matched label.title {
   font-weight: bold;
 }
 
-/* ---------- Requirement board ---------- */
-
-/* 14/18 of the 24px sprite box, matching the web wildcard mark. */
-.wildcard-mark {
-  color: var(--upgrade-color);
-  font-size: 18.6667px;
-  font-weight: 600;
-  text-shadow: 0 1px 2px var(--window-bg-color);
+/* The actual daily trinket choices sit on the desktop's accent colour. */
+.daily-card {
+  padding: 28px 12px;
+  background-image: linear-gradient(
+    150deg, alpha(var(--accent-bg-color), 0.20),
+    alpha(var(--accent-bg-color), 0.04) 55%, transparent
+  );
 }
-
-/*
- * Every requirement is a chip: a 30px capsule holding the item's sprite, its
- * name, and the tiny tags that qualify it. Colours come from libadwaita's
- * named palette, so the board follows the light and dark themes rather than
- * carrying a palette of its own.
- */
-.chip {
-  min-height: 30px;
-  padding: 0 8px 0 6px;
+.daily-offer {
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--card-bg-color);
   border: 1px solid var(--border-color);
-  border-radius: 15px;
-  background-color: var(--card-bg-color);
-  font-weight: bold;
-}
-
-.chip:hover {
-  border-color: alpha(currentColor, 0.35);
-}
-
-.chip:focus-visible,
-.chip:focus-within {
-  outline: 2px solid var(--accent-color);
-  outline-offset: 1px;
-}
-
-.chip.chip-error {
-  border-color: var(--error-color);
-}
-
-/* The chip in flight fades where it came from, the way a dragged thing does. */
-.chip.chip-dragging {
-  opacity: 0.35;
-}
-
-/* The board's "+ Add": a chip-shaped outline, not yet a requirement. */
-button.chip.chip-add {
-  padding: 0 12px 0 10px;
-  background-image: none;
-  background-color: transparent;
-  border-style: dashed;
-  border-color: alpha(currentColor, 0.3);
-  box-shadow: none;
-  color: alpha(var(--window-fg-color), 0.8);
-}
-
-button.chip.chip-add:hover {
-  color: var(--window-fg-color);
-  border-color: alpha(currentColor, 0.45);
-  background-color: alpha(currentColor, 0.06);
-}
-
-/* Where a dropped chip would land. */
-.chip.drop-target,
-.cluster.drop-target {
-  border-style: solid;
-  border-color: var(--warning-color);
-  background-color: alpha(var(--warning-color), 0.12);
-}
-
-/* A chip that refuses the one in flight; the drop says why. */
-.chip.drop-refused,
-.cluster.drop-refused {
-  border-style: solid;
-  border-color: var(--error-color);
-  background-color: alpha(var(--error-color), 0.12);
-}
-
-/*
- * The tiny qualifiers beside a chip's name, and the stack badges after them:
- * one 16px monospace tag each, amber like the web board. Every number on a
- * chip reads the same way, so only the upgrade stands apart in green.
- */
-.chip-tag,
-button.stack-badge {
-  min-height: 16px;
-  padding: 0 4px;
-  border-radius: 4px;
-  font-family: monospace;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--warning-color);
-  background-color: alpha(var(--warning-color), 0.15);
-}
-
-/* An upgrade, the one number a reforge changes, takes the upgrade green;
-   the uncursed check the softer match green. The resin chip's credit tags
-   stay amber, as the web draws them. */
-.chip-tag.chip-tag-soft {
-  color: var(--success-color);
-  background-color: alpha(var(--success-color), 0.14);
-}
-
-.chip-tag.chip-tag-up {
-  color: var(--upgrade-color);
-  background-color: alpha(var(--upgrade-color), 0.12);
-}
-
-/* A check mark is a glyph, not a number: the text face draws it legibly. */
-.chip-tag.chip-tag-check {
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: bold;
-}
-
-/* Several effects: a count inside a stationary ring of all selected colours. */
-.effect-count {
-  font-family: monospace;
-  font-size: 0.7em;
-  font-weight: bold;
-}
-
-/* Stack badges, on each chip — a lone chip or a cluster member — never on a
-   cluster: how many items the chip asks for (×N, or ≤N once their levels
-   count together), and the total those levels reach (Σ ≥ T). They wear the
-   tag look above; being buttons, they only add a hover. */
-button.stack-badge {
-  min-width: 0;
-  border: none;
-  box-shadow: none;
-  background-image: none;
-}
-
-button.stack-badge:hover {
-  background-color: alpha(var(--warning-color), 0.26);
-}
-
-/* An either/or cluster: its chips share one dashed capsule, one slot. */
-.cluster {
-  padding: 3px 5px;
-  border: 1px dashed var(--warning-color);
-  border-radius: 20px;
-  background-color: alpha(var(--warning-color), 0.06);
-}
-
-.cluster-or {
-  padding: 0 4px;
-  font-family: monospace;
-  font-size: 10.5px;
-  font-weight: bold;
-  color: var(--warning-color);
-}
-
-/* The bin: only shown while a chip is in flight, and the only way a drag can
-   delete something — the one item the chip carries. */
-.remove-zone {
-  padding: 6px 10px;
-  border: 1px dashed var(--error-color);
-  border-radius: 10px;
-  color: var(--error-color);
-}
-
-.remove-zone.drop-target {
-  border-style: solid;
-  color: var(--error-fg-color);
-  background-color: var(--error-bg-color);
-}
-
-/* A bin that cannot take the chip in flight: the rest of its stack would
-   need a label none is left for. The drop says why. */
-.remove-zone.drop-refused {
-  border-style: solid;
-  background-color: alpha(var(--error-color), 0.12);
 }
 
 /* The four starting trinkets: rounded square cards on the catalyst's row.

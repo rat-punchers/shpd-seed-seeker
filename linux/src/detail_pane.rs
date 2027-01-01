@@ -2,6 +2,10 @@
 
 //! Seed pane: scout one seed and browse its item manifest by floor.
 
+mod daily;
+mod entry;
+mod finder;
+
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -41,6 +45,7 @@ pub struct DetailPane {
     entry: gtk::Entry,
     scout_button: gtk::Button,
     copy_button: gtk::Button,
+    find_button: gtk::MenuButton,
     info_button: gtk::Button,
     stack: gtk::Stack,
     summary_items: gtk::Label,
@@ -51,7 +56,8 @@ pub struct DetailPane {
     shortcuts: gtk::Box,
     nav: gtk::Box,
     nav_hint: gtk::Label,
-    nav_position: gtk::Label,
+    previous: gtk::Button,
+    next: gtk::Button,
     offers: RefCell<Option<gtk::Box>>,
     sections: RefCell<Vec<(u8, gtk::Box)>>,
     saved_state: RefCell<Option<AppState>>,
@@ -64,7 +70,6 @@ pub struct DetailPane {
     /// The floor whose map was just opened, to scroll into view once the
     /// rebuilt manifest is laid out.
     reveal: Cell<Option<u8>>,
-    updating: Cell<bool>,
     toasts: adw::ToastOverlay,
     on_scout: RefCell<Option<Box<dyn Fn()>>>,
 }
@@ -112,7 +117,7 @@ impl DetailPane {
         let daily_popover = gtk::Popover::new();
         let daily_content = gtk::Box::new(gtk::Orientation::Vertical, 6);
         daily_content.append(&calendar);
-        let use_date = gtk::Button::with_label("Use date");
+        let use_date = gtk::Button::with_label("Use Date");
         daily_content.append(&use_date);
         daily_popover.set_child(Some(&daily_content));
         let daily_picker = gtk::MenuButton::builder()
@@ -121,24 +126,30 @@ impl DetailPane {
             .tooltip_text("Choose a daily run date (UTC), then Scout")
             .build();
         daily_picker.update_property(&[gtk::accessible::Property::Label("Choose daily run date")]);
-        let daily_today = gtk::Button::with_label("Today");
+        let daily_today = gtk::Button::with_label("Scout Today");
         daily_today.set_tooltip_text(Some("Scout today's daily run (UTC)"));
-        entry_area.append(&entry);
-        entry_area.append(&daily_picker);
-        entry_area.append(&daily_today);
+        daily_content.append(&daily_today);
+        let linked = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        linked.add_css_class("linked");
+        linked.append(&entry);
+        linked.append(&daily_picker);
+        entry_area.append(&linked);
         entry_area.append(&scout_button);
         let entry_clamp = adw::Clamp::builder()
             .child(&entry_area)
             .maximum_size(500)
             .build();
 
-        let placeholder = adw::StatusPage::builder()
-            .icon_name("mark-location-symbolic")
-            .title("No Seed Scouted")
-            .description(
-                "Enter a seed code, or select a search result, \
-                 to inspect its item manifest.",
+        let placeholder = daily::page(&entry, toasts);
+        let find_button = gtk::MenuButton::builder()
+            .child(
+                &adw::ButtonContent::builder()
+                    .icon_name("system-search-symbolic")
+                    .label("Find")
+                    .build(),
             )
+            .tooltip_text("Find Loot or Jump to Floor (Ctrl+F)")
+            .visible(false)
             .build();
 
         let summary_items = gtk::Label::builder()
@@ -199,9 +210,8 @@ impl DetailPane {
             .tooltip_text("Next result (J)")
             .css_classes(["flat"])
             .build();
-        let nav_position = gtk::Label::new(None);
+        nav.append(&find_button);
         nav.append(&previous);
-        nav.append(&nav_position);
         nav.append(&next);
         let spring = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         spring.set_hexpand(true);
@@ -230,6 +240,7 @@ impl DetailPane {
         let stack = gtk::Stack::builder()
             .transition_type(gtk::StackTransitionType::Crossfade)
             .build();
+        daily::accept_drops(&stack, &entry, toasts);
         stack.add_named(&placeholder, Some("empty"));
         stack.add_named(&manifest_area, Some("manifest"));
 
@@ -239,6 +250,15 @@ impl DetailPane {
             .show_start_title_buttons(false)
             .show_end_title_buttons(false)
             .build();
+        let home_button = gtk::Button::builder()
+            .icon_name("go-home-symbolic")
+            .tooltip_text("Return to Daily Run and Seed Actions")
+            .action_name("win.scout-home")
+            .build();
+        nav.bind_property("visible", &home_button, "visible")
+            .sync_create()
+            .build();
+        header_bar.pack_start(&home_button);
         header_bar.pack_end(&copy_button);
         header_bar.pack_end(&info_button);
         let toolbar_view = adw::ToolbarView::new();
@@ -262,6 +282,7 @@ impl DetailPane {
             entry,
             scout_button,
             copy_button,
+            find_button,
             info_button,
             stack,
             summary_items,
@@ -272,7 +293,8 @@ impl DetailPane {
             shortcuts,
             nav,
             nav_hint,
-            nav_position,
+            previous,
+            next,
             offers: RefCell::new(None),
             sections: RefCell::new(Vec::new()),
             saved_state: RefCell::new(None),
@@ -283,12 +305,12 @@ impl DetailPane {
             world_challenges: Cell::new(Challenges::NONE),
             open_map: RefCell::new(None),
             reveal: Cell::new(None),
-            updating: Cell::new(false),
             toasts: toasts.clone(),
             on_scout: RefCell::new(None),
         });
 
         use_date.connect_clicked({
+            let daily_popover = daily_popover.clone();
             let pane = Rc::clone(&pane);
             move |_| {
                 let date = calendar.date();
@@ -308,20 +330,16 @@ impl DetailPane {
             }
         });
         daily_today.connect_clicked({
-            let pane = Rc::clone(&pane);
+            let pane = Rc::downgrade(&pane);
             move |_| {
-                if let Ok(today) = glib::DateTime::now_utc() {
-                    pane.entry.set_text(&format!(
-                        "{:04}-{:02}-{:02}",
-                        today.year(),
-                        today.month(),
-                        today.day_of_month()
-                    ));
+                if let (Some(pane), Some(today)) = (pane.upgrade(), daily::today()) {
+                    daily_popover.popdown();
+                    pane.entry.set_text(&today.to_code());
                     pane.request_scout();
                 }
             }
         });
-        for (button, delta) in [(previous, -1), (next, 1)] {
+        for (button, delta) in [(&pane.previous, -1), (&pane.next, 1)] {
             let weak = Rc::downgrade(&pane);
             button.connect_clicked(move |_| {
                 if let Some(pane) = weak.upgrade()
@@ -339,23 +357,7 @@ impl DetailPane {
                 }
             }
         });
-        pane.entry.connect_changed({
-            let pane = Rc::clone(&pane);
-            move |entry| {
-                if pane.updating.get() {
-                    return;
-                }
-                pane.updating.set(true);
-                let formatted = format_input(&entry.text());
-                if formatted != entry.text() {
-                    entry.set_text(&formatted);
-                    entry.set_position(-1);
-                }
-                pane.scout_button
-                    .set_sensitive(DungeonSeed::from_scout_input(&formatted).is_ok());
-                pane.updating.set(false);
-            }
-        });
+        entry::connect(&pane.entry, &pane.scout_button);
         pane.entry.connect_activate({
             let pane = Rc::clone(&pane);
             move |_| pane.request_scout()
@@ -436,13 +438,37 @@ impl DetailPane {
         }
     }
 
+    pub fn home(&self) {
+        if let Some((_, map)) = self.open_map.borrow_mut().take() {
+            map.close();
+        }
+        self.world.take();
+        self.saved_state.take();
+        self.sections.borrow_mut().clear();
+        self.offers.take();
+        self.reveal.take();
+        self.find_button.set_popover(None::<&gtk::Popover>);
+        while let Some(child) = self.manifest_box.first_child() {
+            self.manifest_box.remove(&child);
+        }
+        self.nav.set_visible(false);
+        self.info_button.set_visible(false);
+        self.copy_button.set_visible(false);
+        self.stack.set_visible_child_name("empty");
+        self.title.set_title("Seed");
+        self.set_result_position(None);
+        self.entry.set_text("");
+        self.focus_entry();
+    }
+
     pub fn focus_entry(&self) {
         self.entry.grab_focus();
+        self.entry.select_region(0, -1);
     }
 
     /// The canonical code of the currently scouted seed, if any.
     pub fn entered_seed(&self) -> Option<String> {
-        DungeonSeed::from_scout_input(self.entry.text().as_str())
+        DungeonSeed::from_scout_input(&format_input(&self.entry.text()))
             .ok()
             .map(DungeonSeed::to_code)
     }
@@ -457,11 +483,17 @@ impl DetailPane {
     /// Shows where the scouted seed sits in the search results (0-based
     /// index and total), or clears the indicator when it is not one of them.
     pub fn set_result_position(&self, position: Option<(usize, usize)>) {
-        self.nav_position.set_label(&position.map_or_else(
-            || "Trinkets".into(),
-            |(index, total)| format!("{} of {total}", index + 1),
-        ));
-        self.nav_hint.set_visible(position.is_some());
+        self.previous.set_visible(position.is_some());
+        self.next.set_visible(position.is_some());
+        self.previous
+            .set_sensitive(position.is_some_and(|(index, _)| index > 0));
+        self.next
+            .set_sensitive(position.is_some_and(|(index, total)| index + 1 < total));
+        self.nav_hint.set_label(if position.is_some() {
+            "J / K to browse"
+        } else {
+            "Ctrl+F to search"
+        });
         match position {
             Some((index, total)) => self
                 .title
@@ -480,15 +512,12 @@ impl DetailPane {
 
     fn scout_with_override(self: &Rc<Self>, code: Option<&str>, state: &AppState) {
         if let Some(code) = code {
-            self.updating.set(true);
             self.entry.set_text(&format_input(code));
-            self.scout_button.set_sensitive(true);
-            self.updating.set(false);
         }
-        let text = self.entry.text();
-        let Ok(seed) = DungeonSeed::from_scout_input(text.trim()) else {
-            self.toasts
-                .add_toast(adw::Toast::new("Seed codes use the AAA-AAA-AAA format"));
+        let Ok(seed) = DungeonSeed::from_scout_input(&format_input(&self.entry.text())) else {
+            self.toasts.add_toast(adw::Toast::new(
+                "Enter an AAA-AAA-AAA seed or a YYYY-MM-DD date",
+            ));
             return;
         };
         let query = manifest_query(state);
@@ -544,10 +573,12 @@ impl DetailPane {
         let Some(world) = world.as_ref() else {
             self.stack.set_visible_child_name("empty");
             self.copy_button.set_visible(false);
+            self.find_button.set_visible(false);
             self.info_button.set_visible(false);
             self.nav.set_visible(false);
             return;
         };
+        self.title.set_title(&world.seed.to_code());
         self.stack.set_visible_child_name("manifest");
         self.nav.set_visible(true);
         self.copy_button.set_visible(true);
@@ -574,6 +605,7 @@ impl DetailPane {
                 by_depth.entry(depth).or_default();
             }
         }
+        self.set_floors(world, &by_depth, &marks);
         let floors = by_depth
             .keys()
             .copied()
@@ -1541,6 +1573,36 @@ mod tests {
         first_heading.emit_clicked();
         settle();
         assert!(pane.open_map.borrow().is_none());
+
+        // Jump using the keyboard without regenerating or dropping the seed.
+        pane.find();
+        settle();
+        let finder = pane.find_button.popover().unwrap();
+        let search = finder
+            .child()
+            .unwrap()
+            .first_child()
+            .and_downcast::<gtk::SearchEntry>()
+            .unwrap();
+        search.set_text("14");
+        search.emit_activate();
+        settle();
+        assert!(!finder.is_mapped());
+        let bounds = pane
+            .sections
+            .borrow()
+            .iter()
+            .find(|(depth, _)| *depth == 14)
+            .unwrap()
+            .1
+            .compute_bounds(&pane.scroller)
+            .unwrap();
+        assert!(bounds.y().abs() < 3.0, "floor 14 at {}", bounds.y());
+        assert_eq!(pane.current_seed().as_deref(), Some("AAA-AAA-AAA"));
+        pane.home();
+        settle();
+        assert!(pane.current_seed().is_none());
+        assert_eq!(pane.stack.visible_child_name().as_deref(), Some("empty"));
         window.close();
     }
 

@@ -6,8 +6,13 @@
 //! seed by hand; navigation is only meaningful in the first case, so every
 //! helper returns `None` when the current seed is not a search result.
 
-/// 0-based position of `seed` among the found `seeds`, with the total count.
+/// Restrict keyboard navigation and its count to the rows the list can show.
+/// The full collection is still available for refinement and export.
+pub const DISPLAY_CAP: usize = shpd_seedfinder_session::MAX_RESULTS;
+
+/// 0-based position of `seed` among the listed seeds, with the listed count.
 pub fn position(seeds: &[String], seed: &str) -> Option<(usize, usize)> {
+    let seeds = &seeds[..seeds.len().min(DISPLAY_CAP)];
     seeds
         .iter()
         .position(|code| code == seed)
@@ -77,5 +82,16 @@ mod tests {
     fn step_is_inert_without_an_anchor_in_the_results() {
         assert_eq!(step(&seeds(), "ZZZ-ZZZ-ZZZ", 1), None);
         assert_eq!(step(&["AAA-AAA-AAA".to_owned()], "AAA-AAA-AAA", 1), None);
+    }
+
+    #[test]
+    fn late_results_do_not_enable_navigation_beyond_the_last_row() {
+        let cap = super::DISPLAY_CAP;
+        let mut found = vec![String::new(); cap + 1];
+        found[cap - 1] = "AAA-AAA-AAA".into();
+        found[cap] = "BBB-BBB-BBB".into();
+        assert_eq!(position(&found, "AAA-AAA-AAA"), Some((cap - 1, cap)));
+        assert_eq!(step(&found, "AAA-AAA-AAA", 1), None);
+        assert_eq!(position(&found, "BBB-BBB-BBB"), None);
     }
 }

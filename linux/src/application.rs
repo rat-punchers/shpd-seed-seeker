@@ -68,6 +68,8 @@ pub fn configure(app: &adw::Application) {
     app.set_accels_for_action("win.add-requirement", &["<primary>n"]);
     app.set_accels_for_action("win.challenges", &["<primary>comma"]);
     app.set_accels_for_action("win.focus-seed", &["<primary>l"]);
+    app.set_accels_for_action("win.find-loot", &["<primary>f"]);
+    app.set_accels_for_action("win.import-results", &["<primary>o"]);
     app.set_accels_for_action("win.shortcuts", &["<primary>question"]);
 }
 

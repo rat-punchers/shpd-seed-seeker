@@ -336,6 +336,7 @@ pub fn present(app: &adw::Application) {
         let detail = Rc::clone(&detail);
         let results = Rc::clone(&results);
         move || {
+            results.unselect();
             let recipe = detail.entered_seed().and_then(|seed| results.recipe(&seed));
             if let (Some(recipe), Some(query)) = (recipe, results.displayed_query()) {
                 detail.scout_recipe(recipe, &AppState::from_query(&query));
@@ -432,6 +433,7 @@ pub fn present(app: &adw::Application) {
         let inner_split = inner_split.clone();
         let outer_split = outer_split.clone();
         let refresh_all = Rc::clone(&refresh_all);
+        let view_stack = view_stack.clone();
         move |_, _| {
             if results.is_running() {
                 results.cancel();
@@ -448,10 +450,13 @@ pub fn present(app: &adw::Application) {
                         {
                             gpu_link.load_info();
                         }
-                        outer_split.set_show_content(true);
-                        inner_split.set_show_content(false);
-                        refresh_all();
                     }
+                    // An impossible query can finish before starting a
+                    // session. Its explanation must be visible and clearable.
+                    view_stack.set_visible_child_name("finder");
+                    outer_split.set_show_content(true);
+                    inner_split.set_show_content(false);
+                    refresh_all();
                 }
                 Err(message) => toasts.add_toast(adw::Toast::new(&message)),
             }
@@ -524,6 +529,14 @@ pub fn present(app: &adw::Application) {
     });
     window.add_action(&challenges_action);
 
+    crate::starters::install(
+        &window,
+        &outer_split,
+        &state,
+        &results,
+        &toasts,
+        &refresh_all,
+    );
     let presets_action = gio::SimpleAction::new("presets", None);
     presets_action.connect_activate({
         let state = Rc::clone(&state);
@@ -671,6 +684,9 @@ pub fn present(app: &adw::Application) {
         let results = Rc::clone(&results);
         let refresh_all = Rc::clone(&refresh_all);
         let toasts = toasts.clone();
+        let view_stack = view_stack.clone();
+        let outer_split = outer_split.clone();
+        let inner_split = inner_split.clone();
         move |text| {
             // A search may have started while the clipboard or file read was pending.
             if results.is_running() {
@@ -682,6 +698,8 @@ pub fn present(app: &adw::Application) {
                 Ok(imported) if imported.bare_query => {
                     *state.borrow_mut() = AppState::load(&imported.query);
                     refresh_all();
+                    view_stack.set_visible_child_name("finder");
+                    outer_split.set_show_content(false);
                     toasts.add_toast(adw::Toast::new("Search loaded"));
                 }
                 Ok(imported) => {
@@ -693,6 +711,9 @@ pub fn present(app: &adw::Application) {
                     // imported query plus seeds, with no coverage.
                     results.load_imported(&codes, &imported.query, &imported.recipes);
                     refresh_all();
+                    view_stack.set_visible_child_name("finder");
+                    outer_split.set_show_content(true);
+                    inner_split.set_show_content(false);
                     let mut message = format!(
                         "Imported {} seed{}",
                         codes.len(),
@@ -777,12 +798,40 @@ pub fn present(app: &adw::Application) {
     });
     window.add_action(&clipboard_action);
 
+    let home_action = gio::SimpleAction::new("scout-home", None);
+    home_action.connect_activate({
+        let detail = Rc::clone(&detail);
+        let results = Rc::clone(&results);
+        move |_, _| {
+            results.unselect();
+            detail.home();
+        }
+    });
+    window.add_action(&home_action);
+
+    let find_action = gio::SimpleAction::new("find-loot", None);
+    find_action.connect_activate({
+        let detail = Rc::clone(&detail);
+        let window = window.downgrade();
+        move |_, _| {
+            if window
+                .upgrade()
+                .is_some_and(|window| window.visible_dialog().is_none())
+            {
+                detail.find();
+            }
+        }
+    });
+    window.add_action(&find_action);
+
     let focus_seed_action = gio::SimpleAction::new("focus-seed", None);
     focus_seed_action.connect_activate({
         let detail = Rc::clone(&detail);
         let inner_split = inner_split.clone();
         let outer_split = outer_split.clone();
+        let view_stack = view_stack.clone();
         move |_, _| {
+            view_stack.set_visible_child_name("finder");
             outer_split.set_show_content(true);
             inner_split.set_show_content(true);
             detail.focus_entry();
@@ -803,6 +852,10 @@ pub fn present(app: &adw::Application) {
     // Each way on appears only while its split view hides the page it leads to.
     outer_split
         .bind_property("collapsed", &query.results_button, "visible")
+        .sync_create()
+        .build();
+    outer_split
+        .bind_property("collapsed", &results.compact_actions, "visible")
         .sync_create()
         .build();
     inner_split
@@ -900,6 +953,8 @@ fn present_shortcuts(window: &adw::ApplicationWindow) {
         ("Add requirement", "<primary>n"),
         ("Start or stop the search", "<primary>Return"),
         ("Enter a seed code", "<primary>l"),
+        ("Find loot or jump to a floor", "<primary>f"),
+        ("Open results", "<primary>o"),
         ("Scout the next search result", "j"),
         ("Scout the previous search result", "k"),
         ("Challenges", "<primary>comma"),

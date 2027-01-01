@@ -17,6 +17,7 @@
     -->
     <file preprocess="xml-stripblanks">icons/scalable/actions/clear-results-symbolic.svg</file>
     <file>style/style.css</file>
+    <file>style/board.css</file>
     <file>style/style-dark.css</file>
 
     <!--
