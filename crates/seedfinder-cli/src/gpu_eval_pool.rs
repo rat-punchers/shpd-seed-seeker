@@ -38,6 +38,8 @@ struct PoolState {
     job: Option<PoolJob>,
     remaining: usize,
     shutdown: bool,
+    /// A worker thread died, so no later job could ever complete.
+    panicked: bool,
 }
 
 struct PoolShared {
@@ -68,6 +70,7 @@ struct WorkerDoneGuard<'a>(&'a PoolShared);
 impl Drop for WorkerDoneGuard<'_> {
     fn drop(&mut self) {
         let mut st = lock(&self.0.state);
+        st.panicked |= std::thread::panicking();
         st.remaining = st.remaining.saturating_sub(1);
         if st.remaining == 0 {
             self.0.cv_done.notify_one();
@@ -101,6 +104,7 @@ impl<'a, G: WorldGenerator> VerifyContext<'a, G> {
                 job: None,
                 remaining: 0,
                 shutdown: false,
+                panicked: false,
             }),
             cv_work: Condvar::new(),
             cv_done: Condvar::new(),
@@ -259,9 +263,16 @@ impl<G: WorldGenerator> VerifyPool<'_, '_, G> {
                     .unwrap_or_else(PoisonError::into_inner);
             }
             st.job = None;
+            // The worker's seeds went unchecked, and it is missing from the
+            // next job's count. Unwind, as joining a per-wave thread would.
+            assert!(!st.panicked, "a GPU verification worker panicked");
         }
         hits.append(&mut *lock(&shared.hits));
         let done = shared.cursor.load(Ordering::Acquire).min(total_len);
         (hits, done)
     }
 }
+
+#[cfg(test)]
+#[path = "gpu_eval_pool_tests.rs"]
+mod tests;
