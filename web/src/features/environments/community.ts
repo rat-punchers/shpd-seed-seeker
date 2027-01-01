@@ -3,6 +3,8 @@ import type { PoolStatusSnapshot } from './pool-protocol'
 import type { PublicSearchListing } from './protocol'
 
 export const UPDATE_MS = 60_000
+/** How often an active room renews its public listing and speed. */
+export const LOBBY_REFRESH_MS = 3 * 60_000
 export const HOUR = 3_600_000
 export const DAY = 24 * HOUR
 export const MAX_SAMPLES = 3

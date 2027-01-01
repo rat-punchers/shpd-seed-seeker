@@ -1,14 +1,14 @@
 import { useId, useState } from 'react'
 import { formatRate } from '../../shared/format'
-import { HOUR, type SpeedSample } from './community'
+import { HOUR, LOBBY_REFRESH_MS, type SpeedSample } from './community'
 import { HISTORY_LIMIT, validTimestamp } from './community-snapshot'
 
 const MINUTE = 60_000
 const label = (value: number) => formatRate(value).replace('/s', '')
 
-// Active rooms refresh the lobby every two minutes, so nearby reports belong to
-// the same activity. The extra minute allows for a refresh that arrives late.
-const MAX_REPORT_GAP = 3
+// Reports one lobby refresh apart belong to the same activity. The extra minute
+// allows for a refresh that arrives late.
+const MAX_REPORT_GAP = LOBBY_REFRESH_MS / MINUTE + 1
 
 /** One line across the whole hour, resting at zero while nothing reports. */
 function series(
