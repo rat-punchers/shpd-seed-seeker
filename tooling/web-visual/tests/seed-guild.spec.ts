@@ -143,7 +143,7 @@ test('honors leaderboard opt-out across reconnects and shows a failed signup', a
   await page.getByRole('button', { name: 'Create anonymous profile' }).click()
   await expect(page.getByRole('button', { name: 'Reveal' })).toBeVisible()
   await page.keyboard.press('Escape')
-  const credit = dialog.getByRole('checkbox')
+  const credit = dialog.getByRole('checkbox', { name: /public leaderboard/ })
   await expect(credit).toBeChecked()
   await credit.uncheck()
   expect(sockets).toHaveLength(0)
@@ -165,4 +165,55 @@ test('honors leaderboard opt-out across reconnects and shows a failed signup', a
     'Engine or protocol mismatch'
   )
   await expect(volunteer).toBeVisible()
+})
+
+test('waits offline outside the schedule and connects as soon as it is disabled', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-01-07T12:00:00Z'))
+  const { guild, volunteer, dialog, start, sockets, stop } =
+    await openGuild(page)
+  await volunteer.click()
+  const toggle = { name: 'Limit to a schedule' }
+  await dialog.getByRole('checkbox', toggle).check()
+  await dialog.getByRole('button', { name: 'Weekends' }).click()
+  for (const name of ['Sat', 'Sun']) {
+    await dialog.getByRole('button', { name }).click()
+  }
+  await expect(dialog.getByRole('alert')).toContainText(
+    'Select at least one day'
+  )
+  await expect(start).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Weekdays' }).click()
+  await dialog.getByLabel('Start', { exact: true }).fill('19:30')
+  await dialog.getByLabel('End', { exact: true }).fill('19:30')
+  await expect(dialog).toContainText('All day on selected days')
+  await dialog.getByLabel('End', { exact: true }).fill('07:00')
+  await expect(dialog).toContainText('Crosses midnight')
+  const widths = [320, 390, 640, 960, 1440]
+  const fits = (el: Element) => el.scrollWidth <= el.clientWidth
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 720 })
+    expect(await dialog.evaluate(fits)).toBe(true)
+  }
+  await start.click()
+  await expect(guild.getByRole('status')).toHaveText('Paused until 19:30')
+  await expect(guild).toContainText('Mon–Fri · 19:30–07:00')
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 720 })
+    expect(await guild.evaluate(fits)).toBe(true)
+  }
+  await guild.getByRole('button', { name: 'Schedule' }).click()
+  const live = page.getByRole('dialog', { name: 'Volunteer schedule' })
+  await expect(live).toBeVisible()
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 720 })
+    expect(await live.evaluate(fits)).toBe(true)
+  }
+  expect(sockets).toHaveLength(0)
+  await live.getByRole('checkbox', toggle).uncheck()
+  await expect.poll(() => sockets.length).toBe(1)
+  await page.keyboard.press('Escape')
+  await expect(guild).toContainText('Waiting for the next search')
+  await stop.click()
 })

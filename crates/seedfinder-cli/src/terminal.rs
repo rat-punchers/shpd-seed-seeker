@@ -61,7 +61,12 @@ impl Palette {
         let style = match state {
             "ready" | "online" | "working" | "searching" | "enabled" | "on" => self.shattered,
             "error" | "failed" => self.error,
-            "offline" | "disabled" | "off" | "reconnecting" | "waiting for workers" => self.warning,
+            "offline"
+            | "disabled"
+            | "off"
+            | "reconnecting"
+            | "scheduled"
+            | "waiting for workers" => self.warning,
             _ => self.accent,
         };
         self.paint(style, state)

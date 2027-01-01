@@ -259,5 +259,6 @@ fn reports_a_required_automatic_trinket_and_leaves_on_shutdown() {
 mod audit;
 mod controller;
 mod discovery;
+mod guild;
 mod hub;
 mod screener;

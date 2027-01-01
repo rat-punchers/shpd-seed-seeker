@@ -50,7 +50,7 @@ impl Host {
             return role.snapshot();
         }
         if action == "configure" {
-            return role.configure(input);
+            return role.configure(input, self.workers.get());
         }
         if matches!(
             action,

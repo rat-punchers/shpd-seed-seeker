@@ -212,6 +212,7 @@ fn pool_retries_sanitized_error_and_forgets_queries_but_stops_on_mismatch() {
             origin,
             workers: 1,
             proof: None,
+            schedule: crate::schedule::VolunteerSchedule::default(),
         };
         let mut errors = Vec::new();
         let outcome = run_volunteer(&config, &flag, |stats| {

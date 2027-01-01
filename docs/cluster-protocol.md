@@ -165,6 +165,38 @@ Each returns a UTF-8 JSON snapshot:
 `state` is `idle`, `connecting`, `ready`, `searching`, `disabled`,
 `reconnecting`, or `error`. Only `idle` and `error` allow joining.
 
+### Volunteer for Seed Guild
+
+Native frontends and `seed-seeker serve` share the process-wide Seed Guild pool
+volunteer lifecycle, mutually exclusive with room helping and controlling. An
+optional local-time `schedule` automatically pauses and disconnects outside the
+configured days and `HH:MM` window (including overnight wrap-around such as
+`22:00`–`06:00`) and reconnects when the window opens while the app is running.
+
+- `{"type":"guildStart","workers":2,"origin":"https://seedseeker.nerdcoder.xyz","schedule":{"enabled":true,"days":["mon","tue","wed","thu","fri"],"start":"22:00","end":"06:00"}}`
+  (`origin` and `schedule` are optional; omitted `origin` defaults to
+  `https://seedseeker.nerdcoder.xyz`).
+- `{"type":"guildConfigure","workers":2,"schedule":{…}}` updates worker count
+  and/or schedule live without restarting the volunteer session.
+- `{"type":"guildStatus"}` polls the current snapshot without blocking.
+- `{"type":"guildStop"}` cancels work and disconnects.
+
+Each returns a UTF-8 JSON snapshot (omitting match counts because pool packets
+include hidden test packets):
+
+```json
+{
+  "state":"scheduled", "origin":"https://seedseeker.nerdcoder.xyz",
+  "workers":2, "volunteers":0, "searches":0, "tested":0, "packets":0, "rate":0.0,
+  "schedule":{"enabled":true,"days":["mon","tue","wed","thu","fri"],"start":"22:00","end":"06:00"},
+  "nextWindow":"22:00", "error":null
+}
+```
+
+`state` is `idle`, `scheduled`, `connecting`, `standby`, `working`,
+`reconnecting`, or `error`. `nextWindow` is populated while `state` is
+`scheduled` (e.g. `"22:00"` or `"Mon 22:00"`).
+
 ## WebSocket messages
 
 The shared TypeScript definitions in

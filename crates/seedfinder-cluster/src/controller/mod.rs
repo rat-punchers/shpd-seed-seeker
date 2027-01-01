@@ -263,6 +263,7 @@ pub(crate) fn command(bytes: &[u8]) -> Vec<u8> {
             .active
             .as_ref()
             .is_some_and(|h| h.control.view().state != "error")
+            || current.guild_active()
         {
             return error("Stop helping before controlling searches.");
         }
@@ -279,6 +280,7 @@ pub(crate) fn command(bytes: &[u8]) -> Vec<u8> {
                 Err(message) => return error(message),
             };
             current.stop();
+            current.stop_guild();
             current.controller = Some(controller);
             current.finished = Some(finished);
         }

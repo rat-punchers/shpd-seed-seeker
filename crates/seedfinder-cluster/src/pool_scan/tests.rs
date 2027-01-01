@@ -101,6 +101,7 @@ fn native_volunteer_passes_canary_and_stops_cleanly() {
         origin: format!("http://{addr}"),
         workers: 2,
         proof: None,
+        schedule: crate::schedule::VolunteerSchedule::default(),
     };
     run_volunteer(&cfg, &stop, |_| {}).unwrap();
     server.join().unwrap();
@@ -206,6 +207,7 @@ fn volunteer_rejects_oversized_query_and_zeroes_rate_on_cancel() {
         origin: format!("http://{addr}"),
         workers: 1,
         proof: None,
+        schedule: crate::schedule::VolunteerSchedule::default(),
     };
     run_volunteer(&cfg, &stop, |s| rates.push(s.rate)).unwrap();
     server.join().unwrap();
