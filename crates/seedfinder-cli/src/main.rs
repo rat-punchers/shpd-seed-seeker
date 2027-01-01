@@ -94,7 +94,7 @@ struct SearchStatistics {
 
 impl SearchStatistics {
     #[allow(clippy::cast_precision_loss)] // A display-only rate does not need integer precision.
-    fn report(&self, color: bool) -> String {
+    fn report(&self, palette: Palette) -> String {
         let elapsed = self.elapsed.as_secs_f64();
         let seeds_per_second = if self.elapsed.is_zero() {
             0.0
@@ -107,7 +107,8 @@ impl SearchStatistics {
             value,
             shattered,
             reset,
-        } = Palette::new(color);
+            ..
+        } = palette;
         format!(
             concat!(
                 "\n{title}Search session statistics{reset}\n",
@@ -151,12 +152,6 @@ fn format_seed_count(seeds: u64) -> String {
     }
 }
 
-fn stderr_supports_color() -> bool {
-    io::stderr().is_terminal()
-        && env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
-        && !env::var("TERM").is_ok_and(|term| term == "dumb")
-}
-
 fn is_interactive_terminal() -> bool {
     io::stdout().is_terminal()
         && io::stderr().is_terminal()
@@ -169,7 +164,7 @@ fn print_search_preamble(query: &SearchQuery) {
             query.slot_count() + query.floor_requirements.len() + usize::from(query.needs_resin());
         let Palette {
             shattered, reset, ..
-        } = Palette::new(stderr_supports_color());
+        } = Palette::stderr();
         eprintln!("{shattered}Searching for {requirements} requirements...{reset}");
     }
 }
@@ -178,7 +173,8 @@ fn main() -> ExitCode {
     let command = match parse_args(env::args().skip(1)) {
         Ok(command) => command,
         Err(error) => {
-            eprintln!("seed-seeker: {error}\n\n{}", help());
+            terminal::error(error);
+            eprintln!("\n{}", Palette::stderr().help(help()));
             return ExitCode::from(2);
         }
     };
@@ -186,7 +182,7 @@ fn main() -> ExitCode {
     if matches!(command, Command::Search { .. } | Command::Benchmark(_)) {
         let shutdown = Arc::clone(&progress);
         if let Err(error) = ctrlc::set_handler(move || shutdown.cancel()) {
-            eprintln!("seed-seeker: could not install shutdown handler: {error}");
+            terminal::error(format_args!("could not install shutdown handler: {error}"));
             return ExitCode::FAILURE;
         }
     }
@@ -197,11 +193,11 @@ fn main() -> ExitCode {
                 if progress.is_cancelled() {
                     println!();
                 }
-                println!("{report}");
+                println!("{}", Palette::stdout().report(&report));
                 ExitCode::SUCCESS
             }
             Err(error) => {
-                eprintln!("seed-seeker: benchmark failed: {error}");
+                terminal::error(format_args!("benchmark failed: {error}"));
                 ExitCode::FAILURE
             }
         },
@@ -212,7 +208,7 @@ fn main() -> ExitCode {
         Command::Serve(options) => match serve::run(options) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
-                eprintln!("seed-seeker: serve: {error}");
+                terminal::error(format_args!("serve: {error}"));
                 ExitCode::FAILURE
             }
         },
@@ -234,11 +230,11 @@ fn main() -> ExitCode {
             &progress,
         ) {
             Ok(statistics) => {
-                eprintln!("{}", statistics.report(stderr_supports_color()));
+                eprintln!("{}", statistics.report(Palette::stderr()));
                 ExitCode::SUCCESS
             }
             Err(error) => {
-                eprintln!("seed-seeker: search failed: {error}");
+                terminal::error(format_args!("search failed: {error}"));
                 ExitCode::FAILURE
             }
         },
@@ -249,29 +245,26 @@ fn main() -> ExitCode {
         } => match scout::run(seed, items.as_deref(), output.as_deref()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
-                eprintln!("seed-seeker: scout failed: {error}");
+                terminal::error(format_args!("scout failed: {error}"));
                 ExitCode::FAILURE
             }
         },
         Command::GpuInfo => match gpu_config::format_gpu_info() {
             Ok(report) => {
-                print!("{report}");
+                print!("{}", Palette::stdout().report(&report));
                 ExitCode::SUCCESS
             }
             Err(error) => {
-                eprintln!("seed-seeker: gpu-info failed: {error}");
+                terminal::error(format_args!("gpu-info failed: {error}"));
                 ExitCode::FAILURE
             }
         },
         Command::Help => {
-            print!("{}", help());
+            print!("{}", Palette::stdout().help(help()));
             ExitCode::SUCCESS
         }
         Command::Version => {
-            println!(
-                "seed-seeker {} (Shattered Pixel Dungeon {SHPD_VERSION})",
-                env!("CARGO_PKG_VERSION")
-            );
+            println!("{}", Palette::stdout().version());
             ExitCode::SUCCESS
         }
     }
@@ -281,7 +274,7 @@ fn cluster_exit(role: &str, result: Result<(), String>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("seed-seeker: cluster {role}: {error}");
+            terminal::error(format_args!("cluster {role}: {error}"));
             ExitCode::FAILURE
         }
     }
@@ -708,8 +701,8 @@ fn search_command(
     }
     let workers = workers.unwrap_or_else(SearchOptions::available_parallelism);
     if is_interactive_terminal() {
-        let Palette { label, reset, .. } = Palette::new(stderr_supports_color());
-        eprintln!("{label}Seed Seeker v{}{reset}", env!("CARGO_PKG_VERSION"));
+        let Palette { title, reset, .. } = Palette::stderr();
+        eprintln!("{title}Seed Seeker v{}{reset}", env!("CARGO_PKG_VERSION"));
     }
     let plan = QueryPlan::analyze(&query);
     let gpu = PreparedGpuPreflight::prepare(&plan, query.challenges, gpu_options)?;
@@ -733,6 +726,7 @@ fn search_command(
         };
     }
     let started = Instant::now();
+    let colors = output.map_or_else(Palette::stdout, |_| Palette::default());
     let stdout = io::stdout();
     let mut output: Box<dyn io::Write> = match output {
         Some(path) => Box::new(io::BufWriter::new(
@@ -742,10 +736,10 @@ fn search_command(
         None => Box::new(io::BufWriter::new(stdout.lock())),
     };
     if plan.is_unsatisfiable() {
-        eprintln!(
+        crate::terminal::warn(format_args!(
             "seed-seeker: no seed can satisfy this query within depth {}; nothing to search",
             query.max_depth
-        );
+        ));
         return Ok(SearchStatistics {
             elapsed: started.elapsed(),
             seeds: 0,
@@ -761,6 +755,7 @@ fn search_command(
             workers,
             start_seed,
             &mut *output,
+            colors,
             started,
             progress,
         );
@@ -784,7 +779,7 @@ fn search_command(
         .map_err(|error| format!("{error:?}"))?;
         matches += outcome.worlds.len();
         for world in outcome.worlds {
-            writeln!(output, "{}", world.seed)
+            writeln!(output, "{}{}{}", colors.shattered, world.seed, colors.reset)
                 .map_err(|error| format!("could not write matching seed: {error}"))?;
         }
         output
@@ -807,10 +802,11 @@ fn run_gpu_text_search(
     workers: NonZeroUsize,
     start_seed: DungeonSeed,
     output: &mut dyn io::Write,
+    colors: Palette,
     started: Instant,
     progress: &SearchProgress,
 ) -> Result<SearchStatistics, String> {
-    eprintln!("GPU preflight: {}", gpu.summary_line());
+    crate::terminal::preflight(gpu.summary_line());
     let generator = CanonicalMainWorldGenerator::with_challenges(query.challenges);
     let stats = gpu.run_search(
         &generator,
@@ -823,7 +819,7 @@ fn run_gpu_text_search(
         progress,
         |seeds| {
             for seed in seeds {
-                writeln!(output, "{seed}")
+                writeln!(output, "{}{seed}{}", colors.shattered, colors.reset)
                     .map_err(|error| format!("could not write matching seed: {error}"))?;
             }
             output
@@ -846,7 +842,7 @@ fn search_start(random_start: bool) -> DungeonSeed {
     // a fresh search, so it does not need the apps' between-search stride.
     let value = RandomState::new().hash_one(0_u8) % TOTAL_SEEDS;
     let seed = DungeonSeed::new(value).expect("random start is inside the seed space");
-    let Palette { title, reset, .. } = Palette::new(stderr_supports_color());
+    let Palette { title, reset, .. } = Palette::stderr();
     eprintln!("Starting at {title}{seed}{reset}");
     seed
 }
@@ -937,6 +933,7 @@ fn benchmark_query() -> SearchQuery {
 
 #[cfg(test)]
 mod tests {
+    use crate::Palette;
     use std::num::NonZeroUsize;
     use std::path::PathBuf;
     use std::time::Duration;
@@ -1295,7 +1292,7 @@ mod tests {
             matches: 3,
         };
         assert_eq!(
-            statistics.report(false),
+            statistics.report(Palette::default()),
             concat!(
                 "\nSearch session statistics\n",
                 "Time spent: 2.000 s\n",
@@ -1309,7 +1306,11 @@ mod tests {
             seeds: 0,
             matches: 0,
         };
-        assert!(empty.report(false).contains("Average seeds/second: 0.00"));
+        assert!(
+            empty
+                .report(Palette::default())
+                .contains("Average seeds/second: 0.00")
+        );
     }
 
     #[test]

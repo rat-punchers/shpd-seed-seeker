@@ -89,20 +89,31 @@ pub(super) fn pick(serve: bool, cluster: bool) -> Result<Choice, String> {
     if !terminal() {
         return Err("--interactive needs a terminal. For SSH use ssh -t.".into());
     }
-    let theme = Menu(Palette::new(crate::stderr_supports_color()));
-    let Palette { title, reset, .. } = theme.0;
+    let theme = Menu(Palette::stderr());
+    let Palette {
+        title,
+        accent,
+        label,
+        shattered,
+        reset,
+        ..
+    } = theme.0;
     let name = cluster::hub::default_host_name();
     eprintln!("\n{title}Seed Seeker · {name}{reset}");
     if serve {
-        eprintln!("Run searches here and open the private link on your phone or computer.");
+        eprintln!(
+            "Run searches here and open the {label}private link{reset} on your phone or computer."
+        );
     }
-    eprintln!("To help another device, choose Start hosting on it, then select it below.\n");
+    eprintln!(
+        "To help another device, choose {shattered}Start hosting{reset} on it, then select it below.\n"
+    );
     loop {
-        eprintln!("Looking for hosts on LAN and Tailnet…");
+        eprintln!("Looking for hosts on {accent}LAN{reset} and {accent}Tailnet{reset}…");
         let mut entries = choices(serve, other_devices());
         if entries.len() == usize::from(serve) {
-            eprintln!(
-                "No compatible hosts found. Choose Start hosting on your other device, then refresh."
+            crate::terminal::warn(
+                "No compatible hosts found. Choose Start hosting on your other device, then refresh.",
             );
         }
         if serve && cluster {
@@ -117,7 +128,9 @@ pub(super) fn pick(serve: bool, cluster: bool) -> Result<Choice, String> {
             .map(|(label, _)| label.as_str())
             .chain(["Help by entering a host address", "Refresh list"]);
         let selected = Select::with_theme(&theme)
-            .with_prompt("↑/↓ move · Enter select · Esc cancel")
+            .with_prompt(format!(
+                "{title}↑/↓{reset} move · {title}Enter{reset} select · {label}Esc{reset} cancel"
+            ))
             .items(menu)
             .default(0)
             .max_length(10)
@@ -132,7 +145,7 @@ pub(super) fn pick(serve: bool, cluster: bool) -> Result<Choice, String> {
         }
         if index == entries.len() {
             let address: String = Input::new()
-                .with_prompt("Host address (IP:port)")
+                .with_prompt(format!("{title}Host address{reset} (IP:port)"))
                 .allow_empty(true)
                 .interact_text()
                 .map_err(|e| e.to_string())?;

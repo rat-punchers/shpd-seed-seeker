@@ -1,6 +1,7 @@
 //! Headless native helper. Auto-discovers LAN/Tailnet controllers or joins
 //! an explicit `--host` address directly without invite links.
 
+use crate::Palette;
 use std::io::{self, IsTerminal as _};
 use std::time::{Duration, Instant};
 
@@ -89,7 +90,14 @@ fn resolve_target(options: &Options) -> Result<Option<(String, Input)>, String> 
     if !io::stdin().is_terminal() {
         return cluster_input::prompt_address("Host address");
     }
-    eprintln!("Searching for controllers on LAN and Tailnet…");
+    let Palette {
+        title,
+        accent,
+        shattered,
+        reset,
+        ..
+    } = Palette::stderr();
+    eprintln!("Searching for controllers on {accent}LAN{reset} and {accent}Tailnet{reset}…");
     let hosts: Vec<_> = cluster::discover()
         .into_iter()
         .filter(|h| h.compatible)
@@ -97,17 +105,17 @@ fn resolve_target(options: &Options) -> Result<Option<(String, Input)>, String> 
     if hosts.len() == 1 {
         let only = &hosts[0];
         eprintln!(
-            "Found {} ({}, {}) — joining.",
+            "Found {title}{}{reset} ({shattered}{}{reset}, {accent}{}{reset}) — joining.",
             only.name, only.origin, only.source
         );
         let input = Input::for_hosted()?;
         return Ok(Some((only.origin.clone(), input)));
     }
     if hosts.len() > 1 {
-        eprintln!("Controllers found:");
+        eprintln!("{title}Controllers found:{reset}");
         for (i, host) in hosts.iter().enumerate() {
             eprintln!(
-                "  {}. {} ({}, {})",
+                "  {title}{}.{reset} {} ({shattered}{}{reset}, {accent}{}{reset})",
                 i + 1,
                 host.name,
                 host.origin,
@@ -127,7 +135,7 @@ fn resolve_target(options: &Options) -> Result<Option<(String, Input)>, String> 
         }
         return Ok(Some((trimmed.to_owned(), input)));
     }
-    eprintln!("No controllers found automatically.");
+    crate::terminal::warn("No controllers found automatically.");
     cluster_input::prompt_address("Controller address (e.g. 192.168.1.20:46003)")
 }
 
@@ -139,7 +147,8 @@ pub(super) fn run(options: &Options) -> Result<(), String> {
     if let Some(error) = first.error {
         return Err(error);
     }
-    eprintln!("Press Ctrl+C to stop helping.");
+    let Palette { label, reset, .. } = Palette::stderr();
+    eprintln!("Press {label}Ctrl+C{reset} to stop helping.");
     let result = monitor(first, &input);
     let _ = cluster::shutdown();
     result
@@ -153,23 +162,37 @@ fn wait_for_stop(input: &Input, wait: Duration) -> bool {
 }
 
 fn monitor(mut view: Snapshot, input: &Input) -> Result<(), String> {
+    let colors = Palette::stderr();
+    let Palette {
+        title,
+        value,
+        reset,
+        ..
+    } = colors;
     let mut last = String::new();
     let mut tested = 0;
     let mut printed = Instant::now();
     loop {
         if input.stopped() {
             eprintln!(
-                "Stopped · {}",
-                totals(&cluster::status(), tested, printed.elapsed())
+                "{title}Stopped{reset} · {}",
+                totals(colors, &cluster::status(), tested, printed.elapsed())
             );
             return Ok(());
         }
         let label = format!(
-            "{} · {} · {}/{} workers ({} active)",
-            view.name, view.state, view.workers, view.capacity, view.active
+            "{title}{}{reset} · {} · {value}{}/{}{reset} workers ({value}{}{reset} active)",
+            view.name,
+            colors.state(view.state),
+            view.workers,
+            view.capacity,
+            view.active
         );
         if label != last || printed.elapsed() >= Duration::from_secs(5) {
-            eprintln!("{label} · {}", totals(&view, tested, printed.elapsed()));
+            eprintln!(
+                "{label} · {}",
+                totals(colors, &view, tested, printed.elapsed())
+            );
             last = label;
             tested = view.tested;
             printed = Instant::now();
@@ -182,8 +205,8 @@ fn monitor(mut view: Snapshot, input: &Input) -> Result<(), String> {
         }
         if wait_for_stop(input, Duration::from_secs(1)) {
             eprintln!(
-                "Stopped · {}",
-                totals(&cluster::status(), tested, printed.elapsed())
+                "{title}Stopped{reset} · {}",
+                totals(colors, &cluster::status(), tested, printed.elapsed())
             );
             return Ok(());
         }
@@ -191,7 +214,7 @@ fn monitor(mut view: Snapshot, input: &Input) -> Result<(), String> {
     }
 }
 
-fn totals(view: &Snapshot, tested: u64, elapsed: Duration) -> String {
+fn totals(colors: Palette, view: &Snapshot, tested: u64, elapsed: Duration) -> String {
     #[allow(clippy::cast_precision_loss)]
     let rate = if matches!(view.state, "ready" | "searching")
         && view.rate == 0.0
@@ -202,10 +225,7 @@ fn totals(view: &Snapshot, tested: u64, elapsed: Duration) -> String {
     } else {
         view.rate
     };
-    format!(
-        "{rate:.1} seeds/s · {} tested · {} matches",
-        view.tested, view.matches
-    )
+    colors.totals(rate, view.tested, view.matches)
 }
 
 #[cfg(test)]

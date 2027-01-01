@@ -36,7 +36,7 @@ pub(super) fn search_gpu<G: WorldGenerator>(
     let started = Instant::now();
     let mut output = JsonOutput::new(path, query)?;
     super::print_search_preamble(query);
-    eprintln!("GPU preflight: {}", gpu.summary_line());
+    crate::terminal::preflight(gpu.summary_line());
     let stats = gpu.run_search(
         generator,
         query,
@@ -49,7 +49,9 @@ pub(super) fn search_gpu<G: WorldGenerator>(
         |batch| output.append(batch.iter().copied()),
     )?;
     if output.seeds.len() == MAX_RESULTS {
-        eprintln!("seed-seeker: exported {MAX_RESULTS} matches; reached the app result limit");
+        crate::terminal::warn(format_args!(
+            "seed-seeker: exported {MAX_RESULTS} matches; reached the app result limit"
+        ));
     }
     Ok(SearchStatistics {
         elapsed: started.elapsed(),
@@ -69,10 +71,10 @@ pub(super) fn search<G: WorldGenerator + Send + 'static>(
     let started = Instant::now();
     let mut output = JsonOutput::new(path, query)?;
     if QueryPlan::analyze(query).is_unsatisfiable() {
-        eprintln!(
+        crate::terminal::warn(format_args!(
             "seed-seeker: no seed can satisfy this query within depth {}; nothing to search",
             query.max_depth
-        );
+        ));
         return Ok(SearchStatistics {
             elapsed: started.elapsed(),
             seeds: 0,
@@ -129,7 +131,9 @@ fn stream_results(
         }
     }
     if output.seeds.len() == MAX_RESULTS {
-        eprintln!("seed-seeker: exported {MAX_RESULTS} matches; reached the app result limit");
+        crate::terminal::warn(format_args!(
+            "seed-seeker: exported {MAX_RESULTS} matches; reached the app result limit"
+        ));
     }
     Ok(())
 }

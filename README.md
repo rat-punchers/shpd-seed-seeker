@@ -86,6 +86,9 @@ Run **`seed-seeker serve`** locally or over SSH. Use the arrow keys to
 [host the native web UI or help a phone or computer](docs/native-host.md)
 on your LAN or Tailnet. Press Enter to select.
 
+The CLI colors terminal output automatically. Set `NO_COLOR=1` for plain
+text. Redirected output, saved reports and JSON exports stay plain.
+
 Build and run benchmark:
 
 ```sh

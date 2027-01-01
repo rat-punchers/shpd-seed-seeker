@@ -210,7 +210,8 @@ async fn listen(options: Options, choice: Choice, guided: bool) -> std::io::Resu
         let data = json!({"address":address, "name":name, "workers":host.workers});
         host.dispatch("assist", &data.to_string())
             .map_err(std::io::Error::other)?;
-        eprintln!("Connecting as {name}…");
+        let p = crate::Palette::stderr();
+        eprintln!("Connecting as {}…", p.paint(p.title, name));
         tokio::spawn(banner::helper_status());
         None
     } else {
@@ -220,7 +221,7 @@ async fn listen(options: Options, choice: Choice, guided: bool) -> std::io::Resu
                 match start_cluster(&host, port) {
                     Ok(origin) => origin,
                     Err(error) => {
-                        eprintln!("Starting without helpers. {error}");
+                        crate::terminal::warn(format_args!("Starting without helpers. {error}"));
                         None
                     }
                 }
@@ -235,7 +236,7 @@ async fn listen(options: Options, choice: Choice, guided: bool) -> std::io::Resu
         helpers.as_deref(),
         &endpoints,
         token,
-        super::stderr_supports_color(),
+        crate::Palette::stderr(),
     );
     eprintln!("{banner}");
     let app = routes(Arc::clone(&host));

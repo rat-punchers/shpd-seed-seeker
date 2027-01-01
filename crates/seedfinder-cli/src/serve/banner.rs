@@ -13,7 +13,7 @@ pub(super) fn render(
     helpers: Option<&str>,
     endpoints: &[Endpoint],
     token: u128,
-    color: bool,
+    palette: Palette,
 ) -> String {
     let Palette {
         title,
@@ -21,7 +21,8 @@ pub(super) fn render(
         value,
         shattered,
         reset,
-    } = Palette::new(color);
+        ..
+    } = palette;
     let version = env!("CARGO_PKG_VERSION");
     let arch = std::env::consts::ARCH;
     let os = match std::env::consts::OS {
@@ -94,7 +95,7 @@ pub(super) fn render(
 pub(super) async fn helper_status() {
     let Palette {
         shattered, reset, ..
-    } = Palette::new(crate::stderr_supports_color());
+    } = Palette::stderr();
     let mut previous = "connecting";
     loop {
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
@@ -114,13 +115,13 @@ pub(super) async fn helper_status() {
                 eprintln!("{shattered}● Helping{reset} · Watch results on the other device.");
             }
             "error" => {
-                eprintln!(
+                crate::terminal::warn(format_args!(
                     "Could not help. {} Open the private link to try again.",
                     snapshot.error.as_deref().unwrap_or_default()
-                );
+                ));
                 return;
             }
-            state => eprintln!("Helper · {state}"),
+            state => eprintln!("Helper · {}", Palette::stderr().state(state)),
         }
     }
 }
@@ -143,7 +144,7 @@ mod tests {
                     address: "192.168.1.2:46004".parse().unwrap(),
                 }],
                 1,
-                color,
+                Palette::new(color),
             )
         };
         let plain = render(false);

@@ -19,7 +19,7 @@ use shpd_seedfinder_core::search::StreamingSearchState as State;
 pub(super) use self::options::{Options, parse};
 use self::status::{COMMANDS, Snapshot, request};
 use super::cluster_input::{self, Event, Input, Role};
-use super::{SearchStatistics, load_query, stderr_supports_color};
+use super::{Palette, SearchStatistics, load_query, terminal};
 
 pub(super) fn run(options: &Options) -> Result<(), String> {
     let query = load_query(&options.items)?;
@@ -54,6 +54,7 @@ fn monitor(
     if options.remote_only {
         view = request(&json!({"type":"local","enabled":false}))?;
     }
+    let colors = Palette::stderr();
     let mut last = String::new();
     let mut ready = false;
     let mut early = VecDeque::new();
@@ -62,13 +63,13 @@ fn monitor(
         if input.stopped() {
             return Ok(());
         }
-        let status = view.summary();
+        let status = view.summary(colors);
         if status != last {
             eprintln!("{status}");
             last = status;
         }
         if !ready && view.state == "online" {
-            eprintln!("{COMMANDS}");
+            eprintln!("{}", colors.paint(colors.accent, COMMANDS));
             ready = true;
         }
         let wait = if ready {
@@ -90,7 +91,7 @@ fn monitor(
                 view = request(&json!({"type":"controller"}))?;
                 if let Some(run) = search {
                     if run.search.state() != State::Running {
-                        eprintln!("{}", view.summary());
+                        eprintln!("{}", view.summary(colors));
                         return Ok(());
                     }
                 }
@@ -108,15 +109,15 @@ fn monitor(
                 last.clear();
                 view = request(&json!({"type":"controller"}))?;
             }
-            "help" => eprintln!("{COMMANDS}"),
-            _ if view.state != "online" => eprintln!("Wait for the controller to reconnect."),
+            "help" => eprintln!("{}", colors.paint(colors.accent, COMMANDS)),
+            _ if view.state != "online" => terminal::warn("Wait for the controller to reconnect."),
             "start" if search.is_none() => *search = Some(Run::start(options, query)?),
-            "start" => eprintln!("Search already started."),
+            "start" => terminal::warn("Search already started."),
             command => match view.action(command) {
                 Ok(action) => {
                     view = request(&action)?;
                 }
-                Err(message) => eprintln!("{message}"),
+                Err(message) => terminal::warn(message),
             },
         }
     }
@@ -177,7 +178,16 @@ impl Run {
         let search = cluster::start_search(query, 0, options.seeds, options.workers)
             .map_err(|e| format!("could not start search: {e:?}"))?
             .ok_or("controller disconnected before the search started")?;
-        eprintln!("Searching {} seeds from AAA-AAA-AAA", search.total());
+        let Palette {
+            title,
+            shattered,
+            reset,
+            ..
+        } = Palette::stderr();
+        eprintln!(
+            "{shattered}Searching {} seeds{reset} from {title}AAA-AAA-AAA{reset}",
+            search.total()
+        );
         Ok(Self {
             search,
             started,
@@ -191,9 +201,10 @@ impl Run {
         if recipes.is_empty() {
             return Ok(false);
         }
+        let colors = Palette::stdout();
         let mut output = io::stdout().lock();
         for recipe in &recipes {
-            write_recipe(&mut output, *recipe)
+            write_recipe(&mut output, *recipe, colors)
                 .map_err(|e| format!("could not write matching seed: {e}"))?;
         }
         output
@@ -209,14 +220,16 @@ impl Run {
         }
         while self.drain()? {}
         if self.matches == MAX_RESULTS && self.search.tested() < self.search.total() {
-            eprintln!("Stopped at the limit of {MAX_RESULTS} matches.");
+            terminal::warn(format_args!(
+                "Stopped at the limit of {MAX_RESULTS} matches."
+            ));
         }
         let stats = SearchStatistics {
             elapsed: self.started.elapsed(),
             seeds: self.search.tested(),
             matches: self.matches,
         };
-        eprintln!("{}", stats.report(stderr_supports_color()));
+        eprintln!("{}", stats.report(Palette::stderr()));
         match self.search.state() {
             State::Completed | State::Cancelled => Ok(()),
             _ => Err("cluster search failed".to_owned()),
@@ -224,10 +237,25 @@ impl Run {
     }
 }
 
-fn write_recipe(output: &mut impl io::Write, recipe: SeedRecipe) -> io::Result<()> {
+fn write_recipe(
+    output: &mut impl io::Write,
+    recipe: SeedRecipe,
+    colors: Palette,
+) -> io::Result<()> {
+    let Palette {
+        shattered,
+        accent,
+        reset,
+        ..
+    } = colors;
     match recipe.trinket {
-        Some(id) => writeln!(output, "{}\t{}", recipe.seed, item(id).stable_id),
-        None => writeln!(output, "{}", recipe.seed),
+        Some(id) => writeln!(
+            output,
+            "{shattered}{}{reset}\t{accent}{}{reset}",
+            recipe.seed,
+            item(id).stable_id
+        ),
+        None => writeln!(output, "{shattered}{}{reset}", recipe.seed),
     }
 }
 

@@ -1,5 +1,6 @@
 //! Human-readable scouting for seed codes and UTC daily runs.
 
+use crate::Palette;
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::Path;
@@ -35,10 +36,11 @@ pub fn run(seed: DungeonSeed, items: Option<&Path>, output: Option<&Path>) -> Re
             return Err("--output must be different from the --items file".to_owned());
         }
     }
-    let text = report(seed, query.as_ref())?;
     if let Some(output) = output {
+        let text = report(seed, query.as_ref())?;
         std::fs::write(output, text).map_err(|error| error.to_string())
     } else {
+        let text = render(seed, query.as_ref(), Palette::stdout())?;
         std::io::stdout()
             .lock()
             .write_all(text.as_bytes())
@@ -50,12 +52,30 @@ pub(super) fn report(
     seed: DungeonSeed,
     query: Option<&super::SearchQuery>,
 ) -> Result<String, String> {
+    render(seed, query, Palette::default())
+}
+
+fn render(
+    seed: DungeonSeed,
+    query: Option<&super::SearchQuery>,
+    colors: Palette,
+) -> Result<String, String> {
+    let Palette {
+        title,
+        label,
+        value,
+        shattered,
+        accent,
+        warning,
+        reset,
+        ..
+    } = colors;
     let challenges = query.map_or(Challenges::NONE, |q| q.challenges);
     let selected = query.and_then(|q| shpd_seedfinder_core::trinkets::selected_for_query(seed, q));
     let world = generate_main_world_with_trinket(seed, 24, challenges, selected)
         .map_err(|error| error.to_string())?;
     let mut text = format!(
-        "{} {seed}\nShattered Pixel Dungeon {}\n",
+        "{title}{}{reset} {shattered}{seed}{reset}\nShattered Pixel Dungeon {value}{}{reset}\n",
         if seed.is_daily() {
             "Daily run (UTC)"
         } else {
@@ -65,15 +85,20 @@ pub(super) fn report(
     );
     writeln!(
         text,
-        "Trinket: {}",
+        "{label}Trinket:{reset} {accent}{}{reset}",
         selected.map_or("None", |id| item(id).name)
     )
     .unwrap();
     if let Some(query) = query {
         let matches = shpd_seedfinder_core::query::scout_matches(&world, query);
+        let outcome = if matches.matched_requirements == matches.total_requirements {
+            shattered
+        } else {
+            warning
+        };
         writeln!(
             text,
-            "{} of {} requirements matched",
+            "{outcome}{} of {} requirements matched{reset}",
             matches.matched_requirements, matches.total_requirements
         )
         .unwrap();
@@ -87,23 +112,28 @@ pub(super) fn report(
         if floor.is_empty() {
             continue;
         }
-        writeln!(text, "\nFloor {depth}").unwrap();
+        writeln!(text, "\n{title}Floor {depth}{reset}").unwrap();
         for entry in floor {
             write!(
                 text,
-                "  {} +{}",
+                "  {value}{}{reset} {}+{}{reset}",
                 item(entry.item).name,
+                if entry.displayed_upgrade() > 0 {
+                    shattered
+                } else {
+                    ""
+                },
                 entry.displayed_upgrade()
             )
             .unwrap();
             if let Some(effect) = entry.effect {
-                write!(text, " {}", effect.wire_name()).unwrap();
+                write!(text, " {accent}{}{reset}", effect.wire_name()).unwrap();
             }
             if entry.cursed {
-                text.push_str(" [cursed]");
+                write!(text, " {}[cursed]{reset}", colors.error).unwrap();
             }
             if entry.secret {
-                text.push_str(" [secret]");
+                write!(text, " {warning}[secret]{reset}").unwrap();
             }
             write!(text, " — {:?}", entry.source).unwrap();
             if entry.accessibility != shpd_seedfinder_core::model::Accessibility::Independent {

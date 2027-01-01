@@ -44,7 +44,9 @@ fn targets(host: Option<IpAddr>) -> Vec<(&'static str, IpAddr)> {
                 }
             }
         }
-        Err(error) => eprintln!("Could not detect private interfaces: {error}"),
+        Err(error) => {
+            crate::terminal::warn(format_args!("Could not detect private interfaces: {error}"));
+        }
     }
     targets.sort_by_key(|&(label, ip)| (label != "Local", label, ip));
     targets
@@ -67,11 +69,13 @@ pub(super) async fn bind(
                     && listeners.is_empty()
                     && error.kind() == io::ErrorKind::AddrInUse =>
             {
-                eprintln!("Port {port} is in use. Picking a free web port for this session.");
+                crate::terminal::warn(format_args!(
+                    "Port {port} is in use. Picking a free web port for this session."
+                ));
                 TcpListener::bind((ip, 0)).await?
             }
             Err(error) if host.is_none() && !ip.is_loopback() => {
-                eprintln!("Skipping {label} {ip}:{port}: {error}");
+                crate::terminal::warn(format_args!("Skipping {label} {ip}:{port}: {error}"));
                 continue;
             }
             Err(error) => {

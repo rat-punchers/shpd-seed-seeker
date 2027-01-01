@@ -1,5 +1,6 @@
 //! Headless Seed Guild volunteer daemon (`seed-seeker volunteer`).
 
+use crate::Palette;
 use shpd_seedfinder_cluster::pool::{self, PoolConfig, PoolStats};
 use std::sync::{
     Arc,
@@ -61,11 +62,27 @@ pub(super) fn run(options: &Options) -> Result<(), String> {
     })
     .map_err(|e| format!("could not install shutdown handler: {e}"))?;
 
-    eprintln!(
-        "Seed Guild volunteer · {} workers · {} · Press Ctrl+C to stop.",
-        options.workers,
-        pool::sanitize_remote_text(&options.origin, 200)
-    );
+    let colors = Palette::stderr();
+    let Palette {
+        title,
+        label,
+        value,
+        accent,
+        reset,
+        ..
+    } = colors;
+    let plural = if options.workers == 1 { "" } else { "s" };
+    let origin = pool::sanitize_remote_text(&options.origin, 200);
+    let workers = options.workers;
+    if std::io::IsTerminal::is_terminal(&std::io::stderr()) {
+        eprintln!(
+            "\n{title}Seed Guild volunteer{reset}  ·  {value}{workers}{reset} worker{plural}\n{accent}{origin}{reset}  ·  {label}Ctrl+C{reset} to stop\n"
+        );
+    } else {
+        eprintln!(
+            "Seed Guild volunteer · {workers} worker{plural} · {origin} · Press Ctrl+C to stop."
+        );
+    }
     let cfg = PoolConfig {
         origin: options.origin.clone(),
         workers: options.workers,
@@ -74,28 +91,69 @@ pub(super) fn run(options: &Options) -> Result<(), String> {
     let mut last_state = "";
     let mut last_print = Instant::now();
     let result = pool::run_volunteer(&cfg, &stop, |stats: &PoolStats| {
-        if let Some(message) = &stats.error {
-            eprintln!(
-                "Seed Guild · reconnecting · {}",
-                pool::sanitize_remote_text(message, 200)
-            );
-        } else if stats.state != last_state || last_print.elapsed() >= Duration::from_secs(5) {
-            eprintln!(
-                "Seed Guild · {} · {} volunteers · {:.1} seeds/s · {} tested · {} matches",
-                stats.state, stats.volunteers, stats.rate, stats.tested, stats.matches
-            );
+        if stats.error.is_some()
+            || stats.state != last_state
+            || last_print.elapsed() >= Duration::from_secs(5)
+        {
+            eprintln!("{}", status(stats, colors));
             last_state = stats.state;
             last_print = Instant::now();
         }
     });
-    eprintln!("Volunteer stopped.");
+    eprintln!("{label}Volunteer stopped.{reset}");
     result.map_err(|message| pool::sanitize_remote_text(&message, 200))
+}
+
+fn status(stats: &PoolStats, colors: Palette) -> String {
+    let Palette {
+        label,
+        value,
+        reset,
+        ..
+    } = colors;
+    let details = if let Some(message) = &stats.error {
+        colors.paint(colors.warning, pool::sanitize_remote_text(message, 200))
+    } else {
+        let plural = if stats.volunteers == 1 { "" } else { "s" };
+        format!(
+            "{value}{}{reset} volunteer{plural} · {}",
+            stats.volunteers,
+            colors.totals(stats.rate, stats.tested, stats.matches)
+        )
+    };
+    let phase = if stats.error.is_some() {
+        "reconnecting"
+    } else {
+        stats.state
+    };
+    format!(
+        "{label}Seed Guild{reset} · {} · {details}",
+        colors.state(phase)
+    )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Options;
+    use super::{Options, Palette, PoolStats, status};
     use crate::{Command, help, parse_args};
+
+    #[test]
+    fn volunteer_output_sanitizes_remote_errors_before_styling() {
+        let mut stats = PoolStats {
+            state: "standby",
+            volunteers: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            status(&stats, Palette::default()),
+            "Seed Guild · standby · 1 volunteer · 0.0 seeds/s · 0 tested · 0 matches"
+        );
+        stats.error = Some("\x1b[31mOffline\x1b[0m".into());
+        let text = status(&stats, Palette::new(true));
+        assert!(!text.contains("\x1b[31m"));
+        assert!(text.contains("reconnecting"));
+        assert!(text.contains("Offline"));
+    }
 
     fn parse(args: &[&str]) -> Result<Command, String> {
         parse_args(args.iter().copied().map(str::to_owned))
