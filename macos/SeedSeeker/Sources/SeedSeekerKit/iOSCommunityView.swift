@@ -79,14 +79,18 @@ public struct iOSCommunityView: View {
         return nil
     }
 
+    private var helping: Bool { helper.status != nil || cluster.guild.status != nil }
+
     private var polling: Bool {
-        phase == .active && board.browsing && helper.status == nil && invite == nil && !camera
+        phase == .active && board.browsing && !helping && invite == nil && !camera
     }
 
     public var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                if let status = helper.status {
+                if let status = cluster.guild.status {
+                    iOSGuildDashboard(guild: cluster.guild, status: status)
+                } else if let status = helper.status {
                     HelpingDashboard(helper: helper, status: status)
                 } else {
                     browse.padding(.horizontal, 18)
@@ -118,8 +122,12 @@ public struct iOSCommunityView: View {
             if next == .background { board.close() }
         }
         .onChange(of: board.browsing) { _, browsing in if !browsing { searchFilter = "" } }
-        .onChange(of: helper.status != nil) { _, helping in
-            if helping { clearPreview(); board.close() }
+        .onChange(of: helping, initial: true) { _, active in
+            if active {
+                camera = false
+                clearPreview()
+                board.close()
+            }
         }
         .onChange(of: cluster.status != nil) { _, active in if active { clearPreview() } }
         .onChange(of: helper.error) { _, error in if error != nil { clearPreview() } }
@@ -131,6 +139,7 @@ public struct iOSCommunityView: View {
             if let blocked { NetworkNote(blocked, warning: true) }
             if let error = helper.error { NetworkNote(error, warning: true) }
             NetworkColumns {
+                iOSGuildVolunteer(guild: cluster.guild, origin: board.origin, blocked: blocked != nil)
                 NetworkPanel {
                     HStack {
                         NetworkHeading("Public searches")
@@ -249,7 +258,8 @@ public struct iOSCommunityView: View {
                 Image(systemName: "network").font(.body).foregroundStyle(IOSDesign.accent)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Environments").font(.headline)
-                    Text(cluster.finderTitle ?? "Host or join a private search").font(.subheadline).foregroundStyle(.secondary)
+                    Text(cluster.guild.status?.state.title ?? cluster.finderTitle ?? "Host or join a private search")
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(IOSDesign.accent)
@@ -263,7 +273,7 @@ public struct iOSCommunityView: View {
     }
 
     private func accept(_ value: String) {
-        guard phase == .active, blocked == nil, helper.status == nil else { return }
+        guard phase == .active, blocked == nil, !helping else { return }
         invite = HelperInvitation.parse(value)
         invalid = invite == nil
     }
