@@ -60,6 +60,18 @@ internal fun HelperLifecycle(helper: HelperSession) {
 }
 
 @Composable
+internal fun GuildLifecycle(guild: GuildSession) {
+    val active = guild.status.active
+    val serviceActive = guild.serviceActive
+    LaunchedEffect(guild, active, serviceActive) {
+        while (guild.status.active && !guild.serviceActive) {
+            delay(1_000)
+            if (guild.status.active && !guild.serviceActive) guild.poll()
+        }
+    }
+}
+
+@Composable
 internal fun KeepScreenAwake() {
     val view = LocalView.current
     LifecycleStartEffect(view) {
@@ -157,6 +169,56 @@ internal fun HelperEntry(helper: HelperSession, onOpen: () -> Unit) {
         ) {
             Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
             Text("Helping", style = MaterialTheme.typography.labelLarge)
+            Text(
+                status.entrySummary,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+        }
+    }
+}
+
+internal val GuildStatus.entrySummary: String
+    get() = when (state) {
+        GuildState.IDLE -> ""
+        GuildState.SCHEDULED -> nextWindow?.let { "Scheduled · resumes $it" } ?: "Scheduled"
+        GuildState.CONNECTING -> "Connecting…"
+        GuildState.STANDBY -> "Standing by"
+        GuildState.WORKING -> if (rate > 0.0) {
+            val formatted = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format(rate)
+            "Boosting · $formatted/s"
+        } else {
+            "Boosting"
+        }
+        GuildState.RECONNECTING -> "Reconnecting…"
+        GuildState.ERROR -> error ?: "Disconnected"
+    }
+
+@Composable
+internal fun GuildEntry(guild: GuildSession, onOpen: () -> Unit) {
+    val status = guild.status
+    if (status.state == GuildState.IDLE) return
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onOpen,
+        color = when (status.state) {
+            GuildState.ERROR -> colors.errorContainer
+            GuildState.SCHEDULED, GuildState.RECONNECTING -> colors.tertiaryContainer
+            else -> colors.secondaryContainer
+        },
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+    ) {
+        Row(
+            Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text("Seed Guild", style = MaterialTheme.typography.labelLarge)
             Text(
                 status.entrySummary,
                 Modifier.weight(1f),

@@ -37,6 +37,7 @@ internal fun EnvironmentsSheet(
     session: HelperSession,
     controller: ControllerSession,
     searching: Boolean,
+    guildActive: Boolean = false,
     pollLocally: Boolean = true,
     onDismiss: () -> Unit,
 ) {
@@ -73,11 +74,11 @@ internal fun EnvironmentsSheet(
 
     val status = session.status
     val showControl = control && !status.helping
-    LaunchedEffect(session) {
-        if (!status.helping && controller.status.state != ControllerState.ERROR) controller.poll()
+    LaunchedEffect(session, guildActive) {
+        if (!guildActive && !status.helping && controller.status.state != ControllerState.ERROR) controller.poll()
     }
-    LaunchedEffect(session, showControl, status.helping) {
-        if (!showControl && !status.helping) session.refreshDiscovery()
+    LaunchedEffect(session, guildActive, showControl, status.helping) {
+        if (!guildActive && !showControl && !status.helping) session.refreshDiscovery()
     }
     if (pollLocally) {
         val serviceActive = session.serviceActive
@@ -109,6 +110,13 @@ internal fun EnvironmentsSheet(
                     Icon(Icons.Filled.Close, contentDescription = "Close")
                 }
             }
+            if (guildActive) {
+                CommunityNoticeCard(
+                    "Stop volunteering for Seed Guild before hosting or joining a cluster.",
+                    error = false,
+                )
+                return@Column
+            }
             key(showControl, controller.status.active, status.helping) {
                 Column(
                     Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
@@ -135,7 +143,7 @@ internal fun EnvironmentsSheet(
                             PairHelper(session, searching)
                         }
                         Text(
-                            "Helping continues with the screen locked. More workers use more battery.",
+                            "Helping continues with the screen locked.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -154,6 +162,7 @@ internal fun EnvironmentsSheet(
                 Button(
                     onClick = { session.join() },
                     enabled = !searching && session.canJoin,
+                    colors = communityButtonColors(),
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) { Text("Join as helper", style = MaterialTheme.typography.titleMedium) }

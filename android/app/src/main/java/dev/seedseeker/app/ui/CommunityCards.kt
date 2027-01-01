@@ -35,7 +35,7 @@ internal fun communityButtonColors(waiting: Boolean = false): ButtonColors {
         containerColor = if (waiting) colors.secondaryContainer else colors.primary,
         contentColor = if (waiting) colors.onSecondaryContainer else colors.onPrimary,
         disabledContainerColor = colors.surfaceContainerHighest,
-        disabledContentColor = colors.onSurfaceVariant,
+        disabledContentColor = colors.onSurface,
     )
 }
 
@@ -237,7 +237,7 @@ internal fun ActiveHelperCard(session: HelperSession) {
 }
 
 @Composable
-private fun CommunityMetricRow(label: String, value: String) {
+internal fun CommunityMetricRow(label: String, value: String) {
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)

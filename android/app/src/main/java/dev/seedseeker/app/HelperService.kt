@@ -2,7 +2,6 @@
 package dev.seedseeker.app
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -13,10 +12,9 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
-import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import dev.seedseeker.app.ui.GuildState
 import dev.seedseeker.app.ui.HelperState
-import dev.seedseeker.app.ui.HelperStatus
 import java.text.NumberFormat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,18 +25,22 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Keeps the application-owned cluster helper running after the activity or screen goes away. */
+/** Keeps the application-owned cluster helper or Seed Guild volunteer running after the screen locks. */
 class HelperService : Service() {
+    private enum class Target { HELPER, GUILD }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val helper get() = (application as SeedSeekerApplication).helperSession
+    private val guild get() = (application as SeedSeekerApplication).guildSession
     private val numbers = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     internal val isWifiLockHeld get() = wifiLock?.isHeld == true
     private var observer: Job? = null
     private var sessionGeneration = 0
-    private var ownedJoinGeneration = 0L
-    private var cachedStopIntent: Pair<Long, PendingIntent>? = null
+    private var ownedTarget: Target? = null
+    private var ownedGeneration = 0L
+    private var cachedStopIntent: Triple<Target, Long, PendingIntent>? = null
     private var foreground = false
     private var latestStartId = 0
 
@@ -47,27 +49,15 @@ class HelperService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         latestStartId = startId
         if (intent?.action == ACTION_STOP) {
-            val targetGeneration = intent.getLongExtra(EXTRA_JOIN_GENERATION, 0L)
-            if (targetGeneration != 0L && targetGeneration != helper.joinGeneration) {
-                if (!foreground) stopServiceCleanly()
-                return START_NOT_STICKY
-            }
-            helper.stop()
-            if (!helper.status.helping) {
-                stopObserver()
-                stopServiceCleanly()
-            } else if (!foreground) {
-                helper.interrupt("Stopped helping.", targetGeneration.takeIf { it != 0L })
-                stopServiceCleanly()
-            }
+            handleStopAction(intent)
             return START_NOT_STICKY
         }
 
-        val joinGeneration = helper.joinGeneration
+        val (target, generation) = activeTarget()
         // Promotion must precede any polling or early return so startForegroundService() is honored.
         try {
-            createChannel()
-            val notification = notification(joinGeneration)
+            ensureHelperNotificationChannel(this)
+            val notification = notification(target, generation)
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {
@@ -75,77 +65,111 @@ class HelperService : Service() {
             }
             foreground = true
         } catch (failure: Exception) {
-            helper.serviceUnavailable(failure, joinGeneration.takeIf { it != 0L })
+            when (target) {
+                Target.HELPER -> helper.serviceUnavailable(failure, generation.takeIf { it != 0L })
+                Target.GUILD -> guild.serviceUnavailable(failure, generation.takeIf { it != 0L })
+            }
             stopServiceCleanly()
             return START_NOT_STICKY
         }
-        if (!helper.status.helping || joinGeneration == 0L) {
+        if (!isTargetActive(target) || generation == 0L) {
             stopServiceCleanly()
             return START_NOT_STICKY
         }
         getSystemService(NotificationManager::class.java).cancel(STOPPED_NOTIFICATION_ID)
-        if (observer?.isActive == true && ownedJoinGeneration != joinGeneration) stopObserver()
-        if (observer?.isActive != true) startObserver(joinGeneration)
+        if (observer?.isActive == true && (ownedTarget != target || ownedGeneration != generation)) stopObserver()
+        if (observer?.isActive != true) startObserver(target, generation)
         return START_NOT_STICKY
     }
 
-    private fun startObserver(joinGeneration: Long) {
+    private fun handleStopAction(intent: Intent) {
+        val target = if (intent.getStringExtra(EXTRA_TARGET) == TARGET_GUILD) Target.GUILD else Target.HELPER
+        val targetGeneration = intent.getLongExtra(EXTRA_JOIN_GENERATION, 0L)
+        val currentGeneration = if (target == Target.GUILD) guild.sessionGeneration else helper.joinGeneration
+        if (targetGeneration != 0L && targetGeneration != currentGeneration) {
+            if (!foreground) stopServiceCleanly()
+            return
+        }
+        val gen = targetGeneration.takeIf { it != 0L }
+        if (target == Target.GUILD) guild.stop() else helper.stop()
+        if (!isTargetActive(target)) {
+            stopObserver()
+            stopServiceCleanly()
+        } else if (!foreground) {
+            if (target == Target.GUILD) guild.interrupt("Stopped Seed Guild volunteering.", gen)
+            else helper.interrupt("Stopped helping.", gen)
+            stopServiceCleanly()
+        }
+    }
+
+    private fun activeTarget(): Pair<Target, Long> =
+        if (guild.status.active && guild.sessionGeneration != 0L) Target.GUILD to guild.sessionGeneration
+        else Target.HELPER to helper.joinGeneration
+
+    private fun isTargetActive(target: Target): Boolean =
+        if (target == Target.GUILD) guild.status.active else helper.status.helping
+
+    private fun startObserver(target: Target, targetGeneration: Long) {
         val generation = ++sessionGeneration
-        if (!helper.claimService(joinGeneration)) {
+        val claimed = if (target == Target.GUILD) guild.claimService(targetGeneration) else helper.claimService(targetGeneration)
+        if (!claimed) {
             stopServiceCleanly()
             return
         }
-        ownedJoinGeneration = joinGeneration
-        acquireWifiLock()
+        ownedTarget = target
+        ownedGeneration = targetGeneration
+        syncWifiLock(target)
         observer = scope.launch {
             try {
                 var ticks = 0
-                while (helper.status.helping && helper.joinGeneration == joinGeneration && generation == sessionGeneration) {
-                    // Bound each acquisition even if the process gets stuck. Renew only while
-                    // serving an active helper; no screen wake lock or battery exemption is forced.
+                while (matchesOwned(target, targetGeneration, generation)) {
                     if (ticks++ % 60 == 0) renewWakeLock()
                     if (ticks > 1) {
-                        helper.poll()
-                        if (!helper.status.helping || helper.joinGeneration != joinGeneration || generation != sessionGeneration) break
-                        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(joinGeneration))
+                        if (target == Target.GUILD) guild.poll() else helper.poll()
+                        if (!matchesOwned(target, targetGeneration, generation)) break
+                        syncWifiLock(target)
+                        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(target, targetGeneration))
                     }
-                    withTimeoutOrNull(1_000) { helper.helpingFlow.first { !it } }
+                    val flow = if (target == Target.GUILD) guild.activeFlow else helper.helpingFlow
+                    withTimeoutOrNull(1_000) { flow.first { !it } }
                 }
             } finally {
                 if (generation == sessionGeneration) {
-                    val errored = helper.joinGeneration == joinGeneration && helper.status.state == HelperState.ERROR
-                    helper.releaseService(joinGeneration)
-                    ownedJoinGeneration = 0L
+                    val erroredReason = terminalError(target, targetGeneration)
+                    releaseOwned(target, targetGeneration)
+                    ownedTarget = null
+                    ownedGeneration = 0L
                     observer = null
-                    if (errored) postStoppedNotification(helper.status.error)
+                    if (erroredReason != null) postStoppedNotification(target, erroredReason.first)
                     stopServiceCleanly()
                 }
             }
         }
     }
 
-    override fun onTimeout(startId: Int, fgsType: Int) {
-        val owned = ownedJoinGeneration
-        if (owned != 0L) {
-            helper.interrupt("Background helping was stopped by the system. Rejoin to continue.", owned)
-            if (helper.joinGeneration == owned && helper.status.state == HelperState.ERROR) {
-                postStoppedNotification(helper.status.error)
-            }
+    private fun matchesOwned(target: Target, targetGeneration: Long, generation: Int): Boolean =
+        generation == sessionGeneration && when (target) {
+            Target.HELPER -> helper.status.helping && helper.joinGeneration == targetGeneration
+            Target.GUILD -> guild.status.active && guild.sessionGeneration == targetGeneration
         }
+
+    private fun terminalError(target: Target, targetGeneration: Long): Pair<String?, Unit>? = when (target) {
+        Target.HELPER -> if (helper.joinGeneration == targetGeneration && helper.status.state == HelperState.ERROR) helper.status.error to Unit else null
+        Target.GUILD -> if (guild.sessionGeneration == targetGeneration && guild.status.state == GuildState.ERROR) guild.status.error to Unit else null
+    }
+
+    private fun releaseOwned(target: Target, targetGeneration: Long) =
+        if (target == Target.GUILD) guild.releaseService(targetGeneration) else helper.releaseService(targetGeneration)
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        interruptOwned("Background helping was stopped by the system. Rejoin to continue.")
         stopObserver()
         stopServiceCleanly()
     }
 
     override fun onDestroy() {
-        // Activity recreation and task removal never get here. Unexpected service destruction
-        // disconnects only the session this instance owns so a stale destroy cannot end a new join.
-        val owned = ownedJoinGeneration
-        if (owned != 0L && owned == helper.joinGeneration && helper.status.helping) {
-            helper.interrupt("Background helping was stopped by the system. Rejoin to continue.", owned)
-            if (helper.status.state == HelperState.ERROR) postStoppedNotification(helper.status.error)
-        }
-        if (owned != 0L) helper.releaseService(owned)
-        ownedJoinGeneration = 0L
+        interruptOwned("Background helping was stopped by the system. Rejoin to continue.")
+        clearOwned()
         sessionGeneration++
         scope.cancel()
         releaseLocks()
@@ -153,13 +177,35 @@ class HelperService : Service() {
         super.onDestroy()
     }
 
+    private fun clearOwned() {
+        val target = ownedTarget
+        val owned = ownedGeneration
+        if (target != null && owned != 0L) releaseOwned(target, owned)
+        ownedTarget = null
+        ownedGeneration = 0L
+    }
+
+    private fun interruptOwned(reason: String) {
+        val target = ownedTarget ?: return
+        val owned = ownedGeneration
+        if (owned == 0L) return
+        when (target) {
+            Target.HELPER -> if (owned == helper.joinGeneration && helper.status.helping) {
+                helper.interrupt(reason, owned)
+                if (helper.status.state == HelperState.ERROR) postStoppedNotification(target, helper.status.error)
+            }
+            Target.GUILD -> if (owned == guild.sessionGeneration && guild.status.active) {
+                guild.interrupt("Background Seed Guild volunteering was stopped by the system.", owned)
+                if (guild.status.state == GuildState.ERROR) postStoppedNotification(target, guild.status.error)
+            }
+        }
+    }
+
     private fun stopObserver() {
         sessionGeneration++
         observer?.cancel()
         observer = null
-        val owned = ownedJoinGeneration
-        if (owned != 0L) helper.releaseService(owned)
-        ownedJoinGeneration = 0L
+        clearOwned()
     }
 
     private fun stopServiceCleanly() {
@@ -175,9 +221,10 @@ class HelperService : Service() {
         lock.acquire(10 * 60 * 1_000L)
     }
 
-    // WIFI_MODE_FULL_HIGH_PERF keeps Wi-Fi active with the screen off on Android < 14 (API < 34).
-    // On Android 14+, WIFI_MODE_FULL_LOW_LATENCY applies only while foregrounded with the screen
-    // on; there is no app-side screen-off Wi-Fi lock replacement, so battery settings are advised.
+    private fun syncWifiLock(target: Target) =
+        if (target == Target.GUILD && guild.status.state == GuildState.SCHEDULED) releaseWifiLock()
+        else acquireWifiLock()
+
     @Suppress("DEPRECATION")
     private fun acquireWifiLock() = runCatching {
         val manager = applicationContext.getSystemService(WifiManager::class.java) ?: return@runCatching
@@ -187,11 +234,15 @@ class HelperService : Service() {
         if (!lock.isHeld) lock.acquire()
     }
 
+    private fun releaseWifiLock() {
+        runCatching { wifiLock?.let { if (it.isHeld) it.release() } }
+        wifiLock = null
+    }
+
     private fun releaseLocks() {
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
-        runCatching { wifiLock?.let { if (it.isHeld) it.release() } }
-        wifiLock = null
+        releaseWifiLock()
     }
 
     @Suppress("DEPRECATION")
@@ -201,79 +252,34 @@ class HelperService : Service() {
         foreground = false
     }
 
-    private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= 26) {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Cluster helper", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Status and stop control for helping cluster searches in the background"
-                },
-            )
+    private fun stopPendingIntent(target: Target, generation: Long): PendingIntent {
+        cachedStopIntent?.let { (cachedTarget, cachedGen, pending) ->
+            if (cachedTarget == target && cachedGen == generation) return pending
         }
-    }
-
-    private fun openEnvironmentsIntent(): PendingIntent = PendingIntent.getActivity(
-        this, 2, Intent(this, MainActivity::class.java).putExtra(EXTRA_OPEN_ENVIRONMENTS, true),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
-
-    private fun stopPendingIntent(joinGeneration: Long): PendingIntent {
-        cachedStopIntent?.let { (generation, pending) -> if (generation == joinGeneration) return pending }
-        val intent = Intent(this, HelperService::class.java).setAction(ACTION_STOP).putExtra(EXTRA_JOIN_GENERATION, joinGeneration)
+        val intent = Intent(this, HelperService::class.java).setAction(ACTION_STOP)
+            .putExtra(EXTRA_JOIN_GENERATION, generation)
+            .putExtra(EXTRA_TARGET, if (target == Target.GUILD) TARGET_GUILD else TARGET_HELPER)
         return PendingIntent.getService(this, 3, intent, PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            .also { cachedStopIntent = joinGeneration to it }
+            .also { cachedStopIntent = Triple(target, generation, it) }
     }
 
-    private fun baseNotification(title: String, text: String, ongoing: Boolean) =
-        NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_search_notification)
-            .setContentTitle(title).setContentText(text)
-            .setOngoing(ongoing).setAutoCancel(!ongoing).setOnlyAlertOnce(ongoing).setSilent(true)
-
-    private fun notification(joinGeneration: Long): Notification {
-        val (title, privateText) = notificationCopy(helper.status, helper.origin)
-        val (_, publicText) = notificationCopy(helper.status, origin = null)
-        val publicVersion = baseNotification(title, publicText, ongoing = true)
-            .setCategory(NotificationCompat.CATEGORY_PROGRESS).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).build()
-        return baseNotification(title, privateText, ongoing = true)
-            .setContentIntent(openEnvironmentsIntent())
-            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicVersion)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(0, "Stop", stopPendingIntent(joinGeneration)).build()
-    }
-
-    private fun postStoppedNotification(reason: String?) = runCatching {
-        createChannel()
-        val publicVersion = baseNotification("Helping stopped", "Open Seed Seeker to view status.", ongoing = false)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).build()
-        val notice = baseNotification("Helping stopped", reason ?: "Rejoin to continue.", ongoing = false)
-            .setContentIntent(openEnvironmentsIntent())
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicVersion).build()
-        getSystemService(NotificationManager::class.java).notify(STOPPED_NOTIFICATION_ID, notice)
-    }
-
-    private fun notificationCopy(status: HelperStatus, origin: String?): Pair<String, String> {
-        fun workersText(count: Int) = if (count == 1) "1 worker" else "$count workers"
-        fun matchesText(count: Long) = if (count == 1L) "1 match" else "${numbers.format(count)} matches"
-        val hostSuffix = origin?.let { " · $it" }.orEmpty()
-        return when (status.state) {
-            HelperState.CONNECTING ->
-                "Connecting as helper…" to (origin ?: workersText(status.capacity.coerceAtLeast(1)))
-            HelperState.READY -> "Ready to help" to if (status.tested > 0L) {
-                "${numbers.format(status.tested)} tested · ${matchesText(status.matches)}$hostSuffix"
-            } else {
-                "${workersText(status.workers)}$hostSuffix"
+    private fun notification(target: Target, generation: Long): Notification {
+        val (title, privateText, publicText) = when (target) {
+            Target.HELPER -> {
+                val (t, priv) = helperNotificationCopy(helper.status, helper.origin, numbers)
+                val (_, pub) = helperNotificationCopy(helper.status, origin = null, numbers)
+                Triple(t, priv, pub)
             }
-            HelperState.SEARCHING ->
-                "Helping search" to "${numbers.format(status.rate)} seeds/s · ${numbers.format(status.tested)} tested · ${matchesText(status.matches)}"
-            HelperState.DISABLED ->
-                "Helper paused by controller" to (origin ?: "${status.workers} of ${status.capacity} workers")
-            HelperState.RECONNECTING ->
-                "Reconnecting to host…" to (origin ?: "Waiting for controller")
-            HelperState.IDLE, HelperState.ERROR ->
-                "Cluster helper" to (status.error ?: "Stopping…")
+            Target.GUILD -> {
+                val (t, text) = guildNotificationCopy(guild.status, numbers)
+                Triple(t, text, text)
+            }
         }
+        return buildOngoingHelperNotification(this, title, privateText, publicText, stopPendingIntent(target, generation))
     }
+
+    private fun postStoppedNotification(target: Target, reason: String?) =
+        postStoppedHelperNotification(this, isGuild = target == Target.GUILD, reason = reason)
 
     companion object {
         internal const val CHANNEL_ID = "cluster_helper"
@@ -282,9 +288,9 @@ class HelperService : Service() {
         internal const val ACTION_STOP = "dev.seedseeker.app.STOP_HELPER"
         internal const val EXTRA_OPEN_ENVIRONMENTS = "dev.seedseeker.app.OPEN_ENVIRONMENTS"
         internal const val EXTRA_JOIN_GENERATION = "dev.seedseeker.app.HELPER_JOIN_GENERATION"
-
-        internal fun start(context: Context) {
-            ContextCompat.startForegroundService(context, Intent(context, HelperService::class.java))
-        }
+        internal const val EXTRA_TARGET = "dev.seedseeker.app.HELPER_TARGET"
+        internal const val TARGET_HELPER = "helper"
+        internal const val TARGET_GUILD = "guild"
+        internal fun start(context: Context) = ContextCompat.startForegroundService(context, Intent(context, HelperService::class.java))
     }
 }

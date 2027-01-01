@@ -139,6 +139,7 @@ internal fun SeedFinderApp(
     fakeLatestVersion: String? = null,
     sharedLink: SharedLink? = null,
     helperSession: HelperSession? = null,
+    guildSession: GuildSession? = null,
     openEnvironmentsRequest: OpenEnvironmentsRequest? = null,
 ) {
     ControllerLifecycle(controller.cluster)
@@ -162,6 +163,8 @@ internal fun SeedFinderApp(
     val preferences = remember(context) {
         context.getSharedPreferences(SETTINGS_PREFERENCES, Context.MODE_PRIVATE)
     }
+    val activeGuild = guildSession ?: retain { GuildSession(preference = VolunteerSchedulePreference(preferences)) }
+    GuildLifecycle(activeGuild)
     val presetStorage = remember(preferences) { PresetStorage(preferences) }
     val initialQuery = remember(presetStorage) {
         presetStorage.loadCurrentQuery() ?: PresetQuery(
@@ -268,12 +271,17 @@ internal fun SeedFinderApp(
         }
     }
 
-    LaunchedEffect(activeHelper.status.helping) {
-        if (activeHelper.status.helping) requestNotificationPermissionIfNeeded()
+    LaunchedEffect(activeHelper.status.helping, activeGuild.status.active) {
+        if (activeHelper.status.helping || activeGuild.status.active) requestNotificationPermissionIfNeeded()
     }
     LaunchedEffect(openEnvironmentsRequest) {
-        if (openEnvironmentsRequest != null && destination != Destination.COMMUNITY) {
-            showEnvironments = true
+        if (openEnvironmentsRequest != null) {
+            if (activeGuild.status.active) {
+                showEnvironments = false
+                destination = Destination.COMMUNITY
+            } else if (destination != Destination.COMMUNITY) {
+                showEnvironments = true
+            }
         }
     }
 
@@ -511,6 +519,7 @@ internal fun SeedFinderApp(
         ?: requirements.validationProblem(arcaneResin, arcaneResinAuto, floorRequirements.isNotEmpty())
         ?: boardProblem
         ?: if (activeHelper.status.helping) "Stop helping before starting a local search." else null
+        ?: if (activeGuild.status.active) "Stop volunteering for Seed Guild before starting a local search." else null
     // Null while the query is not runnable.
     val currentRequest = if (boardProblem != null) null else runCatching {
         SearchRequest(
@@ -673,7 +682,7 @@ internal fun SeedFinderApp(
           onSelect = { destination = it },
           searching = controller.isSearching,
           found = foundCount,
-          helping = activeHelper.status.helping,
+          helping = activeHelper.status.helping || activeGuild.status.active,
           scoutCollapse = { scoutBars.collapsedFraction },
       ) {
         rememberTransition(navigation, label = "destination").AnimatedContent(
@@ -685,6 +694,7 @@ internal fun SeedFinderApp(
                 cluster = controller.cluster,
                 resultsState = resultsState,
                 helperSession = activeHelper,
+                guildSession = activeGuild,
                 requirements = requirements,
                 board = board,
                 autoApplyTrinket = autoApplyTrinket,
@@ -777,7 +787,7 @@ internal fun SeedFinderApp(
                 onBoardFocused = { boardFocus = null },
                 validationMessage = validationMessage,
                 onSearch = {
-                    if (currentRequest != null && !activeHelper.status.helping) {
+                    if (currentRequest != null && !activeHelper.status.helping && !activeGuild.status.active) {
                         importNotice = null
                         controller.start(currentRequest, workerCount)
                         requestNotificationPermissionIfNeeded()
@@ -854,11 +864,13 @@ internal fun SeedFinderApp(
                 },
                 onScoutSeed = ::scoutSeed,
                 onOpenEnvironments = { showEnvironments = true },
+                onOpenCommunity = { destination = Destination.COMMUNITY },
                 bottomBar = navBar,
             )
 
             Destination.COMMUNITY -> CommunityScreen(
                 helperSession = activeHelper,
+                guildSession = activeGuild,
                 isSearching = isSearching,
                 controllerActive = controller.cluster.status.active,
                 onOpenEnvironments = { showEnvironments = true },
@@ -952,6 +964,7 @@ internal fun SeedFinderApp(
                 session = activeHelper,
                 controller = controller.cluster,
                 searching = isSearching,
+                guildActive = activeGuild.status.active,
                 pollLocally = false,
                 onDismiss = { showEnvironments = false },
             )

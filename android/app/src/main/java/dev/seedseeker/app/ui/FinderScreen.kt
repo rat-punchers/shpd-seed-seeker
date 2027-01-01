@@ -36,6 +36,7 @@ import dev.seedseeker.app.model.WandmakerQuest
 internal fun FinderScreen(
     cluster: ControllerSession = remember { ControllerSession() },
     helperSession: HelperSession? = null,
+    guildSession: GuildSession? = null,
     requirements: List<ItemRequirement>,
     /** The requirement editor's board of [requirements]. */
     board: BoardView,
@@ -99,6 +100,7 @@ internal fun FinderScreen(
     onCopyQuery: () -> Boolean,
     onScoutSeed: (String) -> Unit,
     onOpenEnvironments: (() -> Unit)? = null,
+    onOpenCommunity: (() -> Unit)? = null,
     bottomBar: @Composable () -> Unit,
 ) {
     var showPresets by remember { mutableStateOf(false) }
@@ -169,6 +171,7 @@ internal fun FinderScreen(
             Column {
                 ControllerEntry(cluster, ::openEnvironments)
                 helperSession?.let { HelperEntry(it, ::openEnvironments) }
+                guildSession?.let { GuildEntry(it) { (onOpenCommunity ?: ::openEnvironments)() } }
                 SearchActionBar(
                     canSearch = !locked && validationMessage == null,
                     status = status,

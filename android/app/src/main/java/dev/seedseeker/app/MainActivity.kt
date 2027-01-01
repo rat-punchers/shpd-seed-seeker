@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
                     fakeLatestVersion,
                     sharedLink,
                     helperSession = app.helperSession,
+                    guildSession = app.guildSession,
                     openEnvironmentsRequest = openEnvironments,
                 )
             }
@@ -50,7 +51,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         val app = application as SeedSeekerApplication
-        if (!app.helperSession.status.helping) app.searchController.onVisible()
+        if (!app.helperSession.status.helping && !app.guildSession.status.active) app.searchController.onVisible()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
