@@ -13,6 +13,8 @@ use std::{
 };
 
 const MAX_REQUIREMENTS: usize = 64;
+/// Controllers stop at 1,024 results, so only a hostile one keeps going.
+const MAX_TASK_MATCHES: usize = 2_048;
 
 pub(super) fn scan(
     assignment: &Assignment,
@@ -54,6 +56,7 @@ pub(super) fn scan(
     let deadline = Instant::now() + watchdog;
     let mut to = from;
     let mut matches = Vec::new();
+    let mut total_matches = 0_usize;
     let mut sent = Instant::now();
     let mut batch = 8;
     while to < end && !cancelled() {
@@ -75,11 +78,17 @@ pub(super) fn scan(
         } else if started.elapsed() < Duration::from_millis(10) {
             batch = (batch * 2).min(256);
         }
+        let pending = matches.len();
         matches.extend(results.into_iter().flatten().map(|result| Match {
             code: result.recipe.seed.to_code(),
             value: result.recipe.seed.value(),
             selected_trinket: result.recipe.trinket.map(|id| item(id).stable_id),
         }));
+        total_matches += matches.len() - pending;
+        // Fail before reporting: never claim seeds whose matches were dropped.
+        if total_matches > MAX_TASK_MATCHES {
+            return Err(());
+        }
         to = next;
         if to == end || matches.len() >= 512 || sent.elapsed() >= flush_interval {
             let report = Report::Progress {

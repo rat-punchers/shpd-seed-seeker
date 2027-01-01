@@ -7,6 +7,11 @@ import {
   type PoolGuards,
 } from './pool-canaries'
 import {
+  MAX_JOB_SPOT_CHECKS,
+  type SpotCheckDispute,
+  type SpotCheckSeed,
+} from './pool-spotcheck'
+import {
   LEASE_RECEIPT_TTL_MS,
   type LeaseReceipt,
   MAX_CREDITS,
@@ -82,6 +87,94 @@ function readReceipt(raw: LeaseReceipt, now: number): LeaseReceipt | undefined {
   }
 }
 
+function readSpentSalts(
+  raw: StoredPoolMeta['spentSalts'],
+  now: number
+): Array<[string, number, string?]> {
+  if (!Array.isArray(raw)) return []
+  const out: Array<[string, number, string?]> = []
+  for (const entry of raw.slice(0, MAX_SPENT_SALTS)) {
+    if (!Array.isArray(entry) || entry.length < 2 || entry.length > 3) continue
+    const [salt, exp, owner] = entry
+    if (
+      typeof salt !== 'string' ||
+      !/^[0-9a-f]{24}$/.test(salt) ||
+      !uint(exp, now + POW_TTL_MS + 10_000) ||
+      exp <= now ||
+      !optionalHash(owner)
+    )
+      continue
+    out.push(owner ? [salt, exp, owner] : [salt, exp])
+  }
+  return out
+}
+
+function validVerifierKey(v: unknown): v is string {
+  return (
+    typeof v === 'string' &&
+    (validRejector(v) || /^v:[a-zA-Z0-9_-]{1,64}$/.test(v))
+  )
+}
+
+export function sanitizeSpotChecks(
+  raw: unknown,
+  totalSeeds: number
+): SpotCheckSeed[] {
+  if (!Array.isArray(raw)) return []
+  const out: SpotCheckSeed[] = []
+  for (const item of raw.slice(0, MAX_JOB_SPOT_CHECKS)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const s = item as SpotCheckSeed
+    if (
+      !uint(s.seed, totalSeeds - 1) ||
+      typeof s.code !== 'string' ||
+      !/^[A-Z]{3}-[A-Z]{3}-[A-Z]{3}$/.test(s.code) ||
+      !validLeaseId(s.sourceLeaseId) ||
+      !validPeerId(s.sourceVolId) ||
+      !optionalHash(s.sourceContributor) ||
+      !optionalHash(s.sourceClientHash) ||
+      !optionalHash(s.confirmerContributor) ||
+      !Array.isArray(s.confirmers)
+    )
+      continue
+    const confirmers = s.confirmers.slice(0, 4).filter(validVerifierKey)
+    let dispute: SpotCheckDispute | undefined
+    if (s.dispute && typeof s.dispute === 'object') {
+      const d = s.dispute
+      if (
+        validPeerId(d.accusedVolId) &&
+        optionalHash(d.accusedContributor) &&
+        optionalHash(d.accusedClientHash)
+      )
+        dispute = {
+          accusedVolId: d.accusedVolId,
+          ...(d.accusedContributor
+            ? { accusedContributor: d.accusedContributor }
+            : {}),
+          ...(d.accusedClientHash
+            ? { accusedClientHash: d.accusedClientHash }
+            : {}),
+        }
+    }
+    out.push({
+      seed: s.seed,
+      code: s.code,
+      sourceLeaseId: s.sourceLeaseId,
+      sourceVolId: s.sourceVolId,
+      ...(s.sourceContributor
+        ? { sourceContributor: s.sourceContributor }
+        : {}),
+      ...(s.sourceClientHash ? { sourceClientHash: s.sourceClientHash } : {}),
+      confirmers,
+      ...(s.confirmerContributor
+        ? { confirmerContributor: s.confirmerContributor }
+        : {}),
+      ...(dispute ? { dispute } : {}),
+    })
+  }
+  return out
+}
+
 // Only bounded ASCII identifiers, safe integers and fixed-shape records enter
 // meta. At all caps combined this stays below 1 MiB (SQLite DO limit 2 MiB).
 export function readPoolMeta(
@@ -95,13 +188,7 @@ export function readPoolMeta(
   const credits = pairs(raw.credits, MAX_CREDITS).filter(
     ([id, n]) => validHash(id) && uint(n) && n > 0
   )
-  const spentSalts = pairs(raw.spentSalts, MAX_SPENT_SALTS).filter(
-    ([salt, exp]) =>
-      typeof salt === 'string' &&
-      /^[0-9a-f]{24}$/.test(salt) &&
-      uint(exp, now + POW_TTL_MS + 10_000) &&
-      exp > now
-  )
+  const spentSalts = readSpentSalts(raw.spentSalts, now)
   const quarantined = pairs(raw.quarantined, MAX_QUARANTINED).filter(
     ([key, exp]) =>
       typeof key === 'string' &&
@@ -125,6 +212,7 @@ export function readPoolMeta(
     if (list.length) rejectors.push([id, list])
   }
   const lastCreditFlush = raw.lastCreditFlush
+  const savedAt = raw.savedAt
   return {
     nextLease,
     jobIds,
@@ -136,6 +224,7 @@ export function readPoolMeta(
     ...(uint(lastCreditFlush, now) && lastCreditFlush
       ? { lastCreditFlush }
       : {}),
+    ...(uint(savedAt, now) && savedAt ? { savedAt } : {}),
   }
 }
 
@@ -145,18 +234,20 @@ export function buildStoredMeta(
   credits: Array<[string, number]>,
   guards: PoolGuards,
   lastCreditFlush: number,
-  now: number
+  now: number,
+  savedAt = now
 ): StoredPoolMeta {
   return readPoolMeta(
     {
       nextLease,
       jobIds: jobs.map((job) => job.jobId),
       credits,
-      spentSalts: [...guards.spentSalts],
+      spentSalts: guards.exportSpentSalts(now),
       receipts: guards.exportReceipts(now),
       quarantined: [...guards.quarantined],
       rejectors: guards.exportRejectors(),
       lastCreditFlush,
+      savedAt,
     },
     now
   )

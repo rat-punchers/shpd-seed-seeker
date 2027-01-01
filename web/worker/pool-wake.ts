@@ -1,7 +1,12 @@
 import type { PoolContext } from './pool-handlers'
 import * as ps from './pool-state'
+import * as pst from './pool-storage'
 import { sanitizeReissue, uint } from './pool-validation'
-import { type CfWebSocket, safeSerializeAttachment } from './types'
+import {
+  type CfWebSocket,
+  type DurableObjectState,
+  safeSerializeAttachment,
+} from './types'
 
 /** Progress since the last checkpoint. Cloudflare drops memory after ten idle
  * seconds, but socket attachments survive and cost no row writes. */
@@ -176,4 +181,28 @@ export function adoptClosedVolunteer(ctx: PoolContext, ws: CfWebSocket) {
   const job = att.lease && ctx.scheduler.jobs.get(att.lease.jobId)
   if (job) job.activeLeases++
   return att
+}
+
+export async function loadAndHydratePool(
+  ctx: PoolContext,
+  state: DurableObjectState,
+  checkpoint: pst.PoolCheckpoint
+) {
+  const now = Date.now()
+  checkpoint.reset()
+  resetPool(ctx)
+  const loaded = await pst.loadPoolStorage(state.storage)
+  const res = pst.hydratePoolSockets(
+    { ...ctx, ctx: state, checkpoint },
+    loaded,
+    now
+  )
+  restoreProgress(ctx)
+  for (const [ws, vol] of res.orphanedVols) ctx.dispatchOne(ws, vol, now, false)
+  return {
+    migrated: loaded.migrated,
+    pruned: res.pruned,
+    savedAt: res.savedAt || now,
+    lastCreditFlush: res.lastCreditFlush || (ctx.credits.size > 0 ? 0 : now),
+  }
 }

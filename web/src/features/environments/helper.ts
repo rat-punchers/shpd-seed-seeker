@@ -20,6 +20,7 @@ import { canonicalizeClusterQuery } from './query-canonical'
 const MAX_REPORT_BYTES = 400 * 1024
 const REPORT_OVERHEAD_BYTES = 160
 const CLOUD_FLUSH_MS = 10_000
+const MAX_TASK_MATCHES = 2_048
 export const TASK_WATCHDOG_MS = 5 * 60_000
 const utf8 = new TextEncoder()
 
@@ -39,6 +40,7 @@ interface Slot {
   assignment?: Assignment
   cursor: number
   sentCursor: number
+  matches: number
   lastSent: number
   watchdog?: ReturnType<typeof setTimeout>
 }
@@ -87,18 +89,9 @@ export class Helper {
   }
 
   private publish(token?: string) {
-    const active = [...this.slots.values()].filter(
-      (slot) => slot.assignment
-    ).length
-    this.changed(
-      {
-        peer: this.peer,
-        active,
-        error: this.error,
-        ...this.meter.read(active > 0),
-      },
-      token
-    )
+    const active = [...this.slots.values()].filter((s) => s.assignment).length
+    const { peer, error } = this
+    this.changed({ peer, active, error, ...this.meter.read(active > 0) }, token)
   }
 
   private receive(event: HelperEvent): boolean {
@@ -148,6 +141,7 @@ export class Helper {
       const slot = this.slots.get(index) ?? this.open(index)
       clearTimeout(slot.watchdog)
       slot.cursor = slot.sentCursor = startSeed
+      slot.matches = 0
       slot.lastSent = performance.now()
       slot.assignment = task
       slot.watchdog = setTimeout(() => {
@@ -174,6 +168,7 @@ export class Helper {
       runId: 0,
       cursor: 0,
       sentCursor: 0,
+      matches: 0,
       lastSent: 0,
     }
     this.slots.set(index, slot)
@@ -196,6 +191,9 @@ export class Helper {
       if (!Number.isSafeInteger(to) || to > task.range.endSeedExclusive)
         return this.failed(task)
       if (to <= from) return
+      if (slot.matches + data.matches.length > MAX_TASK_MATCHES)
+        return this.failed(task)
+      slot.matches += data.matches.length
       this.meter.add(to - from, data.matches.length)
       slot.cursor = to
       const now = performance.now()

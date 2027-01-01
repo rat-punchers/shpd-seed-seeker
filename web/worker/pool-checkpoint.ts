@@ -1,7 +1,10 @@
 import { isDeepStrictEqual } from 'node:util'
+import { readPoolMeta } from './pool-meta'
 import {
   JOBS_KEY,
   jobStorageKey,
+  type LegacyStoredPoolState,
+  MAX_POOL_JOBS,
   META_KEY,
   type StoredPoolJob,
   type StoredPoolMeta,
@@ -47,7 +50,13 @@ export async function savePoolStorage(
     (job) => !isDeepStrictEqual(saved.jobs.get(job.jobId), job)
   )
   const nextMeta = hasData(meta) ? meta : undefined
-  const dirtyMeta = saved.retryMeta || !isDeepStrictEqual(saved.meta, nextMeta)
+  // A newer timestamp alone is not worth a row write.
+  const dirtyMeta =
+    saved.retryMeta ||
+    !isDeepStrictEqual(
+      saved.meta && { ...saved.meta, savedAt: undefined },
+      nextMeta && { ...nextMeta, savedAt: undefined }
+    )
   const ops: Promise<unknown>[] = []
   try {
     for (const id of deletedJobs) ops.push(storage.delete(jobStorageKey(id)))
@@ -70,4 +79,44 @@ export async function savePoolStorage(
   for (const job of dirtyJobs) saved.jobs.set(job.jobId, job)
   saved.meta = nextMeta
   saved.retryMeta = false
+}
+
+export interface LoadedPoolStorage {
+  meta: StoredPoolMeta
+  original?: StoredPoolMeta
+  jobs: StoredPoolJob[]
+  migrated: boolean
+}
+
+export async function loadPoolStorage(
+  storage: DurableObjectStorage
+): Promise<LoadedPoolStorage> {
+  const original = await storage.get<StoredPoolMeta>(META_KEY)
+  if (original !== undefined) {
+    const meta = readPoolMeta(original ?? {}, Date.now())
+    const rows = await Promise.all(
+      meta.jobIds.map((id) => storage.get<StoredPoolJob>(jobStorageKey(id)))
+    )
+    const jobs = rows.filter(
+      (row, i): row is StoredPoolJob => !!row && row.jobId === meta.jobIds[i]
+    )
+    return { meta, original, jobs, migrated: false }
+  }
+  const legacy = await storage.get<StoredPoolJob[] | LegacyStoredPoolState>(
+    JOBS_KEY
+  )
+  const state = Array.isArray(legacy) ? { jobs: legacy } : legacy
+  const jobs = Array.isArray(state?.jobs)
+    ? state.jobs.slice(0, MAX_POOL_JOBS)
+    : []
+  const meta = readPoolMeta(
+    {
+      nextLease: state?.nextLease,
+      jobIds: jobs.map((j) => j?.jobId),
+      credits: state?.credits,
+      spentSalts: state?.spentSalts,
+    },
+    Date.now()
+  )
+  return { meta, jobs, migrated: legacy !== undefined }
 }

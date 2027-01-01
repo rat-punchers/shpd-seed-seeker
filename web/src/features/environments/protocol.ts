@@ -136,14 +136,18 @@ export type HelperEvent =
 export const validCount = (count: number, max = MAX_WORKERS) =>
   Number.isInteger(count) && count > 0 && count <= max
 
+const BAD_LABEL_RE =
+  /(?:[\p{Cf}\p{Cc}\p{Zl}\p{Zp}\u115F\u1160\u180E\u2800\u3164\uFFA0]|\u034F)/u
+
 export function validLabel(text: unknown, max: number): text is string {
   if (typeof text !== 'string' || text.length > max * 4 || !text.isWellFormed())
     return false
-  // Cf includes bidi overrides, isolates and direction marks. Test before
-  // trimming so that a leading control or line separator is never accepted.
-  if (/[\p{Cf}\p{Cc}\p{Zl}\p{Zp}]/u.test(text)) return false
+  if (BAD_LABEL_RE.test(text)) return false
   const trimmed = text.normalize('NFC').trim()
-  return trimmed.length > 0 && trimmed.length <= max
+  if (trimmed.length === 0 || trimmed.length > max) return false
+  // Stacked accents draw over neighbouring rows. Real scripts stack up to
+  // three marks (Vietnamese uses two), and may use many across a title.
+  return !/\p{M}{4}/u.test(trimmed.normalize('NFD'))
 }
 
 export const validPeerId = (id: unknown): id is string =>
@@ -163,10 +167,11 @@ export function socketPath(room?: string) {
   return room ? `${SOCKET_PATH}?room=${room}` : SOCKET_PATH
 }
 
-export function joinUrl(origin: string, token: string, room?: string) {
-  const path = room ? `${JOIN_PATH}?room=${room}` : JOIN_PATH
-  return new URL(`${path}#join=${token}`, origin).href
-}
+export const joinUrl = (origin: string, token: string, room?: string) =>
+  new URL(
+    `${room ? `${JOIN_PATH}?room=${room}` : JOIN_PATH}#join=${token}`,
+    origin
+  ).href
 
 export const validPeer = (peer: Environment) =>
   !!peer &&

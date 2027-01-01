@@ -138,6 +138,26 @@ impl ResinSupply {
         self.auto || self.minimum > 0
     }
 
+    /// Whether claiming `item_index` or narrowing `scenario_group` can reduce
+    /// available resin donor supply. Non-wand items outside donor scenario
+    /// groups cannot alter `select`, so callers skip redundant checks.
+    pub fn can_affect(
+        &self,
+        items: &[WorldItem],
+        item_index: usize,
+        scenario_group: Option<u16>,
+    ) -> bool {
+        self.candidates.iter().any(|&(index, _)| {
+            index == item_index
+                || scenario_group.is_some_and(|group| {
+                    items[index]
+                        .accessibility
+                        .scenario_constraint()
+                        .is_some_and(|(g, _)| g == group)
+                })
+        })
+    }
+
     pub fn prepare(query: &SearchQuery, items: &[WorldItem]) -> Self {
         if !query.needs_resin() {
             return Self {

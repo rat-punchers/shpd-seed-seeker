@@ -147,6 +147,22 @@ export class PoolGuards {
     return true
   }
 
+  exportSpentSalts(now: number): Array<[string, number, string?]> {
+    this.pruneSalts(now)
+    return [...this.spentSalts].map(([salt, exp]) => {
+      const owner = this.saltOwners.get(salt)
+      return owner ? [salt, exp, owner] : [salt, exp]
+    })
+  }
+
+  restoreSpentSalts(entries?: Array<[string, number, string?]>) {
+    for (const entry of entries ?? []) {
+      const [salt, exp, owner] = entry
+      this.spentSalts.set(salt, exp)
+      if (owner) this.saltOwners.set(salt, owner)
+    }
+  }
+
   recordReceipt(leaseId: number, receipt: LeaseReceipt) {
     this.leaseReceipts.set(leaseId, receipt)
     while (this.leaseReceipts.size > MAX_LEASE_RECEIPTS) {

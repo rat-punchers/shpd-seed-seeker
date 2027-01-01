@@ -18,6 +18,8 @@ import { WorkerSelect } from './WorkerSelect'
 
 const VISIBILITY_COOLDOWN_MS = 10_000
 const FALLBACK_POLL_MS = 60_000
+const POLL_TIMEOUT_MS = 12_000
+const MAX_POLL_BACKOFF_MS = 5 * 60_000
 
 function GuildActivity({
   paused,
@@ -28,15 +30,40 @@ function GuildActivity({
 }) {
   const [polled, setPolled] = useState<PoolStatusSnapshot | null>(null)
   const lastFetch = useRef(0)
+  const failures = useRef(0)
+  const backoffUntil = useRef(0)
 
   useEffect(() => {
     if (paused || pool !== undefined) return
-    const controller = new AbortController()
+    let active = true
+    let inFlight: AbortController | null = null
     const poll = async () => {
-      if (document.hidden) return
+      if (document.hidden || inFlight || Date.now() < backoffUntil.current)
+        return
+      const controller = new AbortController()
+      inFlight = controller
       lastFetch.current = Date.now()
-      const next = await fetchPoolStatus(location.origin, controller.signal)
-      if (!controller.signal.aborted) setPolled(next)
+      const timeout = setTimeout(() => controller.abort(), POLL_TIMEOUT_MS)
+      try {
+        const next = await fetchPoolStatus(location.origin, controller.signal)
+        if (!active || controller.signal.aborted) return
+        if (next) {
+          failures.current = 0
+          backoffUntil.current = 0
+          setPolled(next)
+        } else {
+          failures.current = Math.min(6, failures.current + 1)
+          backoffUntil.current =
+            Date.now() +
+            Math.min(
+              MAX_POLL_BACKOFF_MS,
+              FALLBACK_POLL_MS * 2 ** (failures.current - 1)
+            )
+        }
+      } finally {
+        clearTimeout(timeout)
+        if (inFlight === controller) inFlight = null
+      }
     }
     const onVisibility = () => {
       if (
@@ -50,7 +77,9 @@ function GuildActivity({
     const timer = setInterval(poll, FALLBACK_POLL_MS)
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
-      controller.abort()
+      active = false
+      inFlight?.abort()
+      inFlight = null
       clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisibility)
     }

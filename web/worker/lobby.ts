@@ -1,9 +1,5 @@
 import { readSummary } from '../scripts/cluster/public-activity'
-import type { Contribution } from '../src/features/environments/community'
-import {
-  type PublicSearchListing,
-  validRoom,
-} from '../src/features/environments/protocol'
+import type { PublicSearchListing } from '../src/features/environments/protocol'
 import {
   type LegacyBoard,
   PublicBoard,
@@ -11,8 +7,8 @@ import {
   type StoredCreditWindow,
   stampPublicSummary,
 } from './board'
-import { validCredits } from './board-helpers'
 import * as lh from './lobby-helpers'
+import { PostRateLimiter, type StoredPostBuckets } from './lobby-limits'
 import { type DurableObjectState, jsonResponse } from './types'
 
 const STORAGE_KEY = 'state'
@@ -24,6 +20,8 @@ interface StoredLobby {
   owners?: Record<string, string>
   findTimes?: Record<string, number[]>
   ownerFindTimes?: Record<string, number[]>
+  ownerHourFindTimes?: Record<string, number[]>
+  postBuckets?: StoredPostBuckets
   creditWindow?: StoredCreditWindow
   counts?: ReturnType<PublicBoard['counts']>
   savedAt?: number
@@ -40,6 +38,8 @@ export class ClusterLobby {
   private roomOwners = new Map<string, string>()
   private roomFindTimes = new Map<string, number[]>()
   private ownerFindTimes = new Map<string, number[]>()
+  private ownerHourFindTimes = new Map<string, number[]>()
+  private readonly postLimiter = new PostRateLimiter()
   private readonly board: PublicBoard
   private loading?: Promise<void>
   private lastPersist = 0
@@ -66,6 +66,12 @@ export class ClusterLobby {
         Object.assign(this, lh.restoreListings(saved.entries, saved.owners))
       this.roomFindTimes = lh.restoreFindMap(saved.findTimes)
       this.ownerFindTimes = lh.restoreFindMap(saved.ownerFindTimes, true)
+      this.ownerHourFindTimes = lh.restoreFindMap(
+        saved.ownerHourFindTimes,
+        true,
+        true
+      )
+      this.postLimiter.restore(saved.postBuckets, Date.now())
       this.board.restoreCreditWindow(saved.creditWindow)
       this.board.restoreCounts(saved.counts)
       const { savedAt = 0 } = saved
@@ -102,6 +108,9 @@ export class ClusterLobby {
     }
     if (lh.pruneFindMap(this.roomFindTimes, now)) changed = true
     if (lh.pruneFindMap(this.ownerFindTimes, now)) changed = true
+    if (lh.pruneFindMap(this.ownerHourFindTimes, now, lh.OWNER_FIND_WINDOW_MS))
+      changed = true
+    if (this.postLimiter.prune(now)) changed = true
     return changed
   }
 
@@ -125,6 +134,7 @@ export class ClusterLobby {
 
   private async persistAndSchedule(now = Date.now()) {
     const creditWindow = this.board.exportCreditWindow(now)
+    const postBuckets = this.postLimiter.export(now)
     // Never deleteAll here. Scores and discoveries outlive the last room.
     await Promise.all([
       this.ctx.storage.put<StoredLobby>(STORAGE_KEY, {
@@ -132,6 +142,8 @@ export class ClusterLobby {
         owners: Object.fromEntries(this.roomOwners),
         findTimes: Object.fromEntries(this.roomFindTimes),
         ownerFindTimes: Object.fromEntries(this.ownerFindTimes),
+        ownerHourFindTimes: Object.fromEntries(this.ownerHourFindTimes),
+        ...(postBuckets ? { postBuckets } : {}),
         ...(creditWindow ? { creditWindow } : {}),
         counts: this.board.counts(),
         savedAt: now,
@@ -153,25 +165,35 @@ export class ClusterLobby {
       return jsonResponse({ ok: true })
     const pruned = this.prune(now)
     const ownerHash = lh.readOwnerHash(request, body.ownerHash)
-    if (ownerHash && !this.entries.has(body.room)) {
+    const title = body.title.normalize('NFC').trim()
+    const prevEntry = this.entries.get(body.room)
+    if (ownerHash && !prevEntry) {
       const owned = [...this.entries.keys()].filter(
         (r) => this.roomOwners.get(r) === ownerHash
       ).length
       if (owned >= lh.MAX_ROOMS_PER_OWNER)
-        return jsonResponse({ error: 'Too many listed rooms' }, 429)
+        return jsonResponse({ error: 'Too many listed rooms' }, 429, {
+          'Retry-After': '60',
+        })
+    }
+    if (ownerHash && (!prevEntry || prevEntry.title !== title)) {
+      const rate = this.postLimiter.consume(ownerHash, now)
+      if (!rate.ok)
+        return jsonResponse({ error: 'Too many board posts' }, 429, {
+          'Retry-After': String(rate.retryAfterSec),
+        })
     }
     if (summary)
       stampPublicSummary(body.room, summary, body.summary, body.helpers, now)
     const listing: PublicSearchListing = {
       room: body.room,
       joinToken: body.joinToken,
-      title: body.title.normalize('NFC').trim(),
+      title,
       helpers: body.helpers,
       searching: body.searching,
       updatedAt: now,
       summary,
     }
-    const prevEntry = this.entries.get(body.room)
     const previous = prevEntry?.summary
     const structural =
       !prevEntry ||
@@ -195,7 +217,8 @@ export class ClusterLobby {
       listing,
       previous,
       ownerHash,
-      now
+      now,
+      this.ownerHourFindTimes
     )
     const finished =
       !listing.searching && summary && previous?.phase === 'searching'
@@ -239,16 +262,8 @@ export class ClusterLobby {
     if (request.method === 'POST' && url.pathname === '/upsert')
       return this.handleUpsert(request, now)
     if (request.method === 'POST' && url.pathname === '/remove') {
-      const body = (await request.json().catch(() => null)) as {
-        room?: unknown
-        credits?: Contribution[]
-      } | null
-      if (
-        !body ||
-        !validRoom(body.room) ||
-        (body.credits !== undefined && !validCredits(body.credits))
-      )
-        return jsonResponse({ error: 'Invalid room' }, 400)
+      const body = lh.parseRemoveBody(await request.json().catch(() => null))
+      if (!body) return jsonResponse({ error: 'Invalid room' }, 400)
       const changed = this.prune(now)
       const existed = this.entries.delete(body.room)
       this.roomOwners.delete(body.room)
@@ -260,19 +275,11 @@ export class ClusterLobby {
       return jsonResponse({ ok: true })
     }
     if (request.method === 'POST' && url.pathname === '/credit') {
-      const body = (await request.json().catch(() => null)) as {
-        credits?: Contribution[]
-        rate?: number
-      } | null
-      if (!body || !validCredits(body.credits))
-        return jsonResponse({ error: 'Invalid credit batch' }, 400)
+      const body = lh.parseCreditBody(await request.json().catch(() => null))
+      if (!body) return jsonResponse({ error: 'Invalid credit batch' }, 400)
       this.prune(now)
       this.board.credit(body.credits, now)
-      if (
-        typeof body.rate === 'number' &&
-        Number.isFinite(body.rate) &&
-        body.rate > 0
-      )
+      if (body.rate !== undefined)
         this.board.sample(this.entries.values(), now, body.rate)
       await this.persistAndSchedule()
       return jsonResponse({ ok: true })

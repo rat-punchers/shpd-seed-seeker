@@ -14,7 +14,13 @@ import { $contributions, controller, LOCAL } from './controller'
 import { poolQueryTooLarge } from './pool-protocol'
 import type { Report } from './protocol'
 import * as r from './ranges'
-import { remoteMatchesValid, validRemoteProgress } from './verify-remote'
+import {
+  pruneDepartedPeers,
+  remoteMatchesValid,
+  summarizeContributions,
+  syncRemotePeers,
+  validRemoteProgress,
+} from './verify-remote'
 
 const MAX_PUBLIC_SLOTS = 64
 
@@ -97,8 +103,14 @@ export class ClusterScan {
         return this.rejectPeer(id, 'Invalid progress')
       if (!remoteMatchesValid(this.queryJson, report.matches))
         return this.rejectPeer(id, 'Unverified match')
-      const matched = this.matchedJobs.has(report.job)
-      if (r.implausibleRemoteSpeed(active, report, matched, now))
+      if (
+        r.implausibleRemoteSpeed(
+          active,
+          report,
+          this.matchedJobs.has(report.job),
+          now
+        )
+      )
         return this.rejectPeer(id, 'Implausible speed')
     }
     const lease = this.ranges.commit(id, report, now)
@@ -168,11 +180,11 @@ export class ClusterScan {
   private withdraw(lease: r.Lease) {
     this.matchedJobs.delete(lease.job)
     this.ranges.release(lease)
-    const stop: SearchWorkerRequest = {
-      type: 'search:stop',
-      sessionId: lease.job,
-    }
-    if (lease.id === LOCAL) this.localWorkers[lease.slot]?.postMessage(stop)
+    if (lease.id === LOCAL)
+      this.localWorkers[lease.slot]?.postMessage({
+        type: 'search:stop',
+        sessionId: lease.job,
+      } satisfies SearchWorkerRequest)
     else
       controller.send({
         type: 'send',
@@ -196,22 +208,23 @@ export class ClusterScan {
         }
       }
     }
-    const publicRoom = !!(state.cloud || state.room || state.community?.invite)
-    for (const peer of state.peers) {
-      if (!peer.online || !peer.enabled) continue
-      const workers = publicRoom
-        ? Math.min(peer.workers, MAX_PUBLIC_SLOTS)
-        : peer.workers
-      slots.set(peer.id, workers)
-      if (this.queryTooLarge) {
-        if (!this.meters.has(peer.id)) this.meters.set(peer.id, new Meter())
-        this.errors.set(peer.id, 'Query too large')
-      }
+    const peerCtx = {
+      peers: state.peers,
+      publicRoom: !!(state.cloud || state.room || state.community?.invite),
+      maxPublicSlots: MAX_PUBLIC_SLOTS,
+      queryTooLarge: this.queryTooLarge,
+      slots,
+      meters: this.meters,
+      sizes: this.sizes,
+      errors: this.errors,
+      quarantined: this.quarantinedPeers,
+      localId: LOCAL,
+      makeMeter: () => new Meter(),
     }
-    for (const id of this.errors.keys()) {
+    syncRemotePeers(peerCtx)
+    for (const id of this.errors.keys())
       if (this.quarantinedPeers.has(id) || slots.has(id)) slots.delete(id)
       else this.errors.delete(id)
-    }
     if (!slots.has(LOCAL)) stopLocalGpu(this.sessionId)
     const busy = new Set<string>()
     for (const lease of this.ranges.active.values()) {
@@ -219,6 +232,7 @@ export class ClusterScan {
       else busy.add(`${lease.id}/${lease.slot}`)
       if (state !== controller.state) return
     }
+    pruneDepartedPeers(peerCtx, this.ranges.active.values())
     let workers = 0
     for (const [id, count] of slots) {
       workers += count
@@ -244,26 +258,16 @@ export class ClusterScan {
 
   private publish() {
     const guildRate = this.stopped ? 0 : this.community.publish('searching')
-    const active = new Set(Array.from(this.ranges.active.values(), (l) => l.id))
-    const byId = Object.fromEntries(
-      Array.from(this.meters, ([id, meter]) => [
-        id,
-        {
-          ...meter.read(active.has(id)),
-          active: active.has(id),
-          error: this.stopped ? undefined : this.errors.get(id),
-        },
-      ])
+    const { byId, rate, waiting } = summarizeContributions(
+      this.meters,
+      this.ranges.active.values(),
+      this.errors,
+      this.stopped,
+      guildRate
     )
-    let rate = guildRate
-    for (const item of Object.values(byId)) rate += item.rate
     if (!this.stopped && tabSearch(this.tab)?.rate !== rate)
       updateTabSearch(this.tab, (state) => ({ ...state, rate }))
-    $contributions.set({
-      sessionId: this.sessionId,
-      byId,
-      waiting: !this.stopped && !active.size && !guildRate,
-    })
+    $contributions.set({ sessionId: this.sessionId, byId, waiting })
   }
 
   /** Unreported work remains in the checkpoint, including a final chunk
@@ -279,20 +283,16 @@ export class ClusterScan {
     this.community.publish(status === 'completed' ? 'completed' : 'paused')
     clearInterval(this.timer)
     for (const lease of this.ranges.active.values()) this.withdraw(lease)
-    for (const peer of controller.state.peers)
-      if (peer.online)
-        controller.send({
-          type: 'send',
-          id: peer.id,
-          command: { type: 'stop' },
-        })
+    const command = { type: 'stop' as const }
+    for (const p of controller.state.peers)
+      if (p.online) controller.send({ type: 'send', id: p.id, command })
     this.publish()
-    updateTabSearch(this.tab, (state) =>
+    updateTabSearch(this.tab, (s) =>
       settleRun({
-        ...state,
+        ...s,
         state: status,
         error,
-        elapsed: performance.now() - state.startedAt,
+        elapsed: performance.now() - s.startedAt,
       })
     )
   }

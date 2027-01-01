@@ -859,6 +859,9 @@ impl SearchQuery {
         {
             return false;
         }
+        if assignment.resin.enabled() && assignment.resin_selection().is_none() {
+            return false;
+        }
         assignment.fills_every_slot(0, 0)
     }
 }
@@ -1470,10 +1473,6 @@ impl<'query> Assignment<'query> {
                     )
                     .is_some();
         }
-        // Supply only shrinks and Auto's cost only grows as slots claim items.
-        if self.resin.enabled() && self.resin_selection().is_none() {
-            return false;
-        }
         // A waived copy takes no item.
         if self.waived(slot) {
             return self.fills_every_slot(slot + 1, 0);
@@ -1498,6 +1497,22 @@ impl<'query> Assignment<'query> {
             let Some(undo) = self.assign(item_index, identity, requirement, kept_wand) else {
                 continue;
             };
+            // Supply only shrinks and Auto's cost only grows when a placement
+            // claims a donor wand, shares a donor's scenario group, or adds
+            // Auto upgrade cost. Skip redundant scans for unrelated items.
+            if self.resin.enabled()
+                && !undo.shared
+                && (undo.resin_cost > 0
+                    || self.resin.can_affect(
+                        &self.items,
+                        undo.item_index,
+                        undo.scenario.map(|(group, _)| group),
+                    ))
+                && self.resin_selection().is_none()
+            {
+                self.unassign(undo);
+                continue;
+            }
             let gate = self.fill_gate(slot, requirement);
             if self.fills_every_slot(slot + 1, candidate + 1) {
                 return true;
@@ -4497,5 +4512,125 @@ mod tests {
             "staggered weapon + resin + blanket scout took {:?}",
             started.elapsed()
         );
+    }
+
+    #[test]
+    fn optional_ring_level_sum_with_resin_stays_fast() {
+        use std::time::{Duration, Instant};
+
+        let mut requirements = Vec::with_capacity(64);
+        for group in 1..=8_u8 {
+            for _ in 0..8 {
+                requirements.push(Requirement {
+                    level_sum: Some(LevelSum {
+                        group,
+                        minimum_total: 10,
+                    }),
+                    ..Requirement::any(ItemKind::Ring)
+                });
+            }
+        }
+        let query = SearchQuery {
+            floor_requirements: Vec::new(),
+            auto_apply_trinket: false,
+            arcane_resin_filter: crate::query::ArcaneResinFilter::default(),
+            arcane_resin_auto: false,
+            arcane_resin: 2,
+            requirements,
+            max_depth: 24,
+            challenges: crate::challenges::Challenges::NONE,
+            require_blacksmith: false,
+            exclude_blacksmith_rewards: false,
+            wandmaker_quest: None,
+        };
+        query.validate().unwrap();
+        let mut items: Vec<WorldItem> = (0..6)
+            .map(|_| WorldItem {
+                item: ItemId::RingWealth,
+                upgrade: 0,
+                effect: None,
+                cursed: false,
+                depth: 1,
+                source: ItemSource::Heap,
+                accessibility: Accessibility::Independent,
+                secret: false,
+            })
+            .collect();
+        items.push(WorldItem {
+            item: ItemId::WandFrost,
+            upgrade: 1,
+            effect: None,
+            cursed: false,
+            depth: 1,
+            source: ItemSource::Heap,
+            accessibility: Accessibility::Independent,
+            secret: false,
+        });
+        let world = GeneratedWorld {
+            floor_rooms: Vec::new(),
+            artifact_decks: Vec::new(),
+            feelings: Vec::new(),
+            quests: crate::quests::QuestSummary::default(),
+            seed: DungeonSeed::MIN,
+            items,
+            ring_gems: RingGems::UNSHUFFLED,
+        };
+        let started = Instant::now();
+        for _ in 0..20 {
+            assert!(!query.matches(&world));
+        }
+        assert!(
+            started.elapsed() < Duration::from_millis(400),
+            "20x ring level_sum + resin took {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn scenario_coupled_non_wand_still_prunes_resin_donor() {
+        let coupled_query = SearchQuery {
+            floor_requirements: Vec::new(),
+            auto_apply_trinket: false,
+            arcane_resin_filter: crate::query::ArcaneResinFilter::default(),
+            arcane_resin_auto: false,
+            arcane_resin: 2,
+            requirements: vec![Requirement::any(ItemKind::Ring)],
+            max_depth: 24,
+            challenges: crate::challenges::Challenges::NONE,
+            require_blacksmith: false,
+            exclude_blacksmith_rewards: false,
+            wandmaker_quest: None,
+        };
+        let coupled_world = GeneratedWorld {
+            floor_rooms: Vec::new(),
+            artifact_decks: Vec::new(),
+            feelings: Vec::new(),
+            quests: crate::quests::QuestSummary::default(),
+            seed: DungeonSeed::MIN,
+            items: vec![
+                WorldItem {
+                    item: ItemId::RingWealth,
+                    upgrade: 0,
+                    effect: None,
+                    cursed: false,
+                    depth: 1,
+                    source: ItemSource::CrystalChest,
+                    accessibility: Accessibility::Scenarios { group: 1, mask: 1 },
+                    secret: false,
+                },
+                WorldItem {
+                    item: ItemId::WandFrost,
+                    upgrade: 0,
+                    effect: None,
+                    cursed: false,
+                    depth: 1,
+                    source: ItemSource::CrystalChest,
+                    accessibility: Accessibility::Scenarios { group: 1, mask: 2 },
+                    secret: false,
+                },
+            ],
+            ring_gems: RingGems::UNSHUFFLED,
+        };
+        assert!(!coupled_query.matches(&coupled_world));
     }
 }

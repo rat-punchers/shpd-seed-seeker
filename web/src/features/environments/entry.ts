@@ -167,13 +167,13 @@ export function openCluster(url: URL): Enrollment | undefined {
   if (!metaEngine) {
     if (isJoinPath) {
       if (!room) return
-      const hasJoin = params.has('join')
-      const invitation = params.get('join') || undefined
-      if (hasJoin) saveToken('helper')
+      const rawJoin = params.get('join')
+      const invitation = rawJoin && validToken(rawJoin) ? rawJoin : undefined
+      if (invitation) saveToken('helper')
       return {
         endpoint: { engine: clusterEngine.wasm, origin: url.origin, room },
         invitation,
-        resume: hasJoin ? undefined : readGrant(room),
+        resume: invitation ? undefined : readGrant(room),
       }
     }
     const savedCloud = readCloudGrant()

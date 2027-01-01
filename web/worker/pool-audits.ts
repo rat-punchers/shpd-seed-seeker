@@ -1,5 +1,7 @@
 import { randomInt } from 'node:crypto'
+import { validPeerId } from '../src/features/environments/protocol'
 import type { PoolJob, VolunteerAttachment } from './pool-state'
+import { optionalHash, uint } from './pool-validation'
 
 export interface EmptyLeaseRecord {
   startSeed: number
@@ -62,7 +64,7 @@ export function pickEmptyAudit(
     const e = job.recentEmpty[i]
     if (
       e &&
-      e.endSeedExclusive - e.startSeed <= maxSeeds &&
+      e.endSeedExclusive > e.startSeed &&
       !sameParty(vol.id, vol.clientHash, e.volId, e.clientHash)
     )
       eligible.push(i)
@@ -72,13 +74,47 @@ export function pickEmptyAudit(
   if (idx === undefined) return undefined
   const [entry] = job.recentEmpty.splice(idx, 1)
   if (!entry) return undefined
+  const len = entry.endSeedExclusive - entry.startSeed
+  // Audit a random subrange when the recorded empty lease exceeds this
+  // volunteer's max packet size, preventing high-rate leases from dodging audits.
+  const slice = Math.min(len, Math.max(1, maxSeeds))
+  const offset = len > slice ? randomInt(len - slice + 1) : 0
   return {
-    startSeed: entry.startSeed,
-    endSeedExclusive: entry.endSeedExclusive,
+    startSeed: entry.startSeed + offset,
+    endSeedExclusive: entry.startSeed + offset + slice,
     auditOf: {
       volId: entry.volId,
       contributor: entry.contributor,
       clientHash: entry.clientHash,
     },
   }
+}
+
+export function sanitizeEmptyLeases(
+  raw: unknown,
+  totalSeeds: number
+): EmptyLeaseRecord[] {
+  if (!Array.isArray(raw)) return []
+  const out: EmptyLeaseRecord[] = []
+  for (const r of raw.slice(-MAX_RECENT_EMPTY)) {
+    if (!r || typeof r !== 'object' || Array.isArray(r)) continue
+    const e = r as EmptyLeaseRecord
+    if (
+      !uint(e.startSeed, totalSeeds - 1) ||
+      !uint(e.endSeedExclusive, totalSeeds) ||
+      e.endSeedExclusive <= e.startSeed ||
+      !validPeerId(e.volId) ||
+      !optionalHash(e.contributor) ||
+      !optionalHash(e.clientHash)
+    )
+      continue
+    out.push({
+      startSeed: e.startSeed,
+      endSeedExclusive: e.endSeedExclusive,
+      volId: e.volId,
+      ...(e.contributor ? { contributor: e.contributor } : {}),
+      ...(e.clientHash ? { clientHash: e.clientHash } : {}),
+    })
+  }
+  return out
 }

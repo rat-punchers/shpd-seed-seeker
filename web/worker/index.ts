@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto'
 import { createChallenge } from '../src/features/environments/pool-pow'
 import {
   POOL_CHALLENGE_PATH,
@@ -18,6 +17,8 @@ import {
   clientHashFor,
   copyLobbyParams,
   hasStrongPowSecret,
+  hasValidRoomTag,
+  mintRoomId,
   resetRateLimiter,
   type WorkerExecutionContext,
   withClientHash,
@@ -37,6 +38,8 @@ const ROOMS_PER_MINUTE = 12
 const UPGRADES_PER_MINUTE = 60
 const CHALLENGES_PER_MINUTE = 30
 const LOBBY_PER_MINUTE = 120
+const LOBBY_PAGES_PER_MINUTE = 15
+const POOL_STATUS_PER_MINUTE = 60
 
 let cachedManifest: ClusterEngineManifest | undefined
 
@@ -77,7 +80,7 @@ async function createRoom(request: Request, url: URL, env: WorkerEnv) {
   const manifest = await loadManifest(env)
   if (!manifest)
     return jsonResponse({ error: 'Cluster relay unavailable' }, 503)
-  const room = randomBytes(18).toString('base64url')
+  const room = mintRoomId(env)
   const stub = env.CLUSTER_ROOM.get(env.CLUSTER_ROOM.idFromName(room))
   let init: Response
   try {
@@ -185,6 +188,8 @@ export async function handleWorkerRequest(
     if (error) return error
     const room = url.searchParams.get('room')
     if (!validRoom(room)) return new Response('Invalid room', { status: 400 })
+    if (!hasValidRoomTag(room, env))
+      return new Response('Room not found', { status: 404 })
     const stub = env.CLUSTER_ROOM.get(env.CLUSTER_ROOM.idFromName(room))
     return safeFetch(() => stub.fetch(withClientHash(request, clientHash)))
   }
@@ -192,7 +197,12 @@ export async function handleWorkerRequest(
     if (request.method !== 'GET')
       return new Response('Method Not Allowed', { status: 405 })
     const clientHash = clientHashFor(request, env)
-    if (!allowRate('lobby', clientHash, LOBBY_PER_MINUTE, url))
+    const paged = url.searchParams.has('before')
+    if (
+      !allowRate('lobby', clientHash, LOBBY_PER_MINUTE, url) ||
+      (paged &&
+        !allowRate('lobby-page', clientHash, LOBBY_PAGES_PER_MINUTE, url))
+    )
       return jsonResponse({ error: 'Too many requests' }, 429, {
         'Retry-After': '60',
       })
@@ -210,6 +220,11 @@ export async function handleWorkerRequest(
   if (url.pathname === POOL_STATUS_PATH) {
     if (request.method !== 'GET')
       return new Response('Method Not Allowed', { status: 405 })
+    const clientHash = clientHashFor(request, env)
+    if (!allowRate('pool-status', clientHash, POOL_STATUS_PER_MINUTE, url))
+      return jsonResponse({ error: 'Too many requests' }, 429, {
+        'Retry-After': '60',
+      })
     const poolNs = env.CLUSTER_POOL
     if (!poolNs)
       return jsonResponse({

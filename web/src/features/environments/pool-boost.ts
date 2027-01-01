@@ -10,6 +10,7 @@ import {
   $poolBoostStatus,
   CLIENT_WARMUP_MS,
   IDLE_BOOST_STATUS,
+  rememberLease,
   setBoostPhase,
   shouldUsePool,
 } from './pool-boost-state'
@@ -52,6 +53,7 @@ export class PoolBoostClient {
   /** False only while work can still arrive. */
   ended = true
   private poolRate?: PoolRate
+  private readonly seenLeases = new Set<number>()
 
   constructor(
     private readonly tab: number,
@@ -167,13 +169,8 @@ export class PoolBoostClient {
     } catch (err) {
       if (this.stopped) return
       this.cleanup()
-      setBoostPhase(
-        'error',
-        plainError(
-          err instanceof Error ? err.message : undefined,
-          'Pool unavailable.'
-        )
-      )
+      const msg = err instanceof Error ? err.message : undefined
+      setBoostPhase('error', plainError(msg, 'Pool unavailable.'))
     }
   }
 
@@ -207,6 +204,7 @@ export class PoolBoostClient {
     )
       return
     const { tested, matches, helpers, rate, jobId, leaseId } = msg
+    if (!rememberLease(this.seenLeases, leaseId)) return
     if (!remoteMatchesValid(this.queryJson, matches))
       return this.send({ type: 'reject', jobId, leaseId })
     const now = performance.now()
@@ -271,7 +269,7 @@ export class PoolBoostClient {
   }
 }
 
-export function stopPoolBoost(client?: PoolBoostClient, searching = false) {
+export const stopPoolBoost = (client?: PoolBoostClient, searching = false) => {
   client?.stop()
   poolVolunteer.broadcastSearching(searching)
 }
@@ -284,9 +282,8 @@ export function startPoolBoostIfEnabled(
   probability: number | null | undefined,
   onSaturated: () => void,
   warmupMs = CLIENT_WARMUP_MS
-): PoolBoostClient | undefined {
-  if (!$communityBoost.state || !isValidPoolProbability(probability))
-    return undefined
+) {
+  if (!$communityBoost.state || !isValidPoolProbability(probability)) return
   return new PoolBoostClient(
     tab,
     sessionId,
