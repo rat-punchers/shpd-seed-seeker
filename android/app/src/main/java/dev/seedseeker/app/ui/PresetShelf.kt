@@ -40,11 +40,10 @@ internal fun PresetShelf(
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(sorted, key = { it.id }) { preset ->
             val depth = preset.query.maximumDepth
-            val color = floorRegionColor(depth)
             val interaction = remember { MutableInteractionSource() }
             Surface(
                 onClick = { preview = preset },
-                shape = MaterialTheme.shapes.large,
+                shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 interactionSource = interaction,
                 modifier = Modifier.width(166.dp).pressScale(interaction),
@@ -55,16 +54,8 @@ internal fun PresetShelf(
                     },
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        PresetSprites(preset)
-                        RegionArt(depth, color, Modifier.size(24.dp, 18.dp))
-                    }
                     Text(preset.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Through floor $depth", style = MaterialTheme.typography.labelMedium, color = color)
+                    Text("Through floor $depth", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -91,14 +82,13 @@ internal fun PresetPreview(preset: QueryPreset, onApply: () -> Unit, onDismiss: 
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { PresetSprites(preset) },
         title = { Text(preset.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     scopeSummaryText(query.maximumDepth, query.requireBlacksmith, query.excludeBlacksmithRewards,
                         query.wandmakerQuest, query.challenges),
-                    style = MaterialTheme.typography.titleSmall, color = floorRegionColor(query.maximumDepth),
+                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
                 )
                 board.items.forEach { item ->
                     val label = if (item.blanket) "Blanket · " else ""

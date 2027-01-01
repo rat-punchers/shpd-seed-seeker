@@ -1,36 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.seedseeker.app.ui
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
@@ -109,7 +94,7 @@ fun AboutScreen(onBack: () -> Unit) {
                 // the project's own, not a second description of it that can
                 // drift. Section titles are the README's own headings.
                 item {
-                    AboutHero()
+                    BuildDetails()
                 }
 
                 // The README's opening line sits under its "# Seed Seeker"
@@ -125,7 +110,7 @@ fun AboutScreen(onBack: () -> Unit) {
                 }
 
                 item {
-                    AboutSection("Acknowledgements", MaterialShapes.Heart, Icons.Filled.Favorite) {
+                    AboutSection("Acknowledgements") {
                         Text(
                             "Seed Seeker reimplements the generation of Shattered Pixel Dungeon by Evan Debenham, itself based on Pixel Dungeon by Oleg Dolya.",
                         )
@@ -137,7 +122,7 @@ fun AboutScreen(onBack: () -> Unit) {
                 }
 
                 item {
-                    AboutSection("License and identity", MaterialShapes.Cookie4Sided, Icons.Filled.Info) {
+                    AboutSection("License and identity") {
                         Text(
                             "This project is GPL-3.0-or-later. It contains a derived generation implementation and an unchanged item sprite atlas from Shattered Pixel Dungeon.",
                         )
@@ -175,8 +160,6 @@ fun AboutScreen(onBack: () -> Unit) {
 @Composable
 private fun AboutSection(
     title: String,
-    polygon: androidx.graphics.shapes.RoundedPolygon,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(
@@ -185,54 +168,19 @@ private fun AboutSection(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(20.dp)) {
-            SectionHeading(title, polygon, icon)
+            SectionHeading(title)
             Spacer(Modifier.height(12.dp))
             content()
         }
     }
 }
 
-/**
- * The brand, centre stage: the launcher mark on a sunburst. Tap it and it
- * spins a full turn, swells and throws sparkles — the one purely joyful
- * control in the app.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun AboutHero() {
-    var taps by remember { mutableIntStateOf(0) }
-    val spin by animateFloatAsState(
-        targetValue = taps * 360f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = 120f),
-        label = "brand-spin",
-    )
-    Column(
-        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        ShapeBackdrop(
-            MaterialShapes.Sunny,
-            MaterialTheme.colorScheme.primaryContainer,
-            Modifier
-                .size(148.dp)
-                .celebrate(taps, CelebrationColors, count = 22, reach = 90f)
-                .popOnChange(taps, peak = 1.12f)
-                .clip(CircleShape)
-                .clickable(onClickLabel = "Spin the seal") { taps++ },
-        ) {
-            BrandMark(Modifier.size(92.dp).graphicsLayer { rotationZ = spin })
-        }
-        Spacer(Modifier.height(14.dp))
-        Text("Seed Seeker", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
-        Spacer(Modifier.height(6.dp))
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer) {
-            Text(
-                "v${BuildConfig.VERSION_NAME}",
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onTertiaryContainer,
-            )
-        }
+private fun BuildDetails() {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Seed Seeker", style = MaterialTheme.typography.headlineSmall)
+        Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         CopyTextButton(
             "Copy build details",
             "Seed Seeker ${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_TYPE})\n" +

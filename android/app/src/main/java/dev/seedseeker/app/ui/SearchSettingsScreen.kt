@@ -4,21 +4,12 @@ package dev.seedseeker.app.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -29,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -70,7 +60,7 @@ internal fun SearchSettingsScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             LargeFlexibleTopAppBar(
-                title = { Text("Search settings", fontWeight = FontWeight.ExtraBold) },
+                title = { Text("Search settings") },
                 subtitle = {
                     Text(
                         scopeSummaryText(query.maximumDepth, query.requireBlacksmith, query.excludeBlacksmithRewards,
@@ -100,12 +90,10 @@ internal fun SearchSettingsScreen(
             ) {
                 if (!enabled) SettingsNotice("Stop the search to change its other settings.")
 
-                SettingsGroupTitle("Dungeon", MaterialShapes.Gem, Icons.Filled.Place)
+                SettingsGroupTitle("Dungeon")
                 SearchSettingsCard {
                     SearchSliderHeading("Max floor", "${query.maximumDepth}")
                     FilledTonalButton(onClick = { chooseFloor = true }, enabled = enabled) {
-                        RegionArt(query.maximumDepth, floorRegionColor(query.maximumDepth), Modifier.size(28.dp, 22.dp))
-                        Spacer(Modifier.width(8.dp))
                         Text("Choose floor · ${floorRegion(query.maximumDepth)}")
                     }
                     Slider(
@@ -125,7 +113,7 @@ internal fun SearchSettingsScreen(
                     )
                 }
 
-                SettingsGroupTitle("Rooms and feelings", MaterialShapes.Flower, Icons.Filled.Home)
+                SettingsGroupTitle("Rooms and feelings")
                 SearchSettingsCard {
                     FarmingFloorsSection(query.floorRequirements, enabled,
                         onToggle = { onQueryChange(query.toggleFarmingFloor(it)) },
@@ -134,7 +122,7 @@ internal fun SearchSettingsScreen(
                 }
                 query.floorRequirements.floorValidationProblem(query.maximumDepth)?.let { SettingsNotice(it) }
 
-                SettingsGroupTitle("Quests and items", MaterialShapes.Sunny, Icons.Filled.Star)
+                SettingsGroupTitle("Quests and items")
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     SearchSettingSwitch(
                         title = "AutoTrinket",
@@ -174,7 +162,7 @@ internal fun SearchSettingsScreen(
                 }
 
                 if (workerCeiling > 1 || gpu.visible) {
-                    SettingsGroupTitle("Performance", MaterialShapes.SoftBurst, Icons.Filled.Build)
+                    SettingsGroupTitle("Performance")
                 }
                 if (workerCeiling > 1) {
                     SearchSettingsCard {
@@ -208,7 +196,7 @@ internal fun SearchSettingsScreen(
                     }
                 }
 
-                SettingsGroupTitle("Challenges · ${Integer.bitCount(query.challenges)} on", MaterialShapes.SoftBoom, Icons.Filled.Warning)
+                SettingsGroupTitle("Challenges · ${Integer.bitCount(query.challenges)} on")
                 Text("Used for both searches and scouting.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 8.dp, bottom = 8.dp))
@@ -239,11 +227,6 @@ internal fun SearchSettingsScreen(
     )
     if (chooseQuest) AlertDialog(
         onDismissRequest = { chooseQuest = false },
-        icon = {
-            ShapeBackdrop(MaterialShapes.Flower, MaterialTheme.colorScheme.tertiaryContainer, Modifier.size(52.dp)) {
-                Icon(Icons.Filled.Star, contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
-            }
-        },
         title = { Text("Wandmaker quest") },
         text = {
             Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
@@ -286,16 +269,15 @@ private fun SearchSliderHeading(title: String, value: String) {
             },
             label = "slider-value",
         ) { shown ->
-            Text(shown, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold,
+            Text(shown, style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.tertiary)
         }
     }
 }
 
 @Composable
-private fun SettingsGroupTitle(title: String, polygon: androidx.graphics.shapes.RoundedPolygon, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    SectionHeading(title, polygon, icon, modifier = Modifier.padding(start = 6.dp, top = 20.dp, bottom = 4.dp),
-        color = MaterialTheme.colorScheme.tertiary)
+private fun SettingsGroupTitle(title: String) {
+    SectionHeading(title, modifier = Modifier.padding(start = 6.dp, top = 16.dp, bottom = 4.dp))
 }
 
 @Composable
@@ -357,21 +339,14 @@ private fun SettingsNotice(message: String) {
     }
 }
 
-/** The finder's doorway into these settings; its cog turns a notch whenever it is pressed. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SearchSettingsLink(summary: String, onClick: () -> Unit) {
-    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val turn by animateFloatAsState(if (pressed) 60f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "cog")
-    Surface(onClick = onClick, shape = MaterialTheme.shapes.extraLarge, interactionSource = interaction,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.pressScale(interaction, pressed = 0.97f)) {
-        Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            ShapeBackdrop(MaterialShapes.Cookie9Sided, MaterialTheme.colorScheme.primaryContainer, Modifier.size(48.dp)) {
-                Icon(Icons.Filled.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp).rotate(turn))
-            }
+    Surface(
+        onClick = onClick, shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Search settings", style = MaterialTheme.typography.titleMedium)
                 Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

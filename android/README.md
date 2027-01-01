@@ -40,13 +40,13 @@ rustup target add aarch64-linux-android x86_64-linux-android
 If a newer JDK is your shell default, set `JAVA_HOME` to JDK 21 before invoking
 the wrapper. `ANDROID_HOME` or `android/local.properties` must identify the SDK.
 
-The app targets API 36, supports API 23+, opts into edge-to-edge drawing, and uses AndroidX's predictive-back handler for in-app navigation. It uses Internet access for update checks and cluster connections, foreground-service and wake-lock permissions for local background searches and background cluster helping, and requests notification permission on Android 13+ when the first search or helper session starts. Declining notification permission still allows searching and helping. Android lists active services in its active-apps controls.
+The app targets API 36, supports API 23+, follows the system light or dark theme, opts into edge-to-edge drawing, and uses AndroidX's predictive-back handler for in-app navigation. It uses Internet access for update checks and cluster connections, foreground-service and wake-lock permissions for local background searches and background cluster helping, and requests notification permission on Android 13+ when the first search or helper session starts. Declining notification permission still allows searching and helping. Android lists active services in its active-apps controls.
 
 ## Environments
 
 Host directly via the embedded Rust hub or join another native app, CLI host, or the optional [Bun web host](../docs/cluster.md) on a trusted LAN or tailnet. In **Finder → More options → Environments** or **Community → Environments**, choose one role. External controller `/#host=` links are read from the clipboard only on a tap and never saved.
 
-**Control** — Stop any local search first. Under **Host on this device**, **Start hosting** defaults to `0.0.0.0` (port `46003`) so helpers on your LAN and tailnet can discover this device automatically, or open **Network settings** to override the bind address and port. You can also **Paste controller link** from an external Bun web host and tap **Connect** (anyone with that `/#host=` link can replace the controller). While active, copy the non-secret host address from **Helpers** if a helper needs to connect manually.
+**Control** — Stop any local search first. Under **Host on this device**, **Start hosting** defaults to `0.0.0.0` (port `46003`) so helpers on your LAN and tailnet can discover this device automatically, or open **Network settings** to override the bind address and port. Binding to a loopback address (127.0.0.0/8) restricts connections to this device and turns discovery off. You can also **Paste controller link** from an external Bun web host and tap **Connect** (anyone with that `/#host=` link can replace the controller). While active, copy the non-secret host address from **Helpers** if a helper needs to connect manually.
 
 Choose **Back to Finder** and start or resume **Search** as usual. Canary and release preserve local GPU Stage-A screening alongside CPU workers when **This device** is enabled (leaving the local GPU idle when **This device** is off), while helpers run CPU workers. The debug demo keeps sample searches local. Tap **Environments** above the search controls to see rates, tested seeds and matches, switch off **This device**, pause a helper, or edit/forget helpers (including offline ones).
 
@@ -64,7 +64,7 @@ Tap **Floors** in Scout to jump directly to a floor. Stars mark floors containin
 
 Wider windows use a navigation rail. When the remaining space fits two panes, Finder shows the board and results side by side. On phones, tap either collapsed heading to switch views.
 
-The Material 3 Expressive motion helpers in `ui/Expressive.kt` run during drawing so layouts measure the same with or without motion. Looping animations and celebrations settle when you enable **Remove animations** in Android accessibility settings.
+The Material 3 Expressive motion helpers in `ui/Expressive.kt` run during drawing so layouts measure the same with or without motion. Looping effects stop when you enable **Remove animations** in Android accessibility settings.
 
 To render the app and individual screens to `app/build/outputs/showcase/` without a device, run
 
@@ -141,13 +141,12 @@ Shattered Pixel Dungeon is copyright © 2014–2026 Evan Debenham. Pixel Dungeon
 
 ## Scout scrolling
 
-The seed form scrolls out beneath the app bar. During the last part of that
-scroll, the summary reduces to one line: counts move right and fade, the seed
-becomes slightly smaller, and the requirements capsule wipes its label from
-the right while shrinking into a status circle. Complete matches show a check;
-partial matches keep an info indicator and the full count for accessibility.
-Pagination and trinket controls stay beneath the summary, above sticky floor
-headings. Scrolling back to the top reverses the transition.
+The seed form scrolls out beneath the app bar. The item and floor counts share
+a caption. At larger font sizes, the requirement count moves below it. As you
+scroll, the caption fades and the seed scales to fit beside the copy and info
+actions. The compact badge shows a check for a complete match or the current
+count for a partial match. The trinket menu appears when the catalyst scrolls
+out of view. Scrolling back to the top reverses the transition.
 
 `./gradlew :app:testDebugUnitTest :app:lintDebug` runs the Android checks without
 an emulator. The Scout Compose tests use Robolectric's native renderer and save
@@ -205,10 +204,8 @@ count and UTF-8 IDs with unsigned 16-bit lengths. After the deck, SSC5 carries a
 feeling count (0..20), followed by depth/feeling byte pairs in strictly ascending
 regular-floor order (1..24, excluding boss floors). Feeling IDs are none=0,
 chasm=1, water=2, grass=3, dark=4, large=5, traps=6, secrets=7.
-The deck ordering is independent of item sorting. Scout floor headings show the
-feeling sprite without visible text; normal floors have no icon. The unmodified
-`dungeon-icons.png` atlas and its upstream attribution are packaged beside the
-item artwork.
+The deck ordering is independent of item sorting. Scout floor headings name
+unusual floor conditions in text. Normal floors omit the condition.
 
 ## Floor maps and reward choices
 
@@ -217,10 +214,11 @@ to close it. Maps start closed, with one floor open at a time; empty floors and
 boss floors 5 and 15 are included. Tap **Expand map** for a full-screen Material dialog. Pinch
 or double-tap to zoom, and drag to pan; double-tap again to return to fit zoom.
 The rounded previous/next control at the bottom and horizontal swipes at fit zoom
-browse floors. Tap the floor number to jump directly. The dialog shares the item list’s floor heading, quest badge, and
-compact trinket shortcuts, retaining the current floor, zoom, pan and available quest area
-when a selection changes. Inline and expanded maps keep independent viewports. Quest-area
-chips open the Blacksmith Mine or Imp Vault; **Secrets** switches the complete
+browse floors. Tap the floor number to jump directly. The trinket menu lists
+the four offers by name. Choose **No trinket** to clear the selection. Changing
+trinkets keeps the floor, zoom, pan and available quest area. Inline and expanded
+maps keep independent viewports. **Mine** and **Vault** open the quest areas.
+The Vault selector replaces the matching heading label. **Secrets** switches the
 concealed/revealed scene without generating another map.
 
 Map requests use the completed scout's challenges and resolved trinket. JNI map

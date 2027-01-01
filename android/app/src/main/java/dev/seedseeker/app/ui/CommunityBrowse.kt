@@ -10,20 +10,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun CommunityMode(privateHunt: Boolean, choose: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-        listOf(false, true).forEach { byLink ->
-            ToggleButton(
-                checked = privateHunt == byLink,
-                onCheckedChange = { choose(byLink) },
-                shapes = if (byLink) ButtonGroupDefaults.connectedTrailingButtonShapes()
-                    else ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                colors = ToggleButtonDefaults.toggleButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+internal fun ModePicker(first: String, second: String, secondSelected: Boolean, choose: (Boolean) -> Unit) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        listOf(first, second).forEachIndexed { index, label ->
+            SegmentedButton(
+                selected = secondSelected == (index == 1),
+                onClick = { choose(index == 1) },
+                shape = SegmentedButtonDefaults.itemShape(index, 2),
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text(if (byLink) "Share link" else "Public", style = MaterialTheme.typography.titleMedium)
+                Text(label)
             }
         }
     }

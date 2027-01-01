@@ -1,18 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.seedseeker.app.ui
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -23,11 +18,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.seedseeker.app.model.FLOOR_LIMIT_OPTIONS
 import dev.seedseeker.app.model.normalizeFloorLimit
 
@@ -55,52 +49,31 @@ internal fun DungeonPicker(limit: Int, enabled: Boolean, onChange: (Int) -> Unit
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Search through", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Text("Floor $current", color = floorRegionColor(current), style = MaterialTheme.typography.titleMedium)
-            Icon(Icons.Filled.KeyboardArrowDown, null, tint = floorRegionColor(current))
+            Text("Floor $current", color = colors.primary, style = MaterialTheme.typography.titleMedium)
+            Icon(Icons.Filled.KeyboardArrowDown, null, tint = colors.primary)
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val width = maxOf(56.dp, (maxWidth - 12.dp) / regions.size)
-            Row(
-                Modifier.selectableGroup().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            // Keep the five destinations on one line while allowing larger system fonts to scroll.
+            val minSegment = maxOf(52.dp, 50.dp * LocalDensity.current.fontScale)
+            SingleChoiceSegmentedButtonRow(
+                Modifier.horizontalScroll(rememberScrollState()).width(maxOf(maxWidth, minSegment * regions.size)),
             ) {
                 regions.forEachIndexed { index, end ->
                     val name = floorRegion(end)
-                    val accent = floorRegionColor(end)
                     val currentRegion = name == floorRegion(current)
-                    val interaction = remember { MutableInteractionSource() }
-                    val surface by animateColorAsState(when {
-                        currentRegion -> accent
-                        end < current -> accent.copy(alpha = 0.16f)
-                        else -> colors.surfaceContainerHigh
-                    }, label = "region-background")
-                    val ink by animateColorAsState(when {
-                        currentRegion -> colors.surfaceContainerLowest
-                        end < current -> accent
-                        else -> colors.onSurfaceVariant
-                    }, label = "region-ink")
-                    val start = if (index == 0) 22.dp else 6.dp
-                    val finish = if (index == regions.lastIndex) 22.dp else 6.dp
-                    Column(
-                        Modifier.width(width).pressScale(interaction)
-                            .clip(RoundedCornerShape(start, finish, finish, start))
-                            .background(surface)
-                            .selectable(
-                                selected = currentRegion, enabled = enabled, role = Role.RadioButton,
-                                interactionSource = interaction, indication = ripple(),
-                                onClick = { select(end) },
-                            ).semantics {
-                                contentDescription = "$name, search through floor $end"
-                                if (currentRegion) stateDescription = "Through floor $current"
-                            }.padding(vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    SegmentedButton(
+                        selected = currentRegion,
+                        onClick = { select(end) },
+                        enabled = enabled,
+                        shape = SegmentedButtonDefaults.itemShape(index, regions.size),
+                        icon = {},
+                        contentPadding = PaddingValues(horizontal = 2.dp),
+                        modifier = Modifier.heightIn(min = 48.dp).semantics {
+                            contentDescription = "$name, search through floor $end"
+                            if (currentRegion) stateDescription = "Through floor $current"
+                        },
                     ) {
-                        RegionArt(end, ink, Modifier.size(32.dp, 24.dp))
-                        Text(
-                            name.substringAfterLast(' '), color = ink, style = MaterialTheme.typography.labelMedium,
-                            autoSize = TextAutoSize.StepBased(8.sp, 12.sp), fontWeight = FontWeight.Bold, maxLines = 1,
-                        )
+                        Text(name.substringAfterLast(' '), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
                 }
             }
@@ -144,15 +117,10 @@ internal fun FloorSheet(
                 }
             }
             floors.groupBy(::floorRegion).forEach { (region, depths) ->
-                val accent = floorRegionColor(depths.first())
-                Row(
-                    Modifier.padding(top = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    RegionArt(depths.first(), accent, Modifier.size(24.dp, 18.dp))
-                    Text(region, style = MaterialTheme.typography.titleSmall, color = accent)
-                }
+                Text(
+                    region, Modifier.padding(top = 6.dp).semantics { heading() },
+                    style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant,
+                )
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -164,8 +132,8 @@ internal fun FloorSheet(
                         val hasMatch = depth in matched
                         Box(
                             Modifier.weight(1f).sizeIn(minWidth = 48.dp, minHeight = 52.dp)
-                                .clip(if (selected) CircleShape else MaterialTheme.shapes.medium)
-                                .background(if (selected) accent else accent.copy(alpha = 0.12f))
+                                .clip(MaterialTheme.shapes.small)
+                                .background(if (selected) colors.primary else colors.surfaceContainerHighest)
                                 .selectable(selected, role = Role.RadioButton) { onSelect(depth) }
                                 .semantics {
                                     contentDescription = "Floor $depth" + if (hasMatch) ", matching items" else ""
@@ -174,13 +142,13 @@ internal fun FloorSheet(
                         ) {
                             Text(
                                 "$depth", style = MaterialTheme.typography.titleMedium,
-                                color = if (selected) colors.surfaceContainerLowest else accent,
+                                color = if (selected) colors.onPrimary else colors.onSurface,
                             )
                             if (hasMatch) {
                                 Icon(
                                     Icons.Filled.Star, null,
                                     Modifier.align(Alignment.TopEnd).padding(5.dp).size(14.dp),
-                                    tint = if (selected) colors.surfaceContainerLowest else colors.tertiary,
+                                    tint = if (selected) colors.onPrimary else colors.tertiary,
                                 )
                             }
                         }

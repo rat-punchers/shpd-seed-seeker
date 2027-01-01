@@ -27,7 +27,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,7 +49,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.seedseeker.app.model.BoardEdit
 import dev.seedseeker.app.model.BoardView
@@ -152,20 +150,10 @@ internal fun QueryPage(
                             .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        ShapeBackdrop(
-                            MaterialShapes.Puffy,
-                            if (blanketCount > 0) MaterialTheme.colorScheme.secondaryContainer
-                            else MaterialTheme.colorScheme.surfaceContainerHighest,
-                            Modifier.size(26.dp).popOnChange(blanketCount),
-                        ) {
-                            Text(
-                                "$blanketCount",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
+                        if (blanketCount > 0) {
+                            Text("$blanketCount", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(10.dp))
                         }
-                        Spacer(Modifier.width(10.dp))
                         Text(
                             "Blanket Requirements",
                             style = MaterialTheme.typography.titleSmall,
@@ -209,11 +197,6 @@ internal fun QueryPage(
         if (showBlanketHelp) {
             AlertDialog(
                 onDismissRequest = { showBlanketHelp = false },
-                icon = {
-                    ShapeBackdrop(MaterialShapes.Puffy, MaterialTheme.colorScheme.secondaryContainer, Modifier.size(48.dp)) {
-                        Icon(Icons.Filled.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                    }
-                },
                 title = { Text("Blanket Requirements") },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState())) {

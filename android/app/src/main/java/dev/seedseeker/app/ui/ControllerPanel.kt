@@ -24,12 +24,9 @@ import java.text.NumberFormat
 @Composable
 internal fun ConnectPanel(controller: ControllerSession, hostDraft: HostDraft, draft: HostLink, searching: Boolean) {
     val status = controller.status
-    Beacon(
-        "Host on this device",
-        "Let nearby devices help with searches you start in Finder.",
-    )
     if (searching) ClusterError("Stop the local search before hosting or connecting.")
     DeviceCard {
+        Text("Host on this device", style = MaterialTheme.typography.titleMedium)
         var showNetwork by remember { mutableStateOf(false) }
         NetworkDisclosure(hostDraft, showNetwork) { showNetwork = !showNetwork }
         if (showNetwork) {
@@ -61,7 +58,8 @@ internal fun ConnectPanel(controller: ControllerSession, hostDraft: HostDraft, d
             }) { Text("Restore defaults") }
         }
         Text(
-            "Use a trusted LAN or tailnet. Hosting or connecting replaces any other controller.",
+            if (isLoopbackIpv4(hostDraft.host.trim())) "Only this device can connect. Nearby discovery is off."
+            else "Use a trusted LAN or tailnet. Hosting or connecting replaces any other controller.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -80,7 +78,7 @@ internal fun ConnectPanel(controller: ControllerSession, hostDraft: HostDraft, d
     DeviceCard {
         Text("Or connect to an external host", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Paste the private controller link printed by an external host. Keep this link private.",
+            "Keep the controller link private.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -154,11 +152,7 @@ internal fun ControllerActions(controller: ControllerSession, searching: Boolean
 internal fun ControllerPanel(controller: ControllerSession) {
     val status = controller.status
     val colors = MaterialTheme.colorScheme
-    Beacon(
-        status.summary,
-        status.origin ?: "Keep Seed Seeker in the foreground.",
-        eyebrow = if (status.searching) "SEARCH IN PROGRESS" else "CONTROLLER",
-    )
+    Text(status.summary, style = MaterialTheme.typography.titleLarge)
     Surface(shape = MaterialTheme.shapes.large, color = colors.secondaryContainer) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             ClusterBalance(status)
@@ -168,7 +162,7 @@ internal fun ControllerPanel(controller: ControllerSession) {
     }
     status.error?.let { ClusterError(it) }
     Text(
-        "The screen stays awake. Keep the app visible to stay connected. Leaving the app stops distributed searches.",
+        "Leaving the app stops distributed searches.",
         style = MaterialTheme.typography.bodySmall,
         color = colors.onSurfaceVariant,
     )
@@ -183,30 +177,42 @@ internal fun ControllerPanel(controller: ControllerSession) {
     }
     val peers = status.peers
     Text("Helpers (${peers.size})", style = MaterialTheme.typography.titleMedium)
-    BroadcastInfoCard(status.origin, status.hosting)
+    BroadcastInfoCard(status, controller.loopbackOnly)
     peers.forEach { peer -> key(peer.id) { PeerCard(controller, peer) } }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun BroadcastInfoCard(origin: String?, hosting: Boolean) {
+private fun BroadcastInfoCard(status: ControllerStatus, loopbackOnly: Boolean) {
+    val origin = status.origin
+    val localAddress = status.loopbackOrigin
     val context = LocalContext.current
     var copied by remember(origin) { mutableStateOf(false) }
     DeviceCard {
         Text(
-            if (hosting) "Broadcasting on LAN and tailnet" else "Open for LAN and tailnet helpers",
+            when {
+                loopbackOnly -> "This device only"
+                status.hosting && localAddress -> "No network address available"
+                localAddress -> "Controller on this device"
+                status.hosting -> "Broadcasting on LAN and tailnet"
+                else -> "Open for LAN and tailnet helpers"
+            },
             style = MaterialTheme.typography.titleSmall,
         )
         Text(
-            if (origin != null) {
-                "Helpers on your LAN or tailnet can discover this host automatically or connect to $origin."
-            } else {
-                "Helpers on your LAN or tailnet can discover this host automatically once ready."
-            },
+            origin ?: "Waiting for a host address…",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        origin?.let { address ->
+        if (loopbackOnly || (status.hosting && localAddress)) {
+            Text(
+                if (loopbackOnly) "Discovery is off. Restart hosting on 0.0.0.0 to let nearby devices join."
+                else "Join a trusted LAN or tailnet to share this host.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        origin?.takeUnless { localAddress }?.let { address ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(
                     onClick = {

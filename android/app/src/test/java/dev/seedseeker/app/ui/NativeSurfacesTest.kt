@@ -116,6 +116,8 @@ class NativeSurfacesTest {
         compose.onNodeWithText("Environments").performClick()
         compose.runOnIdle { assertTrue(opened) }
         compose.onNodeWithText("The Wandmaker").assertExists()
+        compose.onAllNodesWithText("Early Ring of Wealth", substring = true).assertCountEquals(1)
+        compose.onNodeWithText("Public").assertIsSelected()
         capture("community")
         compose.onNodeWithText("Searching now").performClick()
         compose.onNodeWithText("The Wandmaker").assertDoesNotExist()
@@ -141,7 +143,8 @@ class NativeSurfacesTest {
                 }
             }
         }
-        compose.onNodeWithText("Help a hunt").assertIsDisplayed()
+        compose.onNodeWithText("Help a hunt").assertDoesNotExist()
+        compose.onNodeWithText("Public").assertIsDisplayed()
         capture("community-large-type")
         compose.onNodeWithText("Share link").performScrollTo().performClick()
         compose.onNodeWithText("Scan QR").performScrollTo().assertIsDisplayed()

@@ -59,12 +59,8 @@ internal fun WorkerShortcuts(workers: Int, ceiling: Int, enabled: Boolean, chang
             )
         }
     }
-    Text(
-        when {
-            workers == 1 -> "One core keeps battery use lower."
-            workers == ceiling -> "All cores can drain the battery quickly and warm up this device."
-            else -> "Use some of the available cores to balance speed and battery use."
-        },
+    if (workers == ceiling) Text(
+        "All cores can drain the battery quickly and warm up this device.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }

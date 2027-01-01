@@ -5,7 +5,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.view.Window
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -150,8 +155,8 @@ class AdaptiveFinderTest {
         compose.runOnIdle { assertEquals(4, PresetStorage(preferences).loadCurrentQuery()!!.maximumDepth) }
     }
 
-    @Test @Config(qualifiers = "w360dp-h640dp-notnight-xhdpi")
-    fun compactLightSystemKeepsBrightIconsAndAScrollableBoard() {
+    @Test @Config(qualifiers = "w360dp-h800dp-night-xhdpi")
+    fun darkSystemUsesBrightIconsAndTheSameFloorControls() {
         compose.runOnUiThread {
             val window = compose.activity.window
             val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -162,10 +167,46 @@ class AdaptiveFinderTest {
             assertFalse(controller.isAppearanceLightNavigationBars)
         }
         show()
+        compose.onNodeWithContentDescription("Sewers, search through floor 4").performClick().assertIsSelected()
+        capture("finder-dark")
+        compose.onNodeWithText("Search through").performClick()
+        compose.onNodeWithContentDescription("Floor 4").assertIsSelected()
+        capture("finder-depths-dark", requireNotNull(ShadowDialog.getLatestDialog().window))
+    }
+
+    @Test @Config(qualifiers = "w360dp-h640dp-notnight-xhdpi")
+    fun compactLightSystemUsesDarkIconsAndAScrollableBoard() {
+        compose.runOnUiThread {
+            val window = compose.activity.window
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+            compose.activity.enableSeedSeekerBars()
+            assertTrue(controller.isAppearanceLightStatusBars)
+            assertTrue(controller.isAppearanceLightNavigationBars)
+        }
+        show()
         capture("finder-compact")
         compose.onNodeWithText("Quick presets").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Search").assertIsDisplayed()
         capture("finder-compact-scrolled")
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    fun largeTypeKeepsTheFirstAndLastRegionAccessibleWithoutShrinkingTargets() {
+        val depth = mutableIntStateOf(12)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.6f)) {
+                SeedSeekerTheme { DungeonPicker(depth.intValue, true) { depth.intValue = it } }
+            }
+        }
+        for ((region, last) in listOf("Demon Halls" to 24, "Sewers" to 4)) {
+            val button = compose.onNodeWithContentDescription("$region, search through floor $last")
+            button.performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
+            val bounds = button.getUnclippedBoundsInRoot()
+            assertTrue(bounds.right - bounds.left >= 48.dp && bounds.bottom - bounds.top >= 48.dp)
+            compose.onNodeWithText("Floor $last").assertIsDisplayed()
+        }
     }
 
     @Test fun previewDoesNotReplaceADraftUntilConfirmed() {

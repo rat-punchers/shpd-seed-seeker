@@ -30,11 +30,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,22 +46,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.seedseeker.app.model.SearchStatus
 
-/**
- * The finder's hero control. At rest it is a big, bouncy Search button; the
- * moment a search starts it morphs into a live panel — a shape-shifting
- * loading seal, a wavy progress line and the numbers that matter, with the
- * match count shouting and throwing sparkles as seeds turn up.
- */
+/** The primary action becomes a cancellable progress panel while scanning. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SearchActionBar(
@@ -115,22 +107,16 @@ internal fun SearchActionBar(
                         modifier = Modifier
                             .widthIn(max = 560.dp)
                             .fillMaxWidth()
-                            .height(60.dp)
+                            .height(52.dp)
                             .pressScale(interaction, pressed = 0.95f)
                             // The query just became runnable: the button says so.
                             .popOnChange(canSearch, peak = 1.05f),
                         shapes = ButtonDefaults.shapes(),
                         interactionSource = interaction,
                     ) {
-                        ShapeBackdrop(
-                            SeekerShapes.Seed,
-                            if (canSearch) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f) else Color.Transparent,
-                            Modifier.size(34.dp),
-                        ) {
-                            Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(20.dp))
-                        }
+                        Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(10.dp))
-                        Text("Search", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("Search", style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }
@@ -162,12 +148,12 @@ private fun SearchingPanel(
     }
     Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
         if (refineProgress != null && refineProgress.total > 0) {
-            LinearWavyProgressIndicator(
+            LinearProgressIndicator(
                 progress = { refineProgress.checked.toFloat() / refineProgress.total },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
             )
         } else {
-            LinearWavyProgressIndicator(
+            LinearProgressIndicator(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
             )
         }
@@ -175,12 +161,6 @@ private fun SearchingPanel(
             Modifier.padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ContainedLoadingIndicator(
-                modifier = Modifier.size(48.dp),
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                indicatorColor = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     when {

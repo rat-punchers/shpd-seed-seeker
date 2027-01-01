@@ -8,15 +8,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -143,7 +140,7 @@ internal fun CommunityScreen(
         },
         topBar = {
             TopAppBar(
-                title = { Text("Community", fontWeight = FontWeight.ExtraBold, maxLines = 1, autoSize = TextAutoSize.StepBased(12.sp, 22.sp)) },
+                title = { Text("Community", maxLines = 1, autoSize = TextAutoSize.StepBased(12.sp, 22.sp)) },
                 actions = {
                     if (!status.helping && !privateHunt) IconButton(
                         onClick = { scope.launch { refresh() } }, enabled = !refreshing,
@@ -174,8 +171,7 @@ internal fun CommunityScreen(
                 if (status.helping) {
                     item(key = "active-helper") { ActiveHelperCard(helperSession) }
                 } else {
-                    if (!privateHunt) item(key = "intro") { CommunityIntroCard(listings.size, loading, loadError != null) }
-                    item(key = "lobby-mode") { CommunityMode(privateHunt, ::choosePrivate) }
+                    item(key = "lobby-mode") { ModePicker("Public", "Share link", privateHunt, ::choosePrivate) }
                     pendingLink.origin?.let { pendingOrigin ->
                         item(key = "pending-share-link") {
                             PendingShareLinkCard(
@@ -192,13 +188,13 @@ internal fun CommunityScreen(
                     if (controllerActive) {
                         item(key = "controller-active-notice") {
                             CommunityNoticeCard(
-                                "Disconnect from your cluster controller in Environments before helping a community hunt.",
+                                "Disconnect in Environments before helping.",
                                 error = false,
                             )
                         }
                     } else if (isSearching) {
                         item(key = "local-search-notice") {
-                            CommunityNoticeCard("Stop the local search in Finder before helping a community hunt.", error = false)
+                            CommunityNoticeCard("Stop your local search before helping.", error = false)
                         }
                     }
                     status.error?.let { errorText ->
@@ -217,28 +213,6 @@ internal fun CommunityScreen(
                         }
                         return@LazyColumn
                     }
-                    visible.firstOrNull()?.let { top ->
-                        item(key = "auto-join") {
-                            Button(
-                                onClick = {
-                                    pendingLink.clear()
-                                    helperSession.join(CommunityLobby.joinLink(origin, top), helperSession.name, helperSession.capacity)
-                                },
-                                enabled = canJoin,
-                                shapes = ButtonDefaults.shapes(),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                            ) {
-                                Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    "Auto-join · ${top.title}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
                     if (listings.isNotEmpty()) item(key = "lobby-header") {
                         LobbyFilter(onlyActive) { onlyActive = !onlyActive }
                     }
@@ -254,7 +228,7 @@ internal fun CommunityScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                ContainedLoadingIndicator()
+                                CircularProgressIndicator()
                                 Text("Loading active searches…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }

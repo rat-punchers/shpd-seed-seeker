@@ -34,8 +34,7 @@ import dev.seedseeker.app.model.ResinCondition
 import dev.seedseeker.app.model.StackView
 import dev.seedseeker.app.model.UpgradeMatch
 import dev.seedseeker.app.ui.theme.SeedSeekerTheme
-import dev.seedseeker.app.ui.theme.SpdDanger
-import dev.seedseeker.app.ui.theme.SpdGreen
+import dev.seedseeker.app.ui.theme.LightColors
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
@@ -361,7 +360,7 @@ class RequirementBoardTest {
     private fun badgeGreenPixels(node: SemanticsNodeInteraction): Int {
         val bounds = node.fetchSemanticsNode().boundsInWindow
         val window = compose.captureWindow(compose.activity.window)
-        val green = SpdGreen.toArgb()
+        val green = LightColors.primary.toArgb()
         val xs = bounds.left.toInt().coerceAtLeast(0) until bounds.right.toInt().coerceAtMost(window.width)
         val ys = bounds.top.toInt().coerceAtLeast(0) until bounds.bottom.toInt().coerceAtMost(window.height)
         return xs.sumOf { x -> ys.count { y -> window.getPixel(x, y) == green } }
@@ -508,7 +507,7 @@ class RequirementBoardTest {
     private fun errorPixels(node: SemanticsNodeInteraction): Int {
         val bounds = node.fetchSemanticsNode().boundsInWindow
         val window = compose.captureWindow(compose.activity.window)
-        val error = SpdDanger.toArgb()
+        val error = LightColors.error.toArgb()
         fun near(pixel: Int, shift: Int) = kotlin.math.abs((pixel shr shift and 0xFF) - (error shr shift and 0xFF)) <= 8
         val xs = bounds.left.toInt().coerceAtLeast(0) until bounds.right.toInt().coerceAtMost(window.width)
         val ys = bounds.top.toInt().coerceAtLeast(0) until bounds.bottom.toInt().coerceAtMost(window.height)

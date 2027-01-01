@@ -3,7 +3,6 @@ package dev.seedseeker.app.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.ui.unit.IntSize
@@ -17,14 +16,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,44 +27,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.asComposePath
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.graphics.shapes.Morph
-import androidx.graphics.shapes.RoundedPolygon
-import androidx.graphics.shapes.toPath
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.floor
-import kotlin.math.sin
-import kotlin.random.Random
 
-/*
- * The app's expressive motion kit: Material 3 Expressive's shape library and
- * springs, put to work. Everything here is decoration layered on top of a
- * screen's own layout — it scales, rotates, draws or fades in the draw and
- * layer phases, never re-measures — so a test that asserts bounds sees the
- * same boxes with or without it, and a user who turns animations off sees
- * the resting state of every effect.
- */
-
-/**
- * False when the user has turned system animations off. Every looping or
- * celebratory effect below checks it and settles on its resting frame.
- */
+/** Respect the system animation setting for custom motion. */
 val LocalMotionEnabled = staticCompositionLocalOf { true }
 
 /** Whether the system animator scale allows motion, read once per context. */
@@ -77,157 +40,6 @@ val LocalMotionEnabled = staticCompositionLocalOf { true }
 fun rememberMotionEnabled(): Boolean {
     val context = LocalContext.current
     return remember(context) { animationsEnabled(context) }
-}
-
-/**
- * The shape families the app speaks in. Each region of the dungeon has its
- * own silhouette, so a floor's marker says where it is at a glance even
- * before its colour does.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-object SeekerShapes {
-    val Seed: RoundedPolygon get() = MaterialShapes.Cookie9Sided
-    val Match: RoundedPolygon get() = MaterialShapes.SoftBurst
-
-    /** A calm cycle for idle "waiting for you" illustrations. */
-    val Idle: List<RoundedPolygon>
-        get() = listOf(
-            MaterialShapes.Cookie9Sided,
-            MaterialShapes.Clover4Leaf,
-            MaterialShapes.Puffy,
-            MaterialShapes.Gem,
-            MaterialShapes.Flower,
-        )
-
-    /** A punchier cycle for "working on it" moments. */
-    val Busy: List<RoundedPolygon>
-        get() = listOf(
-            MaterialShapes.SoftBurst,
-            MaterialShapes.Cookie9Sided,
-            MaterialShapes.Pentagon,
-            MaterialShapes.Pill,
-            MaterialShapes.Sunny,
-            MaterialShapes.Cookie4Sided,
-            MaterialShapes.Oval,
-        )
-
-    /** Small sparkle silhouettes a celebration throws. */
-    val Sparkles: List<RoundedPolygon>
-        get() = listOf(
-            MaterialShapes.Sunny,
-            MaterialShapes.Clover4Leaf,
-            MaterialShapes.SoftBurst,
-            MaterialShapes.Cookie4Sided,
-            MaterialShapes.Heart,
-        )
-}
-
-/** Fills [polygon] (normalised to a unit square) across [size], turned by [degrees]. */
-private fun polygonPath(polygon: RoundedPolygon, size: Size, degrees: Float = 0f): Path =
-    scaled(polygon.toPath(), size, degrees)
-
-private fun morphPath(morph: Morph, progress: Float, size: Size, degrees: Float = 0f): Path =
-    scaled(morph.toPath(progress, android.graphics.Path()), size, degrees)
-
-private fun scaled(path: android.graphics.Path, size: Size, degrees: Float): Path {
-    val matrix = android.graphics.Matrix()
-    matrix.setScale(size.width, size.height)
-    if (degrees != 0f) matrix.preRotate(degrees, 0.5f, 0.5f)
-    path.transform(matrix)
-    return path.asComposePath()
-}
-
-/** A clip or background shape cut from one of Material's expressive polygons. */
-class PolygonShape(private val polygon: RoundedPolygon, private val degrees: Float = 0f) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
-        Outline.Generic(polygonPath(polygon, size, degrees))
-}
-
-/** A shape caught part-way through morphing from one polygon to another. */
-class MorphShape(private val morph: Morph, private val progress: Float, private val degrees: Float = 0f) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
-        Outline.Generic(morphPath(morph, progress, size, degrees))
-}
-
-/**
- * Content set on an expressive polygon. With [spinMillis] the backdrop turns
- * a full revolution in that time while the content stays upright, which is
- * how the app says "alive" without saying "busy".
- */
-@Composable
-fun ShapeBackdrop(
-    polygon: RoundedPolygon,
-    color: Color,
-    modifier: Modifier = Modifier,
-    spinMillis: Int? = null,
-    content: @Composable BoxScope.() -> Unit = {},
-) {
-    val motion = LocalMotionEnabled.current
-    val rotation = if (spinMillis != null && motion) {
-        val transition = rememberInfiniteTransition(label = "backdrop-spin")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(spinMillis, easing = LinearEasing)),
-            label = "backdrop-rotation",
-        )
-    } else null
-    Box(
-        // The outline is built once per size; a spin only rotates it.
-        modifier.drawWithCache {
-            val path = polygonPath(polygon, size)
-            onDrawBehind { rotate(rotation?.value ?: 0f) { drawPath(path, color) } }
-        },
-        contentAlignment = androidx.compose.ui.Alignment.Center,
-        content = content,
-    )
-}
-
-/**
- * A backdrop that never stops changing shape: it holds each of [shapes],
- * then springs into the next, turning as it goes when [turning] (for busy
- * states). Frozen on the first shape when motion is off.
- */
-@Composable
-fun MorphingBackdrop(
-    shapes: List<RoundedPolygon>,
-    color: Color,
-    modifier: Modifier = Modifier,
-    stepMillis: Int = 1400,
-    turning: Boolean = false,
-    content: @Composable BoxScope.() -> Unit = {},
-) {
-    val motion = LocalMotionEnabled.current
-    val morphs = remember(shapes) { shapes.indices.map { Morph(shapes[it], shapes[(it + 1) % shapes.size]) } }
-    val clock = if (motion) {
-        rememberInfiniteTransition(label = "morph-cycle").animateFloat(
-            initialValue = 0f,
-            targetValue = shapes.size.toFloat(),
-            animationSpec = infiniteRepeatable(tween(stepMillis * shapes.size, easing = LinearEasing)),
-            label = "morph-clock",
-        )
-    } else null
-    Box(
-        modifier.drawBehind {
-            val t = clock?.value ?: 0f
-            val index = floor(t).toInt().coerceIn(0, morphs.lastIndex)
-            val local = t - index
-            // Hold, then an overshooting spring-like ease into the next shape.
-            val progress = springEase(((local - 0.45f) / 0.55f).coerceIn(0f, 1f))
-            val path = morphPath(morphs[index], progress.coerceIn(0f, 1f), size)
-            rotate(if (turning) t * 72f else 0f) { drawPath(path, color) }
-        },
-        contentAlignment = androidx.compose.ui.Alignment.Center,
-        content = content,
-    )
-}
-
-/** An underdamped ease: overshoots a touch past 1 and settles, like a spring. */
-internal fun springEase(x: Float): Float {
-    if (x <= 0f) return 0f
-    if (x >= 1f) return 1f
-    val decay = kotlin.math.exp(-6f * x)
-    return 1f - decay * cos(x * 9f)
 }
 
 /**
@@ -368,90 +180,3 @@ fun PulsingDot(color: Color, modifier: Modifier = Modifier, active: Boolean = tr
         },
     )
 }
-
-/**
- * Throws a burst of expressive sparkles out of this element every time
- * [level] rises after the first composition — never when it falls, so a
- * cleared list or a restarted search stays quiet. The sparkles are drawn over
- * the element and may spill past its edges; nothing is measured or placed.
- */
-fun Modifier.celebrate(level: Int, colors: List<Color>, count: Int = 16, reach: Float = 64f): Modifier = composed {
-    val motion = LocalMotionEnabled.current
-    val progress = remember { Animatable(1f) }
-    var previous by remember { mutableIntStateOf(level) }
-    var seed by remember { mutableIntStateOf(0) }
-    val sparkles = remember { SeekerShapes.Sparkles }
-    LaunchedEffect(level) {
-        val rose = level > previous
-        previous = level
-        if (!rose || !motion) return@LaunchedEffect
-        seed++
-        progress.snapTo(0f)
-        progress.animateTo(1f, tween(900, easing = LinearEasing))
-    }
-    val particles = remember(seed) {
-        val random = Random(seed * 7919 + 17)
-        List(count) {
-            Particle(
-                angle = (it.toFloat() / count) * 2f * PI.toFloat() + random.nextFloat() * 0.5f,
-                distance = 0.55f + random.nextFloat() * 0.6f,
-                size = 5f + random.nextFloat() * 7f,
-                spin = (random.nextFloat() - 0.5f) * 540f,
-                color = colors[it % colors.size],
-                shape = sparkles[random.nextInt(sparkles.size)],
-            )
-        }
-    }
-    this.drawWithContent {
-        drawContent()
-        val p = progress.value
-        if (p < 1f) drawBurst(particles, p, reach * density)
-    }
-}
-
-private class Particle(
-    val angle: Float,
-    val distance: Float,
-    val size: Float,
-    val spin: Float,
-    val color: Color,
-    val shape: RoundedPolygon,
-)
-
-private fun DrawScope.drawBurst(particles: List<Particle>, p: Float, reach: Float) {
-    // Ease out: fast launch, drifting stop, with a little gravity at the end.
-    val travel = 1f - (1f - p) * (1f - p) * (1f - p)
-    val center = Offset(size.width / 2f, size.height / 2f)
-    val radiusX = size.width / 2f
-    val radiusY = size.height / 2f
-    for (particle in particles) {
-        val dx = cos(particle.angle)
-        val dy = sin(particle.angle)
-        val x = center.x + dx * (radiusX * 0.6f + reach * particle.distance * travel)
-        val y = center.y + dy * (radiusY * 0.6f + reach * particle.distance * travel) + p * p * reach * 0.35f
-        val grow = if (p < 0.15f) p / 0.15f else 1f - ((p - 0.15f) / 0.85f)
-        val side = particle.size * density * grow.coerceIn(0f, 1f)
-        if (side <= 0.5f) continue
-        val path = polygonPath(particle.shape, Size(side, side))
-        translate(x - side / 2f, y - side / 2f) {
-            rotate(particle.spin * p, pivot = Offset(side / 2f, side / 2f)) {
-                drawPath(path, particle.color.copy(alpha = (1f - p * p).coerceIn(0f, 1f)))
-            }
-        }
-    }
-}
-
-/** Paints [polygon] into the square at [topLeft] with side [side], turned by [degrees]. */
-fun DrawScope.drawPolygon(polygon: RoundedPolygon, topLeft: Offset, side: Float, color: Color, degrees: Float = 0f) {
-    val path = polygonPath(polygon, Size(side, side), degrees)
-    translate(topLeft.x, topLeft.y) { drawPath(path, color) }
-}
-
-/** The celebration palette: the game's own gold, upgrade green, teal and a curse-free pink. */
-val CelebrationColors = listOf(
-    Color(0xFFFFFF55),
-    Color(0xFF83FC64),
-    Color(0xFF58C2B4),
-    Color(0xFFFF88C2),
-    Color(0xFFB388FF),
-)

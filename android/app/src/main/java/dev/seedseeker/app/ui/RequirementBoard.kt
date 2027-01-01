@@ -108,9 +108,6 @@ import dev.seedseeker.app.model.EffectView
 import dev.seedseeker.app.model.ResinChipView
 import dev.seedseeker.app.model.TagStyle
 import dev.seedseeker.app.model.TagView
-import dev.seedseeker.app.ui.theme.SpdGreen
-import dev.seedseeker.app.ui.theme.SpdUpgrade
-import dev.seedseeker.app.ui.theme.SpdYellow
 
 /**
  * The requirement board: every chip is one item to find, and the two ways chips
@@ -851,7 +848,7 @@ private fun RowScope.StackBadges(count: BadgeView?, total: BadgeView?, enabled: 
         Spacer(Modifier.width(6.dp))
         StackBadge(
             text = if (compact) it.compactText else it.text,
-            container = SpdGreen,
+            container = MaterialTheme.colorScheme.primary,
             content = MaterialTheme.colorScheme.onPrimary,
             description = it.tooltip,
             enabled = enabled,
@@ -862,8 +859,8 @@ private fun RowScope.StackBadges(count: BadgeView?, total: BadgeView?, enabled: 
         Spacer(Modifier.width(5.dp))
         StackBadge(
             text = if (compact) it.compactText else it.text,
-            container = SpdYellow,
-            content = Color.Black,
+            container = MaterialTheme.colorScheme.tertiary,
+            content = MaterialTheme.colorScheme.onTertiary,
             description = it.tooltip,
             enabled = enabled,
             onClick = onClick,
@@ -1171,11 +1168,11 @@ private fun ChipTags(tags: List<TagView>) {
 @Composable
 private fun ChipTag(tag: TagView) {
     val container = when (tag.style) {
-        TagStyle.UPGRADE -> SpdUpgrade.copy(alpha = 0.12f)
+        TagStyle.UPGRADE -> MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
         TagStyle.PLAIN, TagStyle.CREDIT -> MaterialTheme.colorScheme.tertiaryContainer
     }
     val content = when (tag.style) {
-        TagStyle.UPGRADE -> SpdUpgrade
+        TagStyle.UPGRADE -> MaterialTheme.colorScheme.primary
         TagStyle.PLAIN, TagStyle.CREDIT -> MaterialTheme.colorScheme.onTertiaryContainer
     }
     HoverTooltip(tag.tooltip) { modifier ->
@@ -1228,7 +1225,7 @@ private fun UncursedTag() {
     val verticalPadding = LocalChipMetrics.current.tagPadding - 4.dp
     Surface(
         shape = TagShape,
-        color = SpdGreen.copy(alpha = 0.14f),
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
         // Match text tags at both chip sizes and follow the user's font scale.
         modifier = Modifier.size(labelHeight + verticalPadding * 2),
     ) {
@@ -1237,7 +1234,7 @@ private fun UncursedTag() {
                 Icons.Filled.Check,
                 // The parent chip already announces "uncursed".
                 contentDescription = null,
-                tint = SpdGreen,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(labelHeight),
             )
         }

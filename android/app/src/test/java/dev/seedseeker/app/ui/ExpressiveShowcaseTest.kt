@@ -297,8 +297,8 @@ class ExpressiveShowcaseTest {
     @Test fun seedInfo() {
         host { Scout(world) }
         compose.onNodeWithContentDescription("Seed information").performClick()
-        compose.mainClock.autoAdvance = false
-        shot("seed-info", dialogWindow(), settle = false)
+        compose.onNodeWithText("Seed information").assertExists()
+        shot("seed-info", dialogWindow())
     }
 
     @Test fun settings() {

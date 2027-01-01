@@ -19,7 +19,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import dev.seedseeker.app.ui.theme.SpdUpgrade
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.material3.ColorScheme
@@ -65,27 +64,22 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -255,7 +249,7 @@ private fun LevelMapPanel(
                     FilledTonalButton(onClick = { retry++; }, shapes = ButtonDefaults.shapes()) { Text("Try again") }
                 }
                 bundle == null -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    LoadingIndicator(Modifier.size(56.dp), color = floorRegionColor(depth))
+                    CircularProgressIndicator(color = Color.White)
                     Text("Charting ${if (branch == 0) "floor $depth" else "the quest level"}…", color = Color.LightGray)
                 }
             }
@@ -288,31 +282,33 @@ private fun LevelMapPanel(
                     depth = depth,
                     itemCount = world.items.count { it.depth == depth },
                     feeling = world.floorFeelings[depth],
-                    questLabel = world.quests.firstOrNull { it.depth == depth }?.variant?.label,
+                    questLabel = world.quests.firstOrNull { it.depth == depth }?.variant.headingLabel(mapOpen = true),
                     farming = world.isFarmingFloor(depth),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     onCloseMap = close,
                 )
                 val hasSublevels = !parent?.second?.map?.branches.isNullOrEmpty()
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = if (hasSublevels) Arrangement.Center else Arrangement.SpaceBetween,
-                ) {
-                    if (world.trinketOrder.isNotEmpty()) TrinketShortcuts(
-                        offers = world.trinketOrder,
-                        selectedTrinket = world.selectedTrinket,
-                        enabled = !changingTrinket,
-                        onSelect = onSelectTrinket,
-                    )
-                    if (!hasSublevels) secretToggle()
+                if (world.trinketOrder.isNotEmpty() || !hasSublevels) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (world.trinketOrder.isNotEmpty()) {
+                            TrinketPicker(
+                                offers = world.trinketOrder,
+                                selectedTrinket = world.selectedTrinket,
+                                enabled = !changingTrinket,
+                                onSelect = onSelectTrinket,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (!hasSublevels) secretToggle()
+                    }
                 }
                 if (hasSublevels) toolbar()
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     stage(Modifier.fillMaxSize(), true)
-                    // A floating toolbar: step between floors while the floor number
-                    // rolls past in the direction you travel, tinted by region.
+                    // Keep navigation within thumb reach while the floor number rolls.
                     Surface(
                         modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
                         shape = CircleShape,
@@ -338,8 +334,6 @@ private fun LevelMapPanel(
                                     .clickable(onClickLabel = "Jump to floor") { jumping = true }
                                     .heightIn(min = 48.dp).padding(horizontal = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
-                                    RegionArt(shown, floorRegionColor(shown), Modifier.size(24.dp, 18.dp))
-                                    Spacer(Modifier.width(8.dp))
                                     Text("Floor $shown", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                     Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(18.dp))
                                 }
@@ -371,14 +365,14 @@ private fun MapCanvas(bundle: LevelMapBundle?, request: LevelMapRequest, secrets
 }
 
 /** An inline chip participates in TextView's native word wrapping. */
-private class TooltipUpgradeSpan(context: Context) : ReplacementSpan() {
+private class TooltipUpgradeSpan(context: Context, tint: Color) : ReplacementSpan() {
     private val density = context.resources.displayMetrics.density
     private val foreground = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = SpdUpgrade.toArgb()
+        color = tint.toArgb()
         textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 11f, context.resources.displayMetrics)
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     }
-    private val background = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SpdUpgrade.copy(alpha = 0.12f).toArgb() }
+    private val background = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tint.copy(alpha = 0.12f).toArgb() }
 
     override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int =
         kotlin.math.ceil(foreground.measureText(text, start, end) + 8 * density).toInt()
@@ -507,7 +501,7 @@ internal class NativeLevelMapView(context: Context) : FrameLayout(context) {
                         append('\u00a0')
                         val start = length
                         append("+$upgrade")
-                        setSpan(TooltipUpgradeSpan(context), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        setSpan(TooltipUpgradeSpan(context, tooltipColors.primary), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     }
                     if (item.quantity > 1) append("\u00a0×${item.quantity}")
                 }

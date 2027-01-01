@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -58,9 +57,6 @@ internal fun FinderPanes(
             PageHeader(
                 title = "Requirements",
                 count = board.ordinaryCount + if (board.resin != null) 1 else 0,
-                polygon = MaterialShapes.Clover4Leaf,
-                accent = MaterialTheme.colorScheme.primaryContainer,
-                onAccent = MaterialTheme.colorScheme.onPrimaryContainer,
                 summary = requirementsSummaryText(board),
                 open = wide || !showResults,
                 openFraction = fraction,

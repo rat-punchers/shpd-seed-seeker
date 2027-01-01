@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -48,16 +47,10 @@ internal fun FarmingFloorsSection(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     ),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1f).heightIn(min = 68.dp).semantics { contentDescription = "Floor $depth" },
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "Floor $depth" },
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        RegionArt(depth, if (checked) MaterialTheme.colorScheme.onPrimary else floorRegionColor(depth),
-                            Modifier.size(34.dp, 22.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            AnimatedVisibility(checked) { Icon(Icons.Filled.Check, null, modifier = Modifier.size(18.dp)) }
-                            Text("$depth", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
-                    }
+                    AnimatedVisibility(checked) { Icon(Icons.Filled.Check, null, modifier = Modifier.size(18.dp)) }
+                    Text("$depth", style = MaterialTheme.typography.titleMedium)
                 }
             }
         }

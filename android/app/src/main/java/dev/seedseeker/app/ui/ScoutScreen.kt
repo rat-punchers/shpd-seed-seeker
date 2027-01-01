@@ -1,16 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.seedseeker.app.ui
 
-import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
@@ -22,17 +17,9 @@ import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.composed
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
-import dev.seedseeker.app.ui.theme.SpdYellow
 import kotlinx.coroutines.launch
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -44,18 +31,11 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.TextButton
 import dev.seedseeker.app.model.DailyRunDate
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.rememberTopAppBarState
-import dev.seedseeker.app.model.FloorFeeling
 import kotlin.math.roundToInt
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -106,7 +86,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -150,7 +130,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Constraints
@@ -169,13 +148,7 @@ import dev.seedseeker.app.model.ScoutAccessibility
 import dev.seedseeker.app.model.ScoutItem
 import dev.seedseeker.app.model.ScoutQuest
 import dev.seedseeker.app.model.ScoutWorld
-import dev.seedseeker.app.ui.theme.SpdCurse
-import dev.seedseeker.app.ui.theme.SpdDanger
-import dev.seedseeker.app.ui.theme.SpdGreen
-import dev.seedseeker.app.ui.theme.SpdResin
-import dev.seedseeker.app.ui.theme.SpdResinText
 import dev.seedseeker.app.ui.theme.SpdSecret
-import dev.seedseeker.app.ui.theme.SpdTeal
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -295,7 +268,7 @@ fun ScoutScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Scout", fontWeight = FontWeight.ExtraBold) },
+                title = { Text("Scout") },
                 modifier = Modifier.testTag("scout-app-bar"),
                 actions = {
                     if (result != null) {
@@ -412,7 +385,7 @@ fun ScoutScreen(
                                     depth = depth,
                                     feeling = world.floorFeelings[depth],
                                     itemCount = row.itemCount,
-                                    questLabel = questsByDepth[depth]?.variant?.label,
+                                    questLabel = questsByDepth[depth]?.variant.headingLabel(openMapDepth == depth),
                                     farming = world.isFarmingFloor(depth),
                                     mapExpanded = openMapDepth == depth,
                                     onMapToggle = if (isMapDepthSupported(depth)) ({ openMapDepth = if (openMapDepth == depth) null else depth }) else null,
@@ -588,7 +561,7 @@ private fun SeedInputCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         when (mode) {
                             2 -> {
-                                LoadingIndicator(modifier = Modifier.size(28.dp), color = LocalContentColor.current)
+                                CircularProgressIndicator(modifier = Modifier.size(28.dp), color = LocalContentColor.current)
                                 Spacer(Modifier.width(10.dp))
                                 Text("Generating world…", style = MaterialTheme.typography.titleMedium)
                             }
@@ -636,6 +609,7 @@ private fun ResultNavigationBar(
 ) {
     // Scroll frames only update layers; compose the shortcuts when visibility crosses zero.
     val showShortcuts by remember(reveal) { derivedStateOf { reveal() > 0f } }
+    if (index == null && !showShortcuts) return
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (index != null) {
             FilledTonalIconButton(
@@ -664,11 +638,11 @@ private fun ResultNavigationBar(
             ) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next result")
             }
-        } else Text("Trinkets", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-        Box(Modifier.weight(1f).height(44.dp).clipToBounds(), contentAlignment = Alignment.CenterEnd) {
+        }
+        Box(Modifier.weight(1f).height(48.dp).clipToBounds(), contentAlignment = Alignment.CenterEnd) {
             if (index != null) Text("‹ swipe to browse ›", modifier = Modifier.graphicsLayer { alpha = 1f - reveal() },
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (showShortcuts) TrinketShortcuts(
+            if (showShortcuts) TrinketPicker(
                 offers = offers, selectedTrinket = selectedTrinket, enabled = enabled, onSelect = onSelect,
                 modifier = Modifier.graphicsLayer { val progress = reveal(); alpha = progress; translationY = (1f - progress) * size.height },
             )
@@ -695,26 +669,6 @@ internal fun formatSeedFieldValue(input: TextFieldValue): TextFieldValue {
     )
 }
 
-@Composable
-internal fun FloorFeelingSprite(feeling: FloorFeeling) {
-    val context = LocalContext.current
-    val atlas = remember(context) {
-        context.assets.open("third_party/shattered-pixel-dungeon/dungeon-icons.png")
-            .use(BitmapFactory::decodeStream)!!.asImageBitmap()
-    }
-    Canvas(Modifier.size(width = 15.dp, height = 16.dp).semantics {
-        contentDescription = "${feeling.label} floor"
-    }) {
-        drawImage(
-            image = atlas,
-            srcOffset = IntOffset(16 * feeling.ordinal, 64),
-            srcSize = IntSize(15, 16),
-            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-            filterQuality = FilterQuality.None,
-        )
-    }
-}
-
 /**
  * One row of a scouted world, drawn with the gems [ringGems] says that run holds.
  * A match the engine spends as an Arcane Resin donor ([resinDonor]) is marked in
@@ -730,7 +684,7 @@ internal fun ScoutItemCard(
     modifier: Modifier = Modifier,
 ) {
     val hasStatusBadges = scoutItem.cursed || scoutItem.secret
-    val matchEdge = if (resinDonor) SpdResin else SpdGreen
+    val matchEdge = if (resinDonor) SpdSecret else MaterialTheme.colorScheme.primary
     val accessibilityLabel = when (scoutItem.accessibility) {
         ScoutAccessibility.Independent -> null
         is ScoutAccessibility.Choice -> null
@@ -875,7 +829,7 @@ private fun ScoutItemDetails(scoutItem: ScoutItem) {
             Text(
                 effect,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (effectIsCurse) SpdDanger else SpdTeal,
+                color = if (effectIsCurse) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.alignByBaseline(),
             )
         }
@@ -907,13 +861,13 @@ private fun ScoutItemBadges(scoutItem: ScoutItem) {
     if (scoutItem.cursed) {
         Surface(
             shape = TagShape,
-            color = SpdDanger.copy(alpha = 0.16f),
+            color = MaterialTheme.colorScheme.error.copy(alpha = 0.16f),
         ) {
             Text(
                 "cursed",
                 modifier = Modifier.padding(tagInsets),
                 style = MaterialTheme.typography.labelSmall,
-                color = SpdCurse,
+                color = MaterialTheme.colorScheme.error,
             )
         }
     }
@@ -941,8 +895,8 @@ private fun ScoutItemBadges(scoutItem: ScoutItem) {
 private fun ScoutItemMatchChip(resinDonor: Boolean = false) {
     Surface(
         shape = TagShape,
-        color = if (resinDonor) SpdResin.copy(alpha = 0.14f) else SpdGreen.copy(alpha = 0.16f),
-        border = if (resinDonor) androidx.compose.foundation.BorderStroke(1.dp, SpdResin.copy(alpha = 0.40f)) else null,
+        color = if (resinDonor) SpdSecret.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+        border = if (resinDonor) androidx.compose.foundation.BorderStroke(1.dp, SpdSecret.copy(alpha = 0.40f)) else null,
         modifier = if (resinDonor) {
             Modifier.semantics(mergeDescendants = true) { contentDescription = "Arcane Resin donor match" }
         } else Modifier,
@@ -956,14 +910,12 @@ private fun ScoutItemMatchChip(resinDonor: Boolean = false) {
                 // The chip's own label names the resin; the sprite stays silent.
                 ItemSprite(arcaneResinItem, modifier = Modifier.size(16.dp).clearAndSetSemantics {})
             } else {
-                ShapeBackdrop(SeekerShapes.Match, SpdGreen, Modifier.size(16.dp)) {
-                    Icon(Icons.Filled.Check, contentDescription = null,
-                        modifier = Modifier.size(10.dp), tint = MaterialTheme.colorScheme.surface)
-                }
+                Icon(Icons.Filled.Check, contentDescription = null,
+                    modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
             }
             Spacer(Modifier.width(4.dp))
             Text("match", style = MaterialTheme.typography.labelSmall,
-                color = if (resinDonor) SpdResinText else SpdGreen, fontWeight = FontWeight.Bold)
+                color = if (resinDonor) SpdSecret else MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -1025,18 +977,18 @@ private fun TrinketCatalystCard(
                         onClick = { onSelect(if (applied) "none" else trinket.id) },
                         enabled = enabled,
                         interactionSource = interaction,
-                        border = if (applied) androidx.compose.foundation.BorderStroke(2.dp, SpdGreen) else null,
+                        border = if (applied) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                         modifier = Modifier.weight(1f).aspectRatio(1f).pressScale(interaction).popOnChange(applied, peak = 1.08f).semantics {
                             contentDescription = trinket.name + if (matched) ", matches requirement" else ""
                         },
                         shape = RoundedCornerShape(corner),
-                        color = if (matched) SpdGreen.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = if (matched) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh,
                     ) {
                         BoxWithConstraints {
                             val iconSize = minOf(48.dp, maxWidth * 0.58f)
                             Column(Modifier.fillMaxSize().padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.SpaceEvenly) {
-                                if (applied) Text("Applied +3", style = MaterialTheme.typography.labelSmall, color = SpdGreen, fontWeight = FontWeight.Bold)
+                                if (applied) Text("Applied +3", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                 ItemSprite(trinket, modifier = Modifier.size(if (applied) iconSize * 0.8f else iconSize))
                                 FittedTrinketName(trinket.name)
                             }
@@ -1053,8 +1005,8 @@ private fun TrinketCatalystCard(
                             Surface(modifier = Modifier.size(minOf(maxWidth, 24.dp)).semantics {
                                 contentDescription = "Transmutation #${index + 1}: ${trinket.name}" + if (matched) ", matches requirement" else ""
                             }, shape = RoundedCornerShape(4.dp),
-                                color = if (matched) SpdGreen.copy(alpha = 0.14f) else Color.Transparent,
-                                border = if (matched) androidx.compose.foundation.BorderStroke(1.dp, SpdGreen) else null) {
+                                color = if (matched) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+                                border = if (matched) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null) {
                                 ItemSprite(trinket, modifier = Modifier.fillMaxSize().padding(2.dp))
                             }
                         }
@@ -1098,8 +1050,8 @@ private fun ArtifactDeckRow(world: ScoutWorld, matches: ScoutMatches?) {
                 val natural = artifact.id in naturalArtifacts
                 BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     val tileWidth = minOf(maxWidth, 36.dp)
-                    Surface(shape = RoundedCornerShape(6.dp), color = if (matched) SpdGreen.copy(alpha = 0.14f) else Color.Transparent,
-                        border = if (matched) androidx.compose.foundation.BorderStroke(1.dp, SpdGreen) else null,
+                    Surface(shape = RoundedCornerShape(6.dp), color = if (matched) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+                        border = if (matched) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
                         modifier = Modifier.width(tileWidth).alpha(if (natural) 0.3f else 1f).semantics { contentDescription = artifact.name + (if (natural) ", available in dungeon" else "") + (if (matched) ", matches requirement" else "") }) {
                         Box(Modifier.padding(2.dp), contentAlignment = Alignment.Center) {
                             ItemSprite(artifact, modifier = Modifier.size((tileWidth - 4.dp).coerceAtLeast(1.dp)))
@@ -1111,64 +1063,27 @@ private fun ArtifactDeckRow(world: ScoutWorld, matches: ScoutMatches?) {
     }
 }
 
-/**
- * What the floor list shows before there is a world to list: an invitation
- * — a shape-shifting seal, a line on what Scout does and a one-tap daily run
- * — or, while a world generates, the same seal morphing twice as fast.
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ScoutPlaceholder(scouting: Boolean, onDaily: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(top = 20.dp).springEntrance(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            MorphingBackdrop(
-                shapes = if (scouting) SeekerShapes.Busy else SeekerShapes.Idle,
-                color = if (scouting) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(96.dp),
-                stepMillis = if (scouting) 600 else 2400,
-                turning = scouting,
-            ) {
-                Icon(
-                    Icons.Filled.Place,
-                    contentDescription = null,
-                    modifier = Modifier.size(36.dp),
-                    tint = if (scouting) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            }
-            Spacer(Modifier.height(18.dp))
+        if (scouting) {
+            CircularProgressIndicator()
+            Text("Generating world…", style = MaterialTheme.typography.bodyMedium)
+        } else {
             Text(
-                if (scouting) "Generating world…" else "Explore any seed",
-                style = MaterialTheme.typography.titleLarge,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                if (scouting) "Laying out every floor, room and item through floor 24."
-                else "Enter a seed or tap a search result to list its items through floor 24.",
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.bodyMedium,
+                "Enter a seed or choose a result in Finder.",
+                textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (!scouting) {
-                Spacer(Modifier.height(16.dp))
-                val interaction = remember { MutableInteractionSource() }
-                FilledTonalButton(
-                    onClick = onDaily,
-                    shapes = ButtonDefaults.shapes(),
-                    interactionSource = interaction,
-                    modifier = Modifier.pressScale(interaction),
-                ) {
-                    Icon(Icons.Outlined.DateRange, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Scout today’s daily run")
-                }
+            FilledTonalButton(onClick = onDaily, shapes = ButtonDefaults.shapes()) {
+                Icon(Icons.Outlined.DateRange, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Scout today’s daily run")
             }
         }
     }

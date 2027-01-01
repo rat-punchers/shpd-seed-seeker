@@ -21,9 +21,6 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PairHelper(session: HelperSession, searching: Boolean) {
-    Beacon(
-        "Join a search", "Let the controller run searches on this device and receive its matches.", night = false,
-    )
     Text(
         "Only join a trusted controller on your LAN or tailnet.",
         style = MaterialTheme.typography.bodySmall,
@@ -81,7 +78,7 @@ private fun NearbyControllers(session: HelperSession, searching: Boolean) {
             }
         } else if (session.discovered.isEmpty()) {
             Text(
-                "No nearby controllers found. Tap Refresh or enter a host address below.",
+                "No nearby controllers found.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -170,7 +167,9 @@ internal fun HelperProgress(status: HelperStatus) {
         HelperState.IDLE, HelperState.ERROR -> return
     }
     val numbers = remember { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 } }
-    Beacon(status.name, label, night = false, eyebrow = "HELPING")
+    Text(status.name, style = MaterialTheme.typography.titleLarge)
+    Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             WorkerMeter(status.active, status.capacity)

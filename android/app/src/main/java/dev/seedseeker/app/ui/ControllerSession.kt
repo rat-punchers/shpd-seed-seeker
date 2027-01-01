@@ -63,6 +63,10 @@ internal class ControllerSession(
         private set
     var status by mutableStateOf(ControllerStatus())
         private set
+    // A wildcard listener can also report a loopback origin when there is no private route.
+    // Remember the actual bind choice across polls and sheet recreation.
+    var loopbackOnly by mutableStateOf(false)
+        private set
     private var previousCounts: ClusterCounts? = null
     private data class Settings(val name: String, val workers: Int, val enabled: Boolean, val requestedAt: Long) {
         fun matches(peer: ClusterPeer) = name == peer.name && workers == peer.workers && enabled == peer.enabled
@@ -104,6 +108,7 @@ internal class ControllerSession(
     fun host(address: String = DEFAULT_HOST, port: Int = DEFAULT_PORT) {
         if (status.active || port !in 1..65535 || address.any(Char::isISOControl)) return
         val resolved = address.trim().ifEmpty { DEFAULT_HOST }
+        loopbackOnly = isLoopbackIpv4(resolved)
         request("host") {
             put("host", resolved)
             put("port", port)
@@ -150,6 +155,7 @@ internal class ControllerSession(
             if (previous.active || type == "control" || type == "host") stopNative()
             ControllerStatus(ControllerState.ERROR, error = "Could not read controller status. Reconnect to try again.")
         }
+        if (!next.active || !next.hosting) loopbackOnly = false
         connection = if (next.active) connection ?: Any() else null
         if (previous.active && !next.active) onDisconnect()
         if (!next.active) previousCounts = null
@@ -158,6 +164,7 @@ internal class ControllerSession(
 
     fun disconnect() {
         connection = null
+        loopbackOnly = false
         if (status.active) {
             // Stop the Android foreground job too. It may be preparing the query or
             // between native sessions at a checkpoint and would otherwise reopen locally.

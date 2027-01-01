@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -23,21 +22,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
-
-@Composable
-internal fun CommunityIntroCard(count: Int, loading: Boolean, failed: Boolean) {
-    Beacon(
-        "Help a hunt", "Lend spare cores to other players. No account needed. Stop anytime.",
-        night = false, scene = Scene.CAMP,
-        eyebrow = when {
-            loading -> "LOOKING FOR HUNTS"
-            failed -> "LOBBY UNAVAILABLE"
-            count == 0 -> null
-            count == 1 -> "1 PUBLIC HUNT"
-            else -> "$count PUBLIC HUNTS"
-        },
-    )
-}
 
 @Composable
 internal fun HelperControlsCard(session: HelperSession) {
@@ -73,7 +57,7 @@ internal fun HelperControlsCard(session: HelperSession) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PublicSearchCard(listing: PublicSearchListing, canJoin: Boolean, onHelp: () -> Unit) {
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -106,15 +90,12 @@ internal fun PublicSearchCard(listing: PublicSearchListing, canJoin: Boolean, on
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun EmptyLobbyCard(onInvite: () -> Unit) {
-    Surface(onClick = onInvite, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Surface(onClick = onInvite, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            ShapeBackdrop(MaterialShapes.Clover4Leaf, MaterialTheme.colorScheme.secondaryContainer, Modifier.size(38.dp)) {
-                Icon(Icons.Filled.Share, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("No public hunts yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text("Use a link or QR code", style = MaterialTheme.typography.bodyMedium,
@@ -133,12 +114,12 @@ internal fun PendingShareLinkCard(origin: String, canJoin: Boolean, onConnect: (
     val container = if (isHttp || isThirdParty) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer
     val content = if (isHttp || isThirdParty) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
     val warning = when {
-        isHttp -> "Unencrypted HTTP host (not ${CommunityLobby.DEFAULT_ORIGIN}). Only connect on a private network you trust — connecting shares your IP address."
-        isThirdParty -> "Third-party host (not ${CommunityLobby.DEFAULT_ORIGIN}). Only connect if you trust this host — connecting shares your IP address."
-        else -> "Review the host above before connecting."
+        isHttp -> "Unencrypted HTTP host. Use a trusted private network. The host can see your IP address."
+        isThirdParty -> "Third-party host. Connect only if you trust it with your IP address."
+        else -> "The host can see your IP address."
     }
     Surface(
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = MaterialTheme.shapes.medium,
         color = container,
         modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
     ) {
@@ -159,14 +140,9 @@ internal fun PendingShareLinkCard(origin: String, canJoin: Boolean, onConnect: (
 @Composable
 internal fun ShareLinkCard(pendingOrigin: String?, error: String?, onPaste: (String?) -> Unit, onScanQr: () -> Unit) {
     val context = LocalContext.current
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(if (pendingOrigin == null) "Join by link" else "Use another invitation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(
-                "Paste a helper link or scan a QR code. Only the host origin is shown before you confirm.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             error?.let { msg ->
                 Text(msg, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -225,25 +201,13 @@ internal fun ActiveHelperCard(session: HelperSession) {
         HelperState.IDLE, HelperState.ERROR -> ""
     }
     val numbers = remember { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 } }
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                MorphingBackdrop(
-                    SeekerShapes.Busy,
-                    MaterialTheme.colorScheme.primaryContainer,
-                    Modifier.size(48.dp),
-                    turning = status.state == HelperState.SEARCHING,
-                ) { Icon(Icons.Filled.Share, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
-                Column(Modifier.weight(1f)) {
-                    Text(status.name.ifBlank { session.name }, style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        stateLabel,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                }
-            }
+            Text(status.name.ifBlank { session.name }, style = MaterialTheme.typography.titleLarge)
+            Text(
+                stateLabel, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
             session.origin?.let { host ->
                 Text("Host · $host", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
             }
