@@ -15,14 +15,14 @@ written in Rust — with native apps for Android, iOS, Linux, macOS, and Windows
 **[Try it in your browser →](https://seedseeker.nerdcoder.xyz/)**
 
 <p align="center">
-  <img alt="Seeds searched per second. Four trinkets with grass on floor 4 and a dark garden on floor 7: Seed Seeker on an RTX 5090 9.4 billion, Java on a 16 vCPU EPYC 508,339, about 18,600 times faster. +5 Crossbow through floor 19, both on the 16 vCPU EPYC: Seed Seeker 53,737, Java 1,499, 35.8 times faster. Separate bar scales." src="assets/benchmark.svg">
+  <img alt="Seeds searched per second. Four trinkets with grass on floor 4 and a dark garden on floor 7: Seed Seeker on an RTX 5090 9.4 billion, Java on a 16 vCPU EPYC 508,339, about 18,600 times faster. +5 Crossbow through floor 19, both on the 16 vCPU EPYC: Seed Seeker 94,784, Java 1,499, 63.2 times faster. Separate bar scales." src="assets/benchmark.svg">
 </p>
 
 <p align="center">
   <i>Seeds searched per second</i>
 </p>
 
-- ⚡️ **35.8–18,600× faster** than Java seed finders
+- ⚡️ **63.2–18,600× faster** than Java seed finders
 - 🚀 **Up to 9.4 billion seeds/second** with [GPU acceleration](docs/gpu-benchmark.md) on an RTX 5090
 - 🔍 **Rich queries**: multiple requirements across melee and thrown weapons, armor, wands, and rings
 - 🔗 **Share links**: short links to share your search
@@ -137,9 +137,9 @@ Seeds searched per second, each side at its best:
 | Query | Seed Seeker | Java | Seed Seeker / Java |
 | --- | ---: | ---: | ---: |
 | Four trinkets; grass floor 4; dark garden floor 7 (GPU) | **9,443,685,751** | 508,339 | about 18,600× |
-| +5 Crossbow through floor 19 (CPU) | **53,737** | 1,499 | 35.8× |
+| +5 Crossbow through floor 19 (CPU) | **94,784** | 1,499 | 63.2× |
 
-- **GPU:** RTX 5090 with a Ryzen 9 9950X. Java's rate comes from the CPU machine. With the GPU off, Seed Seeker is 40× faster than Java on that same machine.
+- **GPU:** RTX 5090 with a Ryzen 9 9950X. Java's rate comes from the CPU machine. With the GPU off, Seed Seeker reaches 1.03 billion seeds/s on that same 16 vCPU EPYC — about 2,020× faster than Java.
 - **CPU and Java:** AMD EPYC, 16 vCPUs, Shattered Pixel Dungeon v4.0.4. Java's rate is its fastest 10 seconds once warmed up.
 
 See [GPU benchmark](docs/gpu-benchmark.md) for the method and more machines.

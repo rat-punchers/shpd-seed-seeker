@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 272" width="780" height="272" role="img">
-  <title>Seeds searched per second. Four trinkets with grass on floor 4 and a dark garden on floor 7: Seed Seeker on an RTX 5090 9.4 billion, Java on a 16 vCPU EPYC 508,339, about 18,600 times faster. +5 Crossbow through floor 19, both on the 16 vCPU EPYC: Seed Seeker 53,737, Java 1,499, 35.8 times faster. Separate bar scales.</title>
+  <title>Seeds searched per second. Four trinkets with grass on floor 4 and a dark garden on floor 7: Seed Seeker on an RTX 5090 9.4 billion, Java on a 16 vCPU EPYC 508,339, about 18,600 times faster. +5 Crossbow through floor 19, both on the 16 vCPU EPYC: Seed Seeker 94,784, Java 1,499, 63.2 times faster. Separate bar scales.</title>
   <!-- The web app's theme: its colours, fonts and slider art. Each query uses its own scale; the first Java bar is widened to stay visible. -->
   <style>
     @font-face { font-family: 'SPD Pixel'; src: url(data:font/woff2;base64,d09GMgABAAAAAAVwAAwAAAAADdgAAAUfAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGhYGYACBNBEICowUiScBNgIkA2QLNAAEIAWJEAcgG2YLIxHCxgEKMg4T/EUCT63lBzG2NZhiom3pZawW3w45y9joled9NAn7Ph7+f79v+9z73rgk8zTTJnkzSaSxhFU65OkkQmL9SvYIVSWqXa5lrkCymlY+gyqz7GzggHKhJ6Nq5QtX+xr7bUKtWeeFiFvjGnJLKJ9K46ZfhaR2GS7/2SGaTCfhGk1VZ/+U7jMWSrsBLWIZi3UBaifx/39rrc6eaEJCselYCcR4u39t9t+cGaaWaJLIRLFskqiinddJ0Uog8hi63aMxmoQ3R/fdBBoASQg9PLk4iKikvFrOItG3bSs/gJ+wFc/+cRcvFVZB9Puv8g9OqjcTBBRzZUI/DwkZHTYFOmy5hmFgS6FfTUNb18DIhWuUEElIztz/f/SramjpivTJmTmd+P8C/BoeH+7vblU8PT7Y393e6uepPsb+UyTQi2AG0YfEY5C0jYACQAghQWuWNJWglS/6lqdQfPK6KetSVp8sLMsQtl7cX+c++/rv3VqvrsG7fX1/Qib879sxH3w3GB+yKTQSrRI0lfpYEorkYH8og0fjhGkd6RwKk2hdJnGOSUcgSXIv9LZbEES9MBIegi1KxiSuYm8/dKxxJBukOWh5HUxCMzlBw/0bD8+VDR66zjrGA3dDJ+IQimEnVjMYs/tQmExBweQ4E4aqoodSriCKgxCh0Xu9iZ3qFCrMB+7Sd4hIONmE3UMjSlhDE2ESAiRSnyYIPpjCvjl2oIUzgxGlwl45ssQbkVUmJiPqzTebyj/xFpCbWzCbG+THCzJ2xH5039MpM6l3BLsbZST4PQnVKe/N+wBOKxmqkNjuOGKGVfhbJR2pdBO2H2ONiyxQDR1ZBWz9v3bQTTYnsYvLQdnul3eQgc0x5q8bjcdFLz28+YFrkarq0X6edBT/Azezu1PkMWfixDAAqGTC8eC2Hwfl+K//HBMROpCsWr9MCcrM8SOOcGAnAQ8F358yp6J7dhiOx85Kh6SqKx1JyUdYHT5TpuifEK6ccOg/jiqZnFJD1BBwejcBD+CdQaAq4RXZklYeLlSJCGM2K7h7DLd5giSTiWVCg8AOg/ZRysQ6Ds+mgIaEz3+iqduMh2UrHmjCQ+hFR1tBIP4CqzdunhZqu74W1YBbH+obILzbr9xw9H8Upsp3EDUSCKrP/nOo4QgvpniUm3prQHwhvwePWDqKqUjKcMZS4ig8qLV6SUcp1pZ0Dg+9+jZzmla5rcl1WRS1xEMQjIa6eCgk62uarccnLXSkLlqaTnOs6ty6RqvNp0hrNaT7rJ5qfacNRtM3bXQmt9Amu7nwOdoc5SIuhJCGGEvQgBFZieQCgEKGwAEpB95JlGRJgFoCNyQpkBIO1NmgRQJnJSjtz4tYGVQwfHxhSuHucklKLaGSH8jCrsQpO2a7Wss1cJEMzlIWO0DVml2dI+IjLwmUkOfZkin5QLjNVs6LvZYdC0IaqiQUJYn+mmUBh+JseskUxlaalMkDjkBUjNISGOrcVJyj+5IaEGql1JGaCueyjAWMVFiKvFHIvoPzQEdLW0+Ro//X4eJryDQTuqBGuR5MZPEDRyawNp3VAWkpgVYes5Z8vx81CGh7MTbSMk10OiHgnUD+aOUv4cSXlKYlG0m+CEsa6HQEgWH2LlG7ZxYswu9aeU9phix5FL05f/4HCI7z/6TECgXse6aAGDoNV6jNLAm8u65WYaKpmedrG9Alb7yl9U2p68uMpkd3Llx59gF4vZxGvC/0Tgg4KaRtAr+uHFEAAAAA) format('woff2'); }
@@ -50,15 +50,15 @@
   <g transform="translate(0 156)">
     <text class="title" x="28" y="20">+5 Crossbow</text>
     <text class="sub" x="236" y="18">through floor 19, no GPU · seeds/s</text>
-    <text class="times" x="752" y="20" text-anchor="end">35.8×</text>
+    <text class="times" x="752" y="20" text-anchor="end">63.2×</text>
     <text class="who ours" x="28" y="55">Seed Seeker<tspan class="where" dx="7">16 vCPU EPYC</tspan></text>
     <rect class="edge" x="234" y="43" width="380" height="14"/><rect class="track" x="236" y="45" width="376" height="10"/>
     <rect class="glow" x="236" y="45" width="376" height="10" filter="url(#glow)"/><rect x="236" y="45" width="376" height="10" fill="url(#emerald)"/>
     <use href="#gem" x="596" y="34"/>
-    <text class="value ours" x="752" y="56" text-anchor="end">53,737</text>
+    <text class="value ours" x="752" y="56" text-anchor="end">94,784</text>
     <text class="who" x="28" y="91">Java<tspan class="where" dx="7">16 vCPU EPYC</tspan></text>
     <rect class="edge" x="234" y="79" width="380" height="14"/><rect class="track" x="236" y="81" width="376" height="10"/>
-    <rect class="stone" x="236" y="81" width="10" height="10"/>
+    <rect class="stone" x="236" y="81" width="6" height="10"/>
     <text class="value" x="752" y="92" text-anchor="end">1,499</text>
   </g>
 </svg>

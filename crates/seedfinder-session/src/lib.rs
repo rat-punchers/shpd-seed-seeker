@@ -311,6 +311,20 @@ pub fn available_workers() -> usize {
     SearchOptions::available_parallelism().get()
 }
 
+/// Keep small chunks for high-density queries so result-cap overshoot stays
+/// tight, while avoiding atomic contention on fast preflight CPU scans.
+fn production_cpu_chunk_size(match_probability: f64) -> usize {
+    if !match_probability.is_finite() || match_probability >= 1e-2 {
+        SEARCH_CHUNK_SIZE
+    } else if match_probability >= 1e-3 {
+        64
+    } else if match_probability >= 1e-4 {
+        256
+    } else {
+        1_024
+    }
+}
+
 /// The worker count a session actually spawns: the request clamped to the
 /// host's parallelism, or every available core when the caller passes `None`.
 fn effective_workers(requested: Option<NonZeroUsize>) -> NonZeroUsize {
@@ -590,11 +604,16 @@ impl NativeSession {
                 Backend::cluster(search, query)
             }));
         }
+        let chunk_size = if gpu.screener().is_some() {
+            SEARCH_CHUNK_SIZE
+        } else {
+            production_cpu_chunk_size(estimate_match_probability(&query))
+        };
         let options = SearchOptions {
             start_seed: 0,
             end_seed_exclusive: TOTAL_SEEDS,
             workers,
-            chunk_size: NonZeroUsize::new(SEARCH_CHUNK_SIZE).unwrap_or(NonZeroUsize::MIN),
+            chunk_size: NonZeroUsize::new(chunk_size).unwrap_or(NonZeroUsize::MIN),
             max_results: NonZeroUsize::new(MAX_RESULTS).unwrap_or(NonZeroUsize::MIN),
         };
         let generator = canonical_generator(query.challenges);
@@ -1789,5 +1808,14 @@ mod tests {
             protected_scout_seed_packet(&PanickingGenerator, b"AAA-AAA-AAA"),
             Err(ScoutCallError::Panicked)
         );
+    }
+    #[test]
+    fn production_cpu_chunk_size_scales_with_match_rarity() {
+        assert_eq!(production_cpu_chunk_size(f64::NAN), SEARCH_CHUNK_SIZE);
+        assert_eq!(production_cpu_chunk_size(f64::INFINITY), SEARCH_CHUNK_SIZE);
+        assert_eq!(production_cpu_chunk_size(0.05), SEARCH_CHUNK_SIZE);
+        assert_eq!(production_cpu_chunk_size(5e-3), 64);
+        assert_eq!(production_cpu_chunk_size(5e-4), 256);
+        assert_eq!(production_cpu_chunk_size(1e-6), 1_024);
     }
 }
