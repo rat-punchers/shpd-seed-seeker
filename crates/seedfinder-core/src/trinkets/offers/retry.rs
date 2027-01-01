@@ -30,6 +30,23 @@ const RETRY_JUMPS: [(u64, u64); 43] = {
 /// 31-bit draws, or the last sixteen values of a state's high 32 bits.
 const LIMIT: u32 = u32::MAX - 15;
 
+/// Carry-widened 32-bit threshold matching the AVX2/NEON and WGSL screens.
+pub(crate) const POSSIBLE_THRESHOLD: u32 = LIMIT - 65_535;
+
+/// Precomputed `(m_lo32, m_shr16, a_shr16)` triples for the 43 non-power-of-two
+/// prefix draws, exported for bit-exact WGSL constant verification.
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) const fn retry_triples() -> [(u32, u32, u32); 43] {
+    let mut out = [(0, 0, 0); 43];
+    let mut i = 0;
+    while i < RETRY_JUMPS.len() {
+        let (m, a) = RETRY_JUMPS[i];
+        out[i] = (m as u32, (m >> 16) as u32, (a >> 16) as u32);
+        i += 1;
+    }
+    out
+}
+
 #[inline]
 pub(super) fn possible(state: u64) -> bool {
     #[cfg(target_arch = "x86_64")]
@@ -54,39 +71,143 @@ pub(super) fn possible(state: u64) -> bool {
 // H*m + L*(m>>16) + (a>>16) + carry, modulo 2^32. The omitted carry is
 // ((L * (m & 65_535) + (a & 65_535)) >> 16), between 0 and 65_535. Widening
 // the rejection interval by that much can only cause extra exact replays.
-// This keeps the 43 independent checks in 32-bit multiply-add lanes.
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-const POSSIBLE: u32 = LIMIT - 65_535;
-
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[derive(Clone, Copy)]
 #[repr(align(32))]
-struct Block {
-    multiplier: [u32; 8],
-    upper_multiplier: [u32; 8],
-    upper_addend: [u32; 8],
+struct Block<const W: usize> {
+    multiplier: [u32; W],
+    upper_multiplier: [u32; W],
+    upper_addend: [u32; W],
 }
 
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[allow(clippy::cast_possible_truncation)]
-static BLOCKS: [Block; RETRY_JUMPS.len().div_ceil(8)] = {
+const fn build_blocks<const W: usize, const N: usize>() -> [Block<W>; N] {
     let mut blocks = [Block {
-        multiplier: [0; 8],
-        upper_multiplier: [0; 8],
-        upper_addend: [0; 8],
-    }; RETRY_JUMPS.len().div_ceil(8)];
+        multiplier: [0; W],
+        upper_multiplier: [0; W],
+        upper_addend: [0; W],
+    }; N];
     let mut i = 0;
     while i < RETRY_JUMPS.len() {
         let (m, a) = RETRY_JUMPS[i];
-        blocks[i / 8].multiplier[i % 8] = m as u32;
-        blocks[i / 8].upper_multiplier[i % 8] = (m >> 16) as u32;
-        blocks[i / 8].upper_addend[i % 8] = (a >> 16) as u32;
+        blocks[i / W].multiplier[i % W] = m as u32;
+        blocks[i / W].upper_multiplier[i % W] = (m >> 16) as u32;
+        blocks[i / W].upper_addend[i % W] = (a >> 16) as u32;
         i += 1;
     }
     blocks
-};
+}
 
 #[cfg(target_arch = "x86_64")]
+static BLOCKS: [Block<8>; RETRY_JUMPS.len().div_ceil(8)] = build_blocks();
+
+#[cfg(target_arch = "aarch64")]
+static NEON_BLOCKS: [Block<4>; RETRY_JUMPS.len().div_ceil(4)] = build_blocks();
+
+/// Inline AVX2 2-seed retry mask expanded directly into hoisted `#[target_feature(enable = "avx2")]`
+/// batch loops so LLVM never emits an out-of-line call or per-seed `vzeroupper`.
+#[cfg(target_arch = "x86_64")]
+macro_rules! retry_mask_avx2_x2 {
+    ($states:expr) => {{
+        use std::arch::x86_64::{
+            _mm256_add_epi32, _mm256_cmpeq_epi32, _mm256_loadu_si256, _mm256_max_epu32,
+            _mm256_movemask_epi8, _mm256_mullo_epi32, _mm256_set1_epi32, _mm256_setzero_si256,
+        };
+        let states: [u64; 2] = $states;
+        let (l0, h0) = (
+            _mm256_set1_epi32((states[0] & 65_535) as i32),
+            _mm256_set1_epi32((states[0] >> 16) as i32),
+        );
+        let (l1, h1) = (
+            _mm256_set1_epi32((states[1] & 65_535) as i32),
+            _mm256_set1_epi32((states[1] >> 16) as i32),
+        );
+        // SAFETY: each field contains eight 32-bit words.
+        let load = |w: &[u32; 8]| unsafe { _mm256_loadu_si256(w.as_ptr().cast()) };
+        let (mut p0, mut p1) = (_mm256_setzero_si256(), _mm256_setzero_si256());
+        for block in &$crate::trinkets::offers::retry::BLOCKS {
+            let (m, mh, a) = (
+                load(&block.multiplier),
+                load(&block.upper_multiplier),
+                load(&block.upper_addend),
+            );
+            let s0 = _mm256_add_epi32(
+                _mm256_add_epi32(_mm256_mullo_epi32(h0, m), _mm256_mullo_epi32(l0, mh)),
+                a,
+            );
+            let s1 = _mm256_add_epi32(
+                _mm256_add_epi32(_mm256_mullo_epi32(h1, m), _mm256_mullo_epi32(l1, mh)),
+                a,
+            );
+            p0 = _mm256_max_epu32(p0, s0);
+            p1 = _mm256_max_epu32(p1, s1);
+        }
+        let limit = _mm256_set1_epi32(POSSIBLE_THRESHOLD as i32);
+        let hit = |p| _mm256_movemask_epi8(_mm256_cmpeq_epi32(p, _mm256_max_epu32(p, limit))) != 0;
+        if !hit(_mm256_max_epu32(p0, p1)) {
+            0_u8
+        } else {
+            u8::from(hit(p0)) | (u8::from(hit(p1)) << 1)
+        }
+    }};
+}
+
+/// Inline NEON 4-seed retry mask expanded directly into hoisted `#[target_feature(enable = "neon")]`
+/// batch loops so constants stay in registers with zero call/stack overhead.
+#[cfg(target_arch = "aarch64")]
+macro_rules! retry_mask_neon_x4 {
+    ($states:expr) => {{
+        use std::arch::aarch64::{vdupq_n_u32, vld1q_u32, vmaxq_u32, vmaxvq_u32, vmlaq_laneq_u32};
+        let states: [u64; 4] = $states;
+        let lows = states.map(|s| (s & 65_535) as u32);
+        let highs = states.map(|s| (s >> 16) as u32);
+        // SAFETY: local arrays hold four u32 elements.
+        let (lo, hi) = unsafe { (vld1q_u32(lows.as_ptr()), vld1q_u32(highs.as_ptr())) };
+        let z = vdupq_n_u32(0);
+        let (mut p0, mut p1, mut p2, mut p3) = (z, z, z, z);
+        for block in &$crate::trinkets::offers::retry::NEON_BLOCKS {
+            // SAFETY: each field holds four u32 elements.
+            let (m, mh, a) = unsafe {
+                (
+                    vld1q_u32(block.multiplier.as_ptr()),
+                    vld1q_u32(block.upper_multiplier.as_ptr()),
+                    vld1q_u32(block.upper_addend.as_ptr()),
+                )
+            };
+            p0 = vmaxq_u32(
+                p0,
+                vmlaq_laneq_u32::<0>(vmlaq_laneq_u32::<0>(a, m, hi), mh, lo),
+            );
+            p1 = vmaxq_u32(
+                p1,
+                vmlaq_laneq_u32::<1>(vmlaq_laneq_u32::<1>(a, m, hi), mh, lo),
+            );
+            p2 = vmaxq_u32(
+                p2,
+                vmlaq_laneq_u32::<2>(vmlaq_laneq_u32::<2>(a, m, hi), mh, lo),
+            );
+            p3 = vmaxq_u32(
+                p3,
+                vmlaq_laneq_u32::<3>(vmlaq_laneq_u32::<3>(a, m, hi), mh, lo),
+            );
+        }
+        if vmaxvq_u32(vmaxq_u32(vmaxq_u32(p0, p1), vmaxq_u32(p2, p3))) < POSSIBLE_THRESHOLD {
+            0_u8
+        } else {
+            u8::from(vmaxvq_u32(p0) >= POSSIBLE_THRESHOLD)
+                | (u8::from(vmaxvq_u32(p1) >= POSSIBLE_THRESHOLD) << 1)
+                | (u8::from(vmaxvq_u32(p2) >= POSSIBLE_THRESHOLD) << 2)
+                | (u8::from(vmaxvq_u32(p3) >= POSSIBLE_THRESHOLD) << 3)
+        }
+    }};
+}
+
+#[path = "retry_batch.rs"]
+mod batch;
+
+#[cfg(target_arch = "x86_64")]
+#[inline]
 #[target_feature(enable = "avx2")]
 #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
 fn avx2(state: u64) -> bool {
@@ -96,16 +217,20 @@ fn avx2(state: u64) -> bool {
     };
     let low = _mm256_set1_epi32((state & 65_535) as i32);
     let high = _mm256_set1_epi32((state >> 16) as i32);
-    // SAFETY: each field contains exactly eight 32-bit words.
-    let load = |words: &[u32; 8]| unsafe { _mm256_loadu_si256(words.as_ptr().cast()) };
+    // SAFETY: each field contains eight 32-bit words.
+    let load = |w: &[u32; 8]| unsafe { _mm256_loadu_si256(w.as_ptr().cast()) };
     let mut largest = _mm256_setzero_si256();
     for block in &BLOCKS {
-        let left = _mm256_mullo_epi32(high, load(&block.multiplier));
-        let right = _mm256_mullo_epi32(low, load(&block.upper_multiplier));
-        let sum = _mm256_add_epi32(_mm256_add_epi32(left, right), load(&block.upper_addend));
+        let sum = _mm256_add_epi32(
+            _mm256_add_epi32(
+                _mm256_mullo_epi32(high, load(&block.multiplier)),
+                _mm256_mullo_epi32(low, load(&block.upper_multiplier)),
+            ),
+            load(&block.upper_addend),
+        );
         largest = _mm256_max_epu32(largest, sum);
     }
-    let limit = _mm256_set1_epi32(POSSIBLE as i32);
+    let limit = _mm256_set1_epi32(POSSIBLE_THRESHOLD as i32);
     _mm256_movemask_epi8(_mm256_cmpeq_epi32(
         largest,
         _mm256_max_epu32(largest, limit),
@@ -113,32 +238,30 @@ fn avx2(state: u64) -> bool {
 }
 
 #[cfg(target_arch = "aarch64")]
+#[inline]
 #[target_feature(enable = "neon")]
 #[allow(clippy::cast_possible_truncation)]
 fn neon(state: u64) -> bool {
     use std::arch::aarch64::{vdupq_n_u32, vld1q_u32, vmaxq_u32, vmaxvq_u32, vmlaq_n_u32};
-    let low = (state & 65_535) as u32;
-    let high = (state >> 16) as u32;
+    let (low, high) = ((state & 65_535) as u32, (state >> 16) as u32);
     let mut largest = [vdupq_n_u32(0); 2];
-    for block in &BLOCKS {
-        for (half, peak) in largest.iter_mut().enumerate() {
-            // SAFETY: offset 0 or 4 leaves four readable words in this field.
-            let load = |words: &[u32; 8]| unsafe { vld1q_u32(words[4 * half..].as_ptr()) };
-            let sum = vmlaq_n_u32(load(&block.upper_addend), load(&block.multiplier), high);
-            *peak = vmaxq_u32(*peak, vmlaq_n_u32(sum, load(&block.upper_multiplier), low));
-        }
+    for (idx, block) in NEON_BLOCKS.iter().enumerate() {
+        // SAFETY: each field contains four 32-bit words.
+        let load = |w: &[u32; 4]| unsafe { vld1q_u32(w.as_ptr()) };
+        let sum = vmlaq_n_u32(load(&block.upper_addend), load(&block.multiplier), high);
+        let sum = vmlaq_n_u32(sum, load(&block.upper_multiplier), low);
+        largest[idx & 1] = vmaxq_u32(largest[idx & 1], sum);
     }
-    vmaxvq_u32(vmaxq_u32(largest[0], largest[1])) >= POSSIBLE
+    vmaxvq_u32(vmaxq_u32(largest[0], largest[1])) >= POSSIBLE_THRESHOLD
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rng::JavaRandom;
 
     #[test]
     fn retry_screen_covers_the_entire_rejection_boundary_at_every_jump() {
-        use crate::rng::JavaRandom;
-
         // The game RNG repeats every 2^48 draws. Start at each edge of
         // the rejection interval and advance a whole period less the jump.
         for offset in 1..=super::super::PREFIX {

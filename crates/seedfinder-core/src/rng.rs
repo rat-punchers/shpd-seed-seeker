@@ -494,9 +494,8 @@ impl JavaRandom {
         let threshold = Self::fill_threshold(fill);
 
         #[cfg(target_arch = "aarch64")]
-        if !COUNT && total >= 256 && threshold < (1 << 24) {
-            terrain_neon::fill(self, rows, width, threshold, row_mask);
-            return 0;
+        if total >= 64 && threshold < (1 << 24) {
+            return terrain_neon::fill::<COUNT>(self, rows, width, threshold, row_mask);
         }
 
         #[cfg(target_arch = "x86_64")]

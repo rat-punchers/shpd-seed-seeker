@@ -9,13 +9,21 @@ use crate::room::{RoomKind, SecretRoomKind, SpecialRoomKind, StandardRoomKind};
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct FloorDrawBudget {
     pub rooms: RoomSet,
-    pub no_bonus_prize: bool,
     pub overall_min: u8,
     pub overall_max: u8,
     pub direct_artifact_max: u8,
+    pub post_room_direct_artifact_max: u8,
     pub direct_wand_max: u8,
     pub direct_ring_max: u8,
     pub bypasses_ring_wand_deck: bool,
+    pub trinket_active: bool,
+}
+
+impl FloorDrawBudget {
+    pub(crate) const fn room_direct_artifact_max(self) -> u8 {
+        self.direct_artifact_max
+            .saturating_sub(self.post_room_direct_artifact_max)
+    }
 }
 
 /// Counts retain multiplicity even for repeated rooms of the same class.
@@ -64,30 +72,38 @@ impl RoomCounts {
         let spyglass = trinket_active
             && matches!(selected_trinket, None | Some(Some(ItemId::CrackedSpyglass)));
         let regular_and_treasury = regular_items_max + 3 * self.treasuries;
-        let mut direct_artifact_max = self.crystal_or_shop + self.pits + 4 * self.chasms;
-        if mimic_tooth {
-            direct_artifact_max =
-                direct_artifact_max.saturating_add(regular_and_treasury + self.suspicious + 2);
-        }
-        if spyglass {
-            direct_artifact_max = direct_artifact_max.saturating_add(2);
-        }
+        let room_direct_artifact_max = self.crystal_or_shop
+            + self.pits
+            + 4 * self.chasms
+            + if mimic_tooth {
+                3 * self.treasuries + self.suspicious
+            } else {
+                0
+            };
+        let post_room_direct_artifact_max = if mimic_tooth {
+            regular_items_max + 2
+        } else {
+            0
+        } + if spyglass { 2 } else { 0 };
+        let direct_artifact_max =
+            room_direct_artifact_max.saturating_add(post_room_direct_artifact_max);
         let mut direct_ring_max = self.crystal_or_shop + self.pits + self.suspicious;
         if depth > 1 {
             direct_ring_max = direct_ring_max.saturating_add(regular_and_treasury);
         }
         FloorDrawBudget {
             rooms: self.rooms,
-            no_bonus_prize: false,
             // Regular items always draw 3..=5 overall cards (5..=7 on Large).
             // Grassy Grave and Summoning each draw once. The Mass Grave
             // draw is conditional, so it only affects the upper bound.
             overall_min: regular_items_max - 2 + self.overall,
             overall_max: regular_items_max + self.overall + u8::from(mass_grave_here),
             direct_artifact_max,
+            post_room_direct_artifact_max,
             direct_wand_max: self.crystal_or_shop,
             direct_ring_max,
             bypasses_ring_wand_deck: self.chasms > 0 || mimic_tooth || spyglass,
+            trinket_active,
         }
     }
 }

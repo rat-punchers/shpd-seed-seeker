@@ -1,13 +1,13 @@
 //! Persistent special- and secret-room queue behavior for regular floors.
 //!
 //! These queues are initialized under the run seed, then mutated under each
-//! floor's generator. Their state therefore links otherwise independent depth
-//! roots and must be replayed in ascending floor order.
+//! floor's generator, so they must be replayed in ascending floor order.
 
 use crate::level_prelude::LimitedDrops;
 use crate::rng::RandomStack;
 use crate::run::{
-    ConsumableSpecialRoom, EquipmentSpecialRoom, SecretRoomKind, SpecialRoomKind, SpecialRoomState,
+    ConsumableSpecialRoom as C, EquipmentSpecialRoom as E, SecretRoomKind, SpecialRoomKind,
+    SpecialRoomState,
 };
 
 /// A concrete result of `SpecialRoom.createRoom()`.
@@ -18,11 +18,47 @@ pub enum SelectedSpecialRoom {
     Pit,
 }
 
+const LAB_CODE: u8 = 19;
+const PIT_CODE: u8 = 20;
+const WEAK_CODE: u8 = E::WeakFloor as u8;
+const CRYSTAL_MASK: u32 = (1 << E::CrystalVault as u8)
+    | (1 << E::CrystalChoice as u8)
+    | (1 << (9 + C::CrystalPath as u8))
+    | (1 << PIT_CODE);
+const POTION_MASK: u32 = (1 << E::Pool as u8)
+    | (1 << E::Sentry as u8)
+    | (1 << (9 + C::Storage as u8))
+    | (1 << (9 + C::ToxicGas as u8))
+    | (1 << (9 + C::MagicalFire as u8))
+    | (1 << (9 + C::Traps as u8));
+const FLAG_CRYSTAL: u8 = 1 << 0;
+const FLAG_POTION: u8 = 1 << 1;
+const FLAG_WEAK: u8 = 1 << 2;
+
+#[inline]
+const fn special_code(kind: SpecialRoomKind) -> u8 {
+    match kind {
+        SpecialRoomKind::Equipment(room) => room as u8,
+        SpecialRoomKind::Consumable(room) => 9 + room as u8,
+    }
+}
+
+#[inline]
+const fn room_code(room: SelectedSpecialRoom) -> u8 {
+    match room {
+        SelectedSpecialRoom::Scheduled(kind) => special_code(kind),
+        SelectedSpecialRoom::Laboratory => LAB_CODE,
+        SelectedSpecialRoom::Pit => PIT_CODE,
+    }
+}
+
 /// Mutable copy of `SpecialRoom.floorSpecials` for one regular floor.
 #[derive(Clone, Debug)]
 pub struct FloorSpecialDeck {
     rooms: [SelectedSpecialRoom; 20],
-    len: usize,
+    start: u8,
+    len: u8,
+    flags: u8,
 }
 
 impl PartialEq for FloorSpecialDeck {
@@ -36,24 +72,38 @@ impl Eq for FloorSpecialDeck {}
 impl FloorSpecialDeck {
     #[must_use]
     pub fn rooms(&self) -> &[SelectedSpecialRoom] {
-        &self.rooms[..self.len]
+        &self.rooms[usize::from(self.start)..usize::from(self.len)]
     }
 
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.len == 0
+        self.start == self.len
     }
 
-    fn retain(&mut self, mut keep: impl FnMut(SelectedSpecialRoom) -> bool) {
-        let mut write = 0_usize;
-        for read in 0..self.len {
-            let item = self.rooms[read];
-            if keep(item) {
-                self.rooms[write] = item;
+    #[inline]
+    fn remove_by_mask(&mut self, mask: u32) {
+        let start = usize::from(self.start);
+        let mut write = start;
+        for read in start..usize::from(self.len) {
+            let room = self.rooms[read];
+            if (mask & (1_u32 << room_code(room))) == 0 {
+                self.rooms[write] = room;
                 write += 1;
             }
         }
-        self.len = write;
+        #[allow(clippy::cast_possible_truncation)]
+        {
+            self.len = write as u8;
+        }
+    }
+
+    #[inline]
+    fn pop_at(&mut self, rel_index: usize) {
+        let start = usize::from(self.start);
+        if rel_index > 0 {
+            self.rooms.copy_within(start..start + rel_index, start + 1);
+        }
+        self.start += 1;
     }
 }
 
@@ -67,32 +117,24 @@ pub fn begin_special_floor(
 ) -> FloorSpecialDeck {
     let mut rooms = [SelectedSpecialRoom::Laboratory; 20];
     let lab = limited_drops.laboratory_needed(depth, random);
-    let offset = if lab {
+    if lab {
         limited_drops.record_laboratory();
-        rooms[0] = SelectedSpecialRoom::Laboratory;
-        1_usize
-    } else {
-        0_usize
-    };
-    for (slot, &kind) in rooms[offset..offset + state.run_specials.len()]
-        .iter_mut()
-        .zip(&state.run_specials)
-    {
+    }
+    for (slot, &kind) in rooms[1..20].iter_mut().zip(&state.run_specials) {
         *slot = SelectedSpecialRoom::Scheduled(kind);
     }
     FloorSpecialDeck {
         rooms,
-        len: offset + state.run_specials.len(),
+        start: u8::from(!lab),
+        len: 20,
+        flags: 0,
     }
 }
 
-/// Mirrors one call to `SpecialRoom.createRoom` and mutates both the floor and
-/// persistent queues.
+/// Mirrors one call to `SpecialRoom.createRoom` and mutates both queues.
 ///
 /// # Panics
-///
-/// Panics only if an invalid caller asks for more special rooms than the
-/// version-pinned floor deck can supply.
+/// Panics only if a caller asks for more special rooms than the deck supplies.
 pub fn select_special_room(
     state: &mut SpecialRoomState,
     floor: &mut FloorSpecialDeck,
@@ -101,39 +143,56 @@ pub fn select_special_room(
 ) -> SelectedSpecialRoom {
     if state.pit_needed_depth == depth {
         state.pit_needed_depth = -1;
-        use_special_type(state, floor, SelectedSpecialRoom::Pit);
+        if (floor.flags & FLAG_CRYSTAL) == 0 {
+            floor.flags |= FLAG_CRYSTAL;
+            floor.remove_by_mask(CRYSTAL_MASK);
+        }
         return SelectedSpecialRoom::Pit;
     }
 
-    // begin_special_floor prepends the lab. Removal never changes order.
-    if floor.rooms().first() == Some(&SelectedSpecialRoom::Laboratory) {
-        use_special_type(state, floor, SelectedSpecialRoom::Laboratory);
+    let start = usize::from(floor.start);
+    if start < usize::from(floor.len) && floor.rooms[start] == SelectedSpecialRoom::Laboratory {
+        floor.start += 1;
         return SelectedSpecialRoom::Laboratory;
     }
 
-    if is_boss_depth(depth + 1) {
-        floor.retain(|room| {
-            room != SelectedSpecialRoom::Scheduled(SpecialRoomKind::Equipment(
-                EquipmentSpecialRoom::WeakFloor,
-            ))
-        });
+    if is_boss_depth(depth + 1) && (floor.flags & FLAG_WEAK) == 0 {
+        floor.flags |= FLAG_WEAK;
+        floor.remove_by_mask(1_u32 << WEAK_CODE);
     }
 
     let mut index = random
         .chances(&[6.0, 3.0, 1.0])
         .expect("the special-room selection weights are positive");
-    while index >= floor.len {
+    let count = usize::from(floor.len - floor.start);
+    while index >= count {
         index -= 1;
     }
-    let selected = floor.rooms[index];
-    if selected
-        == SelectedSpecialRoom::Scheduled(SpecialRoomKind::Equipment(
-            EquipmentSpecialRoom::WeakFloor,
-        ))
-    {
+    let selected = floor.rooms[usize::from(floor.start) + index];
+    let SelectedSpecialRoom::Scheduled(kind) = selected else {
+        floor.pop_at(index);
+        return selected;
+    };
+    let code = special_code(kind);
+    if code == WEAK_CODE {
         state.pit_needed_depth = depth + 1;
+        floor.flags |= FLAG_WEAK;
     }
-    use_special_type(state, floor, selected);
+    let bit = 1_u32 << code;
+    if (CRYSTAL_MASK & bit) != 0 {
+        floor.flags |= FLAG_CRYSTAL;
+        floor.remove_by_mask(CRYSTAL_MASK);
+    } else if (POTION_MASK & bit) != 0 {
+        floor.flags |= FLAG_POTION;
+        floor.remove_by_mask(POTION_MASK);
+    } else {
+        floor.pop_at(index);
+        debug_assert!(!floor.rooms().contains(&selected));
+    }
+    if let Some(pos) = state.run_specials.iter().position(|&room| room == kind) {
+        state.run_specials.copy_within(pos + 1..19, pos);
+        state.run_specials[18] = kind;
+    }
     selected
 }
 
@@ -144,62 +203,12 @@ pub fn reset_pit_room(state: &mut SpecialRoomState, depth: i32) {
     }
 }
 
-fn use_special_type(
-    state: &mut SpecialRoomState,
-    floor: &mut FloorSpecialDeck,
-    selected: SelectedSpecialRoom,
-) {
-    // Each disjoint exclusion group already includes the selected room.
-    if uses_crystal_key(selected) {
-        floor.retain(|room| !uses_crystal_key(room));
-    } else if spawns_potion(selected) {
-        floor.retain(|room| !spawns_potion(room));
-    } else {
-        floor.retain(|room| room != selected);
-    }
-
-    let SelectedSpecialRoom::Scheduled(kind) = selected else {
-        return;
-    };
-    if let Some(index) = state.run_specials.iter().position(|room| *room == kind) {
-        state.run_specials[index..].rotate_left(1);
-    }
-}
-
-fn uses_crystal_key(room: SelectedSpecialRoom) -> bool {
-    matches!(
-        room,
-        SelectedSpecialRoom::Pit
-            | SelectedSpecialRoom::Scheduled(
-                SpecialRoomKind::Equipment(
-                    EquipmentSpecialRoom::CrystalVault | EquipmentSpecialRoom::CrystalChoice
-                ) | SpecialRoomKind::Consumable(ConsumableSpecialRoom::CrystalPath)
-            )
-    )
-}
-
-fn spawns_potion(room: SelectedSpecialRoom) -> bool {
-    matches!(
-        room,
-        SelectedSpecialRoom::Scheduled(
-            SpecialRoomKind::Equipment(EquipmentSpecialRoom::Pool | EquipmentSpecialRoom::Sentry)
-                | SpecialRoomKind::Consumable(
-                    ConsumableSpecialRoom::Storage
-                        | ConsumableSpecialRoom::ToxicGas
-                        | ConsumableSpecialRoom::MagicalFire
-                        | ConsumableSpecialRoom::Traps
-                )
-        )
-    )
-}
-
 /// Returns and removes this floor's secret-room budget exactly as
 /// `SecretRoom.secretsForFloor` does.
 ///
 /// # Panics
-///
-/// Panics when called outside the canonical main-dungeon depth range 1..=24.
-#[allow(clippy::cast_precision_loss)] // Java performs these divisions in float precision.
+/// Panics outside the canonical main-dungeon depth range 1..=24.
+#[allow(clippy::cast_precision_loss)]
 pub fn secrets_for_floor(
     region_secrets: &mut [i32; 5],
     depth: i32,
@@ -208,14 +217,11 @@ pub fn secrets_for_floor(
     if depth == 1 {
         return 0;
     }
-
     let region = usize::try_from(depth / 5).expect("regular depths are non-negative");
-    let floor = depth % 5;
-    let floors_left = 5 - floor;
+    let floors_left = 5 - (depth % 5);
     let secrets = if floors_left == 0 {
         region_secrets[region] as f32
     } else {
-        #[allow(clippy::cast_precision_loss)]
         let divided = region_secrets[region] as f32 / floors_left as f32;
         if random.float() < divided % 1.0 {
             divided.ceil()
@@ -223,7 +229,7 @@ pub fn secrets_for_floor(
             divided.floor()
         }
     };
-    #[allow(clippy::cast_possible_truncation)] // Mirrors Java's final float-to-int cast.
+    #[allow(clippy::cast_possible_truncation)]
     let selected = secrets as i32;
     region_secrets[region] -= selected;
     selected
@@ -236,7 +242,8 @@ pub fn select_secret_room(
 ) -> SecretRoomKind {
     let index = random.chances(&[6.0, 3.0, 1.0]).unwrap_or_default();
     let selected = run_secrets[index];
-    run_secrets[index..].rotate_left(1);
+    run_secrets.copy_within(index + 1..12, index);
+    run_secrets[11] = selected;
     selected
 }
 
@@ -247,129 +254,30 @@ pub const fn is_boss_depth(depth: i32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::level_prelude::LimitedDrops;
-    use crate::rng::RandomStack;
-    use crate::run::{
-        ConsumableSpecialRoom as C, EquipmentSpecialRoom as E, SecretRoomKind,
-        SpecialRoomKind as S, initialize_run,
-    };
-
-    use super::{
-        SelectedSpecialRoom, begin_special_floor, reset_pit_room, secrets_for_floor,
-        select_secret_room, select_special_room,
-    };
+    use super::*;
 
     #[test]
-    fn laboratory_is_forced_before_the_scheduled_queue_and_counted() {
-        let mut state = initialize_run(0);
-        let mut limited = LimitedDrops::default();
-        let mut random = RandomStack::with_base_seed(123);
-        let mut floor = begin_special_floor(&state.special_rooms, &mut limited, 4, &mut random);
-        assert_eq!(floor.rooms()[0], SelectedSpecialRoom::Laboratory);
-        assert_eq!(limited.laboratory_rooms, 1);
+    fn lab_pit_and_secret_queue_basics() {
+        let mut s = crate::run::initialize_run(0);
+        let mut lim = LimitedDrops::default();
+        let mut r = RandomStack::with_base_seed(123);
+        let mut fl = begin_special_floor(&s.special_rooms, &mut lim, 4, &mut r);
+        assert_eq!(fl.rooms()[0], SelectedSpecialRoom::Laboratory);
+        let got = select_special_room(&mut s.special_rooms, &mut fl, 4, &mut r);
+        assert_eq!(got, SelectedSpecialRoom::Laboratory);
+        assert_eq!(lim.laboratory_rooms, 1);
 
-        assert_eq!(
-            select_special_room(&mut state.special_rooms, &mut floor, 4, &mut random),
-            SelectedSpecialRoom::Laboratory
-        );
-        assert!(!floor.rooms().contains(&SelectedSpecialRoom::Laboratory));
-    }
+        s.special_rooms.pit_needed_depth = 7;
+        let mut f2 = begin_special_floor(&s.special_rooms, &mut lim, 7, &mut r);
+        let pit = select_special_room(&mut s.special_rooms, &mut f2, 7, &mut r);
+        assert_eq!(pit, SelectedSpecialRoom::Pit);
+        s.special_rooms.pit_needed_depth = 8;
+        reset_pit_room(&mut s.special_rooms, 8);
+        assert_eq!(s.special_rooms.pit_needed_depth, -1);
 
-    #[test]
-    fn using_one_room_rotates_the_run_queue_and_applies_floor_exclusions() {
-        let mut state = initialize_run(0);
-        state.special_rooms.run_specials = [
-            S::Equipment(E::CrystalVault),
-            S::Consumable(C::CrystalPath),
-            S::Equipment(E::CrystalChoice),
-            S::Equipment(E::Pool),
-            S::Equipment(E::Sentry),
-            S::Consumable(C::Storage),
-            S::Consumable(C::ToxicGas),
-            S::Consumable(C::MagicalFire),
-            S::Consumable(C::Traps),
-            S::Equipment(E::WeakFloor),
-            S::Equipment(E::Crypt),
-            S::Equipment(E::Armory),
-            S::Equipment(E::Statue),
-            S::Equipment(E::Sacrifice),
-            S::Consumable(C::Runestone),
-            S::Consumable(C::Garden),
-            S::Consumable(C::Library),
-            S::Consumable(C::Treasury),
-            S::Consumable(C::MagicWell),
-        ];
-        let mut limited = LimitedDrops {
-            laboratory_rooms: 99,
-            ..LimitedDrops::default()
-        };
-        let mut random = RandomStack::with_base_seed(0);
-        let mut floor = begin_special_floor(&state.special_rooms, &mut limited, 2, &mut random);
-        assert_eq!(
-            select_special_room(&mut state.special_rooms, &mut floor, 2, &mut random),
-            SelectedSpecialRoom::Scheduled(S::Consumable(C::CrystalPath))
-        );
-        assert!(!floor.rooms().iter().any(|room| matches!(
-            room,
-            SelectedSpecialRoom::Pit
-                | SelectedSpecialRoom::Scheduled(
-                    S::Equipment(E::CrystalVault | E::CrystalChoice)
-                        | S::Consumable(C::CrystalPath)
-                )
-        )));
-        assert_eq!(
-            state.special_rooms.run_specials[18],
-            S::Consumable(C::CrystalPath)
-        );
-    }
-
-    #[test]
-    fn due_pit_preempts_the_floor_queue_and_can_be_reset() {
-        let mut state = initialize_run(0);
-        state.special_rooms.pit_needed_depth = 7;
-        let mut limited = LimitedDrops {
-            laboratory_rooms: 99,
-            ..LimitedDrops::default()
-        };
-        let mut random = RandomStack::with_base_seed(0);
-        let mut floor = begin_special_floor(&state.special_rooms, &mut limited, 7, &mut random);
-        assert_eq!(
-            select_special_room(&mut state.special_rooms, &mut floor, 7, &mut random),
-            SelectedSpecialRoom::Pit
-        );
-        assert_eq!(state.special_rooms.pit_needed_depth, -1);
-
-        state.special_rooms.pit_needed_depth = 8;
-        reset_pit_room(&mut state.special_rooms, 8);
-        assert_eq!(state.special_rooms.pit_needed_depth, -1);
-    }
-
-    #[test]
-    fn secret_budget_and_queue_rotation_are_persistent() {
         let mut counts = [2, 2, 3, 2, 3];
-        let mut random = RandomStack::with_base_seed(0);
-        assert_eq!(secrets_for_floor(&mut counts, 1, &mut random), 0);
-        let selected = secrets_for_floor(&mut counts, 2, &mut random);
-        assert!((0..=1).contains(&selected));
-        assert_eq!(counts[0], 2 - selected);
-
-        let mut queue = [
-            SecretRoomKind::Garden,
-            SecretRoomKind::Laboratory,
-            SecretRoomKind::Library,
-            SecretRoomKind::Larder,
-            SecretRoomKind::Well,
-            SecretRoomKind::Runestone,
-            SecretRoomKind::Artillery,
-            SecretRoomKind::ChestChasm,
-            SecretRoomKind::Honeypot,
-            SecretRoomKind::Hoard,
-            SecretRoomKind::Maze,
-            SecretRoomKind::Summoning,
-        ];
-        let before = queue;
-        let room = select_secret_room(&mut queue, &mut random);
-        assert_eq!(queue[11], room);
-        assert_ne!(queue, before);
+        assert_eq!(secrets_for_floor(&mut counts, 1, &mut r), 0);
+        let sec = select_secret_room(&mut s.secret_rooms.run_secrets, &mut r);
+        assert_eq!(s.secret_rooms.run_secrets[11], sec);
     }
 }

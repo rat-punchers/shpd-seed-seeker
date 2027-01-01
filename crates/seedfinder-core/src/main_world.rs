@@ -150,6 +150,10 @@ impl WorldGenerator for ConfiguredMainWorldGenerator {
         generate_batch_gated_with_challenges(seeds, max_depth, self.challenges, gate)
     }
 
+    fn uses_canonical_before_run_init(&self) -> bool {
+        true
+    }
+
     fn for_each_gated<F>(
         &self,
         start: u64,
@@ -185,6 +189,10 @@ impl WorldGenerator for CanonicalMainWorldGenerator {
         gate: &dyn FloorGate,
     ) -> Vec<Option<GeneratedWorld>> {
         generate_batch_gated_with_challenges(seeds, max_depth, Challenges::NONE, gate)
+    }
+
+    fn uses_canonical_before_run_init(&self) -> bool {
+        true
     }
 
     fn for_each_gated<F>(
@@ -585,6 +593,7 @@ fn generate_ungated_world_flat(
                 depth,
                 None,
                 None,
+                None,
                 crate::flat_engine::floor::FloorGoal::Complete,
                 pool,
                 &mut random,
@@ -663,9 +672,13 @@ fn generate_gated_world_flat_attempt(
     run.generate_vault = gate.wants_vault_treasure();
     let selected_trinket = gate.selected_trinket_for_run(seed, &run);
     let preflight = if let Some(plan) = gate.preflight_plan() {
-        let Ok(mut state) =
-            crate::feasibility::SeedPreflight::init(plan, &run, Some(selected_trinket), false)
-        else {
+        let Ok(mut state) = crate::feasibility::SeedPreflight::init_with_pool(
+            plan,
+            &run,
+            Some(selected_trinket),
+            false,
+            pool,
+        ) else {
             return Ok(None);
         };
         if let Some(pf) = state.as_mut()
@@ -751,6 +764,13 @@ fn generate_gated_world_flat_floors(
             if is_city && deferred.is_some() {
                 run.generate_vault = false;
             }
+            let cached_vault = if is_city && deferred.is_none() && wanted_vault {
+                preflight.as_mut().and_then(|pf| {
+                    pf.take_vault_world_items(completed, challenges, &random.trinket, 0)
+                })
+            } else {
+                None
+            };
             let quests_before = quests.summary();
             let imp_check_fn = |options: &[crate::quests::ImpRewardOption]| {
                 preflight.as_ref().is_none_or(|pf| {
@@ -767,6 +787,7 @@ fn generate_gated_world_flat_floors(
                 depth,
                 gate.floor_requirement(completed),
                 imp_check,
+                cached_vault,
                 crate::flat_engine::floor::FloorGoal::Complete,
                 pool,
                 &mut random,
@@ -842,9 +863,12 @@ fn generate_gated_world_flat_floors(
                 && !pf.continue_after_floor(
                     completed,
                     run,
+                    limited_drops,
+                    &quests,
                     items,
                     summary,
                     pending_vault.as_ref().map(|v| v.depth),
+                    Some(pool),
                 )
             {
                 return Ok(None);
@@ -856,27 +880,47 @@ fn generate_gated_world_flat_floors(
         let summary = quests.summary();
         if !plan.viable_with_pending_vault(target, items, summary, Some(pending.depth))
             || preflight.as_mut().is_some_and(|pf| {
-                !pf.continue_after_floor(target, run, items, summary, Some(pending.depth))
+                !pf.continue_after_floor(
+                    target,
+                    run,
+                    limited_drops,
+                    &quests,
+                    items,
+                    summary,
+                    Some(pending.depth),
+                    Some(pool),
+                )
             })
         {
             return Ok(None);
         }
         #[cfg(test)]
         deferred_vault_tests::fault(2)?;
-        generate_vault_pooled_items(
-            dungeon_seed,
-            pending.depth,
-            challenges,
-            &pending.trinket,
-            pending.global_group,
-            crate::city_floor::VAULT_FIRST_OPTION,
-            pool,
-        )
-        .map_err(|error| MainWorldError::City(CityFloorError::Vault(error)))?;
-        items.splice(
-            pending.insertion_index..pending.insertion_index,
-            pool.vault_items.drain(..),
-        );
+        if let Some(cached) = preflight.as_mut().and_then(|pf| {
+            pf.take_vault_world_items(
+                pending.depth,
+                challenges,
+                &pending.trinket,
+                pending.global_group,
+            )
+        }) {
+            items.splice(pending.insertion_index..pending.insertion_index, cached);
+        } else {
+            generate_vault_pooled_items(
+                dungeon_seed,
+                pending.depth,
+                challenges,
+                &pending.trinket,
+                pending.global_group,
+                crate::city_floor::VAULT_FIRST_OPTION,
+                pool,
+            )
+            .map_err(|error| MainWorldError::City(CityFloorError::Vault(error)))?;
+            items.splice(
+                pending.insertion_index..pending.insertion_index,
+                pool.vault_items.drain(..),
+            );
+        }
     }
     let initial_artifact_order =
         crate::artifacts::ArtifactDeck::capture_order(&initial_artifact_category);
@@ -1225,9 +1269,12 @@ fn generate_gated_world_attempt(
                 && !pf.continue_after_floor(
                     completed,
                     &run,
+                    limited_drops,
+                    &quests,
                     &items,
                     summary,
                     pending_vault.as_ref().map(|v| v.depth),
+                    None,
                 )
             {
                 return Ok(None);

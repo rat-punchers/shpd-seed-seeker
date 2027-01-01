@@ -75,6 +75,7 @@ impl FlatPreflightQuery {
     pub const FLAG_FEELINGS_TRINKET_OVERRIDE: u32 = 1 << 7;
     pub const FLAG_TRINKET_SELECTED_KNOWN: u32 = 1 << 8;
     pub const FLAG_TRINKET_MODE_ANY: u32 = 1 << 9;
+    pub const FLAG_PREFLIGHT_FEELINGS_FIRST: u32 = 1 << 10;
 }
 
 const fn byte_from_u32s(words: &[u32], idx: usize) -> u8 {

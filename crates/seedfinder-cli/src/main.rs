@@ -22,6 +22,7 @@ mod terminal;
 
 use terminal::Palette;
 
+use std::cell::Cell;
 use std::collections::hash_map::RandomState;
 use std::env;
 use std::fs;
@@ -51,6 +52,7 @@ use gpu_search::PreparedGpuPreflight;
 const DEFAULT_BENCHMARK_SEEDS: u64 = 10_000;
 const SEARCH_CHUNK_SIZE: usize = 4;
 const SEARCH_WINDOW_SEEDS: u64 = 4_096;
+const MAX_SEARCH_WINDOW_SEEDS: u64 = 1 << 26;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct BenchmarkOptions {
@@ -584,7 +586,7 @@ fn help() -> &'static str {
         "                            [default: auto; bare --gpu means on; env: SEEDFINDER_GPU]\n",
         "      --no-gpu              Disable GPU preflight (alias for --gpu off)\n",
         "      --gpu-batch SEEDS     Seeds per GPU dispatch [default: 524288 iGPU / 1048576 dGPU,\n",
-        "                            up to 4194240 on a dGPU that finishes batches in under 1 ms]\n",
+        "                            up to 4194240 when batches finish in under 4 ms]\n",
         "      --gpu-info            List detected Metal/Vulkan/DX12 GPU adapters and exit\n",
         "      --random-start        Start at a random seed [default: AAA-AAA-AAA]\n",
         "                            Advance by 1, wrapping after ZZZ-ZZZ-ZZZ\n",
@@ -779,7 +781,8 @@ fn search_command(
         );
     }
     let mut matches = 0;
-    for range in search_ranges(start_seed, TOTAL_SEEDS, SEARCH_WINDOW_SEEDS)
+    let window = Cell::new(SEARCH_WINDOW_SEEDS);
+    for range in search_ranges_sized(start_seed, TOTAL_SEEDS, || window.get())
         .take_while(|_| !progress.is_cancelled())
     {
         let outcome = search_parallel(
@@ -795,6 +798,7 @@ fn search_command(
             progress,
         )
         .map_err(|error| format!("{error:?}"))?;
+        window.set(next_search_window(window.get(), outcome.elapsed));
         matches += outcome.worlds.len();
         for world in outcome.worlds {
             writeln!(output, "{}{}{}", colors.shattered, world.seed, colors.reset)
@@ -810,6 +814,18 @@ fn search_command(
         seeds: progress.tested(),
         matches,
     })
+}
+
+/// Matches print once per window and every window starts its own workers, so
+/// keep each one long enough to hide that cost and short enough to feel live.
+fn next_search_window(current: u64, elapsed: Duration) -> u64 {
+    if elapsed < Duration::from_millis(50) {
+        (current * 4).min(MAX_SEARCH_WINDOW_SEEDS)
+    } else if elapsed > Duration::from_millis(400) {
+        (current / 4).max(SEARCH_WINDOW_SEEDS)
+    } else {
+        current
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -960,8 +976,9 @@ mod tests {
     use shpd_seedfinder_core::seed::{DungeonSeed, TOTAL_SEEDS};
 
     use super::{
-        BenchmarkOptions, Command, GpuMode, GpuOptions, SearchStatistics, help, parse_args,
-        search_ranges, search_start,
+        BenchmarkOptions, Command, GpuMode, GpuOptions, MAX_SEARCH_WINDOW_SEEDS,
+        SEARCH_WINDOW_SEEDS, SearchStatistics, help, next_search_window, parse_args, search_ranges,
+        search_ranges_sized, search_start,
     };
 
     fn benchmark(seeds: u64, workers: Option<usize>) -> Command {
@@ -1565,6 +1582,31 @@ mod tests {
             starts.len() > 1,
             "random searches must not always use the same start"
         );
+    }
+
+    #[test]
+    fn search_windows_follow_speed_and_still_cover_every_seed_once() {
+        let (fast, slow) = (Duration::from_millis(1), Duration::from_secs(2));
+        assert_eq!(next_search_window(4_096, fast), 16_384);
+        assert_eq!(next_search_window(4_096, slow), SEARCH_WINDOW_SEEDS);
+        assert_eq!(next_search_window(16_384, slow), 4_096);
+        assert_eq!(
+            next_search_window(MAX_SEARCH_WINDOW_SEEDS, fast),
+            MAX_SEARCH_WINDOW_SEEDS
+        );
+        assert_eq!(next_search_window(8_192, Duration::from_millis(100)), 8_192);
+
+        let start = DungeonSeed::new(TOTAL_SEEDS - 10_000).unwrap();
+        let window = std::cell::Cell::new(SEARCH_WINDOW_SEEDS);
+        let mut next = start.value();
+        let mut covered = 0;
+        for range in search_ranges_sized(start, 200_000, || window.get()) {
+            assert_eq!(range.start, next);
+            next = range.end % TOTAL_SEEDS;
+            covered += range.end - range.start;
+            window.set(next_search_window(window.get(), fast));
+        }
+        assert_eq!(covered, 200_000);
     }
 
     #[test]

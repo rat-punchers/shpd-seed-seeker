@@ -101,7 +101,7 @@ fn preflight_trinkets_and_feelings_match_seed_preflight_across_256_seeds() {
         ..FlatPreflightQuery::default()
     };
     let got = eval_ids(&hdr, &q_tr);
-    assert_eq!(got, canonical_survivors(&QueryPlan::analyze(&sq), false));
+    assert_eq!(got, canonical_survivors(&QueryPlan::analyze(&sq), true));
     assert!(!got.is_empty() && got.len() < COUNT as usize);
 
     let any_mask =

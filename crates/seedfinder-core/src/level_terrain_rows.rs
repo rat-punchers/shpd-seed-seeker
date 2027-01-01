@@ -16,10 +16,22 @@ pub(crate) fn scan(map: &GridMap, mut emit: impl FnMut(usize, [u64; 3])) {
         return;
     }
     #[cfg(target_arch = "x86_64")]
-    if width >= 16 && is_x86_feature_detected!("ssse3") {
-        // SAFETY: SSSE3 verified above. Each row spans at least one vector.
-        unsafe { scan_ssse3(&map.cells, width, emit) };
-        return;
+    {
+        if width >= 32 && is_x86_feature_detected!("avx2") {
+            if is_x86_feature_detected!("bmi2") {
+                // SAFETY: AVX2 + BMI2 verified above. Each row spans 32..=64 cells.
+                unsafe { scan_avx2_bmi2(&map.cells, width, emit) };
+                return;
+            }
+            // SAFETY: AVX2 verified above. Each row spans 32..=64 cells.
+            unsafe { scan_avx2(&map.cells, width, emit) };
+            return;
+        }
+        if width >= 16 && is_x86_feature_detected!("ssse3") {
+            // SAFETY: SSSE3 verified above. Each row spans at least one vector.
+            unsafe { scan_ssse3(&map.cells, width, emit) };
+            return;
+        }
     }
     for (y, row) in map.cells.chunks_exact(width).enumerate() {
         let mut masks = [0; 3];
@@ -64,6 +76,23 @@ const _: () = {
     }
 };
 
+// Each table byte holds both flags for three tile IDs with the same low
+// nibble. A second shuffle selects their bits using the high nibble.
+#[cfg(target_arch = "x86_64")]
+const X86_TABLE: [u8; 16] = {
+    let mut table = [0; 16];
+    let mut i = 0;
+    while i < 48 {
+        table[i & 15] |= (terrain::FLAGS[i] & (terrain::PASSABLE | terrain::SOLID)) << (i >> 4);
+        i += 1;
+    }
+    table
+};
+#[cfg(target_arch = "x86_64")]
+const X86_GROUPS: [u8; 16] = [0x11, 0x22, 0x44, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+#[cfg(target_arch = "x86_64")]
+const _: () = assert!(terrain::PASSABLE == 1 && terrain::SOLID == 16);
+
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
 unsafe fn scan_neon(cells: &[u8], width: usize, mut emit: impl FnMut(usize, [u64; 3])) {
@@ -99,6 +128,68 @@ unsafe fn scan_neon(cells: &[u8], width: usize, mut emit: impl FnMut(usize, [u64
 }
 
 #[cfg(target_arch = "x86_64")]
+#[inline]
+#[target_feature(enable = "avx2")]
+unsafe fn scan_avx2_body(cells: &[u8], width: usize, mut emit: impl FnMut(usize, [u64; 3])) {
+    use std::arch::x86_64::{
+        __m256i, _mm_loadu_si128, _mm256_and_si256, _mm256_broadcastsi128_si256, _mm256_cmpeq_epi8,
+        _mm256_loadu_si256, _mm256_movemask_epi8, _mm256_set1_epi8, _mm256_setzero_si256,
+        _mm256_shuffle_epi8, _mm256_srli_epi16,
+    };
+
+    // SAFETY: both constant tables have 16 bytes.
+    let table = unsafe { _mm256_broadcastsi128_si256(_mm_loadu_si128(X86_TABLE.as_ptr().cast())) };
+    let groups =
+        unsafe { _mm256_broadcastsi128_si256(_mm_loadu_si128(X86_GROUPS.as_ptr().cast())) };
+    let low = _mm256_set1_epi8(15);
+    let solid = _mm256_set1_epi8(-16);
+    let empty_tile = _mm256_set1_epi8(terrain::EMPTY.cast_signed());
+    let zero = _mm256_setzero_si256();
+    let block = |tiles: __m256i| -> [u64; 3] {
+        let hi = _mm256_and_si256(_mm256_srli_epi16::<4>(tiles), low);
+        let bits = _mm256_and_si256(
+            _mm256_shuffle_epi8(table, tiles),
+            _mm256_shuffle_epi8(groups, hi),
+        );
+        let mask = |v| u64::from(_mm256_movemask_epi8(v).cast_unsigned());
+        let present = |m| mask(_mm256_cmpeq_epi8(_mm256_and_si256(bits, m), zero)) ^ 0xffff_ffff;
+        [
+            mask(_mm256_cmpeq_epi8(tiles, empty_tile)),
+            present(low),
+            present(solid),
+        ]
+    };
+
+    let tail_x = width - 32;
+    for (y, row) in cells.chunks_exact(width).enumerate() {
+        // SAFETY: `width >= 32` and `row.len() == width`.
+        let mut masks = block(unsafe { _mm256_loadu_si256(row.as_ptr().cast()) });
+        if tail_x > 0 {
+            // SAFETY: `tail_x + 32 == width == row.len()`.
+            let tail = block(unsafe { _mm256_loadu_si256(row.as_ptr().add(tail_x).cast()) });
+            masks[0] |= tail[0] << tail_x;
+            masks[1] |= tail[1] << tail_x;
+            masks[2] |= tail[2] << tail_x;
+        }
+        emit(y, masks);
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,bmi2")]
+unsafe fn scan_avx2_bmi2(cells: &[u8], width: usize, emit: impl FnMut(usize, [u64; 3])) {
+    // SAFETY: caller verified AVX2 + BMI2 and `width in 32..=64`.
+    unsafe { scan_avx2_body(cells, width, emit) };
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn scan_avx2(cells: &[u8], width: usize, emit: impl FnMut(usize, [u64; 3])) {
+    // SAFETY: caller verified AVX2 and `width in 32..=64`.
+    unsafe { scan_avx2_body(cells, width, emit) };
+}
+
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "ssse3")]
 unsafe fn scan_ssse3(cells: &[u8], width: usize, mut emit: impl FnMut(usize, [u64; 3])) {
     use std::arch::x86_64::{
@@ -106,22 +197,9 @@ unsafe fn scan_ssse3(cells: &[u8], width: usize, mut emit: impl FnMut(usize, [u6
         _mm_setzero_si128, _mm_shuffle_epi8, _mm_srli_epi16,
     };
 
-    // Each table byte holds both flags for three tile IDs with the same low
-    // nibble. A second shuffle selects their bits using the high nibble.
-    const TABLE: [u8; 16] = {
-        let mut table = [0; 16];
-        let mut i = 0;
-        while i < 48 {
-            table[i & 15] |= (terrain::FLAGS[i] & (terrain::PASSABLE | terrain::SOLID)) << (i >> 4);
-            i += 1;
-        }
-        table
-    };
-    const GROUPS: [u8; 16] = [0x11, 0x22, 0x44, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    const { assert!(terrain::PASSABLE == 1 && terrain::SOLID == 16) };
     // SAFETY: both constants have sixteen bytes.
-    let table = unsafe { _mm_loadu_si128(TABLE.as_ptr().cast()) };
-    let groups = unsafe { _mm_loadu_si128(GROUPS.as_ptr().cast()) };
+    let table = unsafe { _mm_loadu_si128(X86_TABLE.as_ptr().cast()) };
+    let groups = unsafe { _mm_loadu_si128(X86_GROUPS.as_ptr().cast()) };
     let low = _mm_set1_epi8(15);
     let zero = _mm_setzero_si128();
     for (y, row) in cells.chunks_exact(width).enumerate() {
@@ -149,6 +227,17 @@ unsafe fn scan_ssse3(cells: &[u8], width: usize, mut emit: impl FnMut(usize, [u6
 mod tests {
     use super::*;
 
+    fn scalar_row(row: &[u8]) -> [u64; 3] {
+        let mut expected = [0_u64; 3];
+        for (x, &tile) in row.iter().enumerate() {
+            let flags = terrain::flags(tile);
+            expected[0] |= u64::from(tile == terrain::EMPTY) << x;
+            expected[1] |= u64::from(flags & terrain::PASSABLE != 0) << x;
+            expected[2] |= u64::from(flags & terrain::SOLID != 0) << x;
+        }
+        expected
+    }
+
     #[test]
     fn all_tile_ids_and_row_widths_match_scalar() {
         for width in 1..=64 {
@@ -156,20 +245,43 @@ mod tests {
             for (tile, value) in map.cells.iter_mut().zip((0_u8..=255).cycle()) {
                 *tile = value;
             }
-            let mut seen = 0;
+            let w = usize::try_from(width).unwrap();
+            let mut rows = 0;
             scan(&map, |y, masks| {
-                let mut expected = [0_u64; 3];
-                for x in 0..usize::try_from(width).unwrap() {
-                    let tile = map.cells[seen];
-                    seen += 1;
-                    let flags = terrain::flags(tile);
-                    expected[0] |= u64::from(tile == terrain::EMPTY) << x;
-                    expected[1] |= u64::from(flags & terrain::PASSABLE != 0) << x;
-                    expected[2] |= u64::from(flags & terrain::SOLID != 0) << x;
-                }
+                let expected = scalar_row(&map.cells[y * w..(y + 1) * w]);
                 assert_eq!(masks, expected, "row={y} width={width}");
+                rows += 1;
             });
-            assert_eq!(seen, map.cells.len());
+            assert_eq!(rows * w, map.cells.len());
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn avx2_and_ssse3_paths_match_scalar_for_all_tile_ids() {
+        if !is_x86_feature_detected!("avx2") {
+            return;
+        }
+        for width in 32..=64 {
+            let height = 256 / width + 2;
+            let mut cells = vec![0_u8; width * height];
+            for (i, tile) in cells.iter_mut().enumerate() {
+                *tile = u8::try_from((i * 37 + width) & 0xff).unwrap();
+            }
+            let check = |name: &str, y: usize, masks: [u64; 3]| {
+                assert_eq!(
+                    masks,
+                    scalar_row(&cells[y * width..(y + 1) * width]),
+                    "{name} row={y} width={width}"
+                );
+            };
+            unsafe { scan_avx2(&cells, width, |y, m| check("avx2", y, m)) };
+            if is_x86_feature_detected!("bmi2") {
+                unsafe { scan_avx2_bmi2(&cells, width, |y, m| check("avx2_bmi2", y, m)) };
+            }
+            if is_x86_feature_detected!("ssse3") {
+                unsafe { scan_ssse3(&cells, width, |y, m| check("ssse3", y, m)) };
+            }
         }
     }
 }

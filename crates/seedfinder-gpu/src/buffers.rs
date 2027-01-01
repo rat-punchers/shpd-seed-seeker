@@ -3,7 +3,7 @@
 use shpd_seedfinder_core::{flat_gpu_luts as gpu_luts, flat_tables as tables};
 
 /// Exact packed byte length of the `LutTables` std430 struct in `abi_types.wgsl`.
-pub const LUT_TABLES_BYTE_LEN: usize = 11_744;
+pub const LUT_TABLES_BYTE_LEN: usize = 11_056;
 
 /// Expected byte offsets of every field in `LutTables` (verified by `naga` reflection).
 pub const LUT_TABLES_FIELD_OFFSETS: &[(&str, u32)] = &[
@@ -38,7 +38,6 @@ pub const LUT_TABLES_FIELD_OFFSETS: &[(&str, u32)] = &[
     ("deck_len", 10_800),
     ("cat_to_deck_slot", 10_880),
     ("deck_slot_to_cat", 10_976),
-    ("trinket_retry_jumps", 11_056),
 ];
 
 fn extend_u32s(dst: &mut Vec<u8>, words: &[u32]) {
@@ -94,7 +93,6 @@ pub fn pack_lut_tables_bytes() -> Vec<u8> {
     extend_into_u32(&mut out, &tables::DECK_LEN);
     extend_into_u32(&mut out, &tables::CAT_TO_DECK_SLOT);
     extend_into_u32(&mut out, &tables::DECK_SLOT_TO_CAT);
-    extend_u32s(&mut out, gpu_luts::TRINKET_RETRY_JUMPS_U32.as_flattened());
     assert_eq!(out.len(), LUT_TABLES_BYTE_LEN);
     out
 }

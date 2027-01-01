@@ -31,9 +31,7 @@ pub(crate) fn generate_patch_bits_into(
         if !needs_correction {
             return;
         }
-        rows.iter().fold(0_i32, |sum, row| {
-            sum.wrapping_add(i32::try_from(row.count_ones()).expect("at most 64 cells"))
-        })
+        count_bits(rows)
     } else if needs_correction {
         generator.fill_f32_below_bits(rows, w, fill)
     } else {
@@ -41,6 +39,32 @@ pub(crate) fn generate_patch_bits_into(
         return;
     };
     correct_fill_bits(rows, width, height, filled.wrapping_sub(target), generator);
+}
+
+#[inline(always)]
+#[allow(clippy::inline_always)]
+fn count_bits_scalar(rows: &[u64]) -> i32 {
+    rows.iter().fold(0_i32, |sum, &row| {
+        sum.wrapping_add(row.count_ones().cast_signed())
+    })
+}
+
+#[cfg(target_arch = "x86_64")]
+#[allow(unsafe_code)]
+#[target_feature(enable = "popcnt")]
+unsafe fn count_bits_popcnt(rows: &[u64]) -> i32 {
+    count_bits_scalar(rows)
+}
+
+#[inline]
+fn count_bits(rows: &[u64]) -> i32 {
+    #[cfg(target_arch = "x86_64")]
+    #[allow(unsafe_code)]
+    if std::is_x86_feature_detected!("popcnt") {
+        // SAFETY: POPCNT support verified at runtime.
+        return unsafe { count_bits_popcnt(rows) };
+    }
+    count_bits_scalar(rows)
 }
 
 fn generate_smoothed(

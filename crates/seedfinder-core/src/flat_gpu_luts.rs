@@ -225,47 +225,6 @@ pub const DF64_ATAN_LUT: [[f32; 2]; 66] = {
     out
 };
 
-/// 43 non-power-of-two LCG jump parameters `[m_lo32, m_hi32, a_hi32, a_lo16]`
-/// for the two-stage 32-bit `RunInit` retry check preceding `trinket_seed`
-/// (`43 * 16 = 688 B`, `std430` 16B-aligned).
-///
-/// Mirrors `trinkets::offers::retry::RETRY_JUMPS` over the six shuffles:
-/// 3x12 appearance permutations, 9+10 special rooms, and 12 secret rooms.
-#[allow(clippy::cast_possible_truncation)]
-pub const TRINKET_RETRY_JUMPS_U32: [[u32; 4]; 43] = {
-    let mut out = [[0_u32; 4]; 43];
-    let shuffles = [
-        (0_u64, 12_u32),
-        (12, 12),
-        (24, 12),
-        (36, 9),
-        (44, 10),
-        (58, 12),
-    ];
-    let mut i = 0;
-    let mut next = 0;
-    while i < shuffles.len() {
-        let (mut offset, mut bound) = shuffles[i];
-        while bound > 1 {
-            offset += 1;
-            if !bound.is_power_of_two() {
-                let (m, a) = lcg_jump_params(offset);
-                out[next] = [
-                    m as u32,
-                    (m >> 16) as u32,
-                    (a >> 16) as u32,
-                    (a & 0xFFFF) as u32,
-                ];
-                next += 1;
-            }
-            bound -= 1;
-        }
-        i += 1;
-    }
-    assert!(next == out.len());
-    out
-};
-
 const _: () = {
     assert!(core::mem::size_of_val(&JUMP_POW2_U32) % 16 == 0);
     assert!(core::mem::size_of_val(&JUMP_32_U32) % 16 == 0);
@@ -275,5 +234,4 @@ const _: () = {
     assert!(core::mem::size_of_val(&HIGH_GRASS_THRESH_24BIT) % 16 == 0);
     assert!(core::mem::size_of_val(&DF64_TAN_LUT) % 16 == 0);
     assert!(core::mem::size_of_val(&DF64_ATAN_LUT) % 16 == 0);
-    assert!(core::mem::size_of_val(&TRINKET_RETRY_JUMPS_U32) % 16 == 0);
 };

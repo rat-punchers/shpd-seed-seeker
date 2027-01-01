@@ -37,51 +37,93 @@ pub fn f64_to_i64(value: f64) -> i64 {
     narrowed
 }
 
+#[inline]
+fn trunc_f64_to_i32_in_range(value: f64) -> i32 {
+    #[cfg(target_arch = "x86_64")]
+    #[allow(unsafe_code)]
+    {
+        use std::arch::x86_64::{_mm_cvttsd_si32, _mm_set_sd};
+        // SAFETY: SSE2 is baseline on x86-64; callers guarantee `value` is
+        // finite and truncates within `[i32::MIN, i32::MAX]`.
+        unsafe { _mm_cvttsd_si32(_mm_set_sd(value)) }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    f64_to_i32(value)
+}
+
+#[inline]
+fn trunc_f64_to_i64_in_range(value: f64) -> i64 {
+    #[cfg(target_arch = "x86_64")]
+    #[allow(unsafe_code)]
+    {
+        use std::arch::x86_64::{_mm_cvttsd_si64, _mm_set_sd};
+        // SAFETY: SSE2 is baseline on x86-64; callers guarantee `|value| < 2^52`.
+        unsafe { _mm_cvttsd_si64(_mm_set_sd(value)) }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    f64_to_i64(value)
+}
+
 /// Exact equivalent of `Math.round(float)`.
 ///
-/// A Java `float` is first widened to `f64` so the half-unit comparison is
-/// exact.  Computing `(value + 0.5_f32).floor()` directly is subtly wrong for
-/// `nextDown(0.5f)`, whose same-width addition rounds up to `1.0` even though
-/// `Math.round` correctly returns zero.  Rust's `f32::round` is also incorrect
-/// for Java's negative half-way rule.
+/// A Java `float` is first widened to `f64` so the half-unit addition is exact
+/// around every half-integer boundary (`nextDown(0.5f)` has 24 significand bits
+/// vs `f64`'s 53, and `|value| >= 2^23` are already exact integers).
 #[must_use]
 #[inline]
 pub fn round_f32(value: f32) -> i32 {
-    let value = f64::from(value);
-    let floor = value.floor();
-    let rounded = if value - floor >= 0.5 {
-        floor + 1.0
-    } else {
-        floor
-    };
-    f64_to_i32(rounded)
+    floor_f64_to_i32(f64::from(value) + 0.5)
 }
 
 /// Exact equivalent of `Math.round(double)`.
 #[must_use]
 #[inline]
 pub fn round_f64(value: f64) -> i64 {
-    let floor = value.floor();
-    let rounded = if value - floor >= 0.5 {
-        floor + 1.0
-    } else {
-        floor
-    };
-    f64_to_i64(rounded)
+    // Every finite `f64` with `|value| >= 2^52` is already an exact integer.
+    const EXACT_INT_BOUND: f64 = 4_503_599_627_370_496.0;
+    if value.abs() < EXACT_INT_BOUND {
+        let t = trunc_f64_to_i64_in_range(value);
+        #[allow(clippy::cast_precision_loss)]
+        let frac = value - (t as f64);
+        return t + i64::from(frac >= 0.5) - i64::from(frac < -0.5);
+    }
+    f64_to_i64(value)
 }
 
 /// Java's `(int)Math.floor(value)`.
 #[must_use]
 #[inline]
 pub fn floor_f64_to_i32(value: f64) -> i32 {
-    f64_to_i32(value.floor())
+    // Fast path avoids `compiler_builtins::floor` on x86-64 without SSE4.1.
+    if (-2_147_483_648.0..2_147_483_648.0).contains(&value) {
+        let t = trunc_f64_to_i32_in_range(value);
+        return t - i32::from(value < f64::from(t));
+    }
+    if value >= 2_147_483_648.0 {
+        i32::MAX
+    } else if value < -2_147_483_648.0 {
+        i32::MIN
+    } else {
+        0
+    }
 }
 
 /// Java's `(int)Math.ceil(value)`.
 #[must_use]
 #[inline]
 pub fn ceil_f64_to_i32(value: f64) -> i32 {
-    f64_to_i32(value.ceil())
+    // Fast path avoids `compiler_builtins::ceil` on x86-64 without SSE4.1.
+    if (-2_147_483_648.0..=2_147_483_647.0).contains(&value) {
+        let t = trunc_f64_to_i32_in_range(value);
+        return t + i32::from(value > f64::from(t));
+    }
+    if value > 2_147_483_647.0 {
+        i32::MAX
+    } else if value < -2_147_483_648.0 {
+        i32::MIN
+    } else {
+        0
+    }
 }
 
 /// Java `int` division, including the specified `MIN_VALUE / -1` wraparound.
@@ -109,9 +151,24 @@ pub fn rem_i32(dividend: i32, divisor: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        ceil_f64_to_i32, div_i32, f32_to_i32, f64_to_i32, floor_f64_to_i32, rem_i32, round_f32,
-        round_f64,
+        ceil_f64_to_i32, div_i32, f32_to_i32, f64_to_i32, f64_to_i64, floor_f64_to_i32, rem_i32,
+        round_f32, round_f64,
     };
+
+    fn ref_round_f32(value: f32) -> i32 {
+        let v = f64::from(value);
+        let floor = v.floor();
+        f64_to_i32(if v - floor >= 0.5 { floor + 1.0 } else { floor })
+    }
+
+    fn ref_round_f64(value: f64) -> i64 {
+        let floor = value.floor();
+        f64_to_i64(if value - floor >= 0.5 {
+            floor + 1.0
+        } else {
+            floor
+        })
+    }
 
     /// Values captured from `OpenJDK` 21 `Math.round` and casts.  The half-way
     /// cases guard against accidentally replacing Java rounding with
@@ -133,6 +190,79 @@ mod tests {
         assert_eq!(f64_to_i32(-3.9), -3);
         assert_eq!(floor_f64_to_i32(-3.1), -4);
         assert_eq!(ceil_f64_to_i32(-3.9), -3);
+    }
+
+    #[test]
+    fn rounding_floor_and_ceil_edge_cases_match_reference() {
+        let f32_edges = [
+            0.0_f32,
+            -0.0,
+            f32::MIN_POSITIVE,
+            -f32::MIN_POSITIVE,
+            f32::from_bits(1),
+            -f32::from_bits(1),
+            0.5_f32.next_down(),
+            0.5,
+            0.5_f32.next_up(),
+            (-0.5_f32).next_down(),
+            -0.5,
+            (-0.5_f32).next_up(),
+            -1.5_f32.next_down(),
+            -1.5,
+            8_388_607.5,
+            -8_388_607.5,
+            2_147_483_520.0,
+            2_147_483_648.0,
+            -2_147_483_648.0,
+            -2_147_483_904.0,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NAN,
+        ];
+        for v in f32_edges {
+            assert_eq!(round_f32(v), ref_round_f32(v), "round_f32({v:?})");
+        }
+
+        let f64_edges = [
+            0.0_f64,
+            -0.0,
+            f64::MIN_POSITIVE,
+            -f64::MIN_POSITIVE,
+            f64::from_bits(1),
+            -f64::from_bits(1),
+            0.5_f64.next_down(),
+            0.5,
+            0.5_f64.next_up(),
+            (-0.5_f64).next_down(),
+            -0.5,
+            (-0.5_f64).next_up(),
+            -1.5_f64.next_down(),
+            -1.5,
+            -2_147_483_649.0,
+            -2_147_483_648.5,
+            (-2_147_483_648.0_f64).next_down(),
+            -2_147_483_648.0,
+            (-2_147_483_648.0_f64).next_up(),
+            2_147_483_647.0_f64.next_down(),
+            2_147_483_647.0,
+            2_147_483_647.0_f64.next_up(),
+            2_147_483_648.0_f64.next_down(),
+            2_147_483_648.0,
+            4_503_599_627_370_495.5,
+            -4_503_599_627_370_495.5,
+            4_503_599_627_370_496.0,
+            -4_503_599_627_370_496.0,
+            1e20,
+            -1e20,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+        ];
+        for v in f64_edges {
+            assert_eq!(round_f64(v), ref_round_f64(v), "round_f64({v:?})");
+            assert_eq!(floor_f64_to_i32(v), f64_to_i32(v.floor()), "floor({v:?})");
+            assert_eq!(ceil_f64_to_i32(v), f64_to_i32(v.ceil()), "ceil({v:?})");
+        }
     }
 
     #[test]

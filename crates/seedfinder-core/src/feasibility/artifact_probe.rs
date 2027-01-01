@@ -1,19 +1,23 @@
-//! Tighten direct artifact draw bounds for an Imp reward without replaying
-//! every earlier floor. Only used for runs without a trinket.
+//! Isolated floor probing for Imp artifact-draw bounds and lazy room-loot
+//! checks without replaying earlier floors.
+
+#![allow(clippy::option_option)]
 
 use super::seed_preview::SeedPreview;
 use crate::builder::RegularLevelBuilder;
+use crate::catalog::ItemId;
 use crate::flat_engine::Tier1Pool;
-use crate::flat_engine::floor::generate_regular_floor_gated;
+use crate::flat_engine::floor::{FloorGoal, generate_regular_floor_gated};
 use crate::flat_engine::floor_support::build_graph_into_pool;
 use crate::flat_engine::init_rooms::visit_base_rooms;
 use crate::floor_filters::RoomType;
 use crate::level_prelude::{LimitedDrops, roll_feeling};
-use crate::quests::{BlacksmithQuest, QuestState, WandmakerQuestType};
+use crate::quests::{QuestState, WandmakerQuestType};
 use crate::regular_level::prepare_regular_floor_inline;
 use crate::rng::{DepthSeedStream, RandomStack};
 use crate::run::{GeneratorCategory, RunState, SecretRoomState, SpecialRoomState};
 use crate::shop::ShopRunState;
+use crate::trinkets::TrinketEffects;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum ProbeKind {
@@ -23,61 +27,111 @@ enum ProbeKind {
     Prize,
 }
 
-fn probe_kind(preview: &SeedPreview, depth: u8, prizes: u128) -> Option<ProbeKind> {
+/// Safe for `Some(None)` and 15 of 17 trinkets (excludes `None`, `MossyClump`,
+/// and `TrapMechanism`, which mutate `roll_feeling` with persistent shuffles).
+pub(super) const fn is_probe_safe_trinket(selected: Option<Option<ItemId>>) -> bool {
+    matches!(
+        selected,
+        Some(trinket) if !matches!(trinket, Some(ItemId::MossyClump | ItemId::TrapMechanism))
+    )
+}
+
+/// Whether `depth` can be probed in isolation for painted room loot without
+/// earlier-floor overall-deck or retry coupling.
+pub(super) fn floor_is_probeable_for_loot(
+    preview: &SeedPreview,
+    depth: u8,
+    selected: Option<Option<ItemId>>,
+) -> bool {
+    if !is_probe_safe_trinket(selected)
+        || depth == 0
+        || depth > preview.preview_depth
+        || depth % 5 == 0
+    {
+        return false;
+    }
+    let rooms = preview.budgets[usize::from(depth)].rooms;
+    !(rooms.contains(RoomType::StandardGrassyGrave)
+        || rooms.contains(RoomType::SecretSummoning)
+        || rooms.contains(RoomType::SpecialCrystalPath)
+        || preview.wandmaker == Some((WandmakerQuestType::CorpseDust, depth))
+        || preview.imp_depth == Some(depth)
+        || (preview.imp_depth.is_none() && (17..=19).contains(&depth)))
+}
+
+fn imp_probe_kind(preview: &SeedPreview, depth: u8) -> Option<ProbeKind> {
     let budget = preview.budgets[usize::from(depth)];
-    let rooms = budget.rooms;
-    if prizes == 0 {
-        if budget.direct_artifact_max == 0 {
-            return None;
-        }
-    } else if depth < 4 || rooms.0 & prizes == 0 {
+    let room_max = budget.room_direct_artifact_max();
+    if room_max == 0 {
         return None;
     }
+    let rooms = budget.rooms;
     let shop = rooms.contains(RoomType::SpecialShop);
-    // Overall draws in a painter can change the floor RNG based on earlier
-    // floors. Crystal Path also retries duplicate potion/scroll identities.
-    // Shop stock is rolled while building the graph, before any painter.
+    // Overall draws or Crystal Path retries couple floor RNG to earlier floors.
+    // Shop stock is rolled during graph construction, before any painter.
     if rooms.contains(RoomType::StandardGrassyGrave)
         || rooms.contains(RoomType::SecretSummoning)
         || rooms.contains(RoomType::SpecialCrystalPath)
         || preview.wandmaker == Some((WandmakerQuestType::CorpseDust, depth))
-        || (prizes == 0 && shop && budget.direct_artifact_max == 1)
+        || (shop && room_max == 1)
     {
-        return (prizes == 0 && shop).then_some(ProbeKind::Shop);
+        return shop.then_some(ProbeKind::Shop);
     }
-    Some(if prizes != 0 {
-        ProbeKind::Prize
-    } else if rooms.contains(RoomType::SecretChestChasm) {
+    Some(if rooms.contains(RoomType::SecretChestChasm) {
         ProbeKind::Chasm
     } else {
         ProbeKind::Other
     })
 }
 
-struct Probe {
+pub(super) struct Probe {
     kind: ProbeKind,
-    depth: u8,
+    pub(super) depth: u8,
     seed: i64,
     limited: LimitedDrops,
     special_rooms: SpecialRoomState,
     secret_rooms: SecretRoomState,
-    blacksmith_spawned: bool,
     wandmaker_spawned: bool,
+    wandmaker_quest_type: Option<WandmakerQuestType>,
+    blacksmith_spawned: bool,
+    imp_spawned: bool,
 }
 
-/// Reconstruct just the room queues and quest schedules, saving the initial
-/// state of each candidate floor so expensive probes can run in any order.
-fn candidates(preview: &SeedPreview, run: &RunState, end: u8, prizes: u128) -> [Option<Probe>; 19] {
-    let mut probes = [const { None }; 19];
+/// Reconstructs room queues and quest spawn flags from `start_depth..=end_depth`
+/// using live run state at `start_depth - 1`, capturing snapshots for floors
+/// selected by `imp_mode` or `floor_mask`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn candidates_from(
+    preview: &SeedPreview,
+    start_depth: u8,
+    end_depth: u8,
+    run: &RunState,
+    mut limited: LimitedDrops,
+    quests: &QuestState,
+    floor_mask: u32,
+    imp_mode: bool,
+) -> [Option<Probe>; 25] {
+    let mut probes = [const { None }; 25];
+    let (start, end) = (start_depth.max(1), end_depth.min(24));
+    if start > end {
+        return probes;
+    }
     let mut special_rooms = run.special_rooms.clone();
     let mut secret_rooms = run.secret_rooms.clone();
-    let mut limited = LimitedDrops::default();
-    let mut blacksmith = BlacksmithQuest::default();
     let mut seeds = DepthSeedStream::new(run.dungeon_seed);
     let mut rng = RandomStack::with_base_seed(0);
-    for depth in (1..end).filter(|depth| depth % 5 != 0) {
+    for depth in (start..=end).filter(|d| d % 5 != 0) {
         let seed = seeds.next_for_depth(u32::from(depth));
-        if let Some(kind) = probe_kind(preview, depth, prizes) {
+        let kind = if imp_mode {
+            imp_probe_kind(preview, depth)
+        } else if (floor_mask & (1_u32 << depth)) != 0 {
+            Some(ProbeKind::Prize)
+        } else {
+            None
+        };
+        if let Some(kind) = kind {
+            let wm_spawned =
+                quests.wandmaker.spawned || preview.wandmaker.is_some_and(|(_, d)| d < depth);
             probes[usize::from(depth)] = Some(Probe {
                 kind,
                 depth,
@@ -85,9 +139,17 @@ fn candidates(preview: &SeedPreview, run: &RunState, end: u8, prizes: u128) -> [
                 limited,
                 special_rooms: special_rooms.clone(),
                 secret_rooms: secret_rooms.clone(),
-                blacksmith_spawned: blacksmith.spawned,
-                wandmaker_spawned: preview.wandmaker.is_some_and(|(_, d)| d < depth),
+                wandmaker_spawned: wm_spawned,
+                wandmaker_quest_type: (!wm_spawned)
+                    .then_some(quests.wandmaker.quest_type)
+                    .flatten(),
+                blacksmith_spawned: quests.blacksmith.spawned
+                    || preview.blacksmith_depth.is_some_and(|d| d < depth),
+                imp_spawned: quests.imp.spawned || preview.imp_depth.is_some_and(|d| d < depth),
             });
+        }
+        if depth == end {
+            break;
         }
         rng.push(seed);
         limited.roll_for_floor(i32::from(depth), &mut rng);
@@ -102,37 +164,47 @@ fn candidates(preview: &SeedPreview, run: &RunState, end: u8, prizes: u128) -> [
             &mut rng,
             |_, _| {},
         );
-        if (12..=14).contains(&depth) {
-            blacksmith.begin_room_schedule(&mut rng, depth);
-        }
         rng.pop();
     }
     probes
 }
 
-/// Until the first direct artifact request on a candidate floor, deck
-/// identities come from private RNG streams with identity-independent floor
-/// RNG consumption. After that request a Spellbook or ring fallback could
-/// alter the stream, so a nonzero count tells us nothing about later draws.
-fn proves_no_draw(probe: &Probe, run: &RunState, pool: &mut Tier1Pool) -> Option<bool> {
+/// Runs `probe` in isolation and returns `Some(true)` iff zero direct Artifact
+/// draws occurred (`Artifact.dropped == before`), leaving painted room loot in
+/// `pool.floor_items` for `FloorGoal::RoomLoot`.
+pub(super) fn probe_floor_loot(
+    probe: &Probe,
+    run: &RunState,
+    selected_trinket: Option<ItemId>,
+    trinket_active: bool,
+    pool: &mut Tier1Pool,
+) -> Option<bool> {
     let mut shadow = run.clone();
     shadow.generate_vault = false;
     shadow.special_rooms.clone_from(&probe.special_rooms);
     shadow.secret_rooms.clone_from(&probe.secret_rooms);
+    let art = GeneratorCategory::Artifact;
+    let before = shadow.generator.category(art).dropped;
     let mut limited = probe.limited;
     let mut quests = QuestState::new();
-    quests.blacksmith.spawned = probe.blacksmith_spawned;
     quests.wandmaker.spawned = probe.wandmaker_spawned;
+    quests.wandmaker.quest_type = probe.wandmaker_quest_type;
+    quests.blacksmith.spawned = probe.blacksmith_spawned;
+    quests.imp.spawned = probe.imp_spawned;
     let mut shop = ShopRunState::default();
     let mut rng = RandomStack::with_base_seed(0);
     rng.skip_cosmetics = true;
+    if trinket_active {
+        rng.trinket = TrinketEffects::new(selected_trinket, run.dungeon_seed);
+    }
     rng.push(probe.seed);
     let depth = u32::from(probe.depth);
     if probe.kind == ProbeKind::Shop {
         let (feeling, ..) =
             prepare_regular_floor_inline(&mut shadow, &mut limited, depth, &mut rng).ok()?;
+        let reg = usize::from(probe.depth / 5);
         let (_, _, stock) = build_graph_into_pool(
-            usize::from(probe.depth / 5),
+            reg,
             &mut shadow,
             &mut limited,
             &mut quests,
@@ -154,74 +226,65 @@ fn proves_no_draw(probe: &Probe, run: &RunState, pool: &mut Tier1Pool) -> Option
             depth,
             None,
             None,
-            crate::flat_engine::floor::FloorGoal::RoomLoot,
+            None,
+            FloorGoal::RoomLoot,
             pool,
             &mut rng,
         )
         .ok()??;
     }
-    Some(
-        shadow
-            .generator
-            .category(GeneratorCategory::Artifact)
-            .dropped
-            == 0,
-    )
+    Some(shadow.generator.category(art).dropped == before)
 }
 
 pub(super) fn refine(
     preview: &mut SeedPreview,
     run: &RunState,
+    selected_trinket: Option<Option<ItemId>>,
+    visited: &mut u32,
     pool: &mut Tier1Pool,
     mut still_possible: impl FnMut(&SeedPreview) -> bool,
 ) -> bool {
-    let Some(imp) = preview.imp else {
+    let (Some(imp), Some(selected)) = (preview.imp, selected_trinket) else {
         return true;
     };
-    let probes = candidates(preview, run, imp.depth, 0);
-    // Chasms can remove four draws. Shops only need the graph. Prefer late
-    // floors within each group as normal generation would reach them last.
+    if !is_probe_safe_trinket(selected_trinket) {
+        return true;
+    }
+    let probes = candidates_from(
+        preview,
+        1,
+        imp.depth.saturating_sub(1),
+        run,
+        LimitedDrops::default(),
+        &QuestState::new(),
+        0,
+        true,
+    );
     for kind in [ProbeKind::Chasm, ProbeKind::Shop, ProbeKind::Other] {
         for probe in probes.iter().rev().flatten().filter(|p| p.kind == kind) {
-            match proves_no_draw(probe, run, pool) {
-                Some(true) => {}
-                Some(false) => continue,
+            let bit = 1_u32 << probe.depth;
+            if (*visited & bit) != 0 {
+                continue;
+            }
+            let active = preview.budgets[usize::from(probe.depth)].trinket_active;
+            match probe_floor_loot(probe, run, selected, active, pool) {
+                Some(true) => *visited |= bit,
+                Some(false) => {
+                    *visited |= bit;
+                    continue;
+                }
                 None => return true,
             }
-            let max = &mut preview.budgets[usize::from(probe.depth)].direct_artifact_max;
-            if kind == ProbeKind::Shop {
-                *max -= 1;
+            let budget = &mut preview.budgets[usize::from(probe.depth)];
+            budget.direct_artifact_max = if kind == ProbeKind::Shop {
+                budget.direct_artifact_max.saturating_sub(1)
             } else {
-                *max = 0;
-            }
+                budget.post_room_direct_artifact_max
+            };
             if !still_possible(preview) {
                 return false;
             }
         }
     }
     true
-}
-
-/// Until the first artifact request, seeded equipment identities do not
-/// affect upgrade rolls. A floor without any +3 prize cannot contribute one
-/// to a bonus-room requirement. Keep quests, vaults and ordinary +2 drops
-/// separate. Stay before the first possible Imp floor.
-pub(super) fn refine_prizes(
-    preview: &mut SeedPreview,
-    run: &RunState,
-    pool: &mut Tier1Pool,
-    rooms: u128,
-) {
-    let end = preview.preview_depth.min(16) + 1;
-    if !(4..end).any(|d| preview.budgets[usize::from(d)].rooms.0 & rooms != 0) {
-        return;
-    }
-    let probes = candidates(preview, run, end, rooms);
-    for probe in probes.iter().rev().flatten() {
-        if proves_no_draw(probe, run, pool) == Some(true)
-            && pool.floor_items.iter().all(|item| item.upgrade < 3)
-        {
-            preview.budgets[usize::from(probe.depth)].no_bonus_prize = true;
-        }
-    }
 }

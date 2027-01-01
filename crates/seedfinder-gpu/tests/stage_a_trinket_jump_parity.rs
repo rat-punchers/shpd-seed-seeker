@@ -138,9 +138,8 @@ fn first_deck_bit(seed: u64, kind: u8, n_bits: u32) -> u32 {
 #[test]
 fn preflight_fast_trinket_jump_wgsl_validates_baseline_1_0() {
     let src = preflight_fast_bundle().build();
-    assert!(!src.contains("skip_shuffle_list"), "dead shuffle helper");
-    assert!(src.contains("trinket_retry_jumps"), "missing retry LUT");
-    assert!(src.contains("limited_for_region"), "missing region skip");
+    assert!(src.contains("LCG_JUMP70_M"), "missing prefix jump");
+    assert!(src.contains("feel_start_from_masks"), "missing region skip");
     validate_wgsl_source(&src).expect("preflight_fast must validate baseline WGSL 1.0");
 }
 

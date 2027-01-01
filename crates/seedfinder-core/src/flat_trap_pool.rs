@@ -5,6 +5,10 @@
 //! contribute duplicate cells, so each room owns its own columns and removing
 //! a cell clears only the first occurrence.
 
+#[cfg(target_arch = "x86_64")]
+#[path = "flat_trap_pool_x86.rs"]
+mod x86;
+
 #[derive(Default)]
 pub(crate) struct TrapScratch {
     pub(super) valid_cells: Pool,
@@ -45,9 +49,9 @@ impl Pool {
         self.len = 0;
     }
 
-    #[inline]
-    #[allow(clippy::cast_possible_truncation)]
-    pub(super) fn append(&mut self, x: usize, columns: impl Iterator<Item = u64>) {
+    #[inline(always)]
+    #[allow(clippy::cast_possible_truncation, clippy::inline_always)]
+    fn append_inner(&mut self, x: usize, columns: impl Iterator<Item = u64>) {
         let start = self.columns.len();
         let mut count = 0;
         // At most 64 rooms, with at most 64 columns apiece.
@@ -69,34 +73,67 @@ impl Pool {
         }
     }
 
+    #[cfg(target_arch = "x86_64")]
+    #[allow(unsafe_code)]
+    #[target_feature(enable = "popcnt")]
+    unsafe fn append_popcnt(&mut self, x: usize, columns: impl Iterator<Item = u64>) {
+        self.append_inner(x, columns);
+    }
+
+    #[inline]
+    pub(super) fn append(&mut self, x: usize, columns: impl Iterator<Item = u64>) {
+        #[cfg(target_arch = "x86_64")]
+        #[allow(unsafe_code)]
+        if std::is_x86_feature_detected!("popcnt") {
+            // SAFETY: POPCNT verified at runtime.
+            unsafe { self.append_popcnt(x, columns) };
+            return;
+        }
+        self.append_inner(x, columns);
+    }
+
     fn room_columns(&self, room: &RoomColumns) -> &[u64] {
         &self.columns[usize::from(room.start)..][..usize::from(room.width)]
     }
 
-    pub(super) fn filter(&mut self, all: &Self, open: &[u64; 64]) {
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    fn filter_inner(&mut self, all: &Self, open: &[u64; 64]) {
         self.clear();
         for room in &all.rooms {
             let columns = all.room_columns(room);
             let x = usize::from(room.x);
-            self.append(x, columns.iter().zip(&open[x..]).map(|(&c, &m)| c & m));
+            self.append_inner(x, columns.iter().zip(&open[x..]).map(|(&c, &m)| c & m));
         }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[allow(unsafe_code)]
+    #[target_feature(enable = "popcnt")]
+    unsafe fn filter_popcnt(&mut self, all: &Self, open: &[u64; 64]) {
+        self.filter_inner(all, open);
+    }
+
+    pub(super) fn filter(&mut self, all: &Self, open: &[u64; 64]) {
+        #[cfg(target_arch = "x86_64")]
+        #[allow(unsafe_code)]
+        if std::is_x86_feature_detected!("popcnt") {
+            // SAFETY: POPCNT verified at runtime.
+            unsafe { self.filter_popcnt(all, open) };
+            return;
+        }
+        self.filter_inner(all, open);
     }
 
     pub(super) fn select(&self, mut pick: u32) -> (usize, usize) {
         for room in &self.rooms {
             if pick < room.count {
-                let columns = self.room_columns(room);
-                for (offset, &col) in columns.iter().enumerate() {
-                    let n = col.count_ones();
-                    if pick < n {
-                        let mut bits = col;
-                        for _ in 0..pick {
-                            bits &= bits - 1;
-                        }
-                        return (usize::from(room.x) + offset, bits.trailing_zeros() as usize);
-                    }
-                    pick -= n;
-                }
+                let cols = self.room_columns(room);
+                #[cfg(target_arch = "x86_64")]
+                let (offset, y) = x86::select_column(cols, pick);
+                #[cfg(not(target_arch = "x86_64"))]
+                let (offset, y) = select_column_scalar(cols, pick);
+                return (usize::from(room.x) + offset, y);
             }
             pick -= room.count;
         }
@@ -129,9 +166,33 @@ impl Pool {
     }
 }
 
+#[inline]
+pub(super) fn select_column_scalar(columns: &[u64], mut pick: u32) -> (usize, usize) {
+    for (offset, &col) in columns.iter().enumerate() {
+        let n = col.count_ones();
+        if pick < n {
+            let mut bits = col;
+            for _ in 0..pick {
+                bits &= bits - 1;
+            }
+            return (offset, bits.trailing_zeros() as usize);
+        }
+        pick -= n;
+    }
+    unreachable!("trap index out of range")
+}
+
 /// Transpose the map once, rather than repeating the work at shared room
 /// boundaries. Bits outside the active rectangle are ignored by all callers.
 pub(super) fn columns(rows: &[u64; 64], w: usize, h: usize) -> [u64; 64] {
+    #[cfg(target_arch = "x86_64")]
+    if let Some(cols) = x86::try_columns_x86(rows, w, h) {
+        return cols;
+    }
+    columns_scalar(rows, w, h)
+}
+
+pub(super) fn columns_scalar(rows: &[u64; 64], w: usize, h: usize) -> [u64; 64] {
     let mut out = [0; 64];
     for (i, chunk) in rows
         .as_chunks::<8>()
@@ -140,6 +201,9 @@ pub(super) fn columns(rows: &[u64; 64], w: usize, h: usize) -> [u64; 64] {
         .take(h.div_ceil(8))
         .enumerate()
     {
+        if chunk.iter().fold(0_u64, |acc, &r| acc | r) == 0 {
+            continue;
+        }
         for (j, dst) in out
             .as_chunks_mut::<8>()
             .0
@@ -149,6 +213,9 @@ pub(super) fn columns(rows: &[u64; 64], w: usize, h: usize) -> [u64; 64] {
         {
             #[allow(clippy::cast_possible_truncation)]
             let mut x = u64::from_le_bytes(chunk.map(|r| (r >> (8 * j)) as u8));
+            if x == 0 {
+                continue;
+            }
             let mut t = (x ^ (x >> 7)) & 0x00AA_00AA_00AA_00AA;
             x ^= t ^ (t << 7);
             t = (x ^ (x >> 14)) & 0x0000_CCCC_0000_CCCC;

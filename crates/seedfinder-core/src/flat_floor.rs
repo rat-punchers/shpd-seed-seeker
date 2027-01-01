@@ -22,6 +22,7 @@ use crate::flat_tables::REGION_CONFIGS;
 use crate::floor_filters::{CompiledFloorRequirement, RoomSet};
 use crate::geometry::terrain;
 use crate::level_prelude::LimitedDrops;
+use crate::model::{Accessibility, WorldItem};
 use crate::painter::draw_regular_trap_count;
 use crate::quest_rooms::QuestPaintState;
 use crate::quests::QuestState;
@@ -62,6 +63,7 @@ pub(crate) fn generate_regular_floor_gated(
     depth: u32,
     filter: Option<&CompiledFloorRequirement>,
     imp_check: Option<ImpCheck<'_>>,
+    cached_vault: Option<Vec<WorldItem>>,
     goal: FloorGoal,
     pool: &mut Tier1Pool,
     rng: &mut RandomStack,
@@ -267,9 +269,18 @@ pub(crate) fn generate_regular_floor_gated(
         crate::trinkets::expand_catalyst_offers(&mut pool.floor_items, &run.generator);
     }
     if let Some((at, grp)) = vault_splice {
-        let (ds, tr) = (run.dungeon_seed, &rng.trinket);
-        generate_vault_pooled_items(ds, depth_u8, ch, tr, grp, VAULT_FIRST_OPTION, pool)?;
-        pool.floor_items.splice(at..at, pool.vault_items.drain(..));
+        if let Some(mut cached) = cached_vault {
+            for item in &mut cached {
+                if let Accessibility::Choice { group, .. } = &mut item.accessibility {
+                    *group = grp;
+                }
+            }
+            pool.floor_items.splice(at..at, cached);
+        } else {
+            let (ds, tr) = (run.dungeon_seed, &rng.trinket);
+            generate_vault_pooled_items(ds, depth_u8, ch, tr, grp, VAULT_FIRST_OPTION, pool)?;
+            pool.floor_items.splice(at..at, pool.vault_items.drain(..));
+        }
     }
 
     Ok(Some(FlatFloorSummary {

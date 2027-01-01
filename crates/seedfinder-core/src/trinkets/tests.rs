@@ -4,6 +4,7 @@ use crate::challenges::Challenges;
 use crate::generator::random_category;
 use crate::main_world::CanonicalMainWorldGenerator;
 use crate::query::{SearchQuery, scout_matches};
+use crate::run::RunState;
 use crate::search::WorldGenerator;
 
 #[test]
