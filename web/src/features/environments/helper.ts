@@ -19,7 +19,7 @@ import { canonicalizeClusterQuery } from './query-canonical'
 
 const MAX_REPORT_BYTES = 400 * 1024
 const REPORT_OVERHEAD_BYTES = 160
-const CLOUD_FLUSH_MS = 2_000
+const CLOUD_FLUSH_MS = 10_000
 export const TASK_WATCHDOG_MS = 5 * 60_000
 const utf8 = new TextEncoder()
 

@@ -179,7 +179,7 @@ export function RunControls({
           >
             <LightningIcon weight="fill" className="size-3.5" aria-hidden />
             {boostStatus.phase === 'active'
-              ? `${boostStatus.helpers} pool`
+              ? 'Pool connected'
               : boostStatus.phase === 'error'
                 ? 'Pool offline'
                 : 'Joining pool…'}

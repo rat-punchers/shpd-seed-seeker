@@ -17,19 +17,26 @@ import {
 import { WorkerSelect } from './WorkerSelect'
 
 const VISIBILITY_COOLDOWN_MS = 10_000
+const FALLBACK_POLL_MS = 60_000
 
-function GuildActivity({ paused }: { paused: boolean }) {
-  const [snapshot, setSnapshot] = useState<PoolStatusSnapshot | null>(null)
+function GuildActivity({
+  paused,
+  pool,
+}: {
+  paused: boolean
+  pool?: PoolStatusSnapshot
+}) {
+  const [polled, setPolled] = useState<PoolStatusSnapshot | null>(null)
   const lastFetch = useRef(0)
 
   useEffect(() => {
-    if (paused) return
+    if (paused || pool !== undefined) return
     const controller = new AbortController()
     const poll = async () => {
       if (document.hidden) return
       lastFetch.current = Date.now()
       const next = await fetchPoolStatus(location.origin, controller.signal)
-      if (!controller.signal.aborted) setSnapshot(next)
+      if (!controller.signal.aborted) setPolled(next)
     }
     const onVisibility = () => {
       if (
@@ -40,16 +47,16 @@ function GuildActivity({ paused }: { paused: boolean }) {
       void poll()
     }
     if (Date.now() - lastFetch.current >= VISIBILITY_COOLDOWN_MS) void poll()
-    const timer = setInterval(poll, 30_000)
+    const timer = setInterval(poll, FALLBACK_POLL_MS)
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
       controller.abort()
       clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [paused])
+  }, [paused, pool])
 
-  const { volunteers, searches } = snapshot ?? {}
+  const { volunteers, searches } = pool ?? polled ?? {}
   if (!volunteers && !searches) return <span>Guests welcome</span>
   return (
     <span className="grid gap-0.5 tabular-nums">
@@ -106,8 +113,10 @@ function GuildStatus({ vol }: { vol: PoolVolunteerState }) {
 
 export function PoolVolunteerCard({
   paused = false,
+  pool,
 }: {
   paused?: boolean
+  pool?: PoolStatusSnapshot
 } = {}) {
   const vol = useStore($poolVolunteer)
   const [signupOpen, setSignupOpen] = useState(false)
@@ -171,7 +180,7 @@ export function PoolVolunteerCard({
                   onStarted={focusAction}
                 />
               </Dialog>
-              <GuildActivity paused={paused || signupOpen} />
+              <GuildActivity paused={paused || signupOpen} pool={pool} />
             </div>
             {vol.status === 'error' ? (
               <p role="alert" className="mt-2 wrap-anywhere text-[#ffbd85]">

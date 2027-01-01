@@ -111,16 +111,16 @@ export function recordLobbyFinds(
   previous: PublicSearchListing['summary'],
   ownerHash: string | undefined,
   now: number
-) {
+): boolean {
   const { summary } = listing
-  if (!summary?.seeds.length) return
+  if (!summary?.seeds.length) return false
   const newSeeds =
     previous?.run === summary.run
       ? summary.seeds.filter(
           (s) => !previous.seeds.some((p) => p.code === s.code)
         )
       : summary.seeds
-  if (!newSeeds.length) return
+  if (!newSeeds.length) return false
   const roomRecent = (roomFindTimes.get(listing.room) ?? []).filter(
     (t) => now - t < FIND_WINDOW_MS
   )
@@ -138,22 +138,23 @@ export function recordLobbyFinds(
     !hasFindCapacity(roomFindTimes, listing.room, now) ||
     (owner && !hasFindCapacity(ownerFindTimes, owner, now))
   )
-    return
-  board.remember(
+    return false
+  const inserted = board.remember(
     { title: listing.title, summary: { ...summary, seeds: accepted } },
     now
   )
   recordFindTimes(roomFindTimes, listing.room, roomRecent, accepted.length, now)
   if (owner && ownerRecent)
     recordFindTimes(ownerFindTimes, owner, ownerRecent, accepted.length, now)
+  return inserted
 }
 
 export function evictExcessListing(
   entries: Map<string, PublicSearchListing>,
   owners: Map<string, string>,
   newestRoom: string
-) {
-  if (entries.size <= MAX_LISTINGS) return
+): boolean {
+  if (entries.size <= MAX_LISTINGS) return false
   const victim = [...entries.values()].sort(
     (a, b) =>
       Number(a.searching) - Number(b.searching) ||
@@ -164,7 +165,9 @@ export function evictExcessListing(
   if (victim) {
     entries.delete(victim.room)
     owners.delete(victim.room)
+    return true
   }
+  return false
 }
 
 export function sortedListings(

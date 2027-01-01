@@ -51,6 +51,12 @@
   border-left: 1px solid var(--seam);
   padding-left: 16px;
 }
+.run-stats:has(.split-rate) {
+  grid-template-columns: 0.84fr 1.16fr;
+}
+.split-rate {
+  font-size: clamp(14px, 4.6cqi, 18px);
+}
 .run-stats dt {
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -111,6 +117,12 @@
   }
 }
 @container (width >= 32rem) {
+  .run-stats:has(.split-rate) {
+    grid-template-columns: 1fr 1.55fr 1fr 1.15fr;
+  }
+  .split-rate {
+    font-size: clamp(16px, 3.1cqi, 24px);
+  }
   .run-stats > div + div {
     border-left: 1px solid var(--seam);
     padding-left: 20px;

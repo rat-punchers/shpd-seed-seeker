@@ -3,6 +3,7 @@ import * as pow from '../../../src/features/environments/pool-pow'
 import { POOL_VERSION } from '../../../src/features/environments/pool-protocol'
 import { TOTAL_SEEDS } from '../../../src/features/search/traversal'
 import worker, { PoolHub } from '../../../worker/index'
+import { JOB_PERSIST_MS } from '../../../worker/pool'
 import {
   MAX_SPENT_SALTS,
   PoolGuards,
@@ -230,20 +231,21 @@ it('saves only changed jobs, retries an alarm failure, and repairs storage on wa
   const key = ps.jobStorageKey(a)
   expect(storage.data.get(key)).toMatchObject({ tested: 1 })
   job.tested++
-  const put = spyOn(storage, 'put').mockRejectedValueOnce(
-    new Error('storage unavailable')
-  )
-  await pool.alarm()
-  put.mockRestore()
-  expect(storage.alarmAt).toBeGreaterThan(Date.now())
-  await pool.alarm()
+  const clock = spyOn(Date, 'now').mockReturnValue(Date.now() + JOB_PERSIST_MS)
+  const put = spyOn(storage, 'put').mockRejectedValueOnce(new Error('io'))
+  try {
+    await pool.alarm()
+    put.mockRestore()
+    expect(storage.alarmAt).toBeGreaterThan(Date.now())
+    await pool.alarm()
+  } finally {
+    put.mockRestore()
+    clock.mockRestore()
+  }
   expect(storage.data.get(key)).toMatchObject({ tested: 2 })
-  Object.assign(storage.data.get(key) as object, {
-    queryJson: `  ${queryJson}`,
-  })
-  Object.assign(storage.data.get(ps.jobStorageKey(b)) as object, {
-    cursor: TOTAL_SEEDS,
-  })
+  ;(storage.data.get(key) as { queryJson: string }).queryJson = `  ${queryJson}`
+  ;(storage.data.get(ps.jobStorageKey(b)) as { cursor: number }).cursor =
+    TOTAL_SEEDS
   Object.assign(storage.data.get('meta') as object, {
     credits: [null, ['x', 1]],
     receipts: [null],
@@ -252,10 +254,9 @@ it('saves only changed jobs, retries an alarm failure, and repairs storage on wa
   })
   const awake = new PoolHub(poolState, env)
   await awake.alarm()
-  expect(awake.scheduler.jobs.size).toBe(1)
+  expect([awake.scheduler.jobs.size, awake.credits.size]).toEqual([1, 0])
   expect(storage.data.get(key)).toMatchObject({ queryJson })
   expect(storage.data.has(ps.jobStorageKey(b))).toBe(false)
-  expect(awake.credits.size).toBe(0)
 })
 
 it('sends 256 credits at a time and restores only unsent batches on failure', async () => {
