@@ -3,10 +3,12 @@ import { count, isRecord } from './client-frames'
 import {
   type CommunitySnapshot,
   HOUR,
+  MAX_GUILD_HELPERS,
   MAX_PUBLIC_RATE,
   MAX_SAMPLES,
   type SearchSummary,
 } from './community'
+import type { PoolStatusSnapshot } from './pool-protocol'
 import {
   MAX_WORKERS,
   validLabel,
@@ -52,6 +54,7 @@ function summary(raw: unknown): SearchSummary {
     tested,
     rate,
     matches,
+    guild,
     probability,
     phase,
   } = raw
@@ -67,6 +70,7 @@ function summary(raw: unknown): SearchSummary {
       count(tested, TOTAL_SEEDS) &&
       count(rate, MAX_PUBLIC_RATE) &&
       count(matches, tested) &&
+      (guild === undefined || count(guild, MAX_GUILD_HELPERS)) &&
       (probability === undefined ||
         (typeof probability === 'number' &&
           probability > 0 &&
@@ -93,9 +97,26 @@ function summary(raw: unknown): SearchSummary {
     tested,
     rate,
     matches,
+    guild,
     probability,
     seeds,
     phase,
+  }
+}
+
+function parsePoolStatus(raw: unknown): PoolStatusSnapshot | undefined {
+  if (!isRecord(raw) || !count(raw.volunteers)) return undefined
+  const activeHelpers = count(raw.activeHelpers) ? raw.activeHelpers : 0
+  const searches = count(raw.searches) ? raw.searches : 0
+  const rate = count(raw.rate, MAX_PUBLIC_RATE) ? raw.rate : 0
+  const packetMs =
+    count(raw.packetMs) && raw.packetMs > 0 ? raw.packetMs : 60_000
+  return {
+    volunteers: raw.volunteers,
+    activeHelpers,
+    searches,
+    rate,
+    packetMs,
   }
 }
 
@@ -108,6 +129,7 @@ export function parseCommunitySnapshot(raw: unknown): CommunitySnapshot {
     finds = [],
     leaders = [],
     history = [],
+    pool,
     now = Date.now(),
   } = raw
   check(
@@ -116,10 +138,12 @@ export function parseCommunitySnapshot(raw: unknown): CommunitySnapshot {
       (shpdVersion === undefined || validTitle(shpdVersion)) &&
       Array.isArray(history)
   )
+  const parsedPool = parsePoolStatus(pool)
   return {
     now,
     before,
     shpdVersion: shpdVersion?.trim(),
+    ...(parsedPool ? { pool: parsedPool } : {}),
     searches: rows(raw.searches, 100).map((row) => {
       const {
         room,

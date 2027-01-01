@@ -60,8 +60,8 @@ function Settings({
   return (
     <div className="grid min-w-0 gap-4 p-4 sm:p-5">
       <DialogDescription className="text-foreground">
-        This tab automatically tests seeds for players who request a Community
-        boost. No room or invite needed.
+        This tab automatically tests seeds for public searches and for players
+        who request a Community boost. No room or invite needed.
       </DialogDescription>
       <div className="grid gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">

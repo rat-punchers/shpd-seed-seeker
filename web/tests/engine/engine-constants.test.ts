@@ -1,4 +1,7 @@
 import { beforeAll, expect, it } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { APP_VERSION } from '../../src/app/SiteFooter'
 import { SHPD_VERSION } from '../../src/engine/constants'
 import type { EngineInfo } from '../../src/engine/types'
 import { getEngineInfo } from '../../src/engine/wasm'
@@ -35,6 +38,18 @@ beforeAll(async () => {
 
 it('the shell game version is the engine version', () => {
   expect(SHPD_VERSION).toBe(info.shpdVersion)
+})
+
+it('the shell app version matches the workspace Cargo.toml', () => {
+  const manifest = readFileSync(
+    join(import.meta.dir, '../../../Cargo.toml'),
+    'utf8'
+  )
+  const section = manifest.match(
+    /\[workspace\.package\]([\s\S]*?)(?:\r?\n\[|$)/
+  )?.[1]
+  const workspaceVersion = section?.match(/^\s*version\s*=\s*"([^"]+)"/m)?.[1]
+  expect(APP_VERSION).toBe(workspaceVersion ?? '')
 })
 
 it('query bounds', () => {

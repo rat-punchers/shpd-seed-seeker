@@ -8,12 +8,12 @@ import {
 import { useStore } from '@tanstack/react-store'
 import { useState } from 'react'
 import { setMode } from '../../app/store/mode'
-import { CONFIG } from '../../config'
 import { useSearchRunning } from '../search/use-search-running'
 import { CommunityShare } from './CommunityShare'
 import { $contributions, controller } from './controller'
 import { EnvironmentRow } from './EnvironmentRow'
 import { disconnectCloud, startCloudCluster } from './entry'
+import { PrivateNetwork } from './PrivateNetwork'
 import { ShareHost } from './ShareHost'
 
 export function HostPanel() {
@@ -93,28 +93,7 @@ export function HostPanel() {
             </Button>
           </div>
 
-          <details className="grid min-w-0 gap-3 text-xs text-muted-foreground">
-            <summary className="cursor-pointer font-semibold">
-              Or self-host privately on your LAN / tailnet
-            </summary>
-            <div className="mt-3 grid min-w-0 gap-2">
-              <p>
-                Run the portable host archive or repository checkout on a
-                computer you trust.
-              </p>
-              <code className="wrap-anywhere border bg-card p-2.5 text-foreground">
-                bun seed-seeker-host/host.js
-              </code>
-              <a
-                className="font-semibold text-primary underline underline-offset-4"
-                href={`${CONFIG.links.github}/blob/main/docs/cluster.md`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Cluster setup guide
-              </a>
-            </div>
-          </details>
+          <PrivateNetwork />
         </div>
       ) : (
         <div className="grid min-w-0 gap-4">

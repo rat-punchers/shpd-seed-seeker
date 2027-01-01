@@ -26,6 +26,7 @@ pub(super) struct Scan {
     ranges: Ranges,
     sizes: HashMap<(String, usize), u64>,
     quarantined: HashMap<String, &'static str>,
+    is_cloud: bool,
 }
 
 impl Drop for Scan {
@@ -36,13 +37,14 @@ impl Drop for Scan {
 }
 
 impl Scan {
-    fn new(run: Arc<Run>) -> Self {
+    fn new(run: Arc<Run>, is_cloud: bool) -> Self {
         Self {
             pool: LocalEngine::new(&run),
             ranges: Ranges::new(run.start, run.len),
             local: Stats::default(),
             sizes: HashMap::new(),
             quarantined: HashMap::new(),
+            is_cloud,
             run,
         }
     }
@@ -65,7 +67,7 @@ impl Scan {
         }
         if let Some(run) = app.run.as_ref() {
             if run.running() {
-                let s = scan.get_or_insert_with(|| Self::new(Arc::clone(run)));
+                let s = scan.get_or_insert_with(|| Self::new(Arc::clone(run), app.is_cloud));
                 let now = Instant::now();
                 if let Some((id, message)) = report {
                     s.accept(view, &id, &message, now, &mut out);
@@ -163,7 +165,7 @@ impl Scan {
                 } else if report["to"] != lease.cursor {
                     self.withdraw(&lease, out);
                 } else if lease.cursor == lease.end {
-                    let size = next_lease_size(id == LOCAL, &lease, now);
+                    let size = next_lease_size(id == LOCAL, self.is_cloud, &lease, now);
                     self.sizes.insert((id.to_owned(), lease.slot), size);
                 }
             }

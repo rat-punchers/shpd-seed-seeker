@@ -2,6 +2,7 @@ import type { ParsedSeed } from '../../engine/types'
 import { TOTAL_SEEDS } from '../search/traversal'
 import { parseMatches } from './protocol'
 import { canonicalizePoolQuery } from './query-canonical'
+import { MAX_POOL_QUERY_BYTES } from './query-json-parse'
 
 export { MAX_DEPTH as MAX_POOL_SEARCH_DEPTH } from '../query/limits'
 export {
@@ -101,6 +102,10 @@ const isInt = (v: unknown, lo: number, hi: number): v is number =>
 export const isValidPoolProbability = (v: unknown): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1
 
+const utf8 = new TextEncoder()
+export const poolQueryTooLarge = (queryJson: string) =>
+  utf8.encode(queryJson).byteLength > MAX_POOL_QUERY_BYTES
+
 export function validatePoolQuery(queryJson: unknown): string | null {
   const result = canonicalizePoolQuery(queryJson)
   return result.ok ? null : result.error
@@ -143,4 +148,10 @@ export async function fetchPoolStatus(
   } catch {
     return null
   }
+}
+
+export function poolWsUrl(origin: string): string {
+  const url = new URL(POOL_PATH, origin)
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+  return url.href
 }

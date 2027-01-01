@@ -1,6 +1,8 @@
 //! One private controller per process. Only socket and scan threads do I/O or
 //! run the engine. UI requests only validate settings and queue short commands.
 
+mod community;
+pub use community::{room_invite, share_room};
 mod local_gpu;
 mod local_gpu_runner;
 mod network;
@@ -31,6 +33,7 @@ struct App {
     outbox: Vec<Value>,
     stopped: bool,
     error_observed: bool,
+    is_cloud: bool,
     hub: Option<EmbeddedHub>,
 }
 
@@ -159,6 +162,7 @@ impl Controller {
             || url.origin().ascii_serialization().replacen("ws", "http", 1),
             |h| h.origin().to_owned(),
         );
+        let is_cloud = url.query().is_some();
         let shared = Arc::new(Shared(Mutex::new(App {
             view: View {
                 state: "connecting",
@@ -170,6 +174,7 @@ impl Controller {
             outbox: Vec::new(),
             stopped: false,
             error_observed: false,
+            is_cloud,
             hub,
         })));
         let worker = Arc::clone(&shared);

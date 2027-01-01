@@ -13,6 +13,7 @@ import {
   type CommunitySnapshot,
   type Contribution,
   MAX_PUBLIC_RATE,
+  roomHelpers,
 } from './community'
 import { ProfileDialog } from './ProfileDialog'
 import { $profile, alias } from './profile'
@@ -29,7 +30,7 @@ export function totals(data?: CommunitySnapshot) {
       0
     )
   )
-  const helpers = rooms.reduce((sum, room) => sum + room.helpers, 0)
+  const helpers = rooms.reduce((sum, room) => sum + roomHelpers(room), 0)
   const reporting = active.filter((room) => room.summary).length
   return { rate, helpers, running: active.length, reporting }
 }
@@ -135,7 +136,11 @@ export function CommunityStats({ data }: { data: CommunitySnapshot }) {
             {reporting} of {running} searches reporting speed
           </p>
         )}
-        <SpeedGraph history={data.history} now={data.now} />
+        <SpeedGraph
+          history={data.history}
+          now={data.now}
+          active={running > 0}
+        />
         <div className="mt-3 flex justify-between gap-2 border-t pt-3">
           <span className="flex items-center gap-2">
             <span

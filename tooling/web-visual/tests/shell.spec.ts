@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { loadPreset, openOptions, sectionToggle } from './helpers/advanced'
 import { openApp, STORAGE_PREFIX } from './helpers/app'
 import {
@@ -151,10 +153,25 @@ test('the theme toggle cycles system → light → dark and persists', async ({
 test('footer links serve the license and asset attribution', async ({
   page,
 }) => {
+  const manifest = readFileSync(
+    join(import.meta.dirname, '../../../Cargo.toml'),
+    'utf8'
+  )
+  const workspaceVersion = manifest
+    .match(/\[workspace\.package\]([\s\S]*?)(?:\r?\n\[|$)/)?.[1]
+    ?.match(/^\s*version\s*=\s*"([^"]+)"/m)?.[1]
+  expect(workspaceVersion).toBeTruthy()
   const errors = collectBrowserErrors(page)
   await openApp(page)
+  const shpdLink = page
+    .getByRole('banner')
+    .getByRole('link', { name: 'Shattered Pixel Dungeon v4.0.4' })
+  await expect(shpdLink).toHaveAttribute(
+    'href',
+    'https://github.com/00-Evan/shattered-pixel-dungeon'
+  )
   const footer = page.getByRole('contentinfo')
-  await expect(footer).toContainText('Shattered Pixel Dungeon v4.0.4')
+  await expect(footer).toContainText(`Seed Seeker v${workspaceVersion}`)
   await expect(footer).toContainText('GPL-3.0-or-later')
   for (const name of ['License', 'Asset attribution']) {
     const href = await footer.getByRole('link', { name }).getAttribute('href')

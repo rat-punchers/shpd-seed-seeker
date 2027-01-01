@@ -18,7 +18,9 @@ mod pool_cache;
 mod pool_scan;
 mod ranges;
 mod transport;
-pub use controller::{ClusterSearch, start_search, start_search_with_screener};
+pub use controller::{
+    ClusterSearch, room_invite, share_room, start_search, start_search_with_screener,
+};
 pub use discovery::{DiscoveredHost, discover};
 mod scan;
 mod wire;

@@ -111,7 +111,7 @@ impl HubState {
         found
     }
 
-    pub fn receive(&mut self, conn: ConnId, text: &str) -> (bool, Vec<Action>) {
+    pub fn receive(&mut self, conn: ConnId, text: &str, helper_only: bool) -> (bool, Vec<Action>) {
         let mut actions = Vec::new();
         let Ok(message) = serde_json::from_str::<Value>(text) else {
             push_close(conn, 4001, "Invalid message", &mut actions);
@@ -122,7 +122,9 @@ impl HubState {
             return (true, actions);
         }
         let Some(index) = self.member_index(conn) else {
-            if message.get("type").and_then(Value::as_str) == Some("hello") {
+            if message.get("type").and_then(Value::as_str) == Some("hello")
+                && (!helper_only || matches!(message["role"].as_str(), Some("join" | "resume")))
+            {
                 self.hello(conn, &message, &mut actions);
             } else {
                 deny(conn, &mut actions);

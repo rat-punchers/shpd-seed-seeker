@@ -157,7 +157,7 @@ export function RunControls({
               aria-pressed={!clustered && boost}
               title={
                 clustered
-                  ? 'Community boost is disabled while a cluster session is active'
+                  ? 'Rooms listed in Community get Seed Guild help automatically'
                   : 'Opt in to share your search with always-on Seed Guild volunteers'
               }
               onClick={() => !clustered && setCommunityBoost(!boost)}
@@ -179,7 +179,7 @@ export function RunControls({
           >
             <LightningIcon weight="fill" className="size-3.5" aria-hidden />
             {boostStatus.phase === 'active'
-              ? `${boostStatus.helpers} pool`
+              ? 'Pool connected'
               : boostStatus.phase === 'error'
                 ? 'Pool offline'
                 : 'Joining pool…'}

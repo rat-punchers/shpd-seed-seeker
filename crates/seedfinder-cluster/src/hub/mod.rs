@@ -5,6 +5,7 @@ mod handshake;
 mod io;
 mod server;
 mod state;
+mod upgrade;
 mod validate;
 
 pub(crate) use server::EmbeddedHub;
@@ -38,7 +39,9 @@ pub fn suggested_host() -> String {
     Ipv4Addr::LOCALHOST.to_string()
 }
 
-pub(crate) fn default_host_name() -> String {
+/// Short, protocol-safe name for this computer as a controller or helper.
+#[must_use]
+pub fn default_host_name() -> String {
     for key in ["COMPUTERNAME", "HOSTNAME"] {
         if let Ok(raw) = std::env::var(key) {
             let short = raw.trim().split('.').next().unwrap_or_default().trim();

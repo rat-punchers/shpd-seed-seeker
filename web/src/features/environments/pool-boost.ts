@@ -1,13 +1,16 @@
+import type { ParsedSeed } from '../../engine/types'
 import clusterEngine from '../../generated/cluster-engine.json'
 import { recordProgress, runSaturated } from '../search/coordinator-state'
+import { PoolRate, withPoolRate } from '../search/rate'
 import { tabSearch, updateTabSearch } from '../search/tabs'
 import { plainError } from './client-frames'
-import { controller } from './controller'
+import { canUsePool, controller, isPublicRoom } from './controller'
 import {
   $communityBoost,
   $poolBoostStatus,
   CLIENT_WARMUP_MS,
   IDLE_BOOST_STATUS,
+  setBoostPhase,
   shouldUsePool,
 } from './pool-boost-state'
 import { searcherEvent, validChallenge } from './pool-events'
@@ -15,9 +18,9 @@ import { solvePow } from './pool-pow'
 import {
   isValidPoolProbability,
   POOL_CHALLENGE_PATH,
-  POOL_PATH,
   POOL_VERSION,
   type PoolSearcherEvent,
+  poolWsUrl,
   validatePoolQuery,
 } from './pool-protocol'
 import { poolVolunteer } from './pool-volunteer'
@@ -36,17 +39,8 @@ export {
 
 const PING_MS = 25_000
 
-function poolWsUrl(origin: string): string {
-  const url = new URL(POOL_PATH, origin)
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-  return url.href
-}
-
-/**
- * Optional searcher client for the Seed Guild volunteer pool.
- * Waits through a local warm-up, skips searches averaging < 5 min/match locally,
- * then solves a short PoW and locally re-verifies every remote match.
- */
+/** Optional searcher client for the Seed Guild volunteer pool. Skips searches
+ * averaging < 5 min/match locally and re-verifies every remote match. */
 export class PoolBoostClient {
   private readonly abort = new AbortController()
   private socket?: WebSocket
@@ -55,6 +49,9 @@ export class PoolBoostClient {
   private controllerSub?: { unsubscribe: () => void }
   private jobId?: string
   private stopped = false
+  /** False only while work can still arrive. */
+  ended = true
+  private poolRate?: PoolRate
 
   constructor(
     private readonly tab: number,
@@ -66,17 +63,19 @@ export class PoolBoostClient {
     private readonly origin = typeof location !== 'undefined'
       ? location.origin
       : '',
-    warmupMs = 0
+    warmupMs = 0,
+    private readonly onBatch?: (tested: number, matches: ParsedSeed[]) => void
   ) {
     if (
       !this.origin ||
-      controller.state.status !== 'standalone' ||
+      !canUsePool() ||
       !isValidPoolProbability(probability) ||
       validatePoolQuery(queryJson) !== null
     )
       return
-    this.controllerSub = controller.subscribe(({ status }) => {
-      if (status !== 'standalone') this.stop()
+    this.ended = false
+    this.controllerSub = controller.subscribe(() => {
+      if (!canUsePool()) this.stop()
     })
     if (warmupMs > 0)
       this.warmupTimer = setTimeout(() => this.checkWarmup(), warmupMs)
@@ -85,30 +84,40 @@ export class PoolBoostClient {
 
   private checkWarmup() {
     this.warmupTimer = undefined
-    if (this.stopped || controller.state.status !== 'standalone')
-      return this.stop()
+    if (this.stopped || !canUsePool()) return this.stop()
     const current = tabSearch(this.tab)
     if (
       !current ||
       current.sessionId !== this.sessionId ||
       current.state !== 'running' ||
-      !shouldUsePool(current, this.probability)
+      !shouldUsePool(current, this.probability, isPublicRoom(controller.state))
     )
       return this.stop()
     void this.start()
   }
 
   private cleanup() {
+    this.ended = true
     clearTimeout(this.warmupTimer)
     clearInterval(this.pingTimer)
     this.warmupTimer = this.pingTimer = undefined
     this.controllerSub?.unsubscribe()
-    this.controllerSub = undefined
+    this.controllerSub = this.poolRate = undefined
+    this.refreshRate()
+  }
+
+  /** Lets the rate fall once packets stop arriving. */
+  private refreshRate() {
+    const now = performance.now()
+    const rate = this.poolRate?.read(now) ?? 0
+    updateTabSearch(this.tab, (s) =>
+      s.sessionId === this.sessionId ? withPoolRate(s, rate) : s
+    )
   }
 
   private async start() {
     try {
-      $poolBoostStatus.set({ ...IDLE_BOOST_STATUS, phase: 'solving' })
+      setBoostPhase('solving')
       const res = await fetch(`${this.origin}${POOL_CHALLENGE_PATH}`, {
         cache: 'no-store',
         signal: this.abort.signal,
@@ -117,15 +126,13 @@ export class PoolBoostClient {
       const ch: unknown = await res.json()
       if (!validChallenge(ch)) throw new Error('Invalid pool challenge.')
       const nonce = await solvePow(ch.challenge, ch.bits, this.abort.signal)
-      if (this.stopped || controller.state.status !== 'standalone')
-        return this.stop()
+      if (this.stopped || !canUsePool()) return this.stop()
 
-      $poolBoostStatus.set({ ...IDLE_BOOST_STATUS, phase: 'connecting' })
+      setBoostPhase('connecting')
       const ws = new WebSocket(poolWsUrl(this.origin))
       this.socket = ws
       ws.addEventListener('open', () => {
-        if (this.stopped || controller.state.status !== 'standalone')
-          return ws.close()
+        if (this.stopped || !canUsePool()) return ws.close()
         this.send({
           type: 'submit',
           version: POOL_VERSION,
@@ -137,7 +144,10 @@ export class PoolBoostClient {
           nonce,
         })
         if (this.socket === ws)
-          this.pingTimer = setInterval(() => this.send('ping'), PING_MS)
+          this.pingTimer = setInterval(() => {
+            this.send('ping')
+            this.refreshRate()
+          }, PING_MS)
       })
       ws.addEventListener('message', ({ data }) => {
         if (this.socket !== ws || typeof data !== 'string' || data === 'pong')
@@ -152,24 +162,18 @@ export class PoolBoostClient {
           $poolBoostStatus.set(IDLE_BOOST_STATUS)
       })
       ws.addEventListener('error', () => {
-        if (this.socket === ws)
-          $poolBoostStatus.set({
-            ...IDLE_BOOST_STATUS,
-            phase: 'error',
-            error: 'Pool connection lost.',
-          })
+        if (this.socket === ws) setBoostPhase('error', 'Pool connection lost.')
       })
     } catch (err) {
       if (this.stopped) return
       this.cleanup()
-      $poolBoostStatus.set({
-        ...IDLE_BOOST_STATUS,
-        phase: 'error',
-        error: plainError(
+      setBoostPhase(
+        'error',
+        plainError(
           err instanceof Error ? err.message : undefined,
           'Pool unavailable.'
-        ),
-      })
+        )
+      )
     }
   }
 
@@ -179,9 +183,10 @@ export class PoolBoostClient {
     if (msg.type === 'accepted') {
       if (this.jobId) return
       this.jobId = msg.jobId
+      this.poolRate = new PoolRate(performance.now())
       $poolBoostStatus.set({
         phase: 'active',
-        helpers: msg.volunteers,
+        helpers: 0,
         rate: 0,
         tested: 0,
       })
@@ -189,8 +194,8 @@ export class PoolBoostClient {
     }
     if (msg.type === 'error') return this.fail(msg.message)
     if (msg.jobId !== this.jobId) return
-    if (msg.type === 'reject') return this.send(msg)
-    if (msg.type === 'batch') this.applyBatch(msg)
+    if (msg.type === 'reject') this.send(msg)
+    else if (msg.type === 'batch') this.applyBatch(msg)
   }
 
   private applyBatch(msg: Extract<PoolSearcherEvent, { type: 'batch' }>) {
@@ -205,10 +210,12 @@ export class PoolBoostClient {
     if (!remoteMatchesValid(this.queryJson, matches))
       return this.send({ type: 'reject', jobId, leaseId })
     const now = performance.now()
+    if (tested) this.poolRate?.add(tested, now)
+    const poolRate = this.poolRate?.read(now) ?? 0
     $poolBoostStatus.setState((prev) => ({
       ...prev,
       phase: 'active',
-      helpers,
+      helpers: tested ? helpers : prev.helpers,
       rate,
       tested: prev.tested + tested,
     }))
@@ -216,13 +223,16 @@ export class PoolBoostClient {
       if (state.sessionId !== this.sessionId || state.state !== 'running')
         return state
       const poolTested = (state.poolTested ?? 0) + tested
+      const swapped = withPoolRate(state, poolRate)
       return recordProgress(
-        { ...state, poolTested },
+        { ...state, poolTested, poolRate },
         state.tested + tested,
         matches,
-        now
+        now,
+        { rate: swapped.rate, rateSamples: state.rateSamples }
       )
     })
+    this.onBatch?.(tested, matches)
     const updated = tabSearch(this.tab)
     if (updated && runSaturated(updated)) {
       this.stop()
@@ -232,7 +242,7 @@ export class PoolBoostClient {
 
   private fail(error: string) {
     this.cleanup()
-    $poolBoostStatus.set({ ...IDLE_BOOST_STATUS, phase: 'error', error })
+    setBoostPhase('error', error)
     this.socket?.close()
     this.socket = undefined
   }

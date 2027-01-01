@@ -41,6 +41,16 @@ written in Rust — with native apps for Android, iOS, Linux, macOS, and Windows
 
 ## Getting started<a id="getting-started"></a>
 
+### Install the CLI
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/rat-punchers/shpd-seed-seeker/main/install.sh | sh
+```
+
+On Linux and macOS, the installer checks the latest release’s SHA-256 checksum
+and installs to `~/.local/bin`. Run `seed-seeker update` to upgrade or
+`seed-seeker update --check` to check only.
+
 ### Web app
 
 Run searches directly at
@@ -82,6 +92,12 @@ Binaries are published on the [GitHub Releases page](https://github.com/rat-punc
 - The Windows app requires the [Windows App SDK 1.8 runtime](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/downloads).
 
 ### CLI
+Run **`seed-seeker serve`** locally or over SSH. Use the arrow keys to
+[host the native web UI or help a phone or computer](docs/native-host.md)
+on your LAN or Tailnet. Press Enter to select.
+
+The CLI colors terminal output automatically. Set `NO_COLOR=1` for plain
+text. Redirected output, saved reports and JSON exports stay plain.
 
 Build and run benchmark:
 

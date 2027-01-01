@@ -21,6 +21,7 @@ import {
   type Discovery,
   HOUR,
   type PublicSeed,
+  roomHelpers,
   type SearchSummary,
 } from './community'
 import { validTimestamp } from './community-snapshot'
@@ -171,7 +172,8 @@ export function RoomRow({
   own: boolean
 }) {
   const [open, setOpen] = useState(false)
-  const { summary, searching, helpers } = room
+  const { summary, searching } = room
+  const helpers = roomHelpers(room)
   const status = searching
     ? 'Searching'
     : summary?.phase === 'completed'
@@ -208,7 +210,14 @@ export function RoomRow({
             <span className="size-1.5 rounded-full bg-current" />
             {status}
           </span>
-          <span className="inline-flex items-center gap-1">
+          <span
+            className="inline-flex items-center gap-1"
+            title={
+              summary?.guild
+                ? `${summary.guild} from the Seed Guild`
+                : undefined
+            }
+          >
             <UsersThreeIcon className="size-4" aria-hidden weight="duotone" />
             {helpers} {helpers === 1 ? 'helper' : 'helpers'}
           </span>

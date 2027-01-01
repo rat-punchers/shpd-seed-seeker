@@ -280,9 +280,21 @@ fn next_lease_size_handles_one_seed_remote_lease_without_panicking() {
     let now = Instant::now();
     let mut ranges = Ranges::new(0, 1);
     let lease = ranges.take("p1", 0, 1, now).unwrap();
-    assert_eq!(super::next_lease_size(false, &lease, now), 8);
+    assert_eq!(super::next_lease_size(false, false, &lease, now), 8);
     assert_eq!(
-        super::next_lease_size(false, &lease, now + Duration::from_secs(10)),
+        super::next_lease_size(false, false, &lease, now + Duration::from_secs(10)),
         8
+    );
+    let cloud = ranges.take("p1", 0, 1, now);
+    assert!(cloud.is_none());
+    let mut big = Ranges::new(0, 10_000);
+    let sample = big.take("p1", 0, 1_000, now).unwrap();
+    assert_eq!(
+        super::next_lease_size(false, true, &sample, now + Duration::from_secs(1)),
+        4_000
+    );
+    assert_eq!(
+        super::next_lease_size(false, false, &sample, now + Duration::from_secs(1)),
+        2_000
     );
 }

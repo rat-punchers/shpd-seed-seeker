@@ -16,7 +16,12 @@ Three compatible hosts implement protocol v1:
   accept, validates `Host`/`Origin` and engine/version headers, broadcasts UDP
   discovery beacons on port `46003`, serves `GET /cluster/info`, keeps the
   controller credential private in memory, and accepts native clients matching
-  `native/<version>/<SHPD_VERSION>`.
+  `native/<version>/<SHPD_VERSION>`. The [native web host](native-host.md)
+  can start the same hub with `seed-seeker serve --cluster`. Browser helpers
+  from the production origin can join through a loopback SSH forward or
+  Tailscale Serve proxy. Only helper join and resume are allowed through
+  this exception. The public browser sends the matching native version ID
+  to this hub. The CLI control center runs its own searches natively.
 - **Optional Bun web host** (`web/scripts/cluster/`) — serves the browser UI
   and coordinates browser controllers/helpers or mixed browser + native
   clusters. Defaults to `0.0.0.0:46003` with the same private-IPv4 peer check,
@@ -130,8 +135,13 @@ only.
 
 ### Help another controller
 
-The UI owns the helper for the lifetime of its **Environments** panel. Stop
-helping on dismissal, on exit and on mobile backgrounding. Pick one worker by
+On desktop and iOS, the UI owns the helper for the lifetime of its
+**Environments** panel and stops helping on dismissal, on exit, and on iOS
+backgrounding. On Android, the application owns the helper and keeps it running
+under a `specialUse` foreground service (`HelperService`) with an ongoing
+notification and **Stop** action so helping continues with the screen locked
+(and keeps reconnecting across temporary drops) until the user stops it or the
+controller removes it or restarts its session. Pick one worker by
 default and offer up to the available logical CPU count (at most 1,024). The
 device name must be 1–40 UTF-16 code units after trimming.
 

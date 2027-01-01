@@ -3,6 +3,7 @@ import { validPeerId } from '../src/features/environments/protocol'
 import type { PoolContext } from './pool-handlers'
 import * as ps from './pool-state'
 import { validHash, validLeaseId } from './pool-validation'
+import { adoptClosedVolunteer, settleVolunteer } from './pool-wake'
 import {
   type CfWebSocket,
   type DurableObjectState,
@@ -115,10 +116,9 @@ export function evictPoolSocket(ctx: PoolContext, ws: CfWebSocket) {
   const now = Date.now()
   const vol = ctx.volunteers.get(ws)
   if (vol) {
-    ctx.scheduler.releaseLease(vol)
-    ctx.volunteers.delete(ws)
-    safeSerializeAttachment(ws, vol)
+    const owed = settleVolunteer(ctx, ws, vol)
     if (ws.readyState === 1) safeClose(ws, 1011, 'Socket evicted')
+    if (owed) void ctx.persistCredits().catch(() => {})
     return ctx.dispatchIdle(now)
   }
   const s = ctx.searchers.get(ws)
@@ -186,11 +186,11 @@ export function cancelPoolJob(ctx: PoolContext, jobId: string, now: number) {
 
 export async function handlePoolClose(ctx: PoolContext, ws: CfWebSocket) {
   const now = Date.now()
-  const vol = ctx.volunteers.get(ws)
+  const vol = ctx.volunteers.get(ws) ?? adoptClosedVolunteer(ctx, ws)
   if (vol) {
-    ctx.scheduler.releaseLease(vol)
-    ctx.volunteers.delete(ws)
-    return ctx.dispatchIdle(now)
+    const owed = settleVolunteer(ctx, ws, vol)
+    ctx.dispatchIdle(now)
+    return owed ? ctx.persistCredits() : undefined
   }
   const s = ctx.searchers.get(ws)
   if (!s) return
@@ -218,6 +218,7 @@ export function sweepTimedOutVolunteers(
     releaseLease(vol)
     vol.consecutiveTimeouts = (vol.consecutiveTimeouts ?? 0) + 1
     if (vol.consecutiveTimeouts >= MAX_CONSECUTIVE_TIMEOUTS) {
+      vol.credit = undefined
       safeSerializeAttachment(ws, vol)
       safeClose(ws, 4003, 'Volunteer unresponsive')
       volunteers.delete(ws)

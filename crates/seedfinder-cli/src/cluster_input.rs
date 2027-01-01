@@ -115,7 +115,8 @@ pub(super) fn prompt(role: Role) -> Result<Option<(String, Input)>, String> {
         None
     };
     if terminal {
-        eprint!("{label} (hidden): ");
+        let colors = crate::Palette::stderr();
+        eprint!("{} (hidden): ", colors.paint(colors.title, label));
     }
 
     // A blocking read may be restarted on Ctrl+C. Keep the terminal guard on
@@ -136,7 +137,8 @@ pub(super) fn prompt_address(label: &str) -> Result<Option<(String, Input)>, Str
     let input = Input::for_hosted()?;
     let terminal = io::stdin().is_terminal();
     if terminal {
-        eprint!("{label}: ");
+        let colors = crate::Palette::stderr();
+        eprint!("{}: ", colors.paint(colors.title, label));
     }
     let send = input.sender.clone();
     thread::spawn(move || {
