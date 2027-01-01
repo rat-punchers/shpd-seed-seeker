@@ -11,9 +11,11 @@ import dev.seedseeker.app.engine.NativeSeedFinderFactory
 import dev.seedseeker.app.model.GpuPreference
 import dev.seedseeker.app.ui.FileSearchCheckpointStore
 import dev.seedseeker.app.ui.GpuController
+import dev.seedseeker.app.ui.GuildSession
 import dev.seedseeker.app.ui.HelperSession
 import dev.seedseeker.app.ui.SETTINGS_PREFERENCES
 import dev.seedseeker.app.ui.SearchController
+import dev.seedseeker.app.ui.VolunteerSchedulePreference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,6 +39,12 @@ open class SeedSeekerApplication : Application() {
     }
     internal open val helperSession by lazy {
         HelperSession(startService = { HelperService.start(this) })
+    }
+    internal open val guildSession by lazy {
+        GuildSession(
+            preference = VolunteerSchedulePreference(getSharedPreferences(SETTINGS_PREFERENCES, Context.MODE_PRIVATE)),
+            startService = { HelperService.start(this) },
+        )
     }
 
     override fun onCreate() {

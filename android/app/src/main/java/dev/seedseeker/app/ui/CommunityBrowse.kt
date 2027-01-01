@@ -34,6 +34,7 @@ import dev.seedseeker.app.ui.theme.RegionPrison
 @Composable
 internal fun CommunityBar(
     session: HelperSession,
+    busy: Boolean,
     onSettings: () -> Unit,
     onEnvironments: () -> Unit,
     onRefresh: () -> Unit,
@@ -49,7 +50,7 @@ internal fun CommunityBar(
                     autoSize = TextAutoSize.StepBased(16.sp, 26.sp))
             },
             actions = {
-                if (session.status.helping) {
+                if (busy) {
                     FilledTonalIconButton(onClick = onEnvironments) {
                         Icon(Icons.Filled.Share, "Environments")
                     }

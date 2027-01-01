@@ -59,6 +59,7 @@ internal fun CommunityScreen(
     isSearching: Boolean,
     controllerActive: Boolean = false,
     onOpenEnvironments: () -> Unit,
+    guildSession: GuildSession? = null,
     origin: String = CommunityLobby.DEFAULT_ORIGIN,
     fetchLobby: suspend (String) -> Result<List<PublicSearchListing>> = { base ->
         withContext(Dispatchers.IO) { CommunityLobby.fetch(base) }
@@ -68,6 +69,9 @@ internal fun CommunityScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val status = helperSession.status
+    val activeGuild = guildSession?.takeIf { it.status.active }
+    val busy = status.helping || activeGuild != null
+    var showGuildSettings by remember(guildSession, busy) { mutableStateOf(false) }
     var listings by remember { mutableStateOf<List<PublicSearchListing>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
@@ -80,12 +84,16 @@ internal fun CommunityScreen(
     val visible = if (onlyActive) listings.filter { it.searching } else listings
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { pendingLink.clear() }
     DisposableEffect(Unit) { onDispose { pendingLink.clear() } }
-    LaunchedEffect(status.helping, status.state, controllerActive) {
-        if (status.helping || status.state == HelperState.ERROR || controllerActive) pendingLink.clear()
+    LaunchedEffect(busy, status.state, controllerActive) {
+        if (busy) {
+            showQrScanner = false
+            showSettings = false
+        }
+        if (busy || status.state == HelperState.ERROR || controllerActive) pendingLink.clear()
     }
 
     suspend fun refresh(manual: Boolean = false) {
-        if (refreshing || status.helping) return
+        if (refreshing || busy) return
         refreshing = true
         manualRefresh = manual
         try {
@@ -103,6 +111,7 @@ internal fun CommunityScreen(
     }
 
     if (manageLifecycle) {
+        if (guildSession != null) GuildLifecycle(guildSession)
         val serviceActive = helperSession.serviceActive
         LaunchedEffect(helperSession, status.helping, serviceActive) {
             while (helperSession.status.helping && !helperSession.serviceActive) {
@@ -111,8 +120,8 @@ internal fun CommunityScreen(
             }
         }
     }
-    LaunchedEffect(origin, status.helping) {
-        if (status.helping) return@LaunchedEffect
+    LaunchedEffect(origin, busy) {
+        if (busy) return@LaunchedEffect
         while (true) {
             refresh()
             delay(LOBBY_POLL_MILLIS)
@@ -130,24 +139,30 @@ internal fun CommunityScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (status.helping) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+            if (busy) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
                 FilledTonalButton(
-                    onClick = { pendingLink.clear(); helperSession.stop() }, shapes = ButtonDefaults.shapes(),
+                    onClick = {
+                        pendingLink.clear()
+                        if (activeGuild != null) activeGuild.stop() else helperSession.stop()
+                    },
+                    shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.widthIn(max = 648.dp).fillMaxWidth().heightIn(min = 52.dp),
-                ) { Text("Stop helping", style = MaterialTheme.typography.titleMedium) }
+                ) {
+                    Text(if (activeGuild != null) "Stop volunteering" else "Stop helping", style = MaterialTheme.typography.titleMedium)
+                }
             }
         },
         topBar = {
             CommunityBar(
-                helperSession, onSettings = { showSettings = true }, onEnvironments = onOpenEnvironments,
+                helperSession, busy = busy, onSettings = { showSettings = true }, onEnvironments = onOpenEnvironments,
                 onRefresh = { scope.launch { refresh(manual = true) } }, refreshing = refreshing,
             )
         },
     ) { scaffoldPadding ->
         PullToRefreshBox(
-            isRefreshing = manualRefresh && !status.helping,
+            isRefreshing = manualRefresh && !busy,
             onRefresh = { scope.launch { refresh(manual = true) } },
-            enabled = !status.helping,
+            enabled = !busy,
             modifier = Modifier.fillMaxSize().padding(scaffoldPadding),
             contentAlignment = Alignment.TopCenter,
         ) {
@@ -157,7 +172,9 @@ internal fun CommunityScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (status.helping) {
+                if (activeGuild != null) {
+                    item(key = "active-guild") { ActiveGuildCard(activeGuild) { showGuildSettings = true } }
+                } else if (status.helping) {
                     item(key = "active-helper") { ActiveHelperCard(helperSession) }
                 } else {
                     item(key = "invitations") {
@@ -166,6 +183,16 @@ internal fun CommunityScreen(
                             onScan = { pendingLink.clear(); showQrScanner = true },
                             onEnvironments = { pendingLink.clear(); onOpenEnvironments() },
                         )
+                    }
+                    if (guildSession != null) {
+                        item(key = "guild-invite") {
+                            GuildInviteCard(
+                                session = guildSession,
+                                available = !controllerActive && !isSearching,
+                                onVolunteer = { guildSession.start(origin) },
+                                onSchedule = { showGuildSettings = true },
+                            )
+                        }
                     }
                     pendingLink.error?.let { message ->
                         item(key = "invalid-invite") { CommunityNoticeCard(message, error = true) }
@@ -223,7 +250,10 @@ internal fun CommunityScreen(
         }
     }
 
-    if (!status.helping) {
+    if (showGuildSettings && guildSession != null) {
+        GuildSettingsSheet(guildSession) { showGuildSettings = false }
+    }
+    if (!busy) {
         if (showSettings) HelperSettingsSheet(helperSession) { showSettings = false }
         if (showQrScanner) {
             QrScannerSheet(
