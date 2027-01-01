@@ -304,7 +304,9 @@ fn parse_args(arguments: impl IntoIterator<Item = String>) -> Result<Command, St
         return Err("use --cluster-worker [--host ADDRESS]".to_owned());
     }
     if arguments.first().is_some_and(|arg| arg == "serve") {
-        if arguments[1..] == ["--help"] {
+        if matches!(arguments.get(1).map(String::as_str), Some("--help" | "-h"))
+            && arguments.len() == 2
+        {
             return Ok(Command::Help);
         }
         return serve::parse(&arguments[1..]).map(Command::Serve);
@@ -313,6 +315,11 @@ fn parse_args(arguments: impl IntoIterator<Item = String>) -> Result<Command, St
         .first()
         .is_some_and(|arg| arg == "volunteer" || arg == "--volunteer")
     {
+        if matches!(arguments.get(1).map(String::as_str), Some("--help" | "-h"))
+            && arguments.len() == 2
+        {
+            return Ok(Command::Help);
+        }
         return pool_volunteer::parse(&arguments).map(Command::Volunteer);
     }
     if arguments.first().is_some_and(|arg| arg == "update") {
@@ -331,7 +338,7 @@ fn parse_args(arguments: impl IntoIterator<Item = String>) -> Result<Command, St
     }
     if arguments.len() <= 1 {
         match arguments.first().map(String::as_str) {
-            None | Some("--help" | "-h") => return Ok(Command::Help),
+            None | Some("help" | "--help" | "-h") => return Ok(Command::Help),
             Some("--version" | "-V") => return Ok(Command::Version),
             Some("--gpu-info") => return Ok(Command::GpuInfo),
             _ => {}
@@ -543,59 +550,50 @@ fn parse_worker_count(value: &str) -> Result<NonZeroUsize, String> {
 
 fn help() -> &'static str {
     concat!(
-        "Seed Seeker command-line tools\n\n",
+        "Seed Seeker - Native seed finder for Shattered Pixel Dungeon\n\n",
         "Usage:\n",
-        "  seed-seeker --items FILE [--gpu [MODE]] [--random-start] [--workers WORKERS] [--output FILE [--json]]\n",
-        "  seed-seeker [--items FILE] --benchmark [SEEDS] [--gpu [MODE]] [--random-start] [--workers WORKERS]\n",
-        "  seed-seeker update [--check]\n",
-        "      Check GitHub for a newer release and install it on Linux and macOS.\n",
-        "      Use --check to report availability without changing files.\n",
-        "  seed-seeker --daily [YYYY-MM-DD] [--items FILE] [--output FILE]\n",
-        "  seed-seeker --scout CODE [--items FILE] [--output FILE]\n",
-        "  seed-seeker --cluster-controller --items FILE [--workers WORKERS] [--seeds N] [--remote-only]\n",
-        "  seed-seeker --cluster-controller --host <IPv4> [--port <PORT>] --items <FILE> [--workers WORKERS] [--seeds N] [--remote-only]\n",
-        "  seed-seeker --cluster-worker [--host ADDRESS] [--name LABEL] [--workers WORKERS] [--interactive]\n",
-        "  seed-seeker serve [--non-interactive | -i] [--cluster [PORT] | --no-cluster] [--local | --lan | --host IP] [--port PORT] [--workers N] [--no-gpu]\n",
-        "      Guided setup in a terminal. --non-interactive starts immediately.\n",
-        "      -i, --interactive  Force the device picker (also available for --cluster-worker).\n",
-        "      Native web UI on localhost, LAN and Tailnet (46004). Use --local for SSH only.\n",
-        "      Trusted networks only. Helpers can join on 46003 and receive cluster queries.\n",
-        "      --no-cluster skips hosting. --host IP or --lan (all IPv4) requires --cluster for helpers.\n",
-        "  seed-seeker volunteer [--workers WORKERS] [--url URL]\n",
-        "  seed-seeker --gpu-info\n\n",
-        "Options:\n",
-        "      --cluster-controller  Host or control a cluster; type start to search\n",
-        "                            Without --host, paste an external controller link on stdin\n",
-        "                            Prints seed codes and optional tab-separated trinket IDs\n",
-        "                            Stops at 1024 matches, Ctrl+C or stdin EOF\n",
-        "      --host <ADDR>         Controller bind IPv4 (0.0.0.0 for LAN+Tailnet) or worker target\n",
-        "      --port <PORT>         Port for controller --host [default: 46003; 0 picks a free port]\n",
-        "      --seeds N             Controller scan length from AAA-AAA-AAA [default: all]\n",
-        "      --remote-only         Disable local scanning in controller mode\n",
-        "      --cluster-worker      Auto-discover a LAN/Tailnet controller and help until Ctrl+C\n",
-        "                            Or pass --host ADDRESS (or pipe an address or cloud link on stdin)\n",
-        "      --name LABEL          Helper name [default: Seed Seeker]\n",
-        "      --daily [YYYY-MM-DD]  Scout a daily run [default: today in UTC]\n",
-        "      --scout CODE          Scout a nine-letter seed code\n",
-        "  -b, --benchmark [SEEDS]  Benchmark a seed search\n",
-        "                            [default: 10000]\n",
-        "  -i, --items FILE          Read search requirements from a JSON file\n",
-        "      --workers WORKERS     Number of search workers [default: available CPUs]\n",
-        "                            Helpers default to 1 and use at most 32 available CPUs\n",
-        "      --gpu [MODE]          Stage-A GPU preflight: auto, on, off, metal, vulkan, dx12\n",
-        "                            [default: auto; bare --gpu means on; env: SEEDFINDER_GPU]\n",
-        "      --no-gpu              Disable GPU preflight (alias for --gpu off)\n",
-        "      --gpu-batch SEEDS     Seeds per GPU dispatch [default: 524288 iGPU / 1048576 dGPU,\n",
-        "                            up to 4194240 when batches finish in under 4 ms]\n",
-        "      --gpu-info            List detected Metal/Vulkan/DX12 GPU adapters and exit\n",
-        "      --random-start        Start at a random seed [default: AAA-AAA-AAA]\n",
-        "                            Advance by 1, wrapping after ZZZ-ZZZ-ZZZ\n",
-        "  -o, --output FILE         Write matching seeds to a file (replaces existing)\n",
-        "      --json                Export app-importable JSON; requires --output FILE\n",
-        "                            Keeps the file valid; stops at 1024 matches\n",
-        "  -h, --help                Print help\n",
-        "  -V, --version             Print version\n",
-        "\nCtrl+C stops gracefully and prints session statistics.\n",
+        "  seed-seeker [COMMAND] [OPTIONS]\n\n",
+        "Start:\n",
+        "  serve                   Launch the native web UI & guided LAN/Tailnet setup\n",
+        "  volunteer               Contribute idle CPU to community Seed Guild searches\n",
+        "  update [--check]        Update to the latest GitHub release (Linux/macOS)\n\n",
+        "Search & Scout:\n",
+        "  -i, --items FILE        Search for seeds matching a JSON query file\n",
+        "  --scout CODE            Scout a 9-letter seed code (e.g. AAA-AAA-AAA)\n",
+        "  --daily [YYYY-MM-DD]    Scout a daily run (default: today in UTC)\n",
+        "  -b, --benchmark [N]     Benchmark search speed (default: 10000 seeds)\n",
+        "  --gpu-info              List detected Metal/Vulkan/DX12 GPU adapters\n\n",
+        "Cluster (LAN & Tailnet):\n",
+        "  --cluster-worker        Join a host as a helper (-i picker or --host ADDR)\n",
+        "  --cluster-controller    Host or control a cluster search (requires --items)\n\n",
+        "Search options:\n",
+        "  -o, --output FILE       Write matching seeds to a file (replaces existing)\n",
+        "  --json                  Export app-importable JSON (needs --output, max 1024)\n",
+        "  --workers WORKERS       CPU worker count (default: all CPUs; helpers: 1..32)\n",
+        "  --gpu [MODE]            GPU preflight: auto, on, off, metal, vulkan, dx12\n",
+        "  --no-gpu                Disable GPU preflight (alias for --gpu off)\n",
+        "  --gpu-batch SEEDS       Seeds per GPU dispatch (default: 524K iGPU / 1M dGPU)\n",
+        "  --random-start          Start at a random seed instead of AAA-AAA-AAA\n\n",
+        "Serve & cluster options:\n",
+        "  --non-interactive       Start serve immediately without the device picker\n",
+        "  -i, --interactive       Force the device picker (serve or --cluster-worker)\n",
+        "  --local | --lan         Bind serve to localhost (SSH) or all IPv4 interfaces\n",
+        "  --cluster [PORT]        Enable helper listener (default: 46003; --no-cluster)\n",
+        "  --host ADDR             Bind IPv4 (serve/controller) or target address (worker)\n",
+        "  --port PORT             Listen port (serve: 46004, controller: 46003, 0: auto)\n",
+        "  --name LABEL            Helper display name (default: Seed Seeker)\n",
+        "  --seeds N               Controller scan limit from AAA-AAA-AAA (default: all)\n",
+        "  --remote-only           Disable local scanning in controller mode\n",
+        "  --url URL               Custom Seed Guild relay URL for volunteer\n\n",
+        "General:\n",
+        "  -h, --help              Print this help message\n",
+        "  -V, --version           Print version information\n\n",
+        "Examples:\n",
+        "  seed-seeker serve                              Guided web UI & helper setup\n",
+        "  seed-seeker -i query.json -o seeds.txt         Local GPU + CPU seed search\n",
+        "  seed-seeker --scout AAA-AAA-AAA                Inspect a single seed\n",
+        "  seed-seeker volunteer                          Help Seed Guild searches\n\n",
+        "Press Ctrl+C anytime to stop gracefully and print session statistics.\n",
     )
 }
 
@@ -1304,6 +1302,15 @@ mod tests {
 
     #[test]
     fn help_lists_benchmark_seed_and_worker_options() {
+        assert_eq!(parse_args(["help".to_owned()]), Ok(Command::Help));
+        assert_eq!(
+            parse_args(["serve".to_owned(), "-h".to_owned()]),
+            Ok(Command::Help)
+        );
+        assert_eq!(
+            parse_args(["volunteer".to_owned(), "--help".to_owned()]),
+            Ok(Command::Help)
+        );
         assert!(help().contains("-b, --benchmark"));
         assert!(help().contains("-i, --items FILE"));
         assert!(help().contains("--workers WORKERS"));
@@ -1315,8 +1322,7 @@ mod tests {
         assert!(help().contains("--json"));
         assert!(help().contains("Ctrl+C"));
         assert!(help().contains("--random-start"));
-        assert!(help().contains("default: AAA-AAA-AAA"));
-        assert!(help().contains("Advance by 1"));
+        assert!(help().contains("AAA-AAA-AAA"));
     }
 
     #[test]

@@ -133,10 +133,9 @@ mod tests {
                 port: DEFAULT_PORT,
             }))
         );
-        assert!(help().contains("--cluster-controller --items FILE"));
-        assert!(
-            help().contains("--cluster-controller --host <IPv4> [--port <PORT>] --items <FILE>")
-        );
+        assert!(help().contains("--cluster-controller"));
+        assert!(help().contains("--host ADDR"));
+        assert!(help().contains("--port PORT"));
         for extra in [
             &["--cluster-worker"][..],
             &["--cluster-controller"],

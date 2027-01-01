@@ -60,9 +60,8 @@ fn defaults_to_one_worker_and_accepts_options_in_any_order() {
             capacity
         }))
     );
-    assert!(
-        help().contains("--cluster-worker [--host ADDRESS] [--name LABEL] [--workers WORKERS]")
-    );
+    assert!(help().contains("--cluster-worker"));
+    assert!(help().contains("--name LABEL"));
 }
 
 #[test]
