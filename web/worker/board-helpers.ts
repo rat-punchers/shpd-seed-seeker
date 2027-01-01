@@ -16,6 +16,82 @@ import { validTitle } from '../src/features/environments/protocol'
 import type { SqlStorage } from './types'
 
 export const MAX_SOLO_RATE = 2_000_000
+export const MAX_CREDIT_WINDOW_BUCKETS = 4_096
+
+export type StoredCreditWindow = Record<string, [number, number]>
+
+/** In-memory 5-minute credit limiter persisted alongside lobby state to avoid
+ * per-credit SQLite table/index writes. */
+export class CreditWindow {
+  private readonly entries = new Map<
+    string,
+    { updatedAt: number; used: number }
+  >()
+  private lastPrune = -Infinity
+
+  constructor(
+    private readonly windowMs: number,
+    private readonly maxUsed: number
+  ) {}
+
+  prune(now: number, force = false) {
+    if (!force && now - this.lastPrune < 60_000) return
+    this.lastPrune = now
+    for (const [id, entry] of this.entries) {
+      if (now - entry.updatedAt >= this.windowMs) this.entries.delete(id)
+    }
+  }
+
+  grant(id: string, tested: number, now: number): number {
+    const prev = this.entries.get(id)
+    if (!prev && this.entries.size >= MAX_CREDIT_WINDOW_BUCKETS) {
+      this.prune(now, true)
+      if (this.entries.size >= MAX_CREDIT_WINDOW_BUCKETS) return 0
+    }
+    const elapsed = prev ? Math.max(0, now - prev.updatedAt) : this.windowMs
+    const decayed = prev
+      ? Math.max(0, prev.used - (elapsed / this.windowMs) * this.maxUsed)
+      : 0
+    const allowed = Math.max(0, Math.floor(this.maxUsed - decayed))
+    const granted = Math.min(tested, allowed)
+    if (granted <= 0) return 0
+    this.entries.set(id, {
+      updatedAt: now,
+      used: Math.min(this.maxUsed, Math.ceil(decayed + granted)),
+    })
+    return granted
+  }
+
+  restore(raw: StoredCreditWindow | undefined, now: number) {
+    this.entries.clear()
+    this.lastPrune = now
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return
+    for (const [id, entry] of Object.entries(raw)) {
+      if (this.entries.size >= MAX_CREDIT_WINDOW_BUCKETS) break
+      if (!validContributor(id) || !Array.isArray(entry) || entry.length !== 2)
+        continue
+      const [updatedAt, used] = entry
+      if (
+        !validTime(updatedAt, now) ||
+        now - updatedAt >= this.windowMs ||
+        !Number.isSafeInteger(used) ||
+        used <= 0 ||
+        used > this.maxUsed
+      )
+        continue
+      this.entries.set(id, { updatedAt, used })
+    }
+  }
+
+  export(now: number): StoredCreditWindow | undefined {
+    this.prune(now, true)
+    if (this.entries.size === 0) return undefined
+    const out: StoredCreditWindow = {}
+    for (const [id, { updatedAt, used }] of this.entries)
+      out[id] = [updatedAt, used]
+    return out
+  }
+}
 
 export interface BoardData {
   shpdVersion: string
@@ -85,11 +161,6 @@ export function initBoardSchema(sql: SqlStorage) {
     id INTEGER PRIMARY KEY, run TEXT NOT NULL, code TEXT NOT NULL,
     discovery TEXT NOT NULL, UNIQUE (run, code)
   )`)
-  sql.exec(`CREATE TABLE IF NOT EXISTS community_credit_window (
-    id TEXT PRIMARY KEY, updated_at INTEGER NOT NULL, used INTEGER NOT NULL
-  )`)
-  sql.exec(`CREATE INDEX IF NOT EXISTS community_credit_window_updated_at
-    ON community_credit_window (updated_at)`)
 }
 
 export function validContribution(entry: Contribution) {

@@ -11,6 +11,8 @@ export class Meter {
   private tested = 0
   private matches = 0
 
+  constructor(private readonly windowMs = 5_000) {}
+
   add(count: number, matches: number, now = performance.now()) {
     this.tested += count
     this.matches += matches
@@ -22,7 +24,7 @@ export class Meter {
       this.samples = []
       return { tested: this.tested, matches: this.matches, rate: 0 }
     }
-    const first = this.samples.findIndex(({ at }) => now - at <= 5_000)
+    const first = this.samples.findIndex(({ at }) => now - at <= this.windowMs)
     if (first === -1) {
       this.samples = this.samples.slice(-1)
     } else if (first > 0) {

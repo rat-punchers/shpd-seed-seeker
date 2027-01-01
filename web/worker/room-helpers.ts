@@ -1,6 +1,7 @@
 import { validTime } from '../scripts/cluster/activity-snapshot'
 import type { Hub, Socket, SocketRole } from '../scripts/cluster/hub'
 import { HOST_GRACE_MS } from '../scripts/cluster/hub-state'
+import type { MemberState } from '../scripts/cluster/member-activity'
 import {
   MAX_FRAME_BYTES,
   validPeerId,
@@ -20,7 +21,7 @@ export { pushLobbyUpdate } from './room-sync'
 
 export const HANDSHAKE_MS = 5_000
 export const CLOSE_GRACE_MS = 250
-export const LOBBY_REFRESH_MS = 2 * 60_000
+export const LOBBY_REFRESH_MS = 3 * 60_000
 export const IDLE_PROBE_MS = 5 * 60_000
 export const PROBE_GRACE_MS = 30_000
 export const LAST_SEEN_SYNC_MS = 60_000
@@ -31,6 +32,7 @@ export const CLOUD_TIMEOUT_MS = IDLE_PROBE_MS + PROBE_GRACE_MS
 export interface RoomSocketAttachment extends SocketAttachment {
   probedAt?: number
   clientHash?: string
+  activity?: MemberState
 }
 
 export interface LiveSocket {
@@ -229,7 +231,7 @@ export function restoreSockets(
       probedAt: attachment.probedAt,
     }
     const role = socketRole(attachment)
-    if (role && !hub.attach(role, adapter)) {
+    if (role && !hub.attach(role, adapter, attachment.activity)) {
       markClosed(ws, sockets, now)
       safeClose(ws, 4003, 'Session expired')
       continue
@@ -244,7 +246,7 @@ export function leaveHibernatedSocket(ws: CfWebSocket, hub: Hub) {
   const socket = makeAdapter(ws)
   // A delayed close cannot replace an already attached connection.
   const role = socketRole(att)
-  if (role && hub.attach(role, socket)) hub.leave(socket)
+  if (role && hub.attach(role, socket, att.activity)) hub.leave(socket)
 }
 
 export function sweepRoomSockets(

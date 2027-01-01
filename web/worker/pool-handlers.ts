@@ -14,6 +14,7 @@ import {
 } from './pool-searcher'
 import type { SpotCheckDispute } from './pool-spotcheck'
 import * as ps from './pool-state'
+import { creditVolunteer } from './pool-wake'
 import { type CfWebSocket, safeClose, safeSerializeAttachment } from './types'
 
 export { handlePoolSearcherMessage } from './pool-searcher'
@@ -32,6 +33,7 @@ export interface PoolContext {
   readonly nativeEngine: string
   getPowSecret(): Promise<string>
   persistJobs(): Promise<void>
+  persistCredits(): Promise<void>
   maybePersistJobs(now: number): Promise<void>
   needsAsyncMaintenance(now: number): boolean
   refreshAlarm(now: number): Promise<void>
@@ -61,6 +63,7 @@ function quarantineAccused(
   for (const [badWs, badVol] of [...ctx.volunteers]) {
     if (badVol.id !== accused.accusedVolId) continue
     badVol.quarantined = true
+    badVol.credit = undefined
     ctx.scheduler.releaseLease(badVol)
     safeSerializeAttachment(badWs, badVol)
     rejectClose(badWs, 4003, 'Verification check failed', 'Quarantined')
@@ -208,6 +211,7 @@ export async function handlePoolVolunteerMessage(
   if (res.quarantine) {
     ctx.guards.quarantine(vol.contributor, vol.clientHash, now)
     if (vol.contributor) ctx.credits.delete(vol.contributor)
+    vol.credit = undefined
     safeSerializeAttachment(ws, vol)
     rejectClose(ws, 4003, 'Verification check failed', 'Quarantined')
     ctx.evictSocket(ws)
@@ -233,8 +237,8 @@ export async function handlePoolVolunteerMessage(
         res.job.clientHash &&
         vol.clientHash === res.job.clientHash
     )
-    if (vol.contributor && res.tested > 0 && !res.creditBlocked && !selfDealing)
-      ps.addCredits(ctx.credits, vol.contributor, res.tested)
+    if (!res.creditBlocked && !selfDealing)
+      creditVolunteer(ctx, vol, res.tested)
     if (res.quarantineAccused) {
       quarantineAccused(ctx, res.quarantineAccused, now)
       await ctx.persistJobs()

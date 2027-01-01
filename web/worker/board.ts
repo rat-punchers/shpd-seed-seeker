@@ -13,11 +13,13 @@ import {
 import {
   archiveVersion,
   type BoardData,
+  CreditWindow,
   initBoardSchema,
   readArchive,
   restoreDiscovery,
   restoreHistory,
   type StoredBoard,
+  type StoredCreditWindow,
   validBoard,
   validContribution,
   validCredits,
@@ -29,12 +31,15 @@ export {
   type LegacyBoard,
   MAX_SOLO_RATE,
   type StoredBoard,
+  type StoredCreditWindow,
   stampPublicSummary,
 } from './board-helpers'
 
 const MINUTE = 60_000
 const PAGE_SIZE = 30
 const SCORE_PRUNE_SLACK = 100
+const validCount = (n: unknown): n is number =>
+  typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
 export const MAX_FINDS = 5_000
 export const MAX_SCORES = 5_000
 export const CREDIT_WINDOW_MS = 5 * 60_000
@@ -48,7 +53,10 @@ export class PublicBoard {
   private latest?: { finds: Discovery[]; before?: number }
   private findCount?: number
   private scoreCount?: number
-  private lastWindowPrune = -Infinity
+  private readonly creditWindow = new CreditWindow(
+    CREDIT_WINDOW_MS,
+    MAX_CREDIT_PER_WINDOW
+  )
 
   constructor(
     private readonly sql: SqlStorage,
@@ -133,13 +141,25 @@ export class PublicBoard {
     return true
   }
 
+  /** Saved so that waking never recounts a full table (5,000 rows read). */
+  counts = () => ({ finds: this.findCount, scores: this.scoreCount })
+
+  restoreCounts(raw?: { finds?: number; scores?: number }) {
+    const valid = (n?: number) => (validCount(n) ? n : undefined)
+    this.findCount ??= valid(raw?.finds)
+    this.scoreCount ??= valid(raw?.scores)
+  }
+
+  restoreCreditWindow(raw: StoredCreditWindow | undefined, now = Date.now()) {
+    this.creditWindow.restore(raw, now)
+  }
+
+  exportCreditWindow(now = Date.now()): StoredCreditWindow | undefined {
+    return this.creditWindow.export(now)
+  }
+
   pruneCreditWindow(now: number) {
-    if (now - this.lastWindowPrune < MINUTE) return
-    this.lastWindowPrune = now
-    this.sql.exec(
-      'DELETE FROM community_credit_window WHERE updated_at <= ?',
-      now - CREDIT_WINDOW_MS
-    )
+    this.creditWindow.prune(now)
   }
 
   prune(now: number) {
@@ -153,55 +173,28 @@ export class PublicBoard {
     return (this.data.history[0]?.at ?? Infinity) + HOUR
   }
 
-  credit(batch?: Contribution[], now = Date.now()) {
-    if (!validCredits(batch) || !batch.length) return
+  credit(batch?: Contribution[], now = Date.now()): boolean {
+    if (!validCredits(batch) || !batch.length) return false
     this.pruneCreditWindow(now)
     let grantedAny = false
     for (const entry of batch) {
-      const prev = this.sql
-        .exec<{ updated_at: number; used: number }>(
-          'SELECT updated_at, used FROM community_credit_window WHERE id = ?',
-          entry.id
-        )
-        .toArray()[0]
-      const elapsed = prev
-        ? Math.max(0, now - prev.updated_at)
-        : CREDIT_WINDOW_MS
-      const decayed = prev
-        ? Math.max(
-            0,
-            prev.used - (elapsed / CREDIT_WINDOW_MS) * MAX_CREDIT_PER_WINDOW
-          )
-        : 0
-      const allowed = Math.max(0, Math.floor(MAX_CREDIT_PER_WINDOW - decayed))
-      const grant = Math.min(entry.tested, allowed)
+      const grant = this.creditWindow.grant(entry.id, entry.tested, now)
       if (grant <= 0) continue
-      const nextUsed = Math.min(
-        MAX_CREDIT_PER_WINDOW,
-        Math.ceil(decayed + grant)
-      )
-      this.sql.exec(
-        `INSERT INTO community_credit_window (id, updated_at, used)
-         VALUES (?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at, used = excluded.used`,
-        entry.id,
-        now,
-        nextUsed
-      )
       this.addScore(entry.id, grant)
       grantedAny = true
     }
     if (grantedAny) this.pruneScores()
+    return grantedAny
   }
 
   remember(
     listing: Pick<PublicSearchListing, 'title' | 'summary'>,
     now: number
-  ) {
-    if (!validTitle(listing.title)) return
+  ): boolean {
+    if (!validTitle(listing.title)) return false
     const title = listing.title.normalize('NFC').trim()
     const summary = restoreSummary(listing.summary, now)
-    if (!summary?.seeds.length) return
+    if (!summary?.seeds.length) return false
     if (this.findCount === undefined) {
       this.findCount =
         this.sql
@@ -242,6 +235,7 @@ export class PublicBoard {
       this.findCount = MAX_FINDS
     }
     if (insertedAny) this.latest = undefined
+    return insertedAny
   }
 
   private page(before = Number.MAX_SAFE_INTEGER) {
@@ -259,6 +253,8 @@ export class PublicBoard {
     }
   }
 
+  /** Returns whether a new minute began, which needs saving: the lobby loses
+   * its memory between updates when few rooms are listed. */
   sample(entries: Iterable<PublicSearchListing>, now: number, finalRate = 0) {
     const { history } = this.data
     const at = Math.floor(now / MINUTE) * MINUTE
@@ -276,7 +272,8 @@ export class PublicBoard {
     rate = Math.min(MAX_PUBLIC_RATE, rate)
     const last = history.at(-1)
     if (last?.at === at) last.rate = Math.max(last.rate, rate)
-    else if (reported) history.push({ at, rate })
+    else if (reported) return history.push({ at, rate }) > 0
+    return false
   }
 
   snapshot(now: number, before?: number) {

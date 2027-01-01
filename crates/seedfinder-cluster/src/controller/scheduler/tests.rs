@@ -49,7 +49,7 @@ fn view_finish_clears_local_and_peer_errors_without_clobbering_fatal_controller_
 #[test]
 fn reconcile_exits_early_without_queueing_remote_scans_when_local_pool_start_fails() {
     let run = ring_run(1);
-    let mut scan = Scan::new(std::sync::Arc::clone(&run));
+    let mut scan = Scan::new(std::sync::Arc::clone(&run), false);
     scan.pool.disconnect_slot_for_test(0);
 
     let mut view = View {
@@ -69,7 +69,7 @@ fn reconcile_exits_early_without_queueing_remote_scans_when_local_pool_start_fai
 #[test]
 fn local_worker_failure_fails_run_when_no_remote_peers_exist() {
     let run = ring_run(1);
-    let mut scan = Scan::new(std::sync::Arc::clone(&run));
+    let mut scan = Scan::new(std::sync::Arc::clone(&run), false);
     let now = Instant::now();
     let lease = scan.ranges.take(LOCAL, 0, 256, now).unwrap();
 
@@ -89,7 +89,7 @@ fn local_worker_failure_fails_run_when_no_remote_peers_exist() {
 #[test]
 fn local_worker_failure_keeps_running_when_healthy_remote_peer_can_take_over() {
     let run = ring_run(1);
-    let mut scan = Scan::new(std::sync::Arc::clone(&run));
+    let mut scan = Scan::new(std::sync::Arc::clone(&run), false);
     let now = Instant::now();
     let lease = scan.ranges.take(LOCAL, 0, 256, now).unwrap();
 
@@ -114,7 +114,7 @@ fn local_worker_failure_keeps_running_when_healthy_remote_peer_can_take_over() {
 #[test]
 fn local_worker_stall_fails_run_when_no_remote_peers_exist() {
     let run = ring_run(1);
-    let mut scan = Scan::new(std::sync::Arc::clone(&run));
+    let mut scan = Scan::new(std::sync::Arc::clone(&run), false);
     let start = Instant::now();
     let _lease = scan.ranges.take(LOCAL, 0, 256, start).unwrap();
 
@@ -138,7 +138,7 @@ fn local_worker_stall_fails_run_when_no_remote_peers_exist() {
 fn remote_peer_slot_count_and_lease_growth_are_clamped() {
     let query = json_query::decode(r#"{"max_depth":1,"requirements":[{"kind":"ring"}]}"#).unwrap();
     let run = Run::new_for_test(&query, 0, 10_000_000, 1);
-    let mut scan = Scan::new(std::sync::Arc::clone(&run));
+    let mut scan = Scan::new(std::sync::Arc::clone(&run), false);
     let greedy_peer: Peer = serde_json::from_value(json!({
         "id": "p-greedy",
         "name": "Greedy",
@@ -185,7 +185,7 @@ fn remote_peer_slot_count_and_lease_growth_are_clamped() {
 #[test]
 fn slow_drip_remote_lease_hits_absolute_duration_cap_and_quarantines_across_reconnect() {
     let run = ring_run(1);
-    let mut scan = Scan::new(std::sync::Arc::clone(&run));
+    let mut scan = Scan::new(std::sync::Arc::clone(&run), false);
     let start = Instant::now();
     let lease = scan.ranges.take("p-slow", 0, 256, start).unwrap();
     let mut view = View {
@@ -235,7 +235,7 @@ fn slow_drip_remote_lease_hits_absolute_duration_cap_and_quarantines_across_reco
 fn remote_velocity_cap_rejects_requeues_and_quarantines_peer() {
     let query = json_query::decode(r#"{"max_depth":1,"requirements":[{"kind":"ring"}]}"#).unwrap();
     let run = Run::new_for_test(&query, 0, 100_000, 1);
-    let mut scan = Scan::new(std::sync::Arc::clone(&run));
+    let mut scan = Scan::new(std::sync::Arc::clone(&run), false);
     let start = Instant::now();
     let lease = scan.ranges.take("p-fast", 0, 8_192, start).unwrap();
     let mut view = View {

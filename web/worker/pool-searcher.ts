@@ -255,6 +255,8 @@ export async function handlePoolSearcherMessage(
     : `s:${searcher.id}`
   const strikeCount = ctx.guards.recordRejector(rec.volId, rejectorKey)
   const live = findVolunteerById(ctx.volunteers, rec.volId)
+  if (live?.[1].credit)
+    live[1].credit = Math.max(0, live[1].credit - rec.tested)
   if (strikeCount >= 2) {
     ctx.guards.quarantine(rec.contributor, rec.clientHash, now)
     if (rec.contributor) ctx.credits.delete(rec.contributor)
@@ -262,6 +264,7 @@ export async function handlePoolSearcherMessage(
       const [badWs, badVol] = live
       badVol.rejectStrikes = strikeCount
       badVol.quarantined = true
+      badVol.credit = undefined
       ctx.scheduler.releaseLease(badVol)
       safeSerializeAttachment(badWs, badVol)
       safeClose(badWs, 4003, 'Unverified match reported')

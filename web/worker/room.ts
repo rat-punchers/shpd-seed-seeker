@@ -1,20 +1,9 @@
 import type { Hub } from '../scripts/cluster/hub'
-import {
-  acceptPendingSocket,
-  createInitialRoom,
-  detachClosedSocket,
-  isInvalidFrame,
-  parseRoomInit,
-  processLiveMessage,
-  processPendingMessage,
-  purgeRoomStorage,
-  rejectInvalidFrame,
-  restoreRoomFromStorage,
-  type StoredRoom,
-} from './room-control'
+import * as rc from './room-control'
 import * as h from './room-helpers'
 import { ACTIVITY_PERSIST_MS, LobbySyncer } from './room-sync'
 import { RoomTraffic } from './room-traffic'
+import { saveMemberActivity } from './room-wake'
 import {
   type CfWebSocket,
   type DurableObjectState,
@@ -67,26 +56,41 @@ export class ClusterRoom {
   }
 
   private async load(): Promise<boolean> {
-    const stored = await this.ctx.storage.get<StoredRoom>(STORAGE_KEY)
+    const stored = await this.ctx.storage.get<rc.StoredRoom>(STORAGE_KEY)
     const state =
-      stored && restoreRoomFromStorage(this.ctx, stored, this.onSocketClose)
-    if (state) Object.assign(this, state)
+      stored && rc.restoreRoomFromStorage(this.ctx, stored, this.onSocketClose)
+    if (state) {
+      const { lastCreditFlush, ...rest } = state
+      Object.assign(this, rest)
+      this.lobby.lastCreditFlush = lastCreditFlush
+    }
     this.loaded = true
     return Boolean(state)
   }
 
   private async persist(now = Date.now()) {
     if (!this.hub) return
+    const hadActivity = this.hub.activity.takeDirty()
+    const unsaved = this.hub.activity.takeUnsaved()
     const hub = this.hub.snapshot()
-    await this.ctx.storage.put<StoredRoom>(STORAGE_KEY, {
-      room: this.roomId,
-      ownerHash: this.ownerHash,
-      hub,
-      traffic: this.traffic.snapshot(hub.members),
-      idleExpiresAt: this.idleExpiresAt,
-      wasListed: this.wasListed,
-    })
-    this.lastActivityPersist = now
+    const flush = this.lobby.lastCreditFlush
+    try {
+      await this.ctx.storage.put<rc.StoredRoom>(STORAGE_KEY, {
+        room: this.roomId,
+        ownerHash: this.ownerHash,
+        hub,
+        traffic: this.traffic.snapshot(hub.members),
+        idleExpiresAt: this.idleExpiresAt,
+        wasListed: this.wasListed,
+        savedAt: now,
+        ...(flush ? { lastCreditFlush: flush } : {}),
+      })
+      this.lastActivityPersist = now
+    } catch (err) {
+      if (hadActivity) this.hub.activity.markDirty()
+      this.hub.activity.restoreUnsaved(unsaved)
+      throw err
+    }
   }
 
   private syncLobby(forceRemove = false) {
@@ -113,13 +117,17 @@ export class ClusterRoom {
     const dirty = this.hub.takeDirty()
     const sync = this.hub.takeLobbySync()
     let persisted = false
-    if (this.lobby.shouldSync(sync, this.wasListed, now, forceSync))
-      persisted = (await this.syncLobby()).persisted
-    const persistAct =
-      now - this.lastActivityPersist >= ACTIVITY_PERSIST_MS &&
-      this.hub.activity.takeDirty()
-    if (!persisted && (dirty || forcePersist || persistAct))
-      await this.persist(now)
+    try {
+      if (this.lobby.shouldSync(sync, this.wasListed, now, forceSync))
+        persisted = (await this.syncLobby()).persisted
+      const persistAct =
+        now - this.lastActivityPersist >= ACTIVITY_PERSIST_MS &&
+        this.hub.activity.takeDirty()
+      if (!persisted && (dirty || forcePersist || persistAct))
+        await this.persist(now)
+    } finally {
+      if (this.hub) saveMemberActivity(this.hub, this.sockets)
+    }
   }
 
   private markEmpty(now: number) {
@@ -150,7 +158,7 @@ export class ClusterRoom {
       return this.initRoom(request)
     if (this.deleting || !(await this.ensureLoaded()) || !this.hub)
       return new Response('Room not found', { status: 404 })
-    const accepted = acceptPendingSocket(
+    const accepted = rc.acceptPendingSocket(
       this.ctx,
       request,
       this.sockets,
@@ -168,14 +176,14 @@ export class ClusterRoom {
     try {
       if (await this.ensureLoaded())
         return jsonResponse({ error: 'Room already exists' }, 409)
-      const init = parseRoomInit(
+      const init = rc.parseRoomInit(
         request,
         await request.json().catch(() => null)
       )
       if (!init)
         return jsonResponse({ error: 'Invalid room configuration' }, 400)
       const now = Date.now()
-      const state = createInitialRoom(init, now + INITIAL_IDLE_MS)
+      const state = rc.createInitialRoom(init, now + INITIAL_IDLE_MS)
       Object.assign(this, state)
       this.traffic = new RoomTraffic()
       await this.persist(now)
@@ -196,15 +204,15 @@ export class ClusterRoom {
       h.markClosed(ws, this.sockets, now)
       return safeClose(ws, 4001, 'Invalid message')
     }
-    if (isInvalidFrame(message)) {
-      const wasHost = rejectInvalidFrame(live, this.hub)
+    if (rc.isInvalidFrame(message)) {
+      const wasHost = rc.rejectInvalidFrame(live, this.hub)
       this.markEmpty(now)
       await this.flushHub(now, false, wasHost)
       return this.scheduleAlarm(now)
     }
     const text = message as string
     if (live.attachment.kind !== 'pending') {
-      const res = processLiveMessage(
+      const res = rc.processLiveMessage(
         ws,
         live,
         this.hub,
@@ -231,14 +239,14 @@ export class ClusterRoom {
       this.ownerHash,
       now,
     ] as const
-    if (processPendingMessage(...args)) await this.flushHub(now)
+    if (rc.processPendingMessage(...args)) await this.flushHub(now)
     await this.scheduleAlarm(now)
   }
 
   private async handleClose(ws: CfWebSocket) {
     if (this.deleting || !(await this.ensureLoaded()) || !this.hub) return
     const now = Date.now()
-    const kind = detachClosedSocket(ws, this.hub, this.sockets)
+    const kind = rc.detachClosedSocket(ws, this.hub, this.sockets)
     this.markEmpty(now)
     if (kind !== 'pending')
       await this.flushHub(now, this.sockets.size === 0, kind === 'host')
@@ -268,7 +276,7 @@ export class ClusterRoom {
     this.deleting = true
     Object.assign(this, { hub: undefined, loaded: false, loading: undefined })
     try {
-      await purgeRoomStorage(this.ctx)
+      await rc.purgeRoomStorage(this.ctx)
     } finally {
       this.deleting = false
       this.deleteRetries = 0
