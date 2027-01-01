@@ -1,4 +1,8 @@
-import type { QueryDocument, RequirementDocument } from '../../engine/types'
+import type {
+  ParsedSeed,
+  QueryDocument,
+  RequirementDocument,
+} from '../../engine/types'
 import { getItem, sourceLabel } from '../../shared/game/catalog'
 import { MAX_DEPTH } from '../query/limits'
 import { MAX_SAMPLES, type SearchSummary, UPDATE_MS } from './community'
@@ -72,24 +76,37 @@ export function publicTarget(query: QueryDocument) {
 export class PublicRun {
   private summary?: SearchSummary
   private lastSent = 0
-  private lastTested = 0
+  private lastOwn = 0
+  private guildTested = 0
+  /** Seed Guild's live share. It reports ~30s of work at once, so averaging
+   * that between updates would make the public rate jump. */
+  guild = { rate: 0, helpers: 0 }
+
   constructor(
     private readonly queryJson: string,
     private readonly probability?: number | null
   ) {}
 
   record(report: Extract<Report, { type: 'progress' }>) {
+    this.add(report.to - report.from, report.matches)
+  }
+
+  recordGuild = (tested: number, matches: ParsedSeed[]) => {
+    if (this.add(tested, matches)) this.guildTested += tested
+  }
+
+  private add(tested: number, matches: ParsedSeed[]) {
     const summary = this.summary
-    if (!summary || !controller.state.community?.listed) return
-    summary.tested += report.to - report.from
-    summary.matches += report.matches.length
-    if (!report.matches.length) return
-    for (const match of report.matches.slice(-MAX_SAMPLES))
+    if (!summary || !controller.state.community?.listed) return false
+    summary.tested += tested
+    summary.matches += matches.length
+    for (const match of matches.slice(-MAX_SAMPLES))
       summary.seeds.unshift({
         code: match.code,
         trinket: match.selectedTrinket ?? undefined,
       })
     if (summary.seeds.length > MAX_SAMPLES) summary.seeds.length = MAX_SAMPLES
+    return true
   }
 
   publish(phase: SearchSummary['phase'], now = performance.now()) {
@@ -105,7 +122,7 @@ export class PublicRun {
     )
       return
     if (!this.summary) {
-      this.lastTested = 0
+      this.lastOwn = this.guildTested = 0
       this.summary = {
         ...publicTarget(JSON.parse(this.queryJson)),
         run: Array.from(crypto.getRandomValues(new Uint8Array(18)), (byte) =>
@@ -123,14 +140,15 @@ export class PublicRun {
     }
     const summary = this.summary
     summary.phase = phase
-    summary.rate =
+    const own = summary.tested - this.guildTested
+    const ownRate =
       now > this.lastSent
-        ? Math.round(
-            (1000 * (summary.tested - this.lastTested)) / (now - this.lastSent)
-          )
+        ? (1000 * (own - this.lastOwn)) / (now - this.lastSent)
         : 0
+    summary.rate = summary.tested ? Math.round(ownRate + this.guild.rate) : 0
+    summary.guild = (phase === 'searching' && this.guild.helpers) || undefined
     this.lastSent = now
-    this.lastTested = summary.tested
+    this.lastOwn = own
     controller.send({
       type: 'community',
       enabled: true,

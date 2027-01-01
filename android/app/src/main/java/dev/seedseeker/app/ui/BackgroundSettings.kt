@@ -41,7 +41,7 @@ internal fun BackgroundSettings() {
     val alerts = state.appNotifications && !state.channelMuted
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "Local searches can run with the screen locked. Keep the app open for shared searches.",
+            "Local searches and helping continue with the screen locked. Keep the app open while hosting.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
         )

@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.retain.RetainedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.seedseeker.app.model.ArcaneResinFilter
@@ -34,6 +35,7 @@ import dev.seedseeker.app.model.WandmakerQuest
 @Composable
 internal fun FinderScreen(
     cluster: ControllerSession = remember { ControllerSession() },
+    helperSession: HelperSession? = null,
     requirements: List<ItemRequirement>,
     /** The requirement editor's board of [requirements]. */
     board: BoardView,
@@ -167,6 +169,7 @@ internal fun FinderScreen(
         bottomBar = {
             Column {
                 ControllerEntry(cluster, ::openEnvironments)
+                helperSession?.let { HelperEntry(it, ::openEnvironments) }
                 SearchActionBar(
                     canSearch = !locked && validationMessage == null,
                     status = status,
@@ -236,7 +239,16 @@ internal fun FinderScreen(
 
     if (onOpenEnvironments == null) {
         helper?.let { session ->
-            EnvironmentsSheet(session, cluster, isSearching, onDismiss = { if (helper === session) helper = null })
+            RetainedEffect(session) { onRetire { session.close() } }
+            EnvironmentsSheet(
+                session,
+                cluster,
+                isSearching,
+                onDismiss = {
+                    session.close()
+                    if (helper === session) helper = null
+                },
+            )
         }
     }
     if (showPresets) {

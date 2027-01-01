@@ -19,6 +19,7 @@ import { CommunityStats } from './CommunityStats'
 import {
   type CommunitySnapshot,
   groupFinds,
+  roomHelpers,
   type SearchSummary,
 } from './community'
 import { EmptyCommunity, VersionChanged } from './EmptyCommunity'
@@ -73,7 +74,7 @@ function Results({
   const rooms = data.searches.filter((room) => {
     if (!includes(room, needle)) return false
     if (filter === 'running') return room.searching
-    if (filter === 'help') return room.searching && room.helpers === 0
+    if (filter === 'help') return room.searching && !roomHelpers(room)
     if (filter === 'found') return !!room.summary?.matches
     return true
   })

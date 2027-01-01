@@ -76,7 +76,7 @@ impl Update {
 
 pub(crate) const TASK_WATCHDOG: Duration = Duration::from_secs(300);
 pub(crate) const LOCAL_FLUSH_INTERVAL: Duration = Duration::from_millis(100);
-pub(crate) const CLOUD_FLUSH_INTERVAL: Duration = Duration::from_millis(2_000);
+pub(crate) const CLOUD_FLUSH_INTERVAL: Duration = Duration::from_millis(10_000);
 
 #[derive(Default)]
 struct Slot {

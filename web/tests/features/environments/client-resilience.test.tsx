@@ -184,6 +184,30 @@ describe('PoolVolunteerCard polling pause and cooldown', () => {
         await Bun.sleep(10)
       })
       expect(fetchCount).toBe(2)
+
+      // Lobby-supplied pool snapshot skips separate /cluster/pool/status polling.
+      await act(async () => {
+        root?.render(
+          <PoolVolunteerCard
+            paused={false}
+            pool={{
+              volunteers: 5,
+              activeHelpers: 3,
+              searches: 2,
+              rate: 1200,
+              packetMs: 2500,
+            }}
+          />
+        )
+        await Bun.sleep(10)
+      })
+      now += 60_000
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'))
+        await Bun.sleep(10)
+      })
+      expect(fetchCount).toBe(2)
+      expect(container.textContent).toContain('5 volunteers online')
     } finally {
       dateNow.mockRestore()
     }

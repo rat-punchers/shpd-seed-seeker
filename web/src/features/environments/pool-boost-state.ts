@@ -7,17 +7,20 @@ const BOOST_KEY = `${CONFIG.storagePrefix}community-boost`
 export const CLIENT_WARMUP_MS = 20_000
 export const CLIENT_MIN_WAIT_MS = 5 * 60_000
 
-/** Skip the pool if probability is unknown, local found a seed, or avg wait < 5 min. */
+/** Skip the pool if probability is unknown, local found a seed, or avg wait < 5 min.
+ * A public room can be listed long after it started, so its finds don't count. */
 export function shouldUsePool(
   search: {
     matches: readonly unknown[]
     sessionBaseline: number
     rate: number
   },
-  probability: number | null | undefined
+  probability: number | null | undefined,
+  publicRoom = false
 ): boolean {
   if (!isValidPoolProbability(probability)) return false
-  if (search.matches.length > search.sessionBaseline) return false
+  if (!publicRoom && search.matches.length > search.sessionBaseline)
+    return false
   if (search.rate > 0)
     return 1_000 / (probability * search.rate) >= CLIENT_MIN_WAIT_MS
   return true
@@ -58,3 +61,8 @@ export function setCommunityBoost(enabled: boolean) {
 }
 
 export const $poolBoostStatus = new AppStore<PoolBoostStatus>(IDLE_BOOST_STATUS)
+
+export const setBoostPhase = (
+  phase: PoolBoostStatus['phase'],
+  error?: string
+) => $poolBoostStatus.set({ ...IDLE_BOOST_STATUS, phase, error })

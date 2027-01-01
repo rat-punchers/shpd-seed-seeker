@@ -17,18 +17,23 @@ use std::time::{Duration, Instant};
 pub(crate) const INITIAL_SIZE: u64 = 256;
 pub(crate) const MAX_REMOTE_SLOTS: usize = 64;
 const MAX_LOCAL_LEASE_SIZE: u64 = 16_777_216;
-pub(crate) const MAX_REMOTE_LEASE_SIZE: u64 = 131_072;
+pub(crate) const MAX_REMOTE_LEASE_SIZE: u64 = 1_048_576;
 pub(crate) const MAX_REMOTE_GROWTH: u64 = 4;
+pub(crate) const LOCAL_LEASE_MS: u128 = 2_000;
+pub(crate) const CLOUD_LEASE_MS: u128 = 10_000;
 pub(crate) const MAX_LEASE_DURATION: Duration = Duration::from_secs(120);
 pub(crate) const MIN_VELOCITY_CHECK_SEEDS: u64 = 4_096;
 pub(crate) const MAX_REMOTE_SEEDS_PER_SEC: u64 = 5_000_000;
 
-/// Computes the next lease size targeting ~2s per round trip while clamping
-/// remote growth and maximum lease size so a lying helper cannot blackhole work.
-pub(crate) fn next_lease_size(is_local: bool, lease: &Lease, now: Instant) -> u64 {
+/// Next lease size: ~2s local/LAN, ~10s cloud, clamped against blackholing.
+pub(crate) fn next_lease_size(is_local: bool, is_cloud: bool, lease: &Lease, now: Instant) -> u64 {
     let prev = lease.end - lease.start;
     let elapsed = now.duration_since(lease.started).as_millis().max(1);
-    let estimate = u128::from(prev) * 2000 / elapsed;
+    let target_ms = match (is_local, is_cloud) {
+        (false, true) => CLOUD_LEASE_MS,
+        _ => LOCAL_LEASE_MS,
+    };
+    let estimate = u128::from(prev) * target_ms / elapsed;
     let max = if is_local {
         MAX_LOCAL_LEASE_SIZE
     } else {

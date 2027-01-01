@@ -81,8 +81,8 @@ pub(super) fn run(options: &Options) -> Result<(), String> {
             );
         } else if stats.state != last_state || last_print.elapsed() >= Duration::from_secs(5) {
             eprintln!(
-                "Seed Guild · {} · {} volunteers · {:.1} seeds/s · {} tested · {} matches",
-                stats.state, stats.volunteers, stats.rate, stats.tested, stats.matches
+                "Seed Guild · {} · {} volunteers · {:.1} seeds/s · {} tested",
+                stats.state, stats.volunteers, stats.rate, stats.tested
             );
             last_state = stats.state;
             last_print = Instant::now();

@@ -25,8 +25,8 @@ finds, speed stats, and the all-time helper leaderboard.
   Visitors see the title, targets, floor limits, challenges, progress and up to
   three recent codes per update. Shared codes stay public until Seed Seeker
   switches to a new Shattered Pixel Dungeon version.
-- **Seed Guild (Volunteer)** helps players who turn on **Community boost** in
-  Find, pausing automatically while your own Find search runs.
+- **Seed Guild (Volunteer)** helps publicly listed rooms and players who turn on
+  **Community boost** in Find, pausing automatically while your own Find search runs.
 - **Optional helper profile** lets you link devices with a private recovery
   code for all-time leaderboard credit (no account reset; guests can help
   without one).
@@ -184,11 +184,14 @@ ends.
 4. **Pause** stops all assignments. **Resume** continues from the confirmed
    checkpoint. Changing the query starts a fresh traversal. Normal result
    limits, export, refinement and analysis controls still apply.
-5. **Stop helping** or Ctrl+C disconnects a helper. Closing a native helper
-   panel also stops it. Phone apps keep the screen awake while helping; leaving
-   the app disconnects either role and cancels a distributed search on a
-   controlling phone. Use **Forget** on the controller to remove a helper.
-   Disconnect or press Ctrl+C to stop hosting.
+5. **Stop helping** or Ctrl+C disconnects a helper. Closing a desktop or iOS
+   helper panel also stops it. On Android, helping runs in a foreground service
+   with the screen off and keeps reconnecting across temporary drops until you
+   stop it (in the app or notification) or the controller removes it or
+   restarts its session; iPhone/iPad helpers and controlling phones keep the
+   screen awake and disconnect when backgrounded (cancelling a distributed
+   search on a controlling phone). Use **Forget** on the controller to remove a
+   helper. Disconnect or press Ctrl+C to stop hosting.
 
 ## Recovery and trust
 

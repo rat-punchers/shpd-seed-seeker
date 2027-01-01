@@ -1,30 +1,54 @@
 import { useId, useState } from 'react'
 import { formatRate } from '../../shared/format'
-import { HOUR, type SpeedSample } from './community'
+import { HOUR, LOBBY_REFRESH_MS, type SpeedSample } from './community'
 import { HISTORY_LIMIT, validTimestamp } from './community-snapshot'
 
 const MINUTE = 60_000
 const label = (value: number) => formatRate(value).replace('/s', '')
 
-// Keep gaps in the line where no host reported activity.
-function series(history: SpeedSample[], start: number, max: number) {
-  const lines: { x: number; y: number }[][] = []
-  for (const point of history) {
-    const x = ((point.at - start) / MINUTE) * 5
-    const y = 84 - (80 * point.rate) / max
-    const last = lines.at(-1)
-    if (last && last.at(-1)?.x === x - 5) last.push({ x, y })
-    else lines.push([{ x, y }])
+// Reports one lobby refresh apart belong to the same activity. The extra minute
+// allows for a refresh that arrives late.
+const MAX_REPORT_GAP = LOBBY_REFRESH_MS / MINUTE + 1
+
+/** One line across the whole hour, resting at zero while nothing reports. */
+function series(
+  samples: SpeedSample[],
+  start: number,
+  max: number,
+  active: boolean
+) {
+  const points: { x: number; y: number }[] = []
+  const add = (minute: number, rate: number) =>
+    points.push({ x: minute * 5, y: 84 - (80 * rate) / max })
+  let previous: { minute: number; rate: number } | undefined
+  for (const { at, rate } of samples) {
+    const minute = (at - start) / MINUTE
+    if (minute - (previous?.minute ?? 0) > MAX_REPORT_GAP) {
+      add(previous ? previous.minute + 1 : 0, 0)
+      add(minute - 1, 0)
+    } else if (!previous && minute > 0) add(0, rate)
+    add(minute, rate)
+    previous = { minute, rate }
   }
-  return lines
+  if (previous && previous.minute < 60) {
+    if (active && 60 - previous.minute <= MAX_REPORT_GAP) add(60, previous.rate)
+    else {
+      add(previous.minute + 1, 0)
+      add(60, 0)
+    }
+  }
+  return points
 }
 
 export function SpeedGraph({
   history,
   now,
+  active,
 }: {
   history: SpeedSample[]
   now: number
+  /** Whether a public search is running now. */
+  active: boolean
 }) {
   const id = useId()
   const [selected, setSelected] = useState<number>()
@@ -34,6 +58,8 @@ export function SpeedGraph({
     .filter(
       (sample) =>
         validTimestamp(sample?.at) &&
+        sample.at >= start &&
+        sample.at <= now &&
         Number.isFinite(sample.rate) &&
         sample.rate >= 0
     )
@@ -45,6 +71,9 @@ export function SpeedGraph({
         The graph starts when a search reports its speed.
       </p>
     )
+  const line = `M${series(samples, start, max, active)
+    .map((p) => `${p.x} ${p.y}`)
+    .join('L')}`
   const index = selected ?? 60
   const at = start + index * MINUTE
   const sample = samples.find((p) => p.at === at)
@@ -90,32 +119,15 @@ export function SpeedGraph({
               opacity=".22"
               strokeDasharray="3 4"
             />
-            {series(samples, start, max).map((points) => {
-              const first = points[0]
-              if (!first) return null
-              const line = `M${points.map((p) => `${p.x} ${p.y}`).join('L')}`
-              return (
-                <g key={first.x}>
-                  <path d={`${line} V84 H${first.x} Z`} fill={`url(#${id})`} />
-                  <path
-                    d={line}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.25"
-                    strokeLinejoin="round"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                  {points.length === 1 && (
-                    <circle
-                      cx={first.x}
-                      cy={first.y}
-                      r={2.5}
-                      fill="currentColor"
-                    />
-                  )}
-                </g>
-              )
-            })}
+            <path d={`${line}V84H0Z`} fill={`url(#${id})`} />
+            <path
+              d={line}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.25"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+            />
             {selected !== undefined && (
               <path
                 d={`M${5 * index} 0V88`}

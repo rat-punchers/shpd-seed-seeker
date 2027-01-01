@@ -139,6 +139,36 @@ async function poolChallenge(request: Request, url: URL, env: WorkerEnv) {
   )
 }
 
+const LOBBY_CACHE_TTL_S = 30
+const POOL_STATUS_CACHE_TTL_S = 30
+
+async function fetchCommunityLobby(url: URL, env: WorkerEnv) {
+  const lobbyStub = env.CLUSTER_LOBBY.get(
+    env.CLUSTER_LOBBY.idFromName('global')
+  )
+  const dst = new URL('https://lobby.internal/lobby')
+  copyLobbyParams(url.searchParams, dst.searchParams)
+  const includePool =
+    dst.searchParams.get('view') === 'community' &&
+    !dst.searchParams.has('before') &&
+    Boolean(env.CLUSTER_POOL)
+  if (!includePool || !env.CLUSTER_POOL) return lobbyStub.fetch(dst.toString())
+  const poolStub = env.CLUSTER_POOL.get(env.CLUSTER_POOL.idFromName('global'))
+  const [lobbyRes, poolRes] = await Promise.all([
+    lobbyStub.fetch(dst.toString()),
+    poolStub.fetch('https://pool.internal/status').catch(() => null),
+  ])
+  if (!lobbyRes.ok || !poolRes?.ok) return lobbyRes
+  const [lobbyData, poolData] = await Promise.all([
+    lobbyRes.json().catch(() => null),
+    poolRes.json().catch(() => null),
+  ])
+  if (!lobbyData || typeof lobbyData !== 'object') return lobbyRes
+  return jsonResponse(
+    poolData ? { ...(lobbyData as object), pool: poolData } : lobbyData
+  )
+}
+
 export async function handleWorkerRequest(
   request: Request,
   env: WorkerEnv,
@@ -169,15 +199,8 @@ export async function handleWorkerRequest(
     return safeFetch(() =>
       cachedGet(
         request,
-        10,
-        () => {
-          const stub = env.CLUSTER_LOBBY.get(
-            env.CLUSTER_LOBBY.idFromName('global')
-          )
-          const dst = new URL('https://lobby.internal/lobby')
-          copyLobbyParams(url.searchParams, dst.searchParams)
-          return stub.fetch(dst.toString())
-        },
+        LOBBY_CACHE_TTL_S,
+        () => fetchCommunityLobby(url, env),
         ctx
       )
     )
@@ -199,7 +222,7 @@ export async function handleWorkerRequest(
     return safeFetch(() =>
       cachedGet(
         request,
-        10,
+        POOL_STATUS_CACHE_TTL_S,
         () =>
           poolNs
             .get(poolNs.idFromName('global'))

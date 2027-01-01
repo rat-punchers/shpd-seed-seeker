@@ -257,7 +257,7 @@ internal fun ActiveHelperCard(session: HelperSession) {
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
             Text(
-                "Keep Seed Seeker open to stay connected. More workers use more battery.",
+                "Helping continues with the screen locked. Stop here or from the notification.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

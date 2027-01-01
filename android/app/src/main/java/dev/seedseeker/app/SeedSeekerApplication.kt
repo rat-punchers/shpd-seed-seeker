@@ -11,6 +11,7 @@ import dev.seedseeker.app.engine.NativeSeedFinderFactory
 import dev.seedseeker.app.model.GpuPreference
 import dev.seedseeker.app.ui.FileSearchCheckpointStore
 import dev.seedseeker.app.ui.GpuController
+import dev.seedseeker.app.ui.HelperSession
 import dev.seedseeker.app.ui.SETTINGS_PREFERENCES
 import dev.seedseeker.app.ui.SearchController
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +34,9 @@ open class SeedSeekerApplication : Application() {
             GpuController(engine, gpuPreference, scope),
             startService = { SearchService.start(this) },
         )
+    }
+    internal open val helperSession by lazy {
+        HelperSession(startService = { HelperService.start(this) })
     }
 
     override fun onCreate() {

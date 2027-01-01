@@ -136,7 +136,10 @@ export class Ranges {
 
 const MIN_ELAPSED_MS = 500
 const MAX_CHUNK = 16_777_216
-export const MAX_REMOTE_CHUNK = 524_288
+export const LOCAL_CHUNK_MS = 2_000
+export const CLOUD_CHUNK_MS = 10_000
+export const MAX_REMOTE_GROWTH = 4
+export const MAX_REMOTE_CHUNK = 1_048_576
 export const VELOCITY_MIN_SEEDS = 4_096
 export const MAX_REMOTE_VELOCITY = 5_000_000
 
@@ -165,9 +168,20 @@ export function implausibleRemoteSpeed(
 }
 
 /** A short first assignment measures this slot. Aim for two seconds of
- * work between requests; slow queries still report individual prefixes. */
-export function nextSize(lease: Lease, now: number, max = MAX_CHUNK) {
+ * work locally/LAN and ten seconds over the cloud relay; slow queries still
+ * report individual prefixes. */
+export function nextSize(
+  lease: Lease,
+  now: number,
+  max = MAX_CHUNK,
+  targetMs = LOCAL_CHUNK_MS
+) {
+  const prev = lease.cursor - lease.range.startSeed
   const duration = Math.max(MIN_ELAPSED_MS, now - lease.startedAt)
-  const perMs = (lease.cursor - lease.range.startSeed) / duration
-  return Math.min(max, Math.max(8, Math.round(perMs * 2_000)))
+  const perMs = prev / duration
+  const cap =
+    targetMs > LOCAL_CHUNK_MS
+      ? Math.min(max, Math.max(8, prev * MAX_REMOTE_GROWTH))
+      : max
+  return Math.min(cap, Math.max(8, Math.round(perMs * targetMs)))
 }

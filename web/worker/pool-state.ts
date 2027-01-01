@@ -10,9 +10,11 @@ import type {
   SpotCheckDispute,
   SpotCheckSeed,
 } from './pool-spotcheck'
+import type { JobProgress } from './pool-wake'
 import { type CfWebSocket, safeSend } from './types'
 
 export {
+  creditFlushDue,
   fetchEngineManifest,
   loadOrCreatePowSecret,
   pushPoolCredits,
@@ -174,6 +176,8 @@ export interface VolunteerAttachment {
   rejectorHashes?: string[]
   consecutiveTimeouts?: number
   quarantined?: boolean
+  /** Credit not yet in storage. It survives hibernation here. */
+  credit?: number
   lease?: PoolLease
 }
 
@@ -182,6 +186,7 @@ export interface SearcherAttachment {
   id: string
   jobId?: string
   clientHash?: string
+  progress?: JobProgress
 }
 
 export type PoolSocketAttachment =

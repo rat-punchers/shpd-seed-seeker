@@ -9,12 +9,14 @@ import dev.seedseeker.app.ui.theme.enableSeedSeekerBars
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.seedseeker.app.ui.OpenEnvironmentsRequest
 import dev.seedseeker.app.ui.SeedFinderApp
 import dev.seedseeker.app.ui.SharedLink
 import dev.seedseeker.app.ui.theme.SeedSeekerTheme
 
 class MainActivity : ComponentActivity() {
     private var sharedLink by mutableStateOf<SharedLink?>(null)
+    private var openEnvironments by mutableStateOf<OpenEnvironmentsRequest?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -25,24 +27,39 @@ class MainActivity : ComponentActivity() {
         val fakeLatestVersion =
             if (BuildConfig.DEBUG) intent.getStringExtra("fake_latest_version") else null
         sharedLink = intent?.dataString?.let(::SharedLink)
+        val launchedFromHistory = intent != null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (savedInstanceState == null && !launchedFromHistory && intent?.getBooleanExtra(HelperService.EXTRA_OPEN_ENVIRONMENTS, false) == true) {
+            openEnvironments = OpenEnvironmentsRequest()
+        }
         setContent {
             SeedSeekerTheme {
                 val app = application as SeedSeekerApplication
-                SeedFinderApp(app.engine, app.searchController, fakeLatestVersion, sharedLink)
+                SeedFinderApp(
+                    app.engine,
+                    app.searchController,
+                    fakeLatestVersion,
+                    sharedLink,
+                    helperSession = app.helperSession,
+                    openEnvironmentsRequest = openEnvironments,
+                )
             }
         }
     }
 
     override fun onStart() {
         super.onStart()
-        (application as SeedSeekerApplication).searchController.onVisible()
+        val app = application as SeedSeekerApplication
+        if (!app.helperSession.status.helping) app.searchController.onVisible()
     }
 
-    // App Links tapped while the singleTask activity is already running
-    // arrive here instead of onCreate.
+    // App Links and notification taps while the singleTask activity is already
+    // running arrive here instead of onCreate.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         sharedLink = intent.dataString?.let(::SharedLink)
+        if (intent.getBooleanExtra(HelperService.EXTRA_OPEN_ENVIRONMENTS, false)) {
+            openEnvironments = OpenEnvironmentsRequest()
+        }
     }
 }

@@ -284,7 +284,7 @@ it('bounds graph rendering and omits invalid discovery timestamps', () => {
     rate: 1,
   }))
   const graph = renderToStaticMarkup(
-    createElement(SpeedGraph, { history, now: history.at(-1)?.at ?? 0 })
+    createElement(SpeedGraph, { history, now: 199_999 * 60_000, active: true })
   )
   expect(graph).toContain('Public search speed')
   expect(graph.length).toBeLessThan(10000)

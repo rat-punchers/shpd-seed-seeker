@@ -116,7 +116,7 @@ test('volunteers as a guest, runs a real packet and pauses for Find', async ({
   const socket = sockets[1]
   socket?.send(JSON.stringify({ ...work, jobId: '__canary__', leaseId: 1 }))
   await expect.poll(() => done[0]).toBe('__canary__')
-  await expect(guild).toContainText('0 tested · 0 matches')
+  await expect(guild).toContainText('0 tested')
   socket?.send(JSON.stringify({ ...work, jobId: 'search', leaseId: 2 }))
   await expect.poll(() => done[1]).toBe('search')
   await expect(guild).toContainText('64 tested')

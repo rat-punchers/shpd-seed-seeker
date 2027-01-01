@@ -42,45 +42,54 @@ internal fun EnvironmentsSheet(
     session: HelperSession,
     controller: ControllerSession,
     searching: Boolean,
-    ownsHelper: Boolean = true,
+    pollLocally: Boolean = true,
     onDismiss: () -> Unit,
 ) {
-    var control by retain(session) { mutableStateOf(!session.status.helping) }
+    var control by retain(session) {
+        mutableStateOf(
+            controller.status.state != ControllerState.IDLE ||
+                (!session.status.helping && session.status.state != HelperState.ERROR),
+        )
+    }
     val hostLink = remember(session) { HostLink() }
     val hostDraft = remember(session) { HostDraft() }
     fun dismiss() {
         hostLink.take()
         if (controller.status.state == ControllerState.ERROR) controller.disconnect()
-        if (ownsHelper) session.close() else session.clearDraft()
+        session.clearDraft()
         onDismiss()
     }
 
     // Observe the activity outside the dialog. A real stop can leave the UI
-    // composed indefinitely. Do not retain unsubmitted links on rotation.
+    // composed indefinitely. Do not retain unsubmitted links on rotation or
+    // backgrounding, while keeping an active background helper alive.
     val activity = LocalActivity.current
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        if (activity?.isChangingConfigurations != true || (!session.status.helping && !controller.status.active)) dismiss()
+        hostLink.take()
+        val rotating = activity?.isChangingConfigurations == true
+        if (!session.status.helping && (!rotating || !controller.status.active)) dismiss()
     }
-    RetainedEffect(session, ownsHelper) {
+    RetainedEffect(session) {
         onRetire {
             if (controller.status.state == ControllerState.ERROR) controller.disconnect()
-            if (ownsHelper) session.close() else session.clearDraft()
+            session.clearDraft()
         }
     }
 
     val status = session.status
-    if (ownsHelper && status.helping) KeepScreenAwake()
+    val showControl = control && !status.helping
     LaunchedEffect(session) {
         if (!status.helping && controller.status.state != ControllerState.ERROR) controller.poll()
     }
-    LaunchedEffect(session, control, status.helping) {
-        if (!control && !status.helping) session.refreshDiscovery()
+    LaunchedEffect(session, showControl, status.helping) {
+        if (!showControl && !status.helping) session.refreshDiscovery()
     }
-    if (ownsHelper) {
-        LaunchedEffect(session, status.helping) {
-            while (session.status.helping) {
+    if (pollLocally) {
+        val serviceActive = session.serviceActive
+        LaunchedEffect(session, status.helping, serviceActive) {
+            while (session.status.helping && !session.serviceActive) {
                 delay(1_000)
-                session.poll()
+                if (session.status.helping && !session.serviceActive) session.poll()
             }
         }
     }
@@ -105,13 +114,13 @@ internal fun EnvironmentsSheet(
                     Icon(Icons.Filled.Close, contentDescription = "Close")
                 }
             }
-            key(control, controller.status.active, status.helping) {
+            key(showControl, controller.status.active, status.helping) {
                 Column(
                     Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     if (!controller.status.active && !status.helping) {
-                        RolePicker(control) { next ->
+                        RolePicker(showControl) { next ->
                             if (control != next) {
                                 session.stop()
                                 if (controller.status.state == ControllerState.ERROR) controller.disconnect()
@@ -120,7 +129,7 @@ internal fun EnvironmentsSheet(
                             }
                         }
                     }
-                    if (control) {
+                    if (showControl) {
                         if (controller.status.active) ControllerPanel(controller)
                         else ConnectPanel(controller, hostDraft, hostLink, searching)
                     } else {
@@ -131,20 +140,14 @@ internal fun EnvironmentsSheet(
                             PairHelper(session, searching)
                         }
                         Text(
-                            if (ownsHelper) {
-                                "The screen stays awake while helping. Closing this panel or leaving the app stops helping. " +
-                                    "More workers use more battery."
-                            } else {
-                                "The screen stays awake while helping. Leaving the app stops helping. " +
-                                    "More workers use more battery."
-                            },
+                            "Helping continues with the screen locked. More workers use more battery.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             }
-            if (control) {
+            if (showControl) {
                 ControllerActions(controller, searching, ::dismiss)
             } else if (status.helping) {
                 FilledTonalButton(

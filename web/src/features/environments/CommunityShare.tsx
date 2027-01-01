@@ -73,7 +73,8 @@ export function CommunityShare() {
           {listed ? 'Listed in Community' : 'Invite the community'}
         </h3>
         <p className="text-xs text-muted-foreground">
-          Listing lets anyone join and see your targets, progress and three
+          Listing lets anyone join, and Seed Guild volunteers help
+          automatically. Everyone can see your targets, progress and three
           latest codes. Shared codes stay public after you unlist. They expire
           when Seed Seeker switches from Shattered Pixel Dungeon {SHPD_VERSION}{' '}
           to another version.
