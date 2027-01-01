@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use shpd_seedfinder_core::flat_abi::FlatPreflightQuery;
-use shpd_seedfinder_gpu::{GPU_BATCH_TIMEOUT, GPU_SETUP_TIMEOUT};
+use shpd_seedfinder_gpu::{GPU_BATCH_TIMEOUT, GPU_SETUP_TIMEOUT, GpuAdapterClass};
 
 use super::driver::{DeviceIdentity, GpuBackendDriver, WgpuDriver};
 use super::markers::{engine_version_key, write_check_failed};
@@ -20,6 +20,7 @@ pub(super) struct QueryKey {
     pub(super) challenges: u16,
     pub(super) max_depth: u8,
     pub(super) wants_vault: bool,
+    pub(super) high_core_workers: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -32,6 +33,7 @@ pub(super) enum QueryDecision {
 pub(super) struct ManagerSnapshot {
     pub(super) mode: GpuMode,
     pub(super) info: GpuInfo,
+    pub(super) adapter_class: Option<GpuAdapterClass>,
     pub(super) checked_pipelines: u8,
     pub(super) allow_one_auto_retry: bool,
     pub(super) max_chunk_seeds: u32,
@@ -43,6 +45,7 @@ pub(super) struct ManagerInner {
     pub(super) state_dir: Option<PathBuf>,
     pub(super) version_key: String,
     pub(super) cached_info: GpuInfo,
+    pub(super) adapter_class: Option<GpuAdapterClass>,
     pub(super) checked_pipelines: u8,
     pub(super) max_chunk_seeds: u32,
     pub(super) transient_failures: u8,
@@ -60,6 +63,7 @@ impl ManagerInner {
             state_dir: None,
             version_key: engine_version_key(),
             cached_info: GpuInfo::default(),
+            adapter_class: None,
             checked_pipelines: 0,
             max_chunk_seeds: 2_097_152,
             transient_failures: 0,
@@ -114,6 +118,7 @@ impl ManagerInner {
     pub(super) fn set_persisted_failure(&mut self, reason: GpuReason, device_name: Option<String>) {
         self.discard_worker();
         self.allow_one_auto_retry = false;
+        self.adapter_class = None;
         self.cached_info = GpuInfo {
             state: GpuState::Failed,
             reason,
@@ -124,6 +129,7 @@ impl ManagerInner {
 
     pub(super) fn apply_identity(&mut self, id: DeviceIdentity) {
         self.max_chunk_seeds = id.max_chunk_seeds.max(1);
+        self.adapter_class = Some(id.adapter_class);
         self.cached_info = GpuInfo {
             state: GpuState::Idle,
             reason: GpuReason::None,
@@ -152,6 +158,7 @@ impl ManagerInner {
                 } else {
                     GpuReason::NoAdapter
                 };
+                self.adapter_class = None;
                 self.cached_info = GpuInfo {
                     state: GpuState::Unavailable,
                     reason,

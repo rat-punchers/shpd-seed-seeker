@@ -2,7 +2,7 @@
 
 use super::{
     DEFAULT_DISCRETE_STAGE_A_BATCH, DEFAULT_INTEGRATED_STAGE_A_BATCH, DEFAULT_MOBILE_STAGE_A_BATCH,
-    GpuDeviceInfo,
+    GpuAdapterClass, GpuDeviceInfo,
 };
 
 fn mock_adapter(
@@ -39,6 +39,8 @@ fn discrete_adapters_select_one_million_stage_a_batch() {
         let info = mock_adapter(name, backend, "DiscreteGpu", driver);
         assert!(info.is_discrete(), "{name}");
         assert!(!info.is_mobile_tile_gpu(), "{name}");
+        assert!(!info.is_integrated(), "{name}");
+        assert_eq!(info.adapter_class(), GpuAdapterClass::Discrete, "{name}");
         assert_eq!(
             info.recommended_stage_a_batch(),
             DEFAULT_DISCRETE_STAGE_A_BATCH,
@@ -81,6 +83,8 @@ fn mobile_tile_adapters_select_131k_stage_a_batch() {
         assert!(!info.is_discrete(), "{name}");
         assert!(info.is_hardware(), "{name}");
         assert!(info.is_mobile_tile_gpu(), "{name}");
+        assert!(!info.is_integrated(), "{name}");
+        assert_eq!(info.adapter_class(), GpuAdapterClass::MobileTile, "{name}");
         assert_eq!(
             info.recommended_stage_a_batch(),
             DEFAULT_MOBILE_STAGE_A_BATCH,
@@ -98,6 +102,11 @@ fn desktop_integrated_adapters_select_expected_tier() {
     } else {
         DEFAULT_INTEGRATED_STAGE_A_BATCH
     };
+    let expected_class = if expected_mobile {
+        GpuAdapterClass::MobileTile
+    } else {
+        GpuAdapterClass::Integrated
+    };
     for (name, backend, driver) in [
         ("Apple M4 Pro", "Metal", ""),
         ("Intel(R) Iris(R) Xe Graphics", "Dx12", ""),
@@ -106,6 +115,8 @@ fn desktop_integrated_adapters_select_expected_tier() {
         let info = mock_adapter(name, backend, "IntegratedGpu", driver);
         assert!(!info.is_discrete(), "{name}");
         assert_eq!(info.is_mobile_tile_gpu(), expected_mobile, "{name}");
+        assert_eq!(info.adapter_class(), expected_class, "{name}");
+        assert_eq!(info.is_integrated(), !expected_mobile, "{name}");
         assert_eq!(info.recommended_stage_a_batch(), expected_batch, "{name}");
     }
 }
@@ -121,6 +132,8 @@ fn software_adapters_are_not_classified_as_mobile_tile_gpus() {
     assert!(!info.is_hardware());
     assert!(!info.is_discrete());
     assert!(!info.is_mobile_tile_gpu());
+    assert!(!info.is_integrated());
+    assert_eq!(info.adapter_class(), GpuAdapterClass::Software);
     assert_eq!(
         info.recommended_stage_a_batch(),
         DEFAULT_INTEGRATED_STAGE_A_BATCH

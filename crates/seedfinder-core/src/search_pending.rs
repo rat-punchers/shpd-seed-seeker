@@ -2,8 +2,8 @@
 //! [`super::Screener`] feeder and CPU streaming search workers.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use super::search_screener::ScreenOutcome;
 use super::{NO_PENDING_CHUNK, StreamingShared};
@@ -14,11 +14,8 @@ const MAX_QUEUED_SURVIVORS: usize = 8_192;
 #[derive(Debug)]
 enum WindowPhase {
     Screening,
-    Screened {
-        offsets: Vec<u32>,
-        offset_pos: usize,
-        span_cursor: u64,
-    },
+    /// `(offsets, offset_pos, span_cursor)`
+    Screened(Vec<u32>, usize, u64),
     Unscreened(u64),
 }
 
@@ -34,7 +31,7 @@ impl PendingWindow {
     const fn low_water(&self) -> u64 {
         match &self.phase {
             WindowPhase::Screening => self.logical_start,
-            WindowPhase::Screened { span_cursor, .. } => *span_cursor,
+            WindowPhase::Screened(_, _, span_cursor) => *span_cursor,
             WindowPhase::Unscreened(next) => *next,
         }
     }
@@ -45,42 +42,35 @@ impl PendingWindow {
 
     fn take_chunk(
         &mut self,
-        chunk_size: u64,
+        unscreened_chunk: u64,
+        survivor_chunk: u64,
         low_water: &AtomicU64,
     ) -> Option<(PendingWork, bool)> {
         match &mut self.phase {
             WindowPhase::Screening => None,
-            WindowPhase::Screened {
-                offsets,
-                offset_pos,
-                span_cursor,
-            } => {
-                let step = usize::try_from(chunk_size).unwrap_or(1).max(1);
+            WindowPhase::Screened(offsets, offset_pos, span_cursor) => {
+                let step = usize::try_from(survivor_chunk).unwrap_or(1).max(1);
                 let end_idx = (*offset_pos).saturating_add(step).min(offsets.len());
                 let slice = offsets[*offset_pos..end_idx].to_vec();
-                let span_start = *span_cursor;
-                let is_last = end_idx == offsets.len();
+                let (span_start, is_last) = (*span_cursor, end_idx == offsets.len());
                 let span_end = if is_last {
                     self.logical_end
                 } else {
                     self.logical_start + u64::from(slice[slice.len() - 1]) + 1
                 };
                 low_water.store(span_start, Ordering::Release);
-                *offset_pos = end_idx;
-                *span_cursor = span_end;
-                Some((
-                    PendingWork::SurvivorChunk {
-                        logical_start: self.logical_start,
-                        span_start,
-                        span_end,
-                        offsets: slice,
-                    },
-                    is_last,
-                ))
+                (*offset_pos, *span_cursor) = (end_idx, span_end);
+                let work = PendingWork::SurvivorChunk {
+                    logical_start: self.logical_start,
+                    span_start,
+                    span_end,
+                    offsets: slice,
+                };
+                Some((work, is_last))
             }
             WindowPhase::Unscreened(next) => {
                 let start = *next;
-                let end = start.saturating_add(chunk_size).min(self.logical_end);
+                let end = start.saturating_add(unscreened_chunk).min(self.logical_end);
                 low_water.store(start, Ordering::Release);
                 *next = end;
                 Some((
@@ -100,6 +90,7 @@ struct PendingState {
 
 #[derive(Debug, Default)]
 pub(super) struct PendingQueue {
+    has_windows: AtomicBool,
     state: Mutex<PendingState>,
     condvar: Condvar,
 }
@@ -122,15 +113,16 @@ pub(super) enum WorkerStep {
 
 impl PendingQueue {
     fn lock(&self) -> MutexGuard<'_, PendingState> {
-        self.state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn wait<'a>(&self, g: MutexGuard<'a, PendingState>) -> MutexGuard<'a, PendingState> {
-        self.condvar
-            .wait(g)
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.condvar.wait(g).unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn sync_has_windows(&self, state: &PendingState) {
+        self.has_windows
+            .store(!state.windows.is_empty(), Ordering::Release);
     }
 
     pub(super) fn notify_all(&self) {
@@ -163,11 +155,7 @@ impl PendingQueue {
             for w in &state.windows {
                 match &w.phase {
                     WindowPhase::Screening => {}
-                    WindowPhase::Screened {
-                        offsets,
-                        offset_pos,
-                        ..
-                    } => {
+                    WindowPhase::Screened(offsets, offset_pos, _) => {
                         ready += 1;
                         surv += offsets.len().saturating_sub(*offset_pos);
                     }
@@ -206,6 +194,7 @@ impl PendingQueue {
             logical_end,
             phase: WindowPhase::Screening,
         });
+        self.has_windows.store(true, Ordering::Release);
         Some((id, logical_start, logical_end))
     }
 
@@ -235,13 +224,10 @@ impl PendingQueue {
                 offsets.dedup();
                 if offsets.is_empty() {
                     state.windows.remove(pos);
+                    self.sync_has_windows(&state);
                     shared.tested.fetch_add(span, Ordering::Relaxed);
                 } else {
-                    state.windows[pos].phase = WindowPhase::Screened {
-                        offsets,
-                        offset_pos: 0,
-                        span_cursor: start,
-                    };
+                    state.windows[pos].phase = WindowPhase::Screened(offsets, 0, start);
                 }
             }
             ScreenOutcome::Fallback => state.windows[pos].phase = WindowPhase::Unscreened(start),
@@ -264,17 +250,30 @@ impl PendingQueue {
         shared: &StreamingShared,
         low_water: &AtomicU64,
     ) -> WorkerStep {
+        // Fast path when no windows are queued; never exits while `cursor >= total`.
+        if !self.has_windows.load(Ordering::Acquire) {
+            if is_stopped(shared) {
+                return WorkerStep::Exit;
+            }
+            if shared.cursor.load(Ordering::Acquire) < shared.total {
+                return WorkerStep::ClaimCursor;
+            }
+        }
         let mut state = self.lock();
         loop {
             if is_stopped(shared) {
                 return WorkerStep::Exit;
             }
             if let Some(pos) = state.windows.iter().position(PendingWindow::is_ready)
-                && let Some((work, remove)) =
-                    state.windows[pos].take_chunk(shared.chunk_size, low_water)
+                && let Some((work, remove)) = state.windows[pos].take_chunk(
+                    shared.chunk_size,
+                    shared.survivor_chunk_size,
+                    low_water,
+                )
             {
                 if remove {
                     state.windows.remove(pos);
+                    self.sync_has_windows(&state);
                 }
                 self.condvar.notify_all();
                 return WorkerStep::Pending(work);

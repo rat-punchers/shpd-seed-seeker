@@ -420,6 +420,8 @@ pub struct StreamingSearchFailure {
 
 /// Sentinel meaning a worker has no partially processed chunk.
 const NO_PENDING_CHUNK: u64 = u64::MAX;
+/// Upper bound on survivor slices handed to a CPU worker from a screened window.
+const MAX_SURVIVOR_CHUNK_SIZE: u64 = 4;
 
 struct StreamingShared {
     cursor: AtomicU64,
@@ -428,6 +430,7 @@ struct StreamingShared {
     traversal_start: u64,
     total: u64,
     chunk_size: u64,
+    survivor_chunk_size: u64,
     max_results: u64,
     /// The query plan proved no seed can match, so no worker ever claims a
     /// chunk and the traversal's coverage must stay zero.
@@ -766,6 +769,7 @@ pub fn spawn_partial_streaming_search_with_screener<G: WorldGenerator + Send + '
         s.on_search_end();
     }
     let worker_count = options.workers.get();
+    let chunk_size = u64::try_from(options.chunk_size.get()).unwrap_or(1);
     let shared = Arc::new(StreamingShared {
         // An impossible query is complete before any worker claims a chunk.
         // The flag keeps its reported coverage at zero: completing without
@@ -777,7 +781,8 @@ pub fn spawn_partial_streaming_search_with_screener<G: WorldGenerator + Send + '
         end_seed_exclusive: options.end_seed_exclusive,
         traversal_start,
         total,
-        chunk_size: u64::try_from(options.chunk_size.get()).unwrap_or(1),
+        chunk_size,
+        survivor_chunk_size: chunk_size.min(MAX_SURVIVOR_CHUNK_SIZE),
         max_results: u64::try_from(options.max_results.get()).unwrap_or(u64::MAX),
         tested: AtomicU64::new(0),
         accepted: AtomicU64::new(0),
@@ -2258,5 +2263,186 @@ mod tests {
         assert_eq!(single.tested, 50_000);
         assert_eq!(multi.tested, 50_000);
         assert_eq!(multi.worlds, single.worlds);
+    }
+
+    struct RecordingChunksGen {
+        unscreened_lens: Mutex<Vec<u64>>,
+        survivor_lens: Mutex<Vec<usize>>,
+        unscreened_gate: Option<Arc<(Mutex<bool>, std::sync::Condvar)>>,
+    }
+
+    impl WorldGenerator for RecordingChunksGen {
+        fn generate(&self, seed: crate::seed::DungeonSeed, _max_depth: u8) -> GeneratedWorld {
+            ModuloGenerator(17).generate(seed, 1)
+        }
+
+        fn generate_batch_gated(
+            &self,
+            seeds: &[crate::seed::DungeonSeed],
+            max_depth: u8,
+            _gate: &dyn super::FloorGate,
+        ) -> Vec<Option<GeneratedWorld>> {
+            self.survivor_lens.lock().unwrap().push(seeds.len());
+            seeds
+                .iter()
+                .map(|&s| Some(self.generate(s, max_depth)))
+                .collect()
+        }
+
+        fn for_each_gated<F>(
+            &self,
+            start: u64,
+            end_exclusive: u64,
+            max_depth: u8,
+            _gate: &dyn super::FloorGate,
+            mut on_seed: F,
+        ) where
+            Self: Sized,
+            F: FnMut(Option<GeneratedWorld>) -> bool,
+        {
+            if let Some(gate) = &self.unscreened_gate {
+                let mut ready = gate.0.lock().unwrap();
+                while !*ready {
+                    ready = gate.1.wait(ready).unwrap();
+                }
+            }
+            self.unscreened_lens
+                .lock()
+                .unwrap()
+                .push(end_exclusive - start);
+            for value in start..end_exclusive {
+                let seed = crate::seed::DungeonSeed::new(value).unwrap();
+                if !on_seed(Some(self.generate(seed, max_depth))) {
+                    break;
+                }
+            }
+        }
+    }
+
+    struct ParkedScreener(Mutex<()>, std::sync::Condvar);
+    impl super::Screener for ParkedScreener {
+        fn next_window_size(&self, stop: &std::sync::atomic::AtomicBool) -> Option<u32> {
+            let mut g = self.0.lock().unwrap();
+            while !stop.load(std::sync::atomic::Ordering::Acquire) {
+                g = self.1.wait(g).unwrap();
+            }
+            None
+        }
+        fn screen_window(
+            &self,
+            _: u64,
+            _: u32,
+            _: &std::sync::atomic::AtomicBool,
+        ) -> super::ScreenOutcome {
+            unreachable!("parked screener never claims a window")
+        }
+        fn wake(&self) {
+            let _g = self.0.lock().unwrap();
+            self.1.notify_all();
+        }
+    }
+
+    struct OneShotScreener {
+        calls: std::sync::atomic::AtomicUsize,
+        ready_gate: Arc<(Mutex<bool>, std::sync::Condvar)>,
+    }
+    impl super::Screener for OneShotScreener {
+        fn next_window_size(&self, stop: &std::sync::atomic::AtomicBool) -> Option<u32> {
+            let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            if call == 0 && !stop.load(std::sync::atomic::Ordering::Acquire) {
+                return Some(128);
+            }
+            *self.ready_gate.0.lock().unwrap() = true;
+            self.ready_gate.1.notify_all();
+            None
+        }
+        fn screen_window(
+            &self,
+            _: u64,
+            count: u32,
+            _: &std::sync::atomic::AtomicBool,
+        ) -> super::ScreenOutcome {
+            super::ScreenOutcome::Screened((0..count).step_by(5).collect())
+        }
+    }
+
+    #[test]
+    fn screener_uses_chunk_size_for_unscreened_and_caps_survivor_chunks() {
+        use std::sync::Condvar;
+        use std::sync::atomic::AtomicUsize;
+
+        use super::{
+            MAX_SURVIVOR_CHUNK_SIZE, Screener, spawn_partial_streaming_search_with_screener,
+        };
+
+        let opts = SearchOptions {
+            start_seed: 0,
+            end_seed_exclusive: 256,
+            workers: NonZeroUsize::new(2).unwrap(),
+            chunk_size: NonZeroUsize::new(64).unwrap(),
+            max_results: NonZeroUsize::new(256).unwrap(),
+        };
+
+        // Parked screener: lock-free fast path claims full 64-seed unscreened chunks.
+        let gen1 = Arc::new(RecordingChunksGen {
+            unscreened_lens: Mutex::new(Vec::new()),
+            survivor_lens: Mutex::new(Vec::new()),
+            unscreened_gate: None,
+        });
+        let parked: Arc<dyn Screener> = Arc::new(ParkedScreener(Mutex::new(()), Condvar::new()));
+        let h1 = spawn_partial_streaming_search_with_screener(
+            &gen1,
+            wand_query(),
+            opts,
+            0,
+            256,
+            Some(parked),
+        )
+        .unwrap();
+        finish(&h1);
+        let got1: Vec<u64> = h1
+            .drain_results(256)
+            .into_iter()
+            .map(|w| w.seed.value())
+            .collect();
+        assert_eq!(h1.state(), StreamingSearchState::Completed);
+        assert_eq!(h1.tested(), 256);
+        assert_eq!(got1.len(), (0..256).filter(|s| s % 17 == 0).count());
+        assert_eq!(*gen1.unscreened_lens.lock().unwrap(), vec![64, 64, 64, 64]);
+        assert!(gen1.survivor_lens.lock().unwrap().is_empty());
+
+        // Active screener with 26 survivors: screened slices stay <= MAX_SURVIVOR_CHUNK_SIZE (4).
+        let ready_gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let gen2 = Arc::new(RecordingChunksGen {
+            unscreened_lens: Mutex::new(Vec::new()),
+            survivor_lens: Mutex::new(Vec::new()),
+            unscreened_gate: Some(Arc::clone(&ready_gate)),
+        });
+        let active: Arc<dyn Screener> = Arc::new(OneShotScreener {
+            calls: AtomicUsize::new(0),
+            ready_gate,
+        });
+        let h2 = spawn_partial_streaming_search_with_screener(
+            &gen2,
+            wand_query(),
+            SearchOptions {
+                workers: NonZeroUsize::MIN,
+                ..opts
+            },
+            0,
+            256,
+            Some(active),
+        )
+        .unwrap();
+        finish(&h2);
+        let _ = h2.drain_results(256);
+        assert_eq!(h2.state(), StreamingSearchState::Completed);
+        assert_eq!(h2.tested(), 256);
+        let surv = gen2.survivor_lens.lock().unwrap();
+        assert!(!surv.is_empty());
+        assert!(
+            surv.iter()
+                .all(|&n| n >= 1 && n <= usize::try_from(MAX_SURVIVOR_CHUNK_SIZE).unwrap())
+        );
     }
 }

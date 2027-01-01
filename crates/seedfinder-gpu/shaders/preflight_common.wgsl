@@ -82,28 +82,6 @@ fn skip_appearance_groups(rng: ptr<function, Lcg48>, groups: u32) {
     *rng = exact;
 }
 
-// Advances RNG past `Collections.shuffle` of a length-`n` list (`bounds n..=2`).
-// Fast-skips without division/LUT reads when no draw can hit Java's modulo
-// rejection threshold (`2^31 - (2^31 % len) > 2^31 - n`), falling back to the
-// exact loop on the rare (~1e-8) boundary case.
-fn skip_shuffle_list(rng: ptr<function, Lcg48>, n: u32) {
-    var s = *rng;
-    var max_b = 0u;
-    for (var i = 1u; i < n; i = i + 1u) {
-        s = lcg_step(s);
-        max_b = max(max_b, lcg_peek_bits31(s));
-    }
-    if (max_b < (0x80000000u - n)) {
-        *rng = s;
-        return;
-    }
-    var exact = *rng;
-    for (var len = n; len >= 2u; len = len - 1u) {
-        let _v = lcg_next_int_bound(&exact, len);
-    }
-    *rng = exact;
-}
-
 struct LimitedState {
     strength: u32,
     upgrade: u32,
@@ -114,6 +92,18 @@ struct LimitedState {
 
 fn limited_new() -> LimitedState {
     return LimitedState(0u, 0u, 0u, 0u, 0u);
+}
+
+// Mirrors `feasibility::future_feelings::QueryPlan::feelings_possible`:
+// closed quotas for all regions preceding `region = start / 5`.
+fn limited_for_region(region: u32) -> LimitedState {
+    return LimitedState(
+        2u * region,
+        3u * region,
+        region,
+        0u,
+        select(0u, 1u, region >= 3u) | select(0u, 6u, region > 0u),
+    );
 }
 
 // Mirrors `LimitedDrops::roll_for_floor` for regular depths `1..=24`.

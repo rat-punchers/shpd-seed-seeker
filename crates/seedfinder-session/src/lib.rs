@@ -604,11 +604,7 @@ impl NativeSession {
                 Backend::cluster(search, query)
             }));
         }
-        let chunk_size = if gpu.screener().is_some() {
-            SEARCH_CHUNK_SIZE
-        } else {
-            production_cpu_chunk_size(estimate_match_probability(&query))
-        };
+        let chunk_size = production_cpu_chunk_size(estimate_match_probability(&query));
         let options = SearchOptions {
             start_seed: 0,
             end_seed_exclusive: TOTAL_SEEDS,
