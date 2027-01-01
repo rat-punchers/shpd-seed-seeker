@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
@@ -37,7 +36,6 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.rememberTopAppBarState
 import kotlin.math.roundToInt
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -45,7 +43,6 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -103,10 +100,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -130,17 +124,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
-import dev.seedseeker.app.model.ItemKind
 import dev.seedseeker.app.model.CatalogItem
 import dev.seedseeker.app.engine.ScoutMatches
 import dev.seedseeker.app.engine.SeedCode
 import dev.seedseeker.app.engine.isMapDepthSupported
-import dev.seedseeker.app.model.ScoutAccessibility
-import dev.seedseeker.app.model.ScoutItem
 import dev.seedseeker.app.model.ScoutQuest
 import dev.seedseeker.app.model.ScoutWorld
 import dev.seedseeker.app.ui.theme.SpdGreen
-import dev.seedseeker.app.ui.theme.SpdSecret
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -666,118 +656,6 @@ internal fun formatSeedFieldValue(input: TextFieldValue): TextFieldValue {
         ),
     )
 }
-
-/** The catalyst keeps its placement; its deck retains the engine's order. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
-@Composable
-private fun TrinketCatalystCard(
-    choices: List<IndexedValue<ScoutItem>>,
-    deck: List<CatalogItem>,
-    matches: ScoutMatches?,
-    selectedTrinket: String?,
-    enabled: Boolean,
-    onSelect: (String) -> Unit,
-    onOffersLayout: (Float, Float) -> Unit = { _, _ -> },
-) {
-    var cardCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val catalyst = CatalogItem("trinket_catalyst", "Magical catalyst", ItemKind.TRINKET, 70)
-    val placement = choices.first().value
-    val ordered = deck.take(4).ifEmpty { choices.map { it.value.item } }
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).onGloballyPositioned { cardCoordinates = it },
-        shape = MaterialTheme.shapes.small,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ItemSprite(catalyst, modifier = Modifier.size(36.dp))
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(catalyst.name, style = MaterialTheme.typography.titleMedium)
-                    Text(placement.source.label, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (placement.secret) Text("Secret room", style = MaterialTheme.typography.labelSmall, color = SpdSecret)
-                    when (val access = placement.accessibility) {
-                        ScoutAccessibility.Independent -> Unit
-                        is ScoutAccessibility.Choice -> Unit
-                        is ScoutAccessibility.Scenarios -> Text("Route group ${scoutGroupLetter(access.group)} · access changes with room choices", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                (placement.accessibility as? ScoutAccessibility.Choice)?.let { ChoiceGroupLabel(it) }
-            }
-            Row(Modifier.onGloballyPositioned { row ->
-                cardCoordinates?.takeIf { it.isAttached }?.let { card -> onOffersLayout(row.positionInWindow().y - card.positionInWindow().y, row.size.height.toFloat()) }
-            }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ordered.forEach { trinket ->
-                    val applied = selectedTrinket == trinket.id
-                    val matched = choices.any { it.value.item.id == trinket.id && matches?.items?.contains(it.index) == true }
-                    val interaction = remember { MutableInteractionSource() }
-                    // Applying a trinket softens its tile's corners, just enough
-                    // to read as chosen without cropping the labels inside.
-                    val corner by animateDpAsState(
-                        if (applied) 20.dp else 12.dp,
-                        MaterialTheme.motionScheme.defaultSpatialSpec(),
-                        label = "trinket-corner",
-                    )
-                    Surface(
-                        selected = applied,
-                        onClick = { onSelect(if (applied) "none" else trinket.id) },
-                        enabled = enabled,
-                        interactionSource = interaction,
-                        border = if (applied) androidx.compose.foundation.BorderStroke(2.dp, SpdGreen) else null,
-                        modifier = Modifier.weight(1f).aspectRatio(1f).pressScale(interaction).popOnChange(applied, peak = 1.08f).semantics {
-                            contentDescription = trinket.name + if (matched) ", matches requirement" else ""
-                        },
-                        shape = RoundedCornerShape(corner),
-                        color = if (matched) SpdGreen.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ) {
-                        BoxWithConstraints {
-                            val iconSize = minOf(48.dp, maxWidth * 0.58f)
-                            Column(Modifier.fillMaxSize().padding(2.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.SpaceEvenly) {
-                                if (applied) Text("Applied +3", style = MaterialTheme.typography.labelSmall, color = SpdGreen, fontWeight = FontWeight.Bold)
-                                ItemSprite(trinket, modifier = Modifier.size(if (applied) iconSize * 0.8f else iconSize))
-                                FittedTrinketName(trinket.name)
-                            }
-                        }
-                    }
-                }
-            }
-            if (deck.size > 4) {
-                Text("Transmutation order · 1–13", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    deck.drop(4).forEachIndexed { index, trinket ->
-                        val matched = matches?.transmutedTrinkets?.contains(index) == true
-                        BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            Surface(modifier = Modifier.size(minOf(maxWidth, 24.dp)).semantics {
-                                contentDescription = "Transmutation #${index + 1}: ${trinket.name}" + if (matched) ", matches requirement" else ""
-                            }, shape = RoundedCornerShape(4.dp),
-                                color = if (matched) SpdGreen.copy(alpha = 0.14f) else Color.Transparent,
-                                border = if (matched) androidx.compose.foundation.BorderStroke(1.dp, SpdGreen) else null) {
-                                ItemSprite(trinket, modifier = Modifier.fillMaxSize().padding(2.dp))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FittedTrinketName(name: String) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // Restart fitting when the card width changes (rotation or split-screen).
-        // Only width keys the state, so shrinking text cannot restart its own fit.
-        var fontSize by remember(name, maxWidth) { mutableStateOf(11f) }
-        Text(name, modifier = Modifier.fillMaxWidth(), fontSize = fontSize.sp, maxLines = 1,
-            softWrap = false, textAlign = TextAlign.Center,
-            onTextLayout = { result ->
-                if (result.didOverflowWidth && fontSize > 1f) fontSize = (fontSize * 0.9f).coerceAtLeast(1f)
-            })
-    }
-}
-
 
 @Composable
 private fun ArtifactDeckRow(world: ScoutWorld, matches: ScoutMatches?) {

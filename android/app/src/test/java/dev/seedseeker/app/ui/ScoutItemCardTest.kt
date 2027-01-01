@@ -1,32 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.seedseeker.app.ui
 
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onNodeWithContentDescription
-import kotlin.math.ceil
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import java.io.File
-import androidx.compose.ui.graphics.asImageBitmap
+import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dev.seedseeker.app.catalog.ItemCatalog
 import dev.seedseeker.app.model.RingGems
@@ -34,9 +27,11 @@ import dev.seedseeker.app.model.ScoutAccessibility
 import dev.seedseeker.app.model.ScoutItem
 import dev.seedseeker.app.model.ScoutItemSource
 import dev.seedseeker.app.ui.theme.SeedSeekerTheme
+import java.io.File
+import kotlin.math.ceil
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,7 +44,7 @@ import org.robolectric.annotation.GraphicsMode
 class ScoutItemCardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun sourceSharesWrappedChipRowWhenThereAreNoStatusBadges() {
+    @Test fun choiceStaysWithTheSourceAndOnlyMatchesHaveAnEdge() {
         val width = mutableStateOf(360.dp)
         val fontScale = mutableStateOf(1f)
         val matched = mutableStateOf(true)
@@ -70,7 +65,6 @@ class ScoutItemCardTest {
                 }
             }
         }
-        compose.onNodeWithTag("scout-item-match-choices").assertExists()
         for (scale in listOf(1f, 1.5f, 2f)) {
             for (cardWidth in listOf(360.dp, 320.dp)) {
                 for (hasChoice in listOf(false, true)) {
@@ -84,20 +78,14 @@ class ScoutItemCardTest {
                         val title = compose.onNodeWithText(item.item.name).fetchSemanticsNode().boundsInRoot
                         val source = compose.onNodeWithText("Mimic").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
                         assertTrue("Source stays below the title", source.top >= title.bottom)
-                        if (isMatch) compose.onNodeWithText("match").assertIsDisplayed()
-                        if (hasChoice) compose.onNodeWithText("A").assertIsDisplayed()
-                        val trailing = compose.onAllNodesWithTag("scout-item-match-choices")
-                            .fetchSemanticsNodes().singleOrNull()?.boundsInRoot
-                        if (trailing != null && (isMatch || hasChoice)) {
-                            val card = compose.onNodeWithTag("item-card").fetchSemanticsNode().boundsInRoot
-                            assertEquals("Source shares the wrapped chip row at $cardWidth / $scale",
-                                trailing.center.y, source.center.y, 1f)
-                            assertTrue("Source does not overlap the chips", source.right <= trailing.left)
-                            assertEquals("Chips stay at the right padding",
-                                card.right - with(compose.density) { 14.dp.toPx() }, trailing.right, 1f)
-                        } else {
-                            assertTrue("No empty badge row above the source",
-                                source.top - title.bottom <= with(compose.density) { 4.dp.toPx() })
+                        val end = contentEnd(isMatch)
+                        assertTrue(source.right < end)
+                        assertTrue("No empty badge row above the source",
+                            source.top - title.bottom <= with(compose.density) { 4.dp.toPx() })
+                        if (hasChoice) {
+                            val fork = compose.onNodeWithText("A").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                            assertEquals("Choice follows its source", source.center.y, fork.center.y, 1f)
+                            assertTrue(source.right <= fork.left && fork.right < end)
                         }
                     }
                 }
@@ -109,7 +97,21 @@ class ScoutItemCardTest {
             accessibility.value = ScoutAccessibility.Independent
             matched.value = true
         }
-        screenshot("item-source-with-match")
+        compose.captureScoutItem(compose.activity.window, "item-source-with-match")
+    }
+
+    private fun contentEnd(matched: Boolean): Float {
+        val card = compose.onNodeWithTag("item-card").fetchSemanticsNode().boundsInRoot
+        val edge = compose.onNodeWithTag("scout-match-edge")
+        if (!matched) {
+            edge.assertDoesNotExist()
+            return card.right
+        }
+        val bounds = edge.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals(card.right, bounds.right, 0.5f)
+        assertEquals(card.top, bounds.top, 0.5f)
+        assertEquals(card.bottom, bounds.bottom, 0.5f)
+        return bounds.left
     }
 
     @Test fun matchLabelStaysVisibleWhenCardWidthChanges() {
@@ -131,35 +133,6 @@ class ScoutItemCardTest {
         compose.onNodeWithText("match").assertIsDisplayed()
         compose.runOnIdle { width.value = 360.dp }
         compose.onNodeWithText("match").assertIsDisplayed()
-    }
-
-    @Test fun resinDonorMatchesWearTheResinChip() {
-        val donor = mutableStateOf(true)
-        val item = ScoutItem(
-            item = requireNotNull(ItemCatalog.findById("wand_frost")),
-            depth = 3, upgrade = 0, effect = null, cursed = false,
-            source = ScoutItemSource.HEAP,
-            accessibility = ScoutAccessibility.Independent,
-        )
-        val atlas = compose.activity.assets.open("third_party/shattered-pixel-dungeon/items.png")
-            .use(BitmapFactory::decodeStream)!!.asImageBitmap()
-        compose.setContent {
-            SeedSeekerTheme {
-                CompositionLocalProvider(LocalItemAtlas provides atlas) {
-                    ScoutItemCard(item, RingGems.CATALOG, matches = true, resinDonor = donor.value,
-                        modifier = Modifier.width(360.dp).testTag("item-card"))
-                }
-            }
-        }
-        // A spent wand must be distinguishable from a direct match even without color.
-        compose.onNodeWithText("resin").assertIsDisplayed()
-        compose.onNodeWithText("match").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Arcane Resin donor match").assertIsDisplayed()
-        compose.onAllNodesWithContentDescription("Arcane Resin", useUnmergedTree = true).assertCountEquals(0)
-        screenshot("item-resin-donor-match")
-        compose.runOnIdle { donor.value = false }
-        compose.onNodeWithText("match").assertIsDisplayed()
-        compose.onAllNodesWithContentDescription("Arcane Resin donor match").assertCountEquals(0)
     }
 
     @Test fun upgradeTagIsSetLikeTheBoardsAndTagsKeepTheTitleRowHeight() {
@@ -198,7 +171,7 @@ class ScoutItemCardTest {
 
     private fun textLayout(label: String): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(label).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        compose.onNodeWithText(label, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         return layouts.single()
     }
 
@@ -272,9 +245,9 @@ class ScoutItemCardTest {
                         assertTrue("$label must be below the title", badge.top >= titleBounds.bottom)
                     }
                     if (isMatch) compose.onNodeWithText("match").assertIsDisplayed()
-                    val trailing = compose.onNodeWithTag("scout-item-match-choices").fetchSemanticsNode().boundsInRoot
-                    val card = compose.onNodeWithTag("item-card").fetchSemanticsNode().boundsInRoot
-                    assertEquals("Match and choice chips stay at the right padding", card.right - with(compose.density) { 14.dp.toPx() }, trailing.right, 1f)
+                    val end = contentEnd(isMatch)
+                    assertTrue(upgrade.right < end)
+                    assertTrue(compose.onNodeWithText("A").fetchSemanticsNode().boundsInRoot.right < end)
                 }
             }
         }
@@ -283,17 +256,16 @@ class ScoutItemCardTest {
             fontScale.value = 1.5f
             matched.value = true
         }
-        screenshot("item-title-fit")
+        compose.captureScoutItem(compose.activity.window, "item-title-fit")
     }
+}
 
-    private fun screenshot(name: String) {
-        val window = compose.captureWindow(compose.activity.window)
-        val bounds = compose.onNodeWithTag("item-card").fetchSemanticsNode().boundsInWindow
-        val bitmap = Bitmap.createBitmap(window, bounds.left.toInt(), bounds.top.toInt(),
-            ceil(bounds.width).toInt(), ceil(bounds.height).toInt())
-        val output = File("build/outputs/scout-ui/$name.png")
-        output.parentFile?.mkdirs()
-        output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
-
+internal fun ComposeTestRule.captureScoutItem(window: Window, name: String) {
+    val image = captureWindow(window)
+    val bounds = onNodeWithTag("item-card").fetchSemanticsNode().boundsInWindow
+    val bitmap = Bitmap.createBitmap(image, bounds.left.toInt(), bounds.top.toInt(),
+        ceil(bounds.width).toInt(), ceil(bounds.height).toInt())
+    val output = File("build/outputs/scout-ui/$name.png")
+    output.parentFile?.mkdirs()
+    output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
 }

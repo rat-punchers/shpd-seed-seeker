@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.seedseeker.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
@@ -13,12 +14,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,7 +64,7 @@ internal fun ScoutItemCard(
         shape = shape,
         colors = CardDefaults.cardColors(containerColor = background),
     ) {
-        BoxWithConstraints(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
             val measurer = rememberTextMeasurer()
             val typography = MaterialTheme.typography
             val density = LocalDensity.current
@@ -70,7 +72,16 @@ internal fun ScoutItemCard(
             val tagPadding = itemTagPadding
             fun textWidth(text: String, style: androidx.compose.ui.text.TextStyle) =
                 measurer.measure(text, style, softWrap = false).size.width
-            val stackedBadges = with(density) {
+            // The end color is part of the card, clipped by its grouped corners. Both roles
+            // reserve the same width, even when the icon stacks above the label.
+            val compact = maxWidth < 340.dp || density.fontScale > 1.15f
+            val edgeWidth = if (matches) with(density) {
+                val label = textWidth("match", matchStyle).toDp()
+                label + if (compact) 16.dp else 40.dp
+            } else 0.dp
+            val inset = if (compact && matches) 10.dp else 14.dp
+            val gap = if (compact && matches) 8.dp else 14.dp
+            val stackedBadges = hasStatusBadges && with(density) {
                 val titleWidth = textWidth(scoutItem.item.name, typography.titleMedium)
                 fun tagWidth(label: String) = textWidth(label, tagStyle) + 2 * tagPadding.roundToPx() + 8.dp.roundToPx()
                 val upgradeWidth = if (scoutItem.displayedUpgrade != 0) {
@@ -78,14 +89,11 @@ internal fun ScoutItemCard(
                 } else 0
                 val curseWidth = if (scoutItem.cursed) tagWidth("cursed") else 0
                 val secretWidth = if (scoutItem.secret) tagWidth("secret") else 0
-                val mark = if (matches) {
-                    tagWidth(matchLabel(resinDonor)) + MatchIconSize.roundToPx() + MatchIconGap.roundToPx()
-                } else 0
-                // The fork belongs with the source. Only the match pill reserves title space.
-                val titleAndSprite = titleWidth + upgradeWidth + curseWidth + secretWidth + 54.dp.roundToPx()
-                titleAndSprite + mark > constraints.maxWidth
+                val fixed = 40.dp + gap + inset * 2 + edgeWidth
+                titleWidth + upgradeWidth + curseWidth + secretWidth + fixed.roundToPx() > constraints.maxWidth
             }
             Row(
+                Modifier.padding(end = edgeWidth).fillMaxWidth().padding(horizontal = inset, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ItemSprite(
@@ -96,7 +104,7 @@ internal fun ScoutItemCard(
                     )),
                     modifier = Modifier.size(40.dp),
                 )
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(gap))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ScoutItemTitle(scoutItem.item.name, Modifier.weight(1f, fill = false))
@@ -110,47 +118,7 @@ internal fun ScoutItemCard(
                             }
                         }
                     }
-                    if (stackedBadges) {
-                        Layout(
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
-                            content = {
-                                // Status badges, effect and source share one wrapped line beside the
-                                // chips, so a stacked card stays two rows whenever they fit.
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    itemVerticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    if (hasStatusBadges) ScoutItemBadges(scoutItem)
-                                    ScoutItemDetails(scoutItem)
-                                }
-                                FlowRow(
-                                    modifier = Modifier.testTag("scout-item-match-choices"),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                                    itemVerticalAlignment = Alignment.CenterVertically,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    choice?.let { ChoiceGroupLabel(it) }
-                                    if (matches) ScoutItemMatchChip(resinDonor)
-                                }
-                            },
-                        ) { measurables, constraints ->
-                            val loose = constraints.copy(minWidth = 0, minHeight = 0)
-                            val leading = measurables[0].measure(loose)
-                            val trailing = measurables[1].measure(loose)
-                            val separateRows = leading.width > 0 && trailing.width > 0 &&
-                                leading.width + 8.dp.roundToPx() + trailing.width > constraints.maxWidth
-                            val height = if (separateRows) leading.height + 4.dp.roundToPx() + trailing.height
-                                else maxOf(leading.height, trailing.height)
-                            layout(constraints.maxWidth, height) {
-                                leading.placeRelative(0, if (separateRows) 0 else (height - leading.height) / 2)
-                                trailing.placeRelative(constraints.maxWidth - trailing.width,
-                                    if (separateRows) leading.height + 4.dp.roundToPx() else (height - trailing.height) / 2)
-                            }
-                        }
-                    } else {
-                        ScoutItemDetails(scoutItem, choice)
-                    }
+                    ScoutItemDetails(scoutItem, choice, stackedBadges)
                     accessibilityLabel?.let {
                         Spacer(Modifier.height(2.dp))
                         Text(
@@ -160,9 +128,10 @@ internal fun ScoutItemCard(
                         )
                     }
                 }
-                if (matches && !stackedBadges) {
-                    Spacer(Modifier.width(8.dp))
-                    ScoutItemMatchChip(resinDonor)
+            }
+            if (matches) {
+                Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
+                    ScoutMatchEdge(resinDonor, compact, Modifier.width(edgeWidth).fillMaxHeight())
                 }
             }
         }
@@ -170,10 +139,16 @@ internal fun ScoutItemCard(
 }
 
 @Composable
-private fun ScoutItemDetails(scoutItem: ScoutItem, choice: ScoutAccessibility.Choice? = null) {
+private fun ScoutItemDetails(scoutItem: ScoutItem, choice: ScoutAccessibility.Choice?, stackedBadges: Boolean) {
     val effectIsCurse = scoutItem.effect != null &&
         ItemCatalog.cursesFor(scoutItem.item.kind).contains(scoutItem.effect)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+    FlowRow(
+        modifier = if (stackedBadges) Modifier.padding(top = 4.dp, bottom = 2.dp) else Modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (stackedBadges) ScoutItemBadges(scoutItem)
         scoutItem.effect?.let { effect ->
             Text(
                 effect,
@@ -209,28 +184,33 @@ private fun ScoutItemBadges(scoutItem: ScoutItem) {
     if (scoutItem.secret) ItemTag("secret", SpdSecret.copy(alpha = 0.16f), SpdSecret)
 }
 
-private val MatchIconSize = 14.dp
-private val MatchIconGap = 2.dp
+private val matchStyle
+    @Composable get() = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold)
 
-private fun matchLabel(donor: Boolean) = if (donor) "resin" else "match"
-
-/** A donor is spent on resin, so the two roles remain distinct even without color. */
+/** Keep the symbol as well as the label so the two types of match are clear without color. */
 @Composable
-private fun ScoutItemMatchChip(resinDonor: Boolean) {
+private fun ScoutMatchEdge(donor: Boolean, compact: Boolean, modifier: Modifier) {
     val ink = MaterialTheme.colorScheme.surfaceContainerLowest
-    ItemTag(
-        text = matchLabel(resinDonor),
-        container = if (resinDonor) SpdResinPill else SpdGreen,
-        content = ink,
-        modifier = if (resinDonor) Modifier.semantics(mergeDescendants = true) {
-            contentDescription = "Arcane Resin donor match"
-        } else Modifier,
-    ) {
-        if (resinDonor) {
-            ItemSprite(arcaneResinItem, modifier = Modifier.size(MatchIconSize).clearAndSetSemantics {})
-        } else {
-            Icon(Icons.Filled.Check, null, Modifier.size(MatchIconSize), tint = ink)
+    val edge = modifier.testTag("scout-match-edge")
+        .background(if (donor) SpdResinPill else SpdGreen)
+        .semantics(mergeDescendants = true) {
+            if (donor) contentDescription = "Arcane Resin donor match"
         }
-        Spacer(Modifier.width(MatchIconGap))
+    val content = @Composable {
+        if (donor) {
+            ItemSprite(arcaneResinItem, modifier = Modifier.size(18.dp).clearAndSetSemantics {})
+        } else {
+            Icon(Icons.Filled.Check, null, Modifier.size(18.dp), tint = ink)
+        }
+        Text(if (donor) "resin" else "match", style = matchStyle, color = ink, maxLines = 1)
+    }
+    if (compact) {
+        Column(edge, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            content()
+        }
+    } else {
+        Row(edge, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally)) {
+            content()
+        }
     }
 }

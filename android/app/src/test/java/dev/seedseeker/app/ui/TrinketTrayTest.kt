@@ -71,14 +71,19 @@ class TrinketTrayTest {
             }
         }
         val trigger = compose.onNodeWithContentDescription("Choose trinket")
-        trigger.performClick()
-        val choice = compose.onNodeWithText("Cracked Spyglass").assertIsEnabled()
         compose.mainClock.autoAdvance = false
+        trigger.performClick()
+        compose.mainClock.advanceTimeByFrame()
+        val choice = compose.onNodeWithText("Cracked Spyglass").assertIsNotEnabled()
+        compose.mainClock.advanceTimeBy(128)
+        choice.assertIsNotEnabled()
+        compose.mainClock.advanceTimeBy(176)
+        choice.assertIsEnabled()
         choice.performClick()
         compose.mainClock.advanceTimeBy(96)
         choice.assertIsSelected().assertIsNotEnabled()
         assertTrue(picks.isEmpty())
-        compose.mainClock.advanceTimeBy(400)
+        compose.mainClock.advanceTimeBy(144)
         compose.onNode(isPopup()).assertDoesNotExist()
         trigger.assertIsNotEnabled().assert(hasStateDescription("Cracked Spyglass, applied +3"))
         compose.mainClock.autoAdvance = true

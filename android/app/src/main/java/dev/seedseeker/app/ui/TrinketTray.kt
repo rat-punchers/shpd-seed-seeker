@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,25 +31,28 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import dev.seedseeker.app.model.CatalogItem
+import dev.seedseeker.app.ui.theme.SpdGreen
 
 private val tileLabelStyle
     @Composable get() = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
 
 /** Measure names at their destination width once. They must not rewrap as the cells move. */
 @Composable
-private fun rememberDestinations(choices: List<CatalogItem>, width: Dp): List<TrinketCell> {
+internal fun rememberTrinketCells(choices: List<CatalogItem>, width: Dp, top: Dp): List<TrinketCell> {
     val density = LocalDensity.current
     val measure = rememberTextMeasurer()
     val style = tileLabelStyle
-    return remember(choices, width, density, measure, style) {
+    return remember(choices, width, top, density, measure, style) {
         with(density) {
             val columns = if (width < 320.dp || fontScale > 1.15f) 2 else 4
-            var y = 58.dp
+            var y = top
             buildList {
                 for (row in choices.chunked(columns)) {
                     val w = (width - 20.dp - 4.dp * (row.size - 1)) / row.size
@@ -78,7 +82,7 @@ internal fun TrinketTray(
     val open by remember(progress) { derivedStateOf { progress() == 1f } }
     BoxWithConstraints(modifier) {
         val width = maxWidth
-        val destinations = rememberDestinations(choices, width)
+        val destinations = rememberTrinketCells(choices, width, top = 58.dp)
         // Read the clock in layout and drawing. In particular, don't recompose
         // or remeasure the names at every intermediate tile width.
         val frame by remember(progress, anchorWidth, width, destinations) {
@@ -154,6 +158,7 @@ internal fun TrinketTile(
     frame: (() -> TrayFrame)? = null,
     enabled: Boolean = false,
     onPick: (() -> Unit)? = null,
+    matched: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val motion = LocalMotionEnabled.current
@@ -164,9 +169,17 @@ internal fun TrinketTile(
     val press = remember { MutableInteractionSource() }
     val hit = if (onPick == null) Modifier.clearAndSetSemantics {} else {
         Modifier.selectable(active, press, indication = null, enabled = enabled, role = Role.RadioButton, onClick = onPick)
+            .semantics {
+                when {
+                    active && matched -> stateDescription = "Applied +3, matches requirement"
+                    active -> stateDescription = "Applied +3"
+                    matched -> stateDescription = "Matches requirement"
+                }
+            }
     }
     fun cell() = frame?.invoke()?.cells?.get(index) ?: destination
-    fun spread() = frame?.invoke()?.spread ?: 0f
+    // Inline offers rest at their expanded size. Only the non-interactive strip omits names.
+    fun spread() = frame?.invoke()?.spread ?: if (onPick == null) 0f else 1f
     Box(
         Modifier.offset { val c = cell(); IntOffset(c.x.roundToPx(), c.y.roundToPx()) }
             .layout { child, _ ->
@@ -187,7 +200,15 @@ internal fun TrinketTile(
                 layout(side, side) { sprite.placeRelative(0, lerp(6.dp, 12.dp, spread()).roundToPx()) }
             }.clearAndSetSemantics {},
         )
-        if (frame != null) {
+        if (matched) {
+            Icon(
+                Icons.Filled.Check, null,
+                Modifier.align(Alignment.TopStart).padding(4.dp).size(16.dp)
+                    .background(if (active) colors.onPrimary else SpdGreen, CircleShape).padding(2.dp),
+                tint = if (active) colors.primary else colors.surfaceContainerLowest,
+            )
+        }
+        if (onPick != null) {
             val darkInk by remember { derivedStateOf { color.luminance() > 0.18f } }
             Text(
                 item.name,

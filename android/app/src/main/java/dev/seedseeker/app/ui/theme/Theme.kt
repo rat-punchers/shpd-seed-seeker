@@ -40,7 +40,7 @@ val SpdSecret = Color(0xFFB388FF)
 /** Arcane Resin's violet, used at low alpha for donor rows. */
 val SpdResin = Color(0xFF8C64DC)
 
-/** Light violet for the credit and donor pills. */
+/** Light violet for credit pills and the donor edge on Scout rows. */
 val SpdResinPill = Color(0xFFC9A6F5)
 
 // Region accents, carried over from the original web front-end.

@@ -103,7 +103,7 @@ internal fun TrinketPicker(
                         if (motion) {
                             if (expanded) withFrameNanos {}
                             progress.animateTo(target, tween(
-                                durationMillis = if (expanded) 430 else 380,
+                                durationMillis = if (expanded) 215 else 190,
                                 easing = CubicBezierEasing(0.33f, 0f, 0.30f, 1f),
                             ))
                         } else progress.snapTo(target)

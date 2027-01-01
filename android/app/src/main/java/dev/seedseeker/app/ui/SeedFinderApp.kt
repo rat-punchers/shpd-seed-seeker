@@ -41,7 +41,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -117,6 +116,8 @@ private fun readForImport(stream: java.io.InputStream): String {
 }
 
 private data class ScoutRun(val id: Long, val seed: String, val challenges: Int, val query: SearchRequest?, val trinket: String? = null)
+
+private data class ScoutReport(val run: ScoutRun, val world: ScoutWorld, val matches: ScoutMatches?)
 
 /**
  * Link text received through an incoming intent. A plain class, not a data
@@ -243,9 +244,8 @@ internal fun SeedFinderApp(
     val searchError = search.error
     val snackbarHostState = remember { SnackbarHostState() }
     var scoutInput by remember { mutableStateOf("") }
-    var scoutResult by remember { mutableStateOf<ScoutWorld?>(null) }
+    var scoutReport by remember { mutableStateOf<ScoutReport?>(null) }
     var scoutRun by remember { mutableStateOf<ScoutRun?>(null) }
-    var completedScoutRun by remember { mutableStateOf<ScoutRun?>(null) }
     var nextScoutRunId by remember { mutableLongStateOf(1L) }
     var isScouting by remember { mutableStateOf(false) }
     var scoutError by remember { mutableStateOf<String?>(null) }
@@ -497,28 +497,6 @@ internal fun SeedFinderApp(
         }
     }
 
-    LaunchedEffect(scoutRun?.id) {
-        val currentRun = scoutRun ?: return@LaunchedEffect
-        isScouting = true
-        scoutError = null
-        // Keep the current manifest mounted while switching trinkets so its
-        // stable floor keys retain the user's scroll position.
-        if (scoutResult?.seed != currentRun.seed) scoutResult = null
-        try {
-            val world = withContext(Dispatchers.Default) {
-                engine.scoutSelectedSeed(currentRun.seed, currentRun.challenges, currentRun.query, currentRun.trinket)
-            }
-            completedScoutRun = currentRun
-            scoutResult = world
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Throwable) {
-            scoutError = failure.message ?: "The native scout could not generate this seed."
-        } finally {
-            isScouting = false
-        }
-    }
-
     // The board as the requirement editor folds and words it, asked for once
     // per change of the list or the resin, never per frame: this body also
     // recomposes on every search progress tick.
@@ -648,25 +626,37 @@ internal fun SeedFinderApp(
     // Anchor for result navigation: the in-flight request's seed while
     // scouting, otherwise the seed of the rendered manifest. Editing the
     // seed field does not move the anchor until a scout actually runs.
-    val scoutedSeed = if (isScouting) scoutRun?.seed else scoutResult?.seed
+    val scoutedSeed = if (isScouting) scoutRun?.seed else scoutReport?.world?.seed
 
-    // Which items explain the saved query of this completed scout. The engine
-    // scouts that same world again and marks it (its `scout_matches`), so the
-    // app never re-derives the selection; null means there is nothing to mark
-    // — no runnable query, or an engine that did not produce this world.
-    val scoutMatches by produceState<ScoutMatches?>(null, scoutResult, completedScoutRun) {
-        value = null
-        val world = scoutResult
-        val completedRun = completedScoutRun
-        val request = completedRun?.query ?: currentRequest
-        value = if (world == null || request == null || completedRun == null) {
-            null
-        } else {
-            withContext(Dispatchers.Default) {
-                runCatching {
-                    engine.scoutSelectedMatches(world.seed, completedRun.challenges, request, completedRun.query, completedRun.trinket)
-                }.getOrNull()
+    LaunchedEffect(scoutRun?.id) {
+        val currentRun = scoutRun ?: return@LaunchedEffect
+        isScouting = true
+        scoutError = null
+        // Keep the current manifest mounted while switching trinkets so its
+        // stable floor keys retain the user's scroll position.
+        if (scoutReport?.world?.seed != currentRun.seed) scoutReport = null
+        try {
+            val request = currentRun.query ?: currentRequest
+            // Match indices refer to this specific world's loot. Publishing the two separately
+            // flashes the old marks on the new items, then clears them while the engine matches.
+            scoutReport = withContext(Dispatchers.Default) {
+                val world = engine.scoutSelectedSeed(currentRun.seed, currentRun.challenges, currentRun.query, currentRun.trinket)
+                val matches = if (request == null) null else try {
+                    engine.scoutSelectedMatches(world.seed, currentRun.challenges, request, currentRun.query, currentRun.trinket)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // The generated world is still usable if its optional marks are unavailable.
+                    null
+                }
+                ScoutReport(currentRun, world, matches)
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            scoutError = failure.message ?: "The native scout could not generate this seed."
+        } finally {
+            isScouting = false
         }
     }
 
@@ -877,25 +867,25 @@ internal fun SeedFinderApp(
 
             Destination.SCOUT -> ScoutScreen(
                 seedInput = scoutInput,
-                result = scoutResult,
-                mapChallenges = completedScoutRun?.challenges ?: 0,
+                result = scoutReport?.world,
+                mapChallenges = scoutReport?.run?.challenges ?: 0,
                 isScouting = isScouting,
                 error = scoutError,
-                matches = scoutMatches,
+                matches = scoutReport?.matches,
                 resultSeeds = resultSeeds,
                 scoutedSeed = scoutedSeed,
                 onScoutSeed = ::scoutSeed,
                 onSeedChange = {
                     val formatted = SeedCode.formatInput(it)
                     scoutInput = formatted
-                    if (formatted != scoutResult?.seed) scoutResult = null
+                    if (formatted != scoutReport?.world?.seed) scoutReport = null
                     scoutError = null
                 },
                 onSelectTrinket = { trinket ->
                     // Keep the completed scout profile, including an empty query's
                     // captured challenges, even after editing the finder or a failed retry.
-                    val previous = completedScoutRun
-                    if (!isScouting && previous != null && scoutResult != null) {
+                    val previous = scoutReport?.run
+                    if (!isScouting && previous != null) {
                         scoutRun = previous.copy(id = nextScoutRunId++, trinket = trinket)
                     }
                 },
@@ -941,7 +931,7 @@ internal fun SeedFinderApp(
                     wandmakerQuest = query.wandmakerQuest
                     if (challenges != query.challenges) {
                         challenges = query.challenges
-                        scoutResult = null
+                        scoutReport = null
                         preferences.edit().putInt(CHALLENGES_KEY, challenges).apply()
                     }
                 },
