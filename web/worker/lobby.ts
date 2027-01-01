@@ -8,6 +8,7 @@ import {
   type LegacyBoard,
   PublicBoard,
   type StoredBoard,
+  type StoredCreditWindow,
   stampPublicSummary,
 } from './board'
 import { validCredits } from './board-helpers'
@@ -16,12 +17,16 @@ import { type DurableObjectState, jsonResponse } from './types'
 
 const STORAGE_KEY = 'state'
 export const LISTING_TTL_MS = 5 * 60_000
+export const LOBBY_PERSIST_MS = 2 * 60_000
 
 interface StoredLobby {
   entries: Record<string, PublicSearchListing>
   owners?: Record<string, string>
   findTimes?: Record<string, number[]>
   ownerFindTimes?: Record<string, number[]>
+  creditWindow?: StoredCreditWindow
+  counts?: ReturnType<PublicBoard['counts']>
+  savedAt?: number
   board: StoredBoard
 }
 
@@ -37,6 +42,8 @@ export class ClusterLobby {
   private ownerFindTimes = new Map<string, number[]>()
   private readonly board: PublicBoard
   private loading?: Promise<void>
+  private lastPersist = 0
+  private dirty = false
 
   constructor(private readonly ctx: DurableObjectState) {
     this.board = new PublicBoard(ctx.storage.sql)
@@ -59,6 +66,10 @@ export class ClusterLobby {
         Object.assign(this, lh.restoreListings(saved.entries, saved.owners))
       this.roomFindTimes = lh.restoreFindMap(saved.findTimes)
       this.ownerFindTimes = lh.restoreFindMap(saved.ownerFindTimes, true)
+      this.board.restoreCreditWindow(saved.creditWindow)
+      this.board.restoreCounts(saved.counts)
+      const { savedAt = 0 } = saved
+      this.lastPersist = savedAt <= Date.now() ? savedAt : 0
       if (!current || !('shpdVersion' in saved.board))
         await this.persistAndSchedule()
       return
@@ -94,31 +105,42 @@ export class ClusterLobby {
     return changed
   }
 
-  private async persistAndSchedule() {
+  private async syncAlarm() {
     let earliest = this.board.expiresAt()
     for (const listing of this.entries.values())
       earliest = Math.min(earliest, listing.updatedAt + LISTING_TTL_MS)
     const { storage } = this.ctx
     const existing = await storage.getAlarm()
-    const alarmOp =
-      earliest === Infinity
-        ? existing !== null
-          ? storage.deleteAlarm()
-          : Promise.resolve()
-        : existing === null || Math.abs(existing - earliest) > 1_000
-          ? storage.setAlarm(earliest)
-          : Promise.resolve()
+    if (earliest === Infinity) {
+      if (existing !== null) await storage.deleteAlarm()
+      return
+    }
+    if (
+      existing === null ||
+      earliest < existing - 1_000 ||
+      earliest - existing > 60_000
+    )
+      await storage.setAlarm(earliest)
+  }
+
+  private async persistAndSchedule(now = Date.now()) {
+    const creditWindow = this.board.exportCreditWindow(now)
     // Never deleteAll here. Scores and discoveries outlive the last room.
     await Promise.all([
-      storage.put<StoredLobby>(STORAGE_KEY, {
+      this.ctx.storage.put<StoredLobby>(STORAGE_KEY, {
         entries: Object.fromEntries(this.entries),
         owners: Object.fromEntries(this.roomOwners),
         findTimes: Object.fromEntries(this.roomFindTimes),
         ownerFindTimes: Object.fromEntries(this.ownerFindTimes),
+        ...(creditWindow ? { creditWindow } : {}),
+        counts: this.board.counts(),
+        savedAt: now,
         board: this.board.data,
       }),
-      alarmOp,
+      this.syncAlarm(),
     ])
+    this.lastPersist = now
+    this.dirty = false
   }
 
   private async handleUpsert(request: Request, now: number) {
@@ -129,7 +151,7 @@ export class ClusterLobby {
     const credits = hasSummary && !summary ? undefined : body.credits
     if (body.shpdVersion !== this.board.data.shpdVersion)
       return jsonResponse({ ok: true })
-    this.prune(now)
+    const pruned = this.prune(now)
     const ownerHash = lh.readOwnerHash(request, body.ownerHash)
     if (ownerHash && !this.entries.has(body.room)) {
       const owned = [...this.entries.keys()].filter(
@@ -149,12 +171,23 @@ export class ClusterLobby {
       updatedAt: now,
       summary,
     }
-    const previous = this.entries.get(body.room)?.summary
+    const prevEntry = this.entries.get(body.room)
+    const previous = prevEntry?.summary
+    const structural =
+      !prevEntry ||
+      prevEntry.joinToken !== listing.joinToken ||
+      prevEntry.title !== listing.title ||
+      prevEntry.helpers !== listing.helpers ||
+      prevEntry.searching !== listing.searching
     this.entries.set(body.room, listing)
     if (ownerHash) this.roomOwners.set(body.room, ownerHash)
-    lh.evictExcessListing(this.entries, this.roomOwners, listing.room)
-    this.board.credit(credits, now)
-    lh.recordLobbyFinds(
+    const evicted = lh.evictExcessListing(
+      this.entries,
+      this.roomOwners,
+      listing.room
+    )
+    const credited = this.board.credit(credits, now)
+    const recordedFinds = lh.recordLobbyFinds(
       this.board,
       this.roomFindTimes,
       this.ownerFindTimes,
@@ -166,8 +199,22 @@ export class ClusterLobby {
     )
     const finished =
       !listing.searching && summary && previous?.phase === 'searching'
-    this.board.sample(this.entries.values(), now, finished ? summary.rate : 0)
-    await this.persistAndSchedule()
+    const newMinute = this.board.sample(
+      this.entries.values(),
+      now,
+      finished ? summary.rate : 0
+    )
+    if (
+      structural ||
+      evicted ||
+      credited ||
+      recordedFinds ||
+      pruned ||
+      newMinute ||
+      now - this.lastPersist >= LOBBY_PERSIST_MS
+    )
+      await this.persistAndSchedule(now)
+    else this.dirty = true
     return jsonResponse({ ok: true })
   }
 
@@ -237,7 +284,8 @@ export class ClusterLobby {
     await this.ensureLoaded()
     const now = Date.now()
     this.board.pruneCreditWindow(now)
-    this.prune(now)
-    await this.persistAndSchedule()
+    const changed = this.prune(now)
+    if (changed || this.dirty) await this.persistAndSchedule(now)
+    else await this.syncAlarm()
   }
 }

@@ -1,7 +1,8 @@
 import type { ChallengeName } from '../../engine/types'
+import type { PoolStatusSnapshot } from './pool-protocol'
 import type { PublicSearchListing } from './protocol'
 
-export const UPDATE_MS = 30_000
+export const UPDATE_MS = 60_000
 export const HOUR = 3_600_000
 export const DAY = 24 * HOUR
 export const MAX_SAMPLES = 3
@@ -58,6 +59,7 @@ export interface CommunitySnapshot {
   finds: Discovery[]
   leaders: Contribution[]
   history: SpeedSample[]
+  pool?: PoolStatusSnapshot
   now: number
 }
 

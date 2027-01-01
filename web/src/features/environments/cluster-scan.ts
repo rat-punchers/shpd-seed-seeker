@@ -128,7 +128,9 @@ export class ClusterScan {
     else if (lease.cursor === lease.range.endSeedExclusive) {
       this.matchedJobs.delete(lease.job)
       const cap = id === LOCAL ? undefined : r.MAX_REMOTE_CHUNK
-      this.sizes.set(`${id}/${lease.slot}`, r.nextSize(lease, now, cap))
+      const ms =
+        id !== LOCAL && controller.state.cloud ? r.CLOUD_CHUNK_MS : undefined
+      this.sizes.set(`${id}/${lease.slot}`, r.nextSize(lease, now, cap, ms))
       this.assign(id, lease.slot)
     }
   }
@@ -139,7 +141,11 @@ export class ClusterScan {
     const lease = this.ranges.take(id, slot, size, performance.now())
     if (!lease) return
     const { job, range } = lease
-    if (!this.meters.has(id)) this.meters.set(id, new Meter())
+    if (!this.meters.has(id))
+      this.meters.set(
+        id,
+        new Meter(id !== LOCAL && controller.state.cloud ? 15_000 : undefined)
+      )
     if (id === LOCAL) {
       beginGpuSession(this.sessionId, this.queryJson)
       const msg: SearchWorkerRequest = {

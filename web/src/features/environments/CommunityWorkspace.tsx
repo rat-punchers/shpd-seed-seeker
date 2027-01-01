@@ -68,7 +68,10 @@ export function CommunityWorkspace() {
             </Button>
           </div>
         </header>
-        <PoolVolunteerCard />
+        <PoolVolunteerCard
+          pool={state.data?.pool}
+          paused={Boolean(dialog) || (!state.data && !state.failed)}
+        />
         <LobbyPanel
           {...state}
           ownRoom={room}

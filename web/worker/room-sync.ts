@@ -3,8 +3,9 @@ import type { LobbySyncMode } from '../scripts/cluster/hub-state'
 import type { WorkerEnv } from './types'
 
 export const MIN_LOBBY_SYNC_MS = 5_000
-export const SUMMARY_THROTTLE_MS = 25_000
-export const ACTIVITY_PERSIST_MS = 15_000
+export const SUMMARY_THROTTLE_MS = 55_000
+export const ACTIVITY_PERSIST_MS = 3 * 60_000
+export const CREDIT_FLUSH_MS = 5 * 60_000
 export const JOIN_SYNC_BURST = 2
 
 export async function pushLobbyUpdate(
@@ -13,12 +14,18 @@ export async function pushLobbyUpdate(
   hub: Hub,
   wasListed: boolean,
   _forceRemove = false,
-  ownerHash?: string
-): Promise<{ wasListed: boolean; synced: boolean; ok: boolean }> {
+  ownerHash?: string,
+  includeCredits = true
+): Promise<{
+  wasListed: boolean
+  synced: boolean
+  ok: boolean
+  flushedCredits: boolean
+}> {
   const listing = hub.lobbyListing()
   const stub = env.CLUSTER_LOBBY.get(env.CLUSTER_LOBBY.idFromName('global'))
   if (listing) {
-    const credits = hub.activity.drain()
+    const credits = includeCredits ? hub.activity.drain() : []
     try {
       const res = await stub.fetch('https://lobby.internal/upsert', {
         method: 'POST',
@@ -32,17 +39,27 @@ export async function pushLobbyUpdate(
           ...(ownerHash ? { ownerHash } : {}),
           // A hibernating room retains the game version from its creation.
           shpdVersion: hub.nativeEngine?.split('/').at(-1),
-          credits,
+          ...(credits.length ? { credits } : {}),
         }),
       })
       if (!res.ok) {
-        hub.activity.restoreCredits(credits)
-        return { wasListed, synced: false, ok: false }
+        if (credits.length) hub.activity.restoreCredits(credits)
+        return {
+          wasListed,
+          synced: false,
+          ok: false,
+          flushedCredits: false,
+        }
       }
-      return { wasListed: true, synced: true, ok: true }
+      return {
+        wasListed: true,
+        synced: true,
+        ok: true,
+        flushedCredits: credits.length > 0,
+      }
     } catch {
-      hub.activity.restoreCredits(credits)
-      return { wasListed, synced: false, ok: false }
+      if (credits.length) hub.activity.restoreCredits(credits)
+      return { wasListed, synced: false, ok: false, flushedCredits: false }
     }
   }
   const credits = hub.activity.drain()
@@ -55,20 +72,31 @@ export async function pushLobbyUpdate(
       })
       if (!res.ok) {
         hub.activity.restoreCredits(credits)
-        return { wasListed, synced: false, ok: false }
+        return {
+          wasListed,
+          synced: false,
+          ok: false,
+          flushedCredits: false,
+        }
       }
-      return { wasListed: false, synced: true, ok: true }
+      return {
+        wasListed: false,
+        synced: true,
+        ok: true,
+        flushedCredits: credits.length > 0,
+      }
     } catch {
       hub.activity.restoreCredits(credits)
-      return { wasListed, synced: false, ok: false }
+      return { wasListed, synced: false, ok: false, flushedCredits: false }
     }
   }
-  return { wasListed: false, synced: false, ok: true }
+  return { wasListed: false, synced: false, ok: true, flushedCredits: false }
 }
 
 /** Coalesced lobby sync controller with bounded follow-up and cooldowns. */
 export class LobbySyncer {
   lastSync = 0
+  lastCreditFlush = 0
   pendingAt?: number
   private joinTimes: number[] = []
   private inFlight?: Promise<{ ok: boolean; persisted: boolean }>
@@ -136,14 +164,17 @@ export class LobbySyncer {
           this.queuedForce = false
           const state = readState()
           if (!state.hub || !state.roomId) return { ok, persisted }
-          const hadCredits = state.hub.activity.hasCredits()
+          const flushNow = Date.now()
+          const includeCredits =
+            nextForce || flushNow - this.lastCreditFlush >= CREDIT_FLUSH_MS
           const res = await pushLobbyUpdate(
             env,
             state.roomId,
             state.hub,
             state.wasListed,
             nextForce,
-            state.ownerHash
+            state.ownerHash,
+            includeCredits
           )
           onListed(res.wasListed)
           ok = res.ok
@@ -151,7 +182,8 @@ export class LobbySyncer {
             const syncedAt = Date.now()
             this.lastSync = syncedAt
             this.pendingAt = undefined
-            if (hadCredits || state.wasListed !== res.wasListed) {
+            if (res.flushedCredits) this.lastCreditFlush = syncedAt
+            if (res.flushedCredits || state.wasListed !== res.wasListed) {
               await persist(syncedAt)
               persisted = true
             }

@@ -6,6 +6,7 @@ import {
   MIN_POOL_PACKET_SEEDS,
   type PoolStatusSnapshot,
 } from '../src/features/environments/pool-protocol'
+import { CREDIT_WINDOW_MS, MAX_CREDIT_PER_WINDOW } from './board'
 import {
   createRateRing,
   jobRate,
@@ -24,6 +25,18 @@ import type {
   DurableObjectStorage,
   WorkerEnv,
 } from './types'
+
+const CREDIT_FLUSH_MS = 10 * 60_000
+
+/** The lobby grants at most MAX_CREDIT_PER_WINDOW per flush, so a fast
+ * volunteer's credit goes out early, before it reaches that cap. */
+export function creditFlushDue(credits: Map<string, number>, age: number) {
+  if (age >= CREDIT_FLUSH_MS) return true
+  if (age < CREDIT_WINDOW_MS) return false
+  for (const n of credits.values())
+    if (n >= MAX_CREDIT_PER_WINDOW / 2) return true
+  return false
+}
 
 const BURST_COMPUTE_MS = 45_000
 
@@ -198,7 +211,11 @@ export async function syncPoolAlarm(
     if (existing !== null) await ctx.storage.deleteAlarm()
     return
   }
-  if (existing === null || Math.abs(existing - earliest) > 1_000)
+  if (
+    existing === null ||
+    earliest < existing - 1_000 ||
+    earliest - existing > 15_000
+  )
     await ctx.storage.setAlarm(earliest)
 }
 

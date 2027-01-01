@@ -21,7 +21,7 @@ import {
   secret,
   validClientHash,
 } from './hub-state'
-import { PublicActivity } from './public-activity'
+import { MemberActivity, type MemberState } from './member-activity'
 import { restoreSummary } from './public-summary'
 
 export interface Socket {
@@ -132,7 +132,7 @@ function decodeHubSnapshot<S>(snapshot: HubSnapshot) {
 
 export class HubStore<S extends Socket = Socket> {
   readonly hostToken: string
-  readonly activity = new PublicActivity()
+  readonly activity = new MemberActivity()
   protected readonly hostDigest: Buffer
   protected host?: S
   protected generation?: Buffer
@@ -155,22 +155,24 @@ export class HubStore<S extends Socket = Socket> {
       this.hostDigest = s.hostDigest
       this.openJoin = restored.openJoin ?? false
       Object.assign(this, s)
-      this.activity.restore(restored.activity, (id, slot) => {
-        const m = this.members.get(id)
-        return (
-          !!this.community?.listed &&
-          this.community.searching &&
-          !!m?.contributor &&
-          !m.sameOwner &&
-          m.peer.enabled &&
-          slot < m.peer.workers
-        )
-      })
+      this.activity.restore(restored.activity, this.earnsCredit)
       return
     }
     this.openJoin = openJoin
     this.hostToken = secret()
     this.hostDigest = digest(this.hostToken)
+  }
+
+  private earnsCredit = (id: string, slot: number) => {
+    const m = this.members.get(id)
+    return (
+      !!this.community?.listed &&
+      this.community.searching &&
+      !!m?.contributor &&
+      !m.sameOwner &&
+      m.peer.enabled &&
+      slot < m.peer.workers
+    )
   }
 
   protected markLobby(mode: Exclude<LobbySyncMode, 'none'>) {
@@ -218,7 +220,9 @@ export class HubStore<S extends Socket = Socket> {
   authenticated = (socket: S) =>
     socket === this.host || Boolean(this.memberOf(socket))
 
-  attach(role: SocketRole, socket: S) {
+  contributorOf = (id: string) => this.members.get(id)?.contributor
+
+  attach(role: SocketRole, socket: S, saved?: MemberState) {
     if (role.kind === 'host') {
       if (this.host || !this.generation || this.hostLeftAt !== undefined)
         return false
@@ -231,6 +235,8 @@ export class HubStore<S extends Socket = Socket> {
     if (!m || m.socket || !allowMember(this.members, m.clientHash)) return false
     m.socket = socket
     m.peer.online = true
+    const { contributor } = m
+    this.activity.importMember(role.id, contributor, saved, this.earnsCredit)
     return true
   }
 
@@ -268,13 +274,7 @@ export class HubStore<S extends Socket = Socket> {
       generation: this.generation ? encodeDigest(this.generation) : undefined,
       hostLeftAt: this.hostLeftAt,
       community: this.community
-        ? {
-            token: this.community.token,
-            listed: this.community.listed,
-            title: this.community.title,
-            searching: this.community.searching,
-            summary: this.community.summary,
-          }
+        ? (({ credential: _, ...stored }) => stored)(this.community)
         : undefined,
       activity: this.activity.snapshot(),
       members: [...this.members.values()].map(
