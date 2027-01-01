@@ -60,6 +60,11 @@ impl OfferFilter {
         !self.impossible && self.max_draw > 0
     }
 
+    #[inline]
+    pub(crate) const fn is_impossible(&self) -> bool {
+        self.impossible
+    }
+
     #[cfg(test)]
     pub(crate) fn needs_matching(&self) -> bool {
         !self.match_slots.is_empty()
@@ -72,13 +77,8 @@ impl OfferFilter {
 
     #[inline]
     pub(crate) fn possible(&self, dungeon_seed: i64) -> bool {
-        if self.impossible {
-            return false;
-        }
-        if self.max_draw == 0 {
-            return true;
-        }
-        self.possible_from_trinket_seed(trinket_seed(dungeon_seed))
+        !self.impossible
+            && (self.max_draw == 0 || self.possible_from_trinket_seed(trinket_seed(dungeon_seed)))
     }
 
     #[inline]
@@ -98,7 +98,7 @@ impl OfferFilter {
     }
 
     #[inline]
-    fn possible_from_trinket_seed(&self, seed: i64) -> bool {
+    pub(super) fn possible_from_trinket_seed(&self, seed: i64) -> bool {
         match self.max_draw {
             4 => self.check_4(seed),
             5 => self.check_5(seed),
@@ -106,11 +106,10 @@ impl OfferFilter {
         }
     }
 
-    #[inline]
-    fn check_4(&self, seed: i64) -> bool {
-        let mask4 = offer_indices_4(seed)
-            .into_iter()
-            .fold(0_u32, |bits, index| bits | (1_u32 << index));
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub(super) fn check_4(&self, seed: i64) -> bool {
+        let mask4 = offer_mask4(seed);
         if mask4 & self.required_at[4] != self.required_at[4] {
             return false;
         }
@@ -128,8 +127,9 @@ impl OfferFilter {
         match_slots_fit(&self.match_slots, &seen_at)
     }
 
-    #[inline]
-    fn check_5(&self, seed: i64) -> bool {
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    pub(super) fn check_5(&self, seed: i64) -> bool {
         let state = JavaRandom::new(scramble_seed(seed)).state();
         let d0 = (draw_bits(state, 0) * 17) >> 24;
         let d1 = draw_bits(state, 2) >> 20;
@@ -172,7 +172,7 @@ impl OfferFilter {
             && (self.match_slots.is_empty() || match_slots_fit(&self.match_slots, &seen_at))
     }
 
-    fn check_general(&self, seed: i64) -> bool {
+    pub(super) fn check_general(&self, seed: i64) -> bool {
         let state = JavaRandom::new(scramble_seed(seed)).state();
         let mut deck = INIT_DECK;
         let mut drawn = 0_u32;
@@ -224,6 +224,13 @@ impl OfferFilter {
             .all(|s| s.available_mask(&seen_at) != 0)
             && (self.match_slots.is_empty() || match_slots_fit(&self.match_slots, &seen_at))
     }
+}
+
+#[inline(always)]
+#[allow(clippy::inline_always)]
+pub(super) fn offer_mask4(seed: i64) -> u32 {
+    let [c0, c1, c2, c3] = offer_indices_4(seed);
+    (1_u32 << c0) | (1_u32 << c1) | (1_u32 << c2) | (1_u32 << c3)
 }
 
 #[inline]

@@ -149,6 +149,10 @@ impl WorldGenerator for ConfiguredMainWorldGenerator {
     ) -> Vec<Option<GeneratedWorld>> {
         generate_batch_gated_with_challenges(seeds, max_depth, self.challenges, gate)
     }
+
+    fn uses_canonical_before_run_init(&self) -> bool {
+        true
+    }
 }
 
 impl WorldGenerator for CanonicalMainWorldGenerator {
@@ -164,6 +168,10 @@ impl WorldGenerator for CanonicalMainWorldGenerator {
         gate: &dyn FloorGate,
     ) -> Vec<Option<GeneratedWorld>> {
         generate_batch_gated_with_challenges(seeds, max_depth, Challenges::NONE, gate)
+    }
+
+    fn uses_canonical_before_run_init(&self) -> bool {
+        true
     }
 }
 

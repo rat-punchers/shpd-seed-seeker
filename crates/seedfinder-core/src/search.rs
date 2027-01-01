@@ -1,5 +1,7 @@
 //! Deterministic, cancellable multicore traversal of seed ranges.
 
+#[path = "search_batch_screen.rs"]
+mod search_batch_screen;
 #[path = "search_pending.rs"]
 mod search_pending;
 #[path = "search_screener.rs"]
@@ -8,6 +10,7 @@ mod search_screener;
 #[path = "search_screener_tests.rs"]
 mod search_screener_tests;
 
+use self::search_batch_screen::{StreamingStride, parallel_worker_loop, streaming_seed_range};
 use self::search_pending::{PendingQueue, PendingWork, WorkerStep};
 pub use self::search_screener::{ScreenOutcome, Screener};
 use self::search_screener::{feeder_loop, streaming_survivor_chunk};
@@ -136,6 +139,13 @@ pub trait WorldGenerator: Sync {
             .map(Some)
             .collect()
     }
+
+    /// Internal hint that this generator runs canonical SHPD seed generation
+    /// and therefore obeys [`QueryPlan::continue_before_run_init`].
+    #[doc(hidden)]
+    fn uses_canonical_before_run_init(&self) -> bool {
+        false
+    }
 }
 
 /// Bounds and resource limits for one search.
@@ -243,55 +253,19 @@ pub fn search_parallel<G: WorldGenerator>(
     std::thread::scope(|scope| {
         for _ in 0..options.workers.get() {
             scope.spawn(|| {
-                while !progress.is_cancelled() && result_count.load(Ordering::Acquire) < max_results
-                {
-                    let chunk_start = cursor.fetch_add(chunk_size, Ordering::Relaxed);
-                    if chunk_start >= options.end_seed_exclusive {
-                        break;
-                    }
-                    let chunk_end = chunk_start
-                        .saturating_add(chunk_size)
-                        .min(options.end_seed_exclusive);
-                    let seeds = (chunk_start..chunk_end)
-                        .map(|value| {
-                            DungeonSeed::new(value).expect(
-                                "a validated search interval contains only representable seeds",
-                            )
-                        })
-                        .collect::<Vec<_>>();
-                    let worlds = generator.generate_batch_gated(&seeds, generation_depth, &plan);
-                    assert_eq!(
-                        worlds.len(),
-                        seeds.len(),
-                        "WorldGenerator::generate_batch_gated must return one entry per seed"
-                    );
-                    let mut local_results = Vec::new();
-                    let mut local_tested = 0_u64;
-                    for world in worlds {
-                        if progress.is_cancelled()
-                            || result_count.load(Ordering::Acquire) >= max_results
-                        {
-                            break;
-                        }
-                        local_tested += 1;
-                        let Some(world) = world else {
-                            continue;
-                        };
-                        if query.matches_with_gate(&world, Some(&plan)) {
-                            let prior = result_count.fetch_add(1, Ordering::AcqRel);
-                            if prior < max_results {
-                                local_results.push(world);
-                            }
-                        }
-                    }
-                    progress.tested.fetch_add(local_tested, Ordering::Relaxed);
-                    if !local_results.is_empty() {
-                        results
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .extend(local_results);
-                    }
-                }
+                parallel_worker_loop(
+                    generator,
+                    query,
+                    &plan,
+                    options,
+                    progress,
+                    &cursor,
+                    &results,
+                    &result_count,
+                    generation_depth,
+                    chunk_size,
+                    max_results,
+                );
             });
         }
     });
@@ -796,6 +770,11 @@ fn streaming_worker<G: WorldGenerator>(
     let generation_depth = plan.generation_depth();
     let seeds_before_wrap = shared.end_seed_exclusive - shared.traversal_start;
     let low_water = &shared.worker_low_water[worker_index];
+    let use_stage_a =
+        generator.uses_canonical_before_run_init() && plan.has_before_run_init_filter();
+    let mut stride = StreamingStride::new(shared, use_stage_a);
+    let mut seeds = Vec::with_capacity(usize::try_from(shared.chunk_size).unwrap_or(1));
+    let mut local_results = Vec::new();
     // The result cap gates *claiming*: a claimed chunk always runs to
     // completion (unless cancelled), so every pass that claims at least one
     // chunk advances the recorded coverage — resumed passes are guaranteed to
@@ -817,6 +796,9 @@ fn streaming_worker<G: WorldGenerator>(
                         low_water,
                         active_chunk,
                         generation_depth,
+                        use_stage_a,
+                        &mut seeds,
+                        &mut local_results,
                     );
                     continue;
                 }
@@ -824,26 +806,21 @@ fn streaming_worker<G: WorldGenerator>(
             }
         }
 
-        let logical_start = shared
-            .cursor
-            .fetch_add(shared.chunk_size, Ordering::Relaxed);
+        let claim_size = stride.claim(shared);
+        let logical_start = shared.cursor.fetch_add(claim_size, Ordering::Relaxed);
         if logical_start >= shared.total {
             if shared.pending.is_some() {
                 continue;
             }
             return;
         }
-        let logical_end = logical_start
-            .saturating_add(shared.chunk_size)
-            .min(shared.total);
+        let logical_end = logical_start.saturating_add(claim_size).min(shared.total);
         // Claim the whole chunk as pending so a panic anywhere inside it keeps
         // the recorded scanned prefix conservative.
         low_water.store(logical_start, Ordering::Release);
-        let mut consumed = 0;
-
-        if logical_start < seeds_before_wrap {
+        let (consumed, chunk_matches) = if logical_start < seeds_before_wrap {
             let first_end = logical_end.min(seeds_before_wrap);
-            consumed += streaming_seed_range(
+            let (mut c, mut m) = streaming_seed_range(
                 generator,
                 query,
                 plan,
@@ -852,13 +829,15 @@ fn streaming_worker<G: WorldGenerator>(
                 generation_depth,
                 shared.traversal_start + logical_start,
                 shared.traversal_start + first_end,
+                use_stage_a,
+                &mut seeds,
+                &mut local_results,
             );
-
             // This branch runs for at most one claimed chunk in the entire
             // search. Keeping the two numeric ranges separate preserves the
             // ordinary increment loop and accurate panic diagnostics.
             if logical_end > seeds_before_wrap && !shared.cancelled.load(Ordering::Acquire) {
-                consumed += streaming_seed_range(
+                let (c2, m2) = streaming_seed_range(
                     generator,
                     query,
                     plan,
@@ -867,12 +846,18 @@ fn streaming_worker<G: WorldGenerator>(
                     generation_depth,
                     shared.range_start,
                     shared.range_start + (logical_end - seeds_before_wrap),
+                    use_stage_a,
+                    &mut seeds,
+                    &mut local_results,
                 );
+                c += c2;
+                m += m2;
             }
+            (c, m)
         } else {
             let start = shared.range_start + (logical_start - seeds_before_wrap);
             let end = shared.range_start + (logical_end - seeds_before_wrap);
-            consumed += streaming_seed_range(
+            streaming_seed_range(
                 generator,
                 query,
                 plan,
@@ -881,8 +866,12 @@ fn streaming_worker<G: WorldGenerator>(
                 generation_depth,
                 start,
                 end,
-            );
-        }
+                use_stage_a,
+                &mut seeds,
+                &mut local_results,
+            )
+        };
+        stride.observe(chunk_matches);
 
         if consumed == logical_end - logical_start {
             low_water.store(NO_PENDING_CHUNK, Ordering::Release);
@@ -902,6 +891,9 @@ fn run_pending_work<G: WorldGenerator>(
     low_water: &AtomicU64,
     active_chunk: &Cell<Option<(u64, u64)>>,
     generation_depth: u8,
+    use_stage_a: bool,
+    seeds: &mut Vec<DungeonSeed>,
+    local_results: &mut Vec<GeneratedWorld>,
 ) {
     match work {
         PendingWork::SurvivorChunk {
@@ -926,7 +918,7 @@ fn run_pending_work<G: WorldGenerator>(
         PendingWork::UnscreenedChunk(logical_start, logical_end) => {
             let phys_start = shared.logical_to_physical(logical_start);
             let phys_end = phys_start + (logical_end - logical_start);
-            let consumed = streaming_seed_range(
+            let (consumed, _) = streaming_seed_range(
                 generator,
                 query,
                 plan,
@@ -935,6 +927,9 @@ fn run_pending_work<G: WorldGenerator>(
                 generation_depth,
                 phys_start,
                 phys_end,
+                use_stage_a,
+                seeds,
+                local_results,
             );
             if consumed == logical_end - logical_start {
                 low_water.store(NO_PENDING_CHUNK, Ordering::Release);
@@ -943,72 +938,6 @@ fn run_pending_work<G: WorldGenerator>(
             }
         }
     }
-}
-
-/// Tests one contiguous seed range and returns how many seeds at the front of
-/// the range had their outcome fully recorded (rejected, pruned, or delivered
-/// as an accepted match). Only cancellation stops a range midway; the result
-/// cap is enforced when chunks are claimed, so a range that starts is normally
-/// consumed in full and its prefix count equals its length.
-#[inline]
-#[allow(clippy::too_many_arguments)]
-fn streaming_seed_range<G: WorldGenerator>(
-    generator: &G,
-    query: &SearchQuery,
-    plan: &QueryPlan,
-    shared: &StreamingShared,
-    active_chunk: &Cell<Option<(u64, u64)>>,
-    generation_depth: u8,
-    start: u64,
-    end: u64,
-) -> u64 {
-    active_chunk.set(Some((start, end)));
-    let seeds: Vec<_> = (start..end)
-        .map(|value| {
-            DungeonSeed::new(value)
-                .expect("a validated search interval only contains representable seeds")
-        })
-        .collect();
-    let worlds = generator.generate_batch_gated(&seeds, generation_depth, plan);
-    assert_eq!(
-        worlds.len(),
-        seeds.len(),
-        "WorldGenerator::generate_batch_gated must return one entry per seed"
-    );
-
-    let mut local_results = Vec::new();
-    let mut local_tested = 0_u64;
-    let mut consumed = 0_u64;
-    let mut saturated = false;
-    for world in worlds {
-        if shared.cancelled.load(Ordering::Acquire) {
-            break;
-        }
-        local_tested += 1;
-        if let Some(world) = world {
-            if query.matches_with_gate(&world, Some(plan)) {
-                if shared.accepted.fetch_add(1, Ordering::AcqRel) + 1 >= shared.max_results {
-                    saturated = true;
-                }
-                local_results.push(world);
-            }
-        }
-        consumed += 1;
-    }
-    shared.tested.fetch_add(local_tested, Ordering::Relaxed);
-    if !local_results.is_empty() {
-        shared
-            .results
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .extend(local_results);
-    }
-    active_chunk.set(None);
-    if saturated {
-        shared.feeder_stop.store(true, Ordering::Release);
-        shared.notify_waiters();
-    }
-    consumed
 }
 
 fn panic_payload_message(payload: &(dyn std::any::Any + Send)) -> String {

@@ -64,6 +64,7 @@ mod quest_preflight;
 mod quest_preview;
 mod reasons;
 mod seed_preview;
+mod stage_a_screen;
 
 pub(crate) use quest_preflight::SeedPreflight;
 
