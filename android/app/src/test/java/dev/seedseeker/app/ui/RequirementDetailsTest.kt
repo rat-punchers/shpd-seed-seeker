@@ -59,6 +59,20 @@ class RequirementDetailsTest {
     private fun choose(level: Int) = slider().performScrollTo()
         .performSemanticsAction(SemanticsActions.SetProgress) { it(level.toFloat()) }
 
+    @Test fun selectedModeTrackAndHandleUseTheGamesUpgradeGreen() {
+        showWand()
+        text("At least").performClick()
+        choose(2).assert(hasStateDescription("+2 or higher"))
+        val mode = text("At least").fetchSemanticsNode().boundsInWindow
+        val bar = slider().fetchSemanticsNode().boundsInWindow
+        val image = compose.captureWindow(requireNotNull(ShadowDialog.getLatestDialog().window))
+        val upgraded = 0xFF44FF44.toInt() // Shattered Pixel Dungeon's ItemSlot.UPGRADED
+        // +2 is the middle stop. Sample above the labels and between the track ticks.
+        assertEquals("Mode", upgraded, image.getPixel(mode.center.x.toInt(), (mode.top + mode.height / 5).toInt()))
+        assertEquals("Track", upgraded, image.getPixel((bar.left + bar.width / 4).toInt(), bar.center.y.toInt()))
+        assertEquals("Handle", upgraded, image.getPixel(bar.center.x.toInt(), (bar.top + bar.height / 5).toInt()))
+    }
+
     @Test fun upgradeSliderRespectsTheEngineCeilingAndUpdatesThePreview() {
         showWand()
         text("Exactly").assertIsSelected()

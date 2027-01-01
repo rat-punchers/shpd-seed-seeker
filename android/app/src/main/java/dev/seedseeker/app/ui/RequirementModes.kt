@@ -11,13 +11,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -31,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import dev.seedseeker.app.model.SheetOption
 import dev.seedseeker.app.model.SheetRange
 import dev.seedseeker.app.ui.theme.SpdGreen
+import dev.seedseeker.app.ui.theme.SpdUpgradeControl
 import kotlin.math.roundToInt
 
 /** Connected Material buttons. Reserve space for the labels before expanding the selected choice. */
@@ -68,7 +66,7 @@ internal fun <T> ModeButtons(
                 }
             }
         } else {
-            val expand = if (spare >= 28.dp) 24.dp else 0.dp
+            val expand = minOf(spare, 16.dp)
             val motion = if (LocalMotionEnabled.current) MaterialTheme.motionScheme.fastSpatialSpec<Float>() else snap()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 modes.forEachIndexed { index, mode ->
@@ -94,11 +92,6 @@ internal fun <T> ModeButtons(
                         ),
                         contentPadding = PaddingValues(horizontal = 5.dp, vertical = 8.dp),
                     ) {
-                        if (expand > 0.dp && progress > 0f) {
-                            val fraction = progress.coerceAtMost(1f)
-                            Icon(Icons.Filled.Check, null, Modifier.size(18.dp * fraction).alpha(fraction))
-                            Spacer(Modifier.width(4.dp * fraction))
-                        }
                         Text(mode.label, style = style)
                     }
                 }
@@ -112,13 +105,14 @@ internal fun <T> ModeButtons(
 @Composable
 internal fun UpgradeSlider(upgrade: SheetRange, change: (Int) -> Unit) {
     if (upgrade.min == upgrade.max) {
-        Text(upgrade.valueLabel, style = MaterialTheme.typography.labelLarge, color = SpdGreen)
+        Text(upgrade.valueLabel, style = MaterialTheme.typography.labelLarge, color = SpdUpgradeControl)
         return
     }
     val interactions = remember { MutableInteractionSource() }
     val haptics = LocalHapticFeedback.current
     val colors = SliderDefaults.colors(
-        activeTrackColor = SpdGreen,
+        thumbColor = SpdUpgradeControl,
+        activeTrackColor = SpdUpgradeControl,
         activeTickColor = MaterialTheme.colorScheme.onPrimary,
         inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
         inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -157,7 +151,7 @@ internal fun UpgradeSlider(upgrade: SheetRange, change: (Int) -> Unit) {
             Box(
                 Modifier.clearAndSetSemantics {}.sizeIn(minWidth = 56.dp, minHeight = 48.dp)
                     .padding(vertical = 3.dp)
-                    .background(SpdGreen, RoundedCornerShape(roundness.roundToInt().coerceIn(0, 50)))
+                    .background(SpdUpgradeControl, RoundedCornerShape(roundness.roundToInt().coerceIn(0, 50)))
                     .padding(horizontal = 10.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {

@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.seedseeker.app.model.*
 import dev.seedseeker.app.ui.theme.SpdGreen
+import dev.seedseeker.app.ui.theme.SpdUpgradeControl
 import java.util.Locale
 
 /** All ranges, including the different ceilings for Exactly and At least, come from the draft. */
@@ -47,7 +48,7 @@ internal fun RequirementOptions(form: SheetForm, change: (SheetChange) -> Unit) 
     if (upgrade.visible) {
         Column(Modifier.animateContentSize(LayoutSizeSpring), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionLabel("Upgrade")
-            ModeButtons(upgrade.modes, upgrade.mode) { change(SheetChange.upgradeMode(it)) }
+            ModeButtons(upgrade.modes, upgrade.mode, accent = SpdUpgradeControl) { change(SheetChange.upgradeMode(it)) }
             if (upgrade.valueVisible) UpgradeSlider(upgrade) { change(SheetChange.upgrade(it)) }
         }
     }

@@ -215,8 +215,6 @@ private fun ResinAmount(resin: SheetResin, typed: String, error: String?, change
                     contentColor = if (active) palette.surfaceContainerLowest else SpdResinPill,
                 ),
             ) {
-                ItemSprite(arcaneResinItem, modifier = Modifier.size(20.dp).clearAndSetSemantics {})
-                Spacer(Modifier.width(5.dp))
                 Text(count.toString(), Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleMedium)
             }
         }

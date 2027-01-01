@@ -28,8 +28,11 @@ val SpdGreen = Color(0xFF6EC98F)
 val SpdWarn = Color(0xFFE0A83C)
 val SpdDanger = Color(0xFFD96C5F)
 
-/** The game's upgrade green, used for `+N` badges. */
+/** Lime used for the app's item badges and map labels. */
 val SpdUpgrade = Color(0xFF83FC64)
+
+/** Shattered Pixel Dungeon v4.0.4, ItemSlot.UPGRADED. Use at full opacity on the upgrade controls. */
+val SpdUpgradeControl = Color(0xFF44FF44)
 
 /** Curse text/badge tint, lighter than [SpdDanger] so it reads on a dark fill. */
 val SpdCurse = Color(0xFFF2958A)

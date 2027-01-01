@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -172,8 +170,6 @@ internal fun DetailActions(form: SheetForm, onRemove: (() -> Unit)?, onSave: () 
             shapes = ButtonDefaults.shapes(),
             interactionSource = interaction,
         ) {
-            Icon(if (form.adding) Icons.Filled.Add else Icons.Filled.Check, null, Modifier.size(22.dp))
-            Spacer(Modifier.width(8.dp))
             Text(if (form.adding) "Add" else "Save", style = MaterialTheme.typography.titleMedium)
         }
     }

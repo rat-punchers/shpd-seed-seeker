@@ -16,14 +16,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import dev.seedseeker.app.R
-import dev.seedseeker.app.catalog.ItemCatalog
 import dev.seedseeker.app.model.*
 import dev.seedseeker.app.ui.theme.SpdGreen
 
@@ -65,8 +61,9 @@ internal fun RequirementRules(form: SheetForm, change: (SheetChange) -> Unit) {
                 }
             }
             if (form.uncursed.visible) {
-                RuleSwitch(form.uncursed.label, form.uncursed.value, { change(SheetChange.uncursed(it)) },
-                    icon = { RuleIcon(R.drawable.ic_uncursed) }) { HelpText(form.uncursed.caption) }
+                RuleSwitch(form.uncursed.label, form.uncursed.value, { change(SheetChange.uncursed(it)) }) {
+                    HelpText(form.uncursed.caption)
+                }
             }
             if (form.source.visible) {
                 SourceRow(if (form.resinPicked) "Wand source" else "Source", form.source) { change(SheetChange.source(it)) }
@@ -103,25 +100,19 @@ private fun WandRules(form: SheetForm, change: (SheetChange) -> Unit) {
         RuleGroup {
             val mage = form.resin.includeMageWand
             if (mage.visible) {
-                RuleSwitch(mage.label, mage.value, { change(SheetChange.includeMageWand(it)) }, icon = {
-                    ItemCatalog.findById("wand_magic_missile")?.let {
-                        ItemSprite(it, modifier = Modifier.size(24.dp).clearAndSetSemantics {})
-                    }
-                }) {
+                RuleSwitch(mage.label, mage.value, { change(SheetChange.includeMageWand(it)) }) {
                     if (help) HelpText(mage.caption)
                 }
             }
             val copies = form.allowExtraCopies
             if (copies.visible) {
-                RuleSwitch(copies.label, copies.value, { change(SheetChange.allowExtraCopies(it)) },
-                    icon = { RuleIcon(R.drawable.ic_copies) }) {
+                RuleSwitch(copies.label, copies.value, { change(SheetChange.allowExtraCopies(it)) }) {
                     if (help) HelpText(copies.caption)
                 }
             }
             val resin = form.excludeResin
             if (resin.visible) {
-                RuleSwitch(resin.label, resin.value, { change(SheetChange.excludeResin(it)) },
-                    icon = { ItemSprite(arcaneResinItem, modifier = Modifier.size(24.dp).clearAndSetSemantics {}) }) {
+                RuleSwitch(resin.label, resin.value, { change(SheetChange.excludeResin(it)) }) {
                     if (help) HelpText(resin.caption)
                 }
             }
@@ -142,18 +133,12 @@ private fun RuleGroup(content: @Composable ColumnScope.() -> Unit) {
 private fun Modifier.ruleSurface() = fillMaxWidth().clip(MaterialTheme.shapes.extraSmall)
     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
 
-@Composable
-private fun RuleIcon(resource: Int) {
-    Icon(painterResource(resource), null, Modifier.size(24.dp), tint = Color.Unspecified)
-}
-
 /** The whole row toggles. Its optional explanation and any dependent controls sit outside the tap target. */
 @Composable
 private fun RuleSwitch(
     label: String,
     checked: Boolean,
     change: (Boolean) -> Unit,
-    icon: (@Composable () -> Unit)? = null,
     extra: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.ruleSurface().animateContentSize(LayoutSizeSpring)) {
@@ -163,7 +148,6 @@ private fun RuleSwitch(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            icon?.invoke()
             Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
             Switch(checked = checked, onCheckedChange = null)
         }
@@ -180,7 +164,7 @@ private fun ValueLabel(label: String) {
 
 @Composable
 private fun FloorRow(floors: SheetFloors, enable: (Boolean) -> Unit, select: (Int) -> Unit) {
-    RuleSwitch(floors.label, floors.enabled, enable, icon = { RuleIcon(R.drawable.ic_steps) }) {
+    RuleSwitch(floors.label, floors.enabled, enable) {
         if (floors.enabled) {
             ValueLabel(floors.valueLabel)
             val index = floors.options.indexOfFirst { it.value == floors.value }.coerceAtLeast(0)
@@ -196,10 +180,7 @@ private fun CountRow(stack: SheetStack, change: (Int) -> Unit) {
         horizontalArrangement = Arrangement.SpaceBetween,
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            RuleIcon(R.drawable.ic_stack)
-            Text(stack.label, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
-        }
+        Text(stack.label, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyLarge)
         Stepper(stack.count, stack.valueLabel, stack.min..stack.max, change)
     }
 }
@@ -213,10 +194,9 @@ private fun SourceRow(label: String, source: SheetPicker<String?>, change: (Stri
                 .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RuleIcon(R.drawable.ic_loot_source)
             val color = if (source.value == null) MaterialTheme.colorScheme.onSurfaceVariant else SpdGreen
             val typography = MaterialTheme.typography
-            BoxWithConstraints(Modifier.weight(1f).padding(start = 12.dp)) {
+            BoxWithConstraints(Modifier.weight(1f)) {
                 if (maxWidth < 220.dp || LocalDensity.current.fontScale > 1.3f) {
                     Column {
                         Text(label, style = typography.bodyLarge)
