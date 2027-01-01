@@ -284,8 +284,8 @@ export class PublicBoard {
       )
       .toArray()
       .filter(validContribution)
-    this.latest ??= this.page()
-    const page = before ? this.page(before) : this.latest
+    const page = before ? this.page(before) : (this.latest ?? this.page())
+    if (!before && !this.latest) this.latest = page
     return { ...page, shpdVersion, history, leaders: this.leaders, now }
   }
 }

@@ -71,10 +71,13 @@ export function publicTarget(query: QueryDocument) {
   }
 }
 
+const MAX_SEEN_CODES = 2_048
+
 /** Only count newly committed prefixes while publicly listed. Never publish
  * restored, imported, retained or privately discovered matches. */
 export class PublicRun {
   private summary?: SearchSummary
+  private seenCodes = new Set<string>()
   private lastSent = 0
   private lastOwn = 0
   private guildTested = 0
@@ -99,8 +102,18 @@ export class PublicRun {
     const summary = this.summary
     if (!summary || !controller.state.community?.listed) return false
     summary.tested += tested
-    summary.matches += matches.length
-    for (const match of matches.slice(-MAX_SAMPLES))
+    const unique: ParsedSeed[] = []
+    for (const match of matches) {
+      if (this.seenCodes.has(match.code)) continue
+      if (this.seenCodes.size >= MAX_SEEN_CODES) {
+        const oldest = this.seenCodes.values().next().value
+        if (oldest !== undefined) this.seenCodes.delete(oldest)
+      }
+      this.seenCodes.add(match.code)
+      unique.push(match)
+    }
+    summary.matches = Math.min(summary.tested, summary.matches + unique.length)
+    for (const match of unique.slice(-MAX_SAMPLES))
       summary.seeds.unshift({
         code: match.code,
         trinket: match.selectedTrinket ?? undefined,
@@ -113,6 +126,7 @@ export class PublicRun {
     const { cloud, status, community } = controller.state
     if (!cloud || status !== 'online' || !community?.listed) {
       this.summary = undefined
+      this.seenCodes.clear()
       return
     }
     if (
@@ -122,6 +136,7 @@ export class PublicRun {
     )
       return
     if (!this.summary) {
+      this.seenCodes.clear()
       this.lastOwn = this.guildTested = 0
       this.summary = {
         ...publicTarget(JSON.parse(this.queryJson)),

@@ -1,7 +1,7 @@
 //! Validation and cryptographic helpers for the embedded cluster hub.
 
 use crate::hub::is_private_ipv4;
-use crate::wire::{MAX_WORKERS, valid_name};
+use crate::wire::{MAX_RANGE_SEEDS, MAX_WORKERS, valid_name, valid_query_size};
 use serde_json::{Value, json};
 use shpd_seedfinder_core::seed::TOTAL_SEEDS;
 use std::fmt::Write as _;
@@ -153,7 +153,10 @@ pub(super) fn valid_command(
             }
             if valid_job(obj.get("job")).is_none()
                 || valid_usize(obj.get("slot"), 0, workers - 1).is_none()
-                || obj.get("queryJson").and_then(Value::as_str).is_none()
+                || !obj
+                    .get("queryJson")
+                    .and_then(Value::as_str)
+                    .is_some_and(valid_query_size)
             {
                 return false;
             }
@@ -166,7 +169,7 @@ pub(super) fn valid_command(
             ) else {
                 return false;
             };
-            start < end && end <= TOTAL_SEEDS
+            start < end && end <= TOTAL_SEEDS && end - start <= MAX_RANGE_SEEDS
         }
         _ => false,
     }

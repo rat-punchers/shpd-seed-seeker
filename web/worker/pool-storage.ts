@@ -6,23 +6,20 @@ import {
 import { validPeerId } from '../src/features/environments/protocol'
 import { TOTAL_SEEDS } from '../src/features/search/traversal'
 import type { PoolGuards } from './pool-canaries'
-import type { PoolCheckpoint } from './pool-checkpoint'
-import { readPoolMeta } from './pool-meta'
+import type { LoadedPoolStorage, PoolCheckpoint } from './pool-checkpoint'
+import { sanitizeMatchSamples } from './pool-graduation'
+import { sanitizeSpotChecks } from './pool-meta'
 import type { PoolScheduler } from './pool-scheduler'
+import { sanitizeEmptyLeases } from './pool-spotcheck'
 import {
   createRateRing,
-  JOBS_KEY,
-  jobStorageKey,
-  type LegacyStoredPoolState,
   MAX_POOL_JOBS,
   MAX_REJECTS_PER_JOB,
   MAX_VOLUNTEERS,
-  META_KEY,
   type PoolJob,
   readPoolAttachment,
   type SearcherAttachment,
   type StoredPoolJob,
-  type StoredPoolMeta,
   sanitizeReissue,
   sendPoolJson,
   type VolunteerAttachment,
@@ -31,15 +28,18 @@ import { optionalHash, uint } from './pool-validation'
 import {
   type CfWebSocket,
   type DurableObjectState,
-  type DurableObjectStorage,
   safeClose,
   safeSerializeAttachment,
 } from './types'
 
-export { PoolCheckpoint, savePoolStorage } from './pool-checkpoint'
+export {
+  loadPoolStorage,
+  PoolCheckpoint,
+  savePoolStorage,
+} from './pool-checkpoint'
 export { buildStoredMeta } from './pool-meta'
 
-function storedJob(row: StoredPoolJob): StoredPoolJob {
+function storedJob(row: StoredPoolJob, now = Date.now()): StoredPoolJob {
   const {
     jobId,
     searcherId,
@@ -56,6 +56,9 @@ function storedJob(row: StoredPoolJob): StoredPoolJob {
     completedPackets,
   } = row
   const reissue = sanitizeReissue(row.reissue)
+  const spotChecks = sanitizeSpotChecks(row.spotChecks, TOTAL_SEEDS)
+  const recentEmpty = sanitizeEmptyLeases(row.recentEmpty, TOTAL_SEEDS)
+  const matchSamples = sanitizeMatchSamples(row.matchSamples, now)
   return {
     jobId,
     searcherId,
@@ -71,6 +74,9 @@ function storedJob(row: StoredPoolJob): StoredPoolJob {
     rejectCount,
     completedPackets,
     ...(reissue.length ? { reissue } : {}),
+    ...(spotChecks.length ? { spotChecks } : {}),
+    ...(recentEmpty.length ? { recentEmpty } : {}),
+    ...(matchSamples.length ? { matchSamples } : {}),
   }
 }
 
@@ -80,6 +86,7 @@ export function hydratePoolJobs(
 ) {
   jobs.clear()
   if (!Array.isArray(stored)) return
+  const now = Date.now()
   for (const row of stored.slice(0, MAX_POOL_JOBS)) {
     if (
       !row ||
@@ -88,7 +95,7 @@ export function hydratePoolJobs(
       !validPeerId(row.searcherId) ||
       !optionalHash(row.clientHash) ||
       !uint(row.cursor, TOTAL_SEEDS - 1) ||
-      !uint(row.createdAt, Date.now()) ||
+      !uint(row.createdAt, now) ||
       !uint(row.computeMs) ||
       !uint(row.matchesFound) ||
       !uint(row.tested) ||
@@ -102,7 +109,7 @@ export function hydratePoolJobs(
       continue
     const query = canonicalizePoolQuery(row.queryJson)
     if (!query.ok) continue
-    const clean = storedJob(row)
+    const clean = storedJob(row, now)
     jobs.set(row.jobId, {
       ...clean,
       queryJson: query.queryJson,
@@ -111,10 +118,11 @@ export function hydratePoolJobs(
       activeLeases: 0,
       rateRing: createRateRing(),
       failedVolunteers: new Set(),
+      timedOutVolunteers: new Set(),
       excludedVolunteers: new Set(),
-      spotChecks: [],
-      recentEmpty: [],
-      matchSamples: [],
+      spotChecks: clean.spotChecks ?? [],
+      recentEmpty: clean.recentEmpty ?? [],
+      matchSamples: clean.matchSamples ?? [],
       rejectCount: row.rejectCount ?? 0,
       completedPackets: row.completedPackets ?? 0,
     })
@@ -122,47 +130,8 @@ export function hydratePoolJobs(
 }
 
 export function exportPoolJobs(jobs: Iterable<PoolJob>): StoredPoolJob[] {
-  return Array.from(jobs, storedJob)
-}
-
-interface LoadedPoolStorage {
-  meta: StoredPoolMeta
-  original?: StoredPoolMeta
-  jobs: StoredPoolJob[]
-  migrated: boolean
-}
-
-export async function loadPoolStorage(
-  storage: DurableObjectStorage
-): Promise<LoadedPoolStorage> {
-  const original = await storage.get<StoredPoolMeta>(META_KEY)
-  if (original !== undefined) {
-    const meta = readPoolMeta(original ?? {}, Date.now())
-    const rows = await Promise.all(
-      meta.jobIds.map((id) => storage.get<StoredPoolJob>(jobStorageKey(id)))
-    )
-    const jobs = rows.filter(
-      (row, i): row is StoredPoolJob => !!row && row.jobId === meta.jobIds[i]
-    )
-    return { meta, original, jobs, migrated: false }
-  }
-  const legacy = await storage.get<StoredPoolJob[] | LegacyStoredPoolState>(
-    JOBS_KEY
-  )
-  const state = Array.isArray(legacy) ? { jobs: legacy } : legacy
-  const jobs = Array.isArray(state?.jobs)
-    ? state.jobs.slice(0, MAX_POOL_JOBS)
-    : []
-  const meta = readPoolMeta(
-    {
-      nextLease: state?.nextLease,
-      jobIds: jobs.map((j) => j?.jobId),
-      credits: state?.credits,
-      spentSalts: state?.spentSalts,
-    },
-    Date.now()
-  )
-  return { meta, jobs, migrated: legacy !== undefined }
+  const now = Date.now()
+  return Array.from(jobs, (job) => storedJob(job, now))
 }
 
 interface HydrateTarget {
@@ -190,8 +159,7 @@ export function hydratePoolSockets(
   }
   scheduler.hydrateJobs(jobs)
   for (const [id, n] of meta.credits ?? []) target.credits.set(id, n)
-  for (const [salt, exp] of meta.spentSalts ?? [])
-    guards.spentSalts.set(salt, exp)
+  guards.restoreSpentSalts(meta.spentSalts)
   for (const [id, rec] of meta.receipts ?? []) guards.recordReceipt(id, rec)
   for (const [key, exp] of meta.quarantined ?? [])
     guards.quarantined.set(key, exp)
@@ -259,8 +227,16 @@ export function hydratePoolSockets(
     maxLease = Math.max(maxLease, att.lease.leaseId)
     if (att.lease.canary) continue
     const job = scheduler.jobs.get(att.lease.jobId)
-    if (job) job.activeLeases++
-    else {
+    if (job) {
+      job.activeLeases++
+      const expected = att.lease.spotCheck?.expectedSeed
+      if (expected !== undefined) {
+        const spot = job.spotChecks.find(
+          (s) => s.seed === expected && !s.activeLeaseId
+        )
+        if (spot) spot.activeLeaseId = att.lease.leaseId
+      }
+    } else {
       const orphanJobId = att.lease.jobId
       att.lease = undefined
       safeSerializeAttachment(ws, att)
@@ -276,5 +252,10 @@ export function hydratePoolSockets(
     scheduler
       .exportJobs()
       .some((job) => !isDeepStrictEqual(job, checkpoint.jobs.get(job.jobId)))
-  return { pruned, orphanedVols, lastCreditFlush: meta.lastCreditFlush ?? 0 }
+  return {
+    pruned,
+    orphanedVols,
+    lastCreditFlush: meta.lastCreditFlush ?? 0,
+    savedAt: meta.savedAt ?? 0,
+  }
 }

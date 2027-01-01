@@ -5,14 +5,18 @@ import {
 } from '../src/features/environments/pool-protocol'
 import { validCount, validPeerId } from '../src/features/environments/protocol'
 import type { PoolGuards } from './pool-canaries'
-import { recordMatchSample } from './pool-graduation'
+import {
+  evictJobWithError,
+  forwardPoolBatch,
+  type PoolIpCreditGuard,
+  quarantineParty,
+} from './pool-quarantine'
 import type { PoolScheduler } from './pool-scheduler'
 import {
   graduateJobIfReady,
   handlePoolSubmit,
   rejectClose,
 } from './pool-searcher'
-import type { SpotCheckDispute } from './pool-spotcheck'
 import * as ps from './pool-state'
 import { creditVolunteer } from './pool-wake'
 import { type CfWebSocket, safeClose, safeSerializeAttachment } from './types'
@@ -24,6 +28,7 @@ const MAX_FAILURES_PER_WINDOW = 10
 export interface PoolContext {
   readonly scheduler: PoolScheduler
   readonly guards: PoolGuards
+  readonly ipCredits: PoolIpCreditGuard
   readonly volunteers: Map<CfWebSocket, ps.VolunteerAttachment>
   readonly searchers: Map<CfWebSocket, ps.SearcherAttachment>
   readonly searcherById: Map<string, CfWebSocket>
@@ -47,28 +52,6 @@ export interface PoolContext {
   ): void
   dispatchIdle(now: number): void
   evictSocket(ws: CfWebSocket): void
-}
-
-function quarantineAccused(
-  ctx: PoolContext,
-  accused: SpotCheckDispute,
-  now: number
-) {
-  ctx.guards.quarantine(
-    accused.accusedContributor,
-    accused.accusedClientHash,
-    now
-  )
-  if (accused.accusedContributor) ctx.credits.delete(accused.accusedContributor)
-  for (const [badWs, badVol] of [...ctx.volunteers]) {
-    if (badVol.id !== accused.accusedVolId) continue
-    badVol.quarantined = true
-    badVol.credit = undefined
-    ctx.scheduler.releaseLease(badVol)
-    safeSerializeAttachment(badWs, badVol)
-    rejectClose(badWs, 4003, 'Verification check failed', 'Quarantined')
-    ctx.evictSocket(badWs)
-  }
 }
 
 export async function handlePoolHandshake(
@@ -155,6 +138,17 @@ export async function handlePoolVolunteerMessage(
   msg: Record<string, unknown>,
   now: number
 ) {
+  if (
+    vol.quarantined ||
+    ctx.guards.isQuarantined(vol.contributor, vol.clientHash, now)
+  ) {
+    // Drop only this socket. Quarantining its other identity here would
+    // spread from a shared IP to people's devices on other networks.
+    vol.quarantined = true
+    vol.credit = undefined
+    rejectClose(ws, 4003, 'Volunteer temporarily quarantined', 'Quarantined')
+    return ctx.evictSocket(ws)
+  }
   if (msg.type === 'failed') {
     if (
       !vol.lease ||
@@ -180,20 +174,13 @@ export async function handlePoolVolunteerMessage(
         vol.clientHash
       )
       if (evict && job) {
-        const sWs = ctx.searcherById.get(job.searcherId)
-        const s = sWs ? ctx.searchers.get(sWs) : undefined
-        if (sWs && s) {
-          s.jobId = undefined
-          safeSerializeAttachment(sWs, s)
-          ps.sendPoolJson(sWs, {
-            type: 'error',
-            message: 'Query failed on multiple volunteers and was removed',
-          })
-          ctx.searchers.delete(sWs)
-          ctx.searcherById.delete(s.id)
-          safeClose(sWs, 4003, 'Job evicted')
-        }
-        ctx.cancelJob(failedJobId, now)
+        evictJobWithError(
+          ctx,
+          job,
+          'Query failed on multiple volunteers and was removed',
+          'Job evicted',
+          now
+        )
         await ctx.persistJobs()
       }
     }
@@ -209,12 +196,15 @@ export async function handlePoolVolunteerMessage(
   const hadLease = Boolean(vol.lease)
   const res = ctx.scheduler.completeLease(vol, done, now)
   if (res.quarantine) {
-    ctx.guards.quarantine(vol.contributor, vol.clientHash, now)
-    if (vol.contributor) ctx.credits.delete(vol.contributor)
-    vol.credit = undefined
-    safeSerializeAttachment(ws, vol)
-    rejectClose(ws, 4003, 'Verification check failed', 'Quarantined')
-    ctx.evictSocket(ws)
+    quarantineParty(
+      ctx,
+      vol.contributor,
+      vol.clientHash,
+      now,
+      'Verification check failed',
+      'Quarantined',
+      vol.id
+    )
     await ctx.persistJobs()
     return
   }
@@ -237,50 +227,25 @@ export async function handlePoolVolunteerMessage(
         res.job.clientHash &&
         vol.clientHash === res.job.clientHash
     )
-    if (!res.creditBlocked && !selfDealing)
+    if (
+      !res.creditBlocked &&
+      !selfDealing &&
+      ctx.ipCredits.allow(vol.clientHash, vol.contributor, now)
+    )
       creditVolunteer(ctx, vol, res.tested)
     if (res.quarantineAccused) {
-      quarantineAccused(ctx, res.quarantineAccused, now)
+      quarantineParty(
+        ctx,
+        res.quarantineAccused.accusedContributor,
+        res.quarantineAccused.accusedClientHash,
+        now,
+        'Verification check failed',
+        'Quarantined',
+        res.quarantineAccused.accusedVolId
+      )
       await ctx.persistJobs()
     }
-    const forwardMatches =
-      res.spotCheck && res.expectedSeed !== undefined
-        ? done.matches.filter((m) => m.value !== res.expectedSeed)
-        : done.matches
-    const shouldForward =
-      (!res.spotCheck && !res.audit) || forwardMatches.length > 0
-    if (forwardMatches.length > 0) {
-      ctx.guards.recordReceipt(done.leaseId, {
-        volId: vol.id,
-        contributor: vol.contributor,
-        clientHash: vol.clientHash,
-        jobId: res.job.jobId,
-        startSeed: done.from,
-        endSeedExclusive: done.to,
-        matchCount: forwardMatches.length,
-        tested: res.spotCheck || res.audit ? 0 : res.tested,
-        computeMs: res.spotCheck || res.audit ? 0 : (res.computeMs ?? 0),
-        at: now,
-        expiresAt: now + ps.LEASE_RECEIPT_TTL_MS,
-      })
-      recordMatchSample(res.job, done.leaseId, vol, forwardMatches.length, now)
-    }
-    const searcherWs = shouldForward
-      ? ctx.searcherById.get(res.job.searcherId)
-      : undefined
-    if (
-      searcherWs &&
-      !ps.sendPoolJson(searcherWs, {
-        type: 'batch',
-        jobId: res.job.jobId,
-        leaseId: done.leaseId,
-        tested: res.spotCheck || res.audit ? 0 : res.tested,
-        matches: forwardMatches,
-        helpers: res.job.activeLeases + 1,
-        rate: ps.jobRate(res.job, now),
-      })
-    )
-      ctx.evictSocket(searcherWs)
+    forwardPoolBatch(ctx, vol, res.job, done, res, now)
     const graduated = await graduateJobIfReady(ctx, res.job, now)
     if (!graduated && ctx.needsAsyncMaintenance(now)) {
       safeSerializeAttachment(ws, vol)

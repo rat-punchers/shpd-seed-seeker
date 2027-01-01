@@ -2,6 +2,7 @@
 
 //! Public community lobby client for discovering opt-in searches to help.
 
+use std::io::Read as _;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -9,6 +10,32 @@ use serde::Deserialize;
 pub const DEFAULT_ORIGIN: &str = "https://seedseeker.nerdcoder.xyz";
 const LOBBY_PATH: &str = "/cluster/lobby";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_LOBBY_BODY_BYTES: usize = 512 * 1024;
+const MAX_LISTINGS: usize = 100;
+const MAX_TITLE_CHARS: usize = 80;
+
+fn valid_id(value: &str, len: usize) -> bool {
+    value.len() == len
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn valid_title(title: &str) -> bool {
+    let trimmed = title.trim();
+    let count = trimmed.chars().count();
+    (1..=MAX_TITLE_CHARS).contains(&count)
+        && !trimmed.chars().any(|c| {
+            c.is_control()
+                || matches!(
+                    c,
+                    '\u{200B}'..='\u{200F}'
+                        | '\u{202A}'..='\u{202E}'
+                        | '\u{2066}'..='\u{2069}'
+                        | '\u{FEFF}'
+                )
+        })
+}
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 pub struct PublicSearchListing {
@@ -68,7 +95,18 @@ pub fn parse_response(body: &str) -> Result<Vec<PublicSearchListing>, String> {
         return Err("Invalid public lobby response: expected a JSON object.".to_owned());
     }
     serde_json::from_value::<LobbyResponse>(value)
-        .map(|response| response.searches)
+        .map(|response| {
+            response
+                .searches
+                .into_iter()
+                .filter(|item| {
+                    valid_id(&item.room, 24)
+                        && valid_id(&item.join_token, 32)
+                        && valid_title(&item.title)
+                })
+                .take(MAX_LISTINGS)
+                .collect()
+        })
         .map_err(|err| format!("Invalid public lobby response: {err}"))
 }
 
@@ -94,9 +132,13 @@ pub fn join_link(origin: &str, listing: &PublicSearchListing) -> String {
 /// non-success HTTP status, or yields invalid JSON.
 pub fn fetch(origin: &str) -> Result<Vec<PublicSearchListing>, String> {
     let url = format!("{}{LOBBY_PATH}", origin.trim().trim_end_matches('/'));
-    let response = ureq::get(&url)
-        .set("Accept", "application/json")
+    let agent = ureq::AgentBuilder::new()
+        .redirects(0)
         .timeout(REQUEST_TIMEOUT)
+        .build();
+    let response = agent
+        .get(&url)
+        .set("Accept", "application/json")
         .call()
         .map_err(|err| match err {
             ureq::Error::Status(code, _) => {
@@ -106,9 +148,23 @@ pub fn fetch(origin: &str) -> Result<Vec<PublicSearchListing>, String> {
                 format!("Could not reach the public lobby: {transport}")
             }
         })?;
-    let body = response
-        .into_string()
+    if !(200..300).contains(&response.status()) {
+        return Err(format!(
+            "Public lobby unavailable on this host (HTTP {}).",
+            response.status()
+        ));
+    }
+    let mut bytes = Vec::new();
+    response
+        .into_reader()
+        .take((MAX_LOBBY_BODY_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
         .map_err(|err| format!("Could not read public lobby response: {err}"))?;
+    if bytes.len() > MAX_LOBBY_BODY_BYTES {
+        return Err("Public lobby response exceeded the 512 KiB limit.".to_owned());
+    }
+    let body = String::from_utf8(bytes)
+        .map_err(|err| format!("Could not decode public lobby response: {err}"))?;
     parse_response(&body)
 }
 
@@ -166,6 +222,41 @@ mod tests {
         assert!(parse_response("not json").is_err());
         assert!(parse_response("[]").is_err());
         assert!(parse_response(r#"{"searches":[{"room":"only"}]}"#).is_err());
+    }
+
+    #[test]
+    fn filters_invalid_room_token_and_control_titles() {
+        let body = r#"{
+            "searches": [
+                {
+                    "room": "bad",
+                    "joinToken": "0123456789abcdef0123456789abcdef",
+                    "title": "Bad room",
+                    "helpers": 0,
+                    "searching": true,
+                    "updatedAt": 1
+                },
+                {
+                    "room": "AbCdEfGhIjKlMnOpQrStUvWx",
+                    "joinToken": "0123456789abcdef0123456789abcdef",
+                    "title": "Bad\u202etitle",
+                    "helpers": 0,
+                    "searching": true,
+                    "updatedAt": 1
+                },
+                {
+                    "room": "AbCdEfGhIjKlMnOpQrStUvWx",
+                    "joinToken": "0123456789abcdef0123456789abcdef",
+                    "title": "Valid room",
+                    "helpers": 1,
+                    "searching": true,
+                    "updatedAt": 1
+                }
+            ]
+        }"#;
+        let listings = parse_response(body).unwrap();
+        assert_eq!(listings.len(), 1);
+        assert_eq!(listings[0].title, "Valid room");
     }
 
     #[test]

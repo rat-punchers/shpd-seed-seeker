@@ -7,6 +7,16 @@ export const SUMMARY_THROTTLE_MS = 55_000
 export const ACTIVITY_PERSIST_MS = 3 * 60_000
 export const CREDIT_FLUSH_MS = 5 * 60_000
 export const JOIN_SYNC_BURST = 2
+const SYNC_BACKOFF_MIN_MS = 15_000
+const SYNC_BACKOFF_MAX_MS = 5 * 60_000
+
+function parseRetryAfterMs(res: Response): number {
+  const raw = res.headers.get('Retry-After')
+  const secs = raw ? Number(raw) : Number.NaN
+  if (Number.isFinite(secs) && secs > 0)
+    return Math.min(SYNC_BACKOFF_MAX_MS, Math.ceil(secs * 1_000))
+  return res.status === 429 ? 60_000 : SYNC_BACKOFF_MIN_MS
+}
 
 export async function pushLobbyUpdate(
   env: WorkerEnv,
@@ -21,6 +31,7 @@ export async function pushLobbyUpdate(
   synced: boolean
   ok: boolean
   flushedCredits: boolean
+  retryAfterMs?: number
 }> {
   const listing = hub.lobbyListing()
   const stub = env.CLUSTER_LOBBY.get(env.CLUSTER_LOBBY.idFromName('global'))
@@ -49,6 +60,7 @@ export async function pushLobbyUpdate(
           synced: false,
           ok: false,
           flushedCredits: false,
+          retryAfterMs: parseRetryAfterMs(res),
         }
       }
       return {
@@ -59,7 +71,13 @@ export async function pushLobbyUpdate(
       }
     } catch {
       if (credits.length) hub.activity.restoreCredits(credits)
-      return { wasListed, synced: false, ok: false, flushedCredits: false }
+      return {
+        wasListed,
+        synced: false,
+        ok: false,
+        flushedCredits: false,
+        retryAfterMs: SYNC_BACKOFF_MIN_MS,
+      }
     }
   }
   const credits = hub.activity.drain()
@@ -77,6 +95,7 @@ export async function pushLobbyUpdate(
           synced: false,
           ok: false,
           flushedCredits: false,
+          retryAfterMs: parseRetryAfterMs(res),
         }
       }
       return {
@@ -87,7 +106,13 @@ export async function pushLobbyUpdate(
       }
     } catch {
       hub.activity.restoreCredits(credits)
-      return { wasListed, synced: false, ok: false, flushedCredits: false }
+      return {
+        wasListed,
+        synced: false,
+        ok: false,
+        flushedCredits: false,
+        retryAfterMs: SYNC_BACKOFF_MIN_MS,
+      }
     }
   }
   return { wasListed: false, synced: false, ok: true, flushedCredits: false }
@@ -98,10 +123,25 @@ export class LobbySyncer {
   lastSync = 0
   lastCreditFlush = 0
   pendingAt?: number
+  private blockedUntil = 0
+  private failCount = 0
   private joinTimes: number[] = []
   private inFlight?: Promise<{ ok: boolean; persisted: boolean }>
   private queued = false
   private queuedForce = false
+
+  /** Backing off after a failed sync. */
+  blocked = (now: number) => now < this.blockedUntil
+
+  /** Unlisting never waits out a back-off: the host asked to go private. */
+  mustUnlist = (sync: LobbySyncMode, gone: boolean, now: number) =>
+    gone && sync === 'toggle' && this.blocked(now)
+
+  /** Whether an alarm should sync now: queued work, or a listing to refresh. */
+  due = (wasListed: boolean, now: number, refreshMs: number) =>
+    !this.blocked(now) &&
+    ((this.pendingAt !== undefined && now >= this.pendingAt) ||
+      (wasListed && now - this.lastSync >= refreshMs))
 
   private queueAt(at: number) {
     this.pendingAt =
@@ -115,6 +155,10 @@ export class LobbySyncer {
     forceSync: boolean
   ) {
     if (forceSync) return true
+    if (this.blocked(now)) {
+      if (sync !== 'none' || wasListed) this.queueAt(this.blockedUntil)
+      return false
+    }
     if (sync === 'immediate') {
       this.joinTimes = this.joinTimes.filter((t) => now - t < MIN_LOBBY_SYNC_MS)
       if (this.joinTimes.length < JOIN_SYNC_BURST) {
@@ -178,6 +222,20 @@ export class LobbySyncer {
           )
           onListed(res.wasListed)
           ok = res.ok
+          if (res.ok) {
+            this.failCount = 0
+            this.blockedUntil = 0
+          } else {
+            this.failCount++
+            const exp =
+              SYNC_BACKOFF_MIN_MS * 2 ** Math.min(this.failCount - 1, 4)
+            const wait = Math.min(
+              SYNC_BACKOFF_MAX_MS,
+              Math.max(res.retryAfterMs ?? SYNC_BACKOFF_MIN_MS, exp)
+            )
+            this.blockedUntil = Date.now() + wait
+            this.pendingAt = this.blockedUntil
+          }
           if (res.synced) {
             const syncedAt = Date.now()
             this.lastSync = syncedAt
@@ -188,7 +246,7 @@ export class LobbySyncer {
               persisted = true
             }
           }
-          if (!this.queued) return { ok, persisted }
+          if (!this.queued || !res.ok) return { ok, persisted }
           nextForce = this.queuedForce
         }
       } finally {

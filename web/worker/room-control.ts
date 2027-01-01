@@ -25,6 +25,7 @@ export interface StoredRoom {
   traffic?: ReturnType<RoomTraffic['snapshot']>
   idleExpiresAt: number
   wasListed: boolean
+  lastSync?: number
   lastCreditFlush?: number
   savedAt?: number
 }
@@ -100,6 +101,11 @@ export function processLiveMessage(
   traffic: RoomTraffic
 ): 'ignored' | { ok: boolean; wasProbed: boolean; heartbeat?: true } {
   if (message === 'ping' || message === 'pong') {
+    if (!traffic.allowHeartbeat(live.attachment, now)) {
+      hub.leave(live.adapter)
+      live.adapter.close(4001, 'Heartbeat limit exceeded')
+      return { ok: false, wasProbed: false }
+    }
     const wasProbed = h.touchSocket(ws, live, now)
     if (message === 'ping') live.adapter.send('pong')
     return { ok: true, wasProbed, heartbeat: true }
@@ -114,13 +120,17 @@ export function processLiveMessage(
   }
   const ok = hub.receive(live.adapter, message)
   const wasProbed = ok ? h.touchSocket(ws, live, now) : false
-  if (!ok) h.markClosed(ws, sockets, now)
+  if (!ok) {
+    h.markClosed(ws, sockets, now)
+    safeClose(ws, 4001, 'Invalid message')
+  }
   return { ok, wasProbed }
 }
 
 export function isInvalidFrame(message: string | ArrayBuffer): boolean {
   return (
     typeof message !== 'string' ||
+    message.length > MAX_FRAME_BYTES ||
     Buffer.byteLength(message, 'utf8') > MAX_FRAME_BYTES
   )
 }
@@ -212,6 +222,7 @@ export function restoreRoomFromStorage(
     sockets,
     idleExpiresAt: stored.idleExpiresAt,
     wasListed: stored.wasListed,
+    lastSync: validStoredTime(stored.lastSync),
     lastCreditFlush: validStoredTime(stored.lastCreditFlush),
     lastActivityPersist: validStoredTime(stored.savedAt),
     loaded: true,

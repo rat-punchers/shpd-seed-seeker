@@ -97,17 +97,21 @@ export interface StoredPoolJob {
   rejectCount?: number
   completedPackets?: number
   reissue?: SeedRange[]
+  spotChecks?: SpotCheckSeed[]
+  recentEmpty?: EmptyLeaseRecord[]
+  matchSamples?: MatchSample[]
 }
 
 export interface StoredPoolMeta {
   nextLease: number
   jobIds: string[]
   credits?: Array<[string, number]>
-  spentSalts?: Array<[string, number]>
+  spentSalts?: Array<[string, number, string?]>
   receipts?: Array<[number, LeaseReceipt]>
   quarantined?: Array<[string, number]>
   rejectors?: Array<[string, string[]]>
   lastCreditFlush?: number
+  savedAt?: number
 }
 
 export interface LegacyStoredPoolState {
@@ -152,6 +156,7 @@ export interface PoolJob extends StoredPoolJob {
   activeLeases: number
   rateRing: RateRing
   failedVolunteers: Set<string>
+  timedOutVolunteers: Set<string>
   excludedVolunteers: Set<string>
   spotChecks: SpotCheckSeed[]
   recentEmpty: EmptyLeaseRecord[]

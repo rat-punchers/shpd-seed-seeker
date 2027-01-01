@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomInt } from 'node:crypto'
 import { MAX_PENDING_CREDITS } from '../scripts/cluster/public-activity'
 import { MAX_PUBLIC_RATE } from '../src/features/environments/community'
 import {
@@ -62,7 +62,6 @@ export function createPoolJob(
   jobId: string,
   searcherId: string,
   queryJson: string,
-  startSeed: number,
   probability: number | undefined,
   now: number,
   totalSeeds: number,
@@ -70,14 +69,18 @@ export function createPoolJob(
 ): PoolJob {
   let minComputeMs = Infinity
   for (const j of jobs) minComputeMs = Math.min(minComputeMs, j.computeMs)
-  const offset = startSeed + Math.floor(totalSeeds / 2)
   return {
     jobId,
     searcherId,
     ...(clientHash ? { clientHash } : {}),
     queryJson,
     probability,
-    cursor: offset % totalSeeds,
+    // The client does not choose where volunteers start: a searcher could
+    // otherwise aim them at ranges it has already scanned.
+    cursor:
+      totalSeeds > 81_920
+        ? randomInt(16_384, totalSeeds - 65_536)
+        : randomInt(totalSeeds),
     computeMs: Number.isFinite(minComputeMs) ? minComputeMs : 0,
     actualComputeMs: 0,
     matchesFound: 0,
@@ -89,6 +92,7 @@ export function createPoolJob(
     activeLeases: 0,
     rateRing: createRateRing(),
     failedVolunteers: new Set(),
+    timedOutVolunteers: new Set(),
     excludedVolunteers: new Set(),
     spotChecks: [],
     recentEmpty: [],
@@ -153,7 +157,7 @@ export function selectFairJob(
   if (!list.length) return undefined
   const hasZero = list.some((j) => j.matchesFound === 0)
   const maxShare =
-    list.length > 1 ? Math.max(1, Math.ceil(volunteers * 0.6)) : Infinity
+    list.length > 1 ? Math.max(1, Math.ceil(volunteers * 0.4)) : Infinity
   const activeByIp = new Map<string, number>()
   for (const j of all)
     if (j.clientHash)
@@ -163,7 +167,10 @@ export function selectFairJob(
       )
   let best: PoolJob | undefined
   let bestScore = Infinity
+  let leastLoaded: PoolJob | undefined
   for (const job of list) {
+    if (!leastLoaded || job.activeLeases < leastLoaded.activeLeases)
+      leastLoaded = job
     if (
       list.length > 1 &&
       (job.activeLeases >= maxShare ||
@@ -179,7 +186,7 @@ export function selectFairJob(
       best = job
     }
   }
-  return best ?? list[0]
+  return best ?? leastLoaded
 }
 
 export async function syncPoolAlarm(

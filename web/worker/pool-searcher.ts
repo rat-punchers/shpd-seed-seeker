@@ -11,6 +11,7 @@ import {
 import { TOTAL_SEEDS } from '../src/features/search/traversal'
 import { shouldGraduateJob } from './pool-graduation'
 import type { PoolContext } from './pool-handlers'
+import { quarantineParty } from './pool-quarantine'
 import { purgeLeaseSpotChecks } from './pool-spotcheck'
 import * as ps from './pool-state'
 import { uint } from './pool-validation'
@@ -258,18 +259,16 @@ export async function handlePoolSearcherMessage(
   if (live?.[1].credit)
     live[1].credit = Math.max(0, live[1].credit - rec.tested)
   if (strikeCount >= 2) {
-    ctx.guards.quarantine(rec.contributor, rec.clientHash, now)
-    if (rec.contributor) ctx.credits.delete(rec.contributor)
-    if (live) {
-      const [badWs, badVol] = live
-      badVol.rejectStrikes = strikeCount
-      badVol.quarantined = true
-      badVol.credit = undefined
-      ctx.scheduler.releaseLease(badVol)
-      safeSerializeAttachment(badWs, badVol)
-      safeClose(badWs, 4003, 'Unverified match reported')
-      ctx.evictSocket(badWs)
-    }
+    if (live) live[1].rejectStrikes = strikeCount
+    quarantineParty(
+      ctx,
+      rec.contributor,
+      rec.clientHash,
+      now,
+      'Unverified match reported',
+      'Unverified match reported',
+      rec.volId
+    )
   } else if (live) {
     const [badWs, badVol] = live
     badVol.rejectStrikes = strikeCount

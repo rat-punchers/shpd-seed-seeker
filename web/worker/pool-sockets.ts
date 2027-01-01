@@ -1,76 +1,23 @@
 import { randomUUID } from 'node:crypto'
-import { validPeerId } from '../src/features/environments/protocol'
+import { sweepExpiredPending } from './pool-canaries'
 import type { PoolContext } from './pool-handlers'
+import { handlePoolJobTimeout } from './pool-quarantine'
+import { expireStaleJobs } from './pool-searcher'
 import * as ps from './pool-state'
-import { validHash, validLeaseId } from './pool-validation'
+import { validHash } from './pool-validation'
 import { adoptClosedVolunteer, settleVolunteer } from './pool-wake'
 import {
   type CfWebSocket,
   type DurableObjectState,
   safeClose,
-  safeSend,
   safeSerializeAttachment,
   upgradeResponse,
+  type WorkerEnv,
 } from './types'
 
 const MAX_PENDING = 32
 const MAX_PENDING_PER_IP = 8
 const MAX_CONSECUTIVE_TIMEOUTS = 2
-const MAX_FRAMES_PER_WINDOW = 128
-const WINDOW_MS = 10_000
-
-// Invalid JSON/binary frames close immediately. Count even ignored messages
-// (stale lease IDs, unsolicited pongs, etc.) before parsing a payload.
-export class PoolFrameBudget {
-  private readonly windows = new WeakMap<
-    CfWebSocket,
-    { until: number; count: number }
-  >()
-
-  read(
-    ctx: PoolContext,
-    ws: CfWebSocket,
-    message: string | ArrayBuffer,
-    now: number
-  ) {
-    const close = (reason: string) => {
-      safeClose(ws, 4001, reason)
-      ctx.evictSocket(ws)
-      return undefined
-    }
-    let window = this.windows.get(ws)
-    if (!window || now >= window.until) {
-      window = { until: now + WINDOW_MS, count: 0 }
-      this.windows.set(ws, window)
-    }
-    if (++window.count > MAX_FRAMES_PER_WINDOW)
-      return close('Too many messages')
-    if (typeof message !== 'string') return close('Invalid message')
-    if (message === 'ping' || message === 'pong') {
-      if (!ctx.volunteers.has(ws) && !ctx.searchers.has(ws))
-        return close('Handshake required')
-      if (message === 'ping' && !safeSend(ws, 'pong')) ctx.evictSocket(ws)
-      return
-    }
-    const msg = ps.parsePoolJson(message)
-    if (msg === 'too_large') return close('Frame too large')
-    if (!msg || typeof msg.type !== 'string') return close('Invalid JSON')
-    if (ctx.searchers.has(ws)) {
-      if (
-        !validPeerId(msg.jobId) ||
-        (msg.type !== 'withdraw' &&
-          (msg.type !== 'reject' || !validLeaseId(msg.leaseId)))
-      )
-        return close('Invalid search message')
-    } else if (
-      ctx.volunteers.has(ws) &&
-      msg.type === 'failed' &&
-      (!validPeerId(msg.jobId) || !validLeaseId(msg.leaseId))
-    )
-      return close('Invalid lease')
-    return msg
-  }
-}
 
 export async function acceptPoolUpgrade(
   ctx: DurableObjectState,
@@ -210,20 +157,68 @@ export function sweepTimedOutVolunteers(
     now: number,
     dirty?: boolean
   ) => void,
-  now: number
+  now: number,
+  onJobTimeout?: (jobId: string, vol: ps.VolunteerAttachment) => boolean
 ): boolean {
   let dropped = false
   for (const [ws, vol] of [...volunteers]) {
     if (!vol.lease || now < vol.lease.expiresAt) continue
+    const lease = vol.lease
+    const jobId =
+      lease.canary || lease.spotCheck || lease.auditOf ? undefined : lease.jobId
     releaseLease(vol)
+    const jobEvicted = jobId ? Boolean(onJobTimeout?.(jobId, vol)) : false
+    if (jobEvicted) {
+      dropped = true
+      continue
+    }
     vol.consecutiveTimeouts = (vol.consecutiveTimeouts ?? 0) + 1
     if (vol.consecutiveTimeouts >= MAX_CONSECUTIVE_TIMEOUTS) {
       vol.credit = undefined
       safeSerializeAttachment(ws, vol)
-      safeClose(ws, 4003, 'Volunteer unresponsive')
+      safeClose(ws, 4000, 'Volunteer unresponsive')
       volunteers.delete(ws)
       dropped = true
     } else dispatchOne(ws, vol, now, true)
   }
   return dropped
+}
+
+export async function ensurePoolEngine(
+  target: { engine: string; nativeEngine: string },
+  env: WorkerEnv,
+  ws: CfWebSocket
+): Promise<boolean> {
+  if (target.engine) return true
+  const m = await ps.fetchEngineManifest(env)
+  if (!m) {
+    safeClose(ws, 4003, 'Pool relay unavailable')
+    return false
+  }
+  target.engine = m.wasm
+  target.nativeEngine = m.native
+  return true
+}
+
+export function dispatchPoolIdle(ctx: PoolContext, now: number) {
+  for (const [ws, vol] of [...ctx.volunteers])
+    if (!vol.lease && !vol.quarantined) ctx.dispatchOne(ws, vol, now)
+}
+
+export function sweepPoolState(
+  ctx: PoolContext,
+  state: DurableObjectState,
+  now: number
+) {
+  sweepExpiredPending(state, now, ps.PENDING_TIMEOUT_MS)
+  const expired = expireStaleJobs(ctx, now)
+  const dropped = sweepTimedOutVolunteers(
+    ctx.volunteers,
+    (v) => ctx.scheduler.releaseLease(v),
+    ctx.dispatchOne,
+    now,
+    (jobId, vol) => handlePoolJobTimeout(ctx, jobId, vol, now)
+  )
+  if (dropped) ctx.dispatchIdle(now)
+  return { expired, dropped }
 }

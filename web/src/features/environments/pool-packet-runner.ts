@@ -14,7 +14,7 @@ export {
 
 const WATCHDOG_MS = 5 * 60_000
 export const MAX_PACKET_MATCHES = 256
-export const MAX_PACKET_MATCH_BYTES = 384 * 1024
+export const MAX_PACKET_MATCH_BYTES = 64 * 1024
 const utf8 = new TextEncoder()
 
 export interface PoolVolunteerState {

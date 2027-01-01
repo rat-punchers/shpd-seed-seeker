@@ -1,4 +1,9 @@
-import { createHash, randomBytes } from 'node:crypto'
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from 'node:crypto'
 import { SHPD_VERSION } from '../src/engine/constants'
 import { LOBBY_PATH } from '../src/features/environments/protocol'
 import type { WorkerEnv } from './types'
@@ -9,11 +14,13 @@ export interface WorkerExecutionContext {
 
 const RATE_WINDOW_MS = 60_000
 export const MAX_RATE_BUCKETS = 4_096
+const MAX_IN_FLIGHT_GETS = 64
+const ROOM_NONCE_BYTES = 12
+const ROOM_TAG_BYTES = 6
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', 'test'])
 // Pool attachments accept only 16-digit hexadecimal client hashes.
 const MISSING_IP_HASH = '0000000000000000'
 
-let isolateSalt: string | undefined
 const rateBuckets = new Map<string, { count: number; resetAt: number }>()
 const inFlightGets = new Map<
   string,
@@ -24,9 +31,40 @@ const inFlightGets = new Map<
   }>
 >()
 
-function getIsolateSalt() {
-  isolateSalt ??= randomBytes(16).toString('hex')
-  return isolateSalt
+/** Every isolate must hash an IP the same way, or per-IP limits inside the
+ * Durable Objects split by isolate. Without `POW_SECRET` the salt is public. */
+function ipHashSecret(env: WorkerEnv, url: URL): string {
+  return hasStrongPowSecret(env)
+    ? env.POW_SECRET
+    : `shpd-seed-seeker-v2:fallback:${url.hostname}`
+}
+
+const roomTag = (secret: string, nonce: Uint8Array) =>
+  createHmac('sha256', secret)
+    .update('room-id:')
+    .update(nonce)
+    .digest()
+    .subarray(0, ROOM_TAG_BYTES)
+
+export function mintRoomId(env: WorkerEnv): string {
+  const nonce = randomBytes(ROOM_NONCE_BYTES)
+  const tag = hasStrongPowSecret(env)
+    ? roomTag(env.POW_SECRET, nonce)
+    : randomBytes(ROOM_TAG_BYTES)
+  return Buffer.concat([nonce, tag]).toString('base64url')
+}
+
+/** Rejects made-up room IDs without waking a Durable Object. Only a real
+ * secret makes a tag unforgeable, so without one every room is let through.
+ * Setting or changing the secret therefore ends the rooms open at that time. */
+export function hasValidRoomTag(room: string, env: WorkerEnv): boolean {
+  if (!hasStrongPowSecret(env)) return true
+  const raw = Buffer.from(room, 'base64url')
+  if (raw.length !== ROOM_NONCE_BYTES + ROOM_TAG_BYTES) return false
+  return timingSafeEqual(
+    raw.subarray(ROOM_NONCE_BYTES),
+    roomTag(env.POW_SECRET, raw.subarray(0, ROOM_NONCE_BYTES))
+  )
 }
 
 export function resetRateLimiter() {
@@ -121,12 +159,10 @@ export function clientHashFor(
   request: Request,
   env: WorkerEnv
 ): string | undefined {
+  const url = new URL(request.url)
   const ip = request.headers.get('cf-connecting-ip')?.trim()
-  if (!ip)
-    return LOCAL_HOSTS.has(new URL(request.url).hostname)
-      ? undefined
-      : MISSING_IP_HASH
-  const secret = hasStrongPowSecret(env) ? env.POW_SECRET : getIsolateSalt()
+  if (!ip) return LOCAL_HOSTS.has(url.hostname) ? undefined : MISSING_IP_HASH
+  const secret = ipHashSecret(env, url)
   const normalized = normalizeClientIp(ip)
   return createHash('sha256')
     .update(`client-ip:${secret}:${normalized}`)
@@ -217,6 +253,11 @@ export async function cachedGet(
   const flightKey = clean.toString()
   let flight = inFlightGets.get(flightKey)
   if (!flight) {
+    if (inFlightGets.size >= MAX_IN_FLIGHT_GETS)
+      return new Response('Service busy', {
+        status: 503,
+        headers: { 'Retry-After': '5' },
+      })
     flight = (async () => {
       const fresh = await compute()
       const headers = new Headers(fresh.headers)

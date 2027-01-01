@@ -234,27 +234,22 @@ export function communityChange(
   updated: CommunityRecord | undefined,
   hasSummary: boolean
 ): { dirty: boolean; lobby: LobbySyncMode; notifyHost: boolean } {
-  const prevListed = Boolean(prev?.listed)
-  const nextListed = Boolean(updated?.listed)
-  const prevSearching = Boolean(prev?.searching)
-  const nextSearching = Boolean(updated?.searching)
-  const summaryOnly =
-    Boolean(prev && updated) &&
+  const [pList, nList] = [Boolean(prev?.listed), Boolean(updated?.listed)]
+  const [pSrch, nSrch] = [Boolean(prev?.searching), Boolean(updated?.searching)]
+  const same =
     prev?.token === updated?.token &&
-    prevListed === nextListed &&
+    pList === nList &&
     prev?.title === updated?.title &&
-    prevSearching === nextSearching &&
-    hasSummary
-  const notifyHost = !summaryOnly
-  if (
-    prevListed !== nextListed ||
-    (nextListed && prevSearching !== nextSearching)
-  )
-    return { dirty: true, lobby: 'toggle', notifyHost }
-  if (summaryOnly) return { dirty: false, lobby: 'throttled', notifyHost }
-  const dirty = Boolean(updated || prev)
-  const lobby: LobbySyncMode = nextListed ? 'throttled' : 'none'
-  return { dirty, lobby, notifyHost }
+    pSrch === nSrch
+  if (same && (!updated || !hasSummary))
+    return { dirty: false, lobby: 'none', notifyHost: false }
+  if (same) return { dirty: false, lobby: 'throttled', notifyHost: false }
+  const toggled = pList !== nList || (nList && pSrch !== nSrch)
+  return {
+    dirty: true,
+    lobby: toggled ? 'toggle' : nList ? 'throttled' : 'none',
+    notifyHost: true,
+  }
 }
 
 export function verifyJoinToken(

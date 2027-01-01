@@ -69,8 +69,15 @@ class TrafficWindow {
 }
 
 const MiB = 1024 * 1024
+const MAX_CONTROL_DROPS = 5
+const MAX_HEARTBEATS_PER_MIN = 12
+const MAX_IP_BUCKETS = MAX_MEMBERS
 // A 64-worker helper can return 320 prefixes in ten seconds, plus jitter.
 const reportWindow = () => new TrafficWindow(10_000, 512, 8 * MiB)
+// Several helpers can share one network. Leave room for four full ones.
+const ipReportWindow = () => new TrafficWindow(10_000, 1_536, 24 * MiB)
+const heartbeatWindow = () =>
+  new TrafficWindow(60_000, MAX_HEARTBEATS_PER_MIN, 1_024)
 
 /** Counters belong to the room, never to a replaceable controller socket.
  * Persist alongside normal room writes, including host disconnects. */
@@ -78,10 +85,35 @@ export class RoomTraffic {
   // 64 slots every 2s, plus initial dispatch, stops and scheduling jitter.
   private readonly sends = new TrafficWindow(10_000, 512, 32 * MiB)
   private readonly reports = new Map<string, TrafficWindow>()
+  private readonly ipReports = new Map<string, TrafficWindow>()
+  private readonly heartbeats = new Map<string, TrafficWindow>()
   private readonly controls = new TrafficWindow(60_000, 30, MiB)
+  private controlDrops = 0
+
+  allowHeartbeat(
+    att: Pick<SocketAttachment, 'connId' | 'kind' | 'id'>,
+    now: number
+  ): boolean {
+    const key = att.kind === 'host' ? 'host' : (att.id ?? att.connId)
+    let win = this.heartbeats.get(key)
+    if (!win) {
+      if (this.heartbeats.size >= MAX_MEMBERS * 2) {
+        for (const [k, v] of this.heartbeats)
+          if (v.expired(now)) this.heartbeats.delete(k)
+        if (this.heartbeats.size >= MAX_MEMBERS * 2) return false
+      }
+      win = heartbeatWindow()
+      this.heartbeats.set(key, win)
+    }
+    return win.allow(4, now)
+  }
 
   check(
-    { kind, id }: Pick<SocketAttachment, 'kind' | 'id'>,
+    {
+      kind,
+      id,
+      clientHash,
+    }: Pick<SocketAttachment, 'kind' | 'id'> & { clientHash?: string },
     message: string,
     now: number
   ) {
@@ -95,8 +127,18 @@ export class RoomTraffic {
         window = reportWindow()
         this.reports.set(id, window)
       }
-      // Charge every helper frame, including unknown types ignored by Hub.
-      return window.allow(bytes, now) ? 'allow' : 'close'
+      if (!window.allow(bytes, now)) return 'close'
+      if (clientHash) {
+        let ipWin = this.ipReports.get(clientHash)
+        if (!ipWin) {
+          if (this.ipReports.size >= MAX_IP_BUCKETS) this.prune(now)
+          if (this.ipReports.size >= MAX_IP_BUCKETS) return 'close'
+          ipWin = ipReportWindow()
+          this.ipReports.set(clientHash, ipWin)
+        }
+        if (!ipWin.allow(bytes, now)) return 'close'
+      }
+      return 'allow'
     }
     let type: unknown
     try {
@@ -105,13 +147,22 @@ export class RoomTraffic {
       return 'close'
     }
     if (type === 'send') return this.sends.allow(bytes, now) ? 'allow' : 'close'
-    return this.controls.allow(bytes, now) ? 'allow' : 'ignore'
+    if (this.controls.allow(bytes, now)) {
+      this.controlDrops = 0
+      return 'allow'
+    }
+    this.controlDrops++
+    return this.controlDrops > MAX_CONTROL_DROPS ? 'close' : 'ignore'
   }
 
   private prune(now: number, members?: HubSnapshot['members']) {
     const ids = members && new Set(members.map(({ peer }) => peer.id))
     for (const [id, window] of this.reports)
       if (window.expired(now) || (ids && !ids.has(id))) this.reports.delete(id)
+    for (const [ip, window] of this.ipReports)
+      if (window.expired(now)) this.ipReports.delete(ip)
+    for (const [k, window] of this.heartbeats)
+      if (window.expired(now)) this.heartbeats.delete(k)
   }
 
   snapshot(members?: HubSnapshot['members']) {

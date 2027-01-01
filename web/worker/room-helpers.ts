@@ -46,7 +46,11 @@ export interface LiveSocket {
 
 export async function syncRoomAlarm(ctx: DurableObjectState, target: number) {
   const existing = await ctx.storage.getAlarm()
-  if (existing === null || Math.abs(existing - target) > 1_000)
+  if (
+    existing === null ||
+    target < existing - 1_000 ||
+    target - existing > 10_000
+  )
     await ctx.storage.setAlarm(target)
 }
 
@@ -149,6 +153,9 @@ export function promoteSocket(
     id: role.kind === 'member' ? role.id : undefined,
     connectedAt: live.attachment.connectedAt,
     lastSeen: now,
+    ...(live.attachment.clientHash
+      ? { clientHash: live.attachment.clientHash }
+      : {}),
   }
   live.last = now
   live.probedAt = undefined

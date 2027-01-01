@@ -66,3 +66,17 @@ export const setBoostPhase = (
   phase: PoolBoostStatus['phase'],
   error?: string
 ) => $poolBoostStatus.set({ ...IDLE_BOOST_STATUS, phase, error })
+
+export function rememberLease(
+  seen: Set<number>,
+  leaseId: number,
+  max = 2_048
+): boolean {
+  if (seen.has(leaseId)) return false
+  if (seen.size >= max) {
+    const oldest = seen.values().next().value
+    if (oldest !== undefined) seen.delete(oldest)
+  }
+  seen.add(leaseId)
+  return true
+}

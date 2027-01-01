@@ -48,9 +48,13 @@ export class FakeStorage implements DurableObjectStorage {
   }
   readonly data = new Map<string, unknown>()
   alarmAt: number | null = null
+  gets = 0
   puts = 0
+  deletes = 0
+  alarmSets = 0
 
   async get<T>(key: string): Promise<T | undefined> {
+    this.gets++
     const value = this.data.get(key)
     return value === undefined ? undefined : (structuredClone(value) as T)
   }
@@ -61,6 +65,7 @@ export class FakeStorage implements DurableObjectStorage {
   }
 
   async delete(key: string): Promise<boolean> {
+    this.deletes++
     return this.data.delete(key)
   }
 
@@ -76,6 +81,7 @@ export class FakeStorage implements DurableObjectStorage {
   }
 
   async setAlarm(time: number | Date): Promise<void> {
+    this.alarmSets++
     this.alarmAt = typeof time === 'number' ? time : time.getTime()
   }
 

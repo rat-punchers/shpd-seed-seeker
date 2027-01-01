@@ -73,6 +73,14 @@ impl Session {
                     )?;
                 }
             }
+            Event::Scan(task) if self.peer.is_some() => {
+                if (-9_007_199_254_740_991..0).contains(&task.job) {
+                    send(
+                        socket,
+                        serde_json::json!({"type":"failed","job":task.job}).to_string(),
+                    )?;
+                }
+            }
             _ => return Err(Fault::End(INVALID)),
         }
         Ok(())

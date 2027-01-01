@@ -14,6 +14,7 @@ import {
   createPoolJob,
   selectFairJob,
 } from './pool-io'
+import { recordPoolJobStrike } from './pool-quarantine'
 import {
   finishSpotCheck,
   pickEmptyAudit,
@@ -77,7 +78,6 @@ export class PoolScheduler {
       jobId,
       searcherId,
       queryJson,
-      startSeed,
       probability,
       now,
       TOTAL_SEEDS,
@@ -241,8 +241,7 @@ export class PoolScheduler {
     ps.recordJobTested(job, now, tested)
     if (rep.matches.length > 0)
       recordSpotCheckSeeds(job, rep.leaseId, vol, rep.matches)
-    else if (rep.to === lease.endSeedExclusive)
-      recordEmptyLease(job, lease.startSeed, lease.endSeedExclusive, vol)
+    else recordEmptyLease(job, rep.from, rep.to, vol)
     if (rep.to < lease.endSeedExclusive)
       pushReissue(job, rep.to, lease.endSeedExclusive)
     return { ok: true, tested, computeMs: computeDelta, job }
@@ -267,18 +266,11 @@ export class PoolScheduler {
     pushReissue(job, start, end)
   }
 
-  recordJobFailure(jobId: string, volId: string, clientHash?: string) {
-    const job = this.jobs.get(jobId)
-    if (!job) return { job: undefined, evict: false }
-    if (job.excludedVolunteers.size < ps.MAX_VOLUNTEERS)
-      job.excludedVolunteers.add(volId)
-    if (job.tested > 0 || job.completedPackets > 0) return { job, evict: false }
-    job.failedVolunteers.add(clientHash ? `ip:${clientHash}` : volId)
-    return {
-      job,
-      evict: job.failedVolunteers.size >= ps.MAX_JOB_FAILED_VOLUNTEERS,
-    }
-  }
+  recordJobFailure = (jobId: string, volId: string, clientHash?: string) =>
+    recordPoolJobStrike(this.jobs.get(jobId), volId, clientHash, 'failed')
+
+  recordJobTimeout = (jobId: string, volId: string, clientHash?: string) =>
+    recordPoolJobStrike(this.jobs.get(jobId), volId, clientHash, 'timeout')
 
   releaseLease(vol: ps.VolunteerAttachment) {
     const lease = vol.lease

@@ -20,6 +20,7 @@ export interface Endpoint {
 }
 
 const MAX_CLOUD_FAILURES = 6
+const HEALTHY_SESSION_MS = 15_000
 
 /** An ordered stream bound to one socket. Never replay a report or command
  * across connections. A disconnect invalidates every outstanding assignment. */
@@ -30,6 +31,7 @@ export class Connection<Event extends HostEvent | HelperEvent> {
   private delay = 500
   private leaving = false
   private socketOpened = false
+  private openedAt = 0
   private unopenedFailures = 0
 
   constructor(
@@ -98,6 +100,8 @@ export class Connection<Event extends HostEvent | HelperEvent> {
         reason = 'Room unavailable'
     }
     if (!reason) {
+      if (this.socketOpened && Date.now() - this.openedAt >= HEALTHY_SESSION_MS)
+        this.delay = 500
       const jitter = Math.round(this.delay * (0.5 + Math.random()))
       this.timer = setTimeout(() => this.connect(), jitter)
       this.delay = Math.min(10_000, this.delay * 2)
@@ -130,6 +134,7 @@ export class Connection<Event extends HostEvent | HelperEvent> {
     socket.onopen = () => {
       if (socket !== this.socket) return
       this.socketOpened = true
+      this.openedAt = Date.now()
       this.unopenedFailures = 0
       // Switch before sending. The host may accept a claim even if the
       // socket drops before we see the first roster.
@@ -198,7 +203,7 @@ export class Connection<Event extends HostEvent | HelperEvent> {
         this.close()
         return
       }
-      this.delay = 500
+      if (Date.now() - this.openedAt >= HEALTHY_SESSION_MS) this.delay = 500
       if (this.receive(event) === false)
         this.lost(socket, 'Invalid cluster response')
     }

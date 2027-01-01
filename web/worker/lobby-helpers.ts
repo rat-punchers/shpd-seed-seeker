@@ -14,9 +14,11 @@ import { validCredits } from './board-helpers'
 
 export const MAX_LISTINGS = 100
 export const MAX_ROOMS_PER_OWNER = 2
-export const MAX_FINDS_PER_ROOM_PER_MIN = 6
-export const MAX_FINDS_PER_OWNER_PER_MIN = 12
+export const MAX_FINDS_PER_ROOM_PER_MIN = 4
+export const MAX_FINDS_PER_OWNER_PER_MIN = 4
+export const MAX_FINDS_PER_OWNER_PER_HOUR = 30
 export const FIND_WINDOW_MS = 60_000
+export const OWNER_FIND_WINDOW_MS = 60 * 60_000
 export const MAX_FIND_BUCKETS = 256
 
 export type UpsertBody = Omit<PublicSearchListing, 'updatedAt'> & {
@@ -43,6 +45,37 @@ export function parseUpsertBody(raw: unknown): UpsertBody | null {
   return b as UpsertBody
 }
 
+export interface RemoveBody {
+  room: string
+  credits?: Contribution[]
+}
+
+export function parseRemoveBody(raw: unknown): RemoveBody | null {
+  const b = raw && typeof raw === 'object' ? (raw as Partial<RemoveBody>) : null
+  if (
+    !b ||
+    !validRoom(b.room) ||
+    (b.credits !== undefined && !validCredits(b.credits))
+  )
+    return null
+  return b as RemoveBody
+}
+
+export function parseCreditBody(
+  raw: unknown
+): { credits: Contribution[]; rate?: number } | null {
+  const b =
+    raw && typeof raw === 'object'
+      ? (raw as { credits?: unknown; rate?: unknown })
+      : null
+  if (!b || !validCredits(b.credits)) return null
+  const rate =
+    typeof b.rate === 'number' && Number.isFinite(b.rate) && b.rate > 0
+      ? b.rate
+      : undefined
+  return { credits: b.credits, rate }
+}
+
 export { validClientHash }
 
 export function readOwnerHash(request: Request, bodyHash: unknown) {
@@ -54,7 +87,8 @@ export function readOwnerHash(request: Request, bodyHash: unknown) {
 
 export function restoreFindMap(
   raw?: Record<string, number[]>,
-  byOwner = false
+  byOwner = false,
+  hourly = false
 ): Map<string, number[]> {
   const map = new Map<string, number[]>()
   if (!raw || typeof raw !== 'object') return map
@@ -65,19 +99,25 @@ export function restoreFindMap(
       !(byOwner ? validClientHash(key) : validRoom(key))
     )
       continue
-    const limit = byOwner
-      ? MAX_FINDS_PER_OWNER_PER_MIN
-      : MAX_FINDS_PER_ROOM_PER_MIN
+    const limit = hourly
+      ? MAX_FINDS_PER_OWNER_PER_HOUR
+      : byOwner
+        ? MAX_FINDS_PER_OWNER_PER_MIN
+        : MAX_FINDS_PER_ROOM_PER_MIN
     const clean = times.slice(-limit).filter((t) => validTime(t, Date.now()))
     if (clean.length) map.set(key, clean)
   }
   return map
 }
 
-export function pruneFindMap(map: Map<string, number[]>, now: number): boolean {
+export function pruneFindMap(
+  map: Map<string, number[]>,
+  now: number,
+  windowMs = FIND_WINDOW_MS
+): boolean {
   let changed = false
   for (const [key, times] of map) {
-    const kept = times.filter((t) => now - t < FIND_WINDOW_MS)
+    const kept = times.filter((t) => now - t < windowMs)
     if (kept.length !== times.length) changed = true
     if (kept.length) map.set(key, kept)
     else map.delete(key)
@@ -85,9 +125,14 @@ export function pruneFindMap(map: Map<string, number[]>, now: number): boolean {
   return changed
 }
 
-function hasFindCapacity(map: Map<string, number[]>, key: string, now: number) {
+function hasFindCapacity(
+  map: Map<string, number[]>,
+  key: string,
+  now: number,
+  windowMs = FIND_WINDOW_MS
+) {
   if (map.has(key) || map.size < MAX_FIND_BUCKETS) return true
-  pruneFindMap(map, now)
+  pruneFindMap(map, now, windowMs)
   return map.size < MAX_FIND_BUCKETS
 }
 
@@ -110,7 +155,8 @@ export function recordLobbyFinds(
   listing: PublicSearchListing,
   previous: PublicSearchListing['summary'],
   ownerHash: string | undefined,
-  now: number
+  now: number,
+  ownerHourTimes?: Map<string, number[]>
 ): boolean {
   const { summary } = listing
   if (!summary?.seeds.length) return false
@@ -129,14 +175,29 @@ export function recordLobbyFinds(
   const ownerRecent = owner
     ? (ownerFindTimes.get(owner) ?? []).filter((t) => now - t < FIND_WINDOW_MS)
     : undefined
-  const ownerAllow = ownerRecent
+  const ownerHour =
+    owner && ownerHourTimes
+      ? (ownerHourTimes.get(owner) ?? []).filter(
+          (t) => now - t < OWNER_FIND_WINDOW_MS
+        )
+      : undefined
+  const ownerMinAllow = ownerRecent
     ? Math.max(0, MAX_FINDS_PER_OWNER_PER_MIN - ownerRecent.length)
     : roomAllow
-  const accepted = newSeeds.slice(0, Math.min(roomAllow, ownerAllow))
+  const ownerHourAllow = ownerHour
+    ? Math.max(0, MAX_FINDS_PER_OWNER_PER_HOUR - ownerHour.length)
+    : roomAllow
+  const accepted = newSeeds.slice(
+    0,
+    Math.min(roomAllow, ownerMinAllow, ownerHourAllow)
+  )
   if (
     !accepted.length ||
     !hasFindCapacity(roomFindTimes, listing.room, now) ||
-    (owner && !hasFindCapacity(ownerFindTimes, owner, now))
+    (owner && !hasFindCapacity(ownerFindTimes, owner, now)) ||
+    (owner &&
+      ownerHourTimes &&
+      !hasFindCapacity(ownerHourTimes, owner, now, OWNER_FIND_WINDOW_MS))
   )
     return false
   const inserted = board.remember(
@@ -146,6 +207,8 @@ export function recordLobbyFinds(
   recordFindTimes(roomFindTimes, listing.room, roomRecent, accepted.length, now)
   if (owner && ownerRecent)
     recordFindTimes(ownerFindTimes, owner, ownerRecent, accepted.length, now)
+  if (owner && ownerHourTimes && ownerHour)
+    recordFindTimes(ownerHourTimes, owner, ownerHour, accepted.length, now)
   return inserted
 }
 

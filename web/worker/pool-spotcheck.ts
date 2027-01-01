@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto'
+import { MAX_PACKET_MATCHES } from '../src/features/environments/pool-protocol'
 import { sameParty } from './pool-audits'
 
 export {
@@ -6,6 +7,7 @@ export {
   type LeaseAudit,
   pickEmptyAudit,
   recordEmptyLease,
+  sanitizeEmptyLeases,
 } from './pool-audits'
 
 import type {
@@ -35,6 +37,7 @@ export interface SpotCheckSeed {
 }
 
 export const MAX_JOB_SPOT_CHECKS = 12
+export const MIN_SPOT_CHECK_SPAN = 4_096
 export function verifierKey(
   volId: string,
   clientHash: string | undefined
@@ -149,7 +152,9 @@ export function pickSpotCheckLease(
   }
   if (!candidate) return undefined
   const { job, spot } = candidate
-  const span = Math.min(size, totalSeeds)
+  // Floor spot-check span so rate-throttling cannot shrink it to 256 seeds
+  // and brute-force every seed in the range.
+  const span = Math.min(totalSeeds, Math.max(size, MIN_SPOT_CHECK_SPAN))
   const offset = randomInt(span)
   const maxStart = Math.max(0, totalSeeds - span)
   const startSeed = Math.max(0, Math.min(maxStart, spot.seed - offset))
@@ -201,6 +206,16 @@ export function finishSpotCheck(
   if (expectedSeed < rep.from || expectedSeed >= rep.to) {
     vol.forceCanary = true
     return base
+  }
+  // A capped report proves nothing: a cheat can claim every seed, and an honest
+  // volunteer hits the cap on a dense query. Neither pass nor punish it.
+  const span = rep.to - rep.from
+  if (
+    rep.matches.length >= 64 &&
+    rep.matches.length >= Math.min(MAX_PACKET_MATCHES, span)
+  ) {
+    vol.forceCanary = true
+    return { ...base, creditBlocked: true }
   }
   const found = rep.matches.some(
     (m) => m.value === expectedSeed && m.code === expectedCode
