@@ -1,37 +1,38 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.seedseeker.app.ui
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import dev.seedseeker.app.ui.theme.SpdSecret
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.seedseeker.app.model.*
+import dev.seedseeker.app.ui.theme.SpdResinPill
 
 internal val arcaneResinItem = CatalogItem("arcane_resin", "Arcane Resin", ItemKind.WAND, 317)
 
-/**
- * The query's Arcane Resin condition, on the requirement editor's resin
- * section: [sheet] is opened on the query's resin, and the amount, the donor
- * wands' filters, their words and their checks are the editor's, as in
- * [RequirementSheet]. Save hands [onSaved] the condition to adopt. A sheet
- * opened on the query's resin edits it, and [onRemove] takes it away; on a
- * query without resin the editor opens a new one, which Add stores.
- */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+/** The editor owns the resin condition. Only the text being typed lives outside the draft. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArcaneResinSheet(
     sheet: EditorSheet,
@@ -44,119 +45,181 @@ fun ArcaneResinSheet(
     val edited = rememberEditedSheet(sheet)
     val form = edited.sheet.form
     val resin = form.resin
-    // The amount as typed; the draft holds the number it reads as.
     var typed by rememberSaveable(sheet.draft) { mutableStateOf(resin.amount?.let(::amountText).orEmpty()) }
-    ModalBottomSheet(onDismissRequest = onDismiss,
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         sheetGesturesEnabled = false,
         dragHandle = null,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-            .navigationBarsPadding().padding(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // The resin sits on a violet sunburst.
-                ShapeBackdrop(
-                    MaterialShapes.Sunny,
-                    SpdSecret.copy(alpha = 0.22f),
-                    Modifier.size(52.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
+            val pinPreview = maxHeight >= 480.dp && maxWidth >= 340.dp && LocalDensity.current.fontScale <= 1.3f
+            Column {
+                if (pinPreview) ResinPreview(form, onDismiss, Modifier.padding(start = 16.dp, end = 8.dp))
+                Column(
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp).padding(bottom = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    ItemSprite(arcaneResinItem, modifier = Modifier.size(36.dp).popOnChange(resin.auto))
-                }
-                Text(form.title, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = onDismiss) { Text("Close") }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-                resin.modes.forEachIndexed { index, mode ->
-                    ToggleButton(
-                        checked = resin.auto == mode.value,
-                        onCheckedChange = { edited.change(SheetChange.resinAuto(mode.value)) },
-                        shapes = when (index) {
-                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                            resin.modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                        },
-                        colors = ToggleButtonDefaults.toggleButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        ),
-                        modifier = Modifier.weight(1f).semantics {
-                            role = Role.RadioButton
-                            selected = resin.auto == mode.value
-                        },
-                    ) { Text(mode.label) }
-                }
-            }
-            // What Auto means stands in the amount field's place.
-            if (resin.auto) Text(resin.caption)
-            else OutlinedTextField(value = typed,
-                onValueChange = {
-                    typed = it
-                    edited.change(SheetChange.resinAmount(typedAmount(it)))
-                },
-                label = { Text(resin.label) },
-                modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true,
-                // The resin section's one error is its amount's.
-                isError = form.errors.isNotEmpty(),
-                supportingText = form.errors.firstOrNull()?.let { error -> { Text(error) } })
-            if (!resin.auto) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(resin.min, 3, 6, 9).distinct().filter { it in resin.min..resin.max }.forEach { count ->
-                        FilterChip(
-                            selected = resin.amount == count.toDouble(),
-                            onClick = {
-                                typed = count.toString()
-                                edited.change(SheetChange.resinAmount(count.toDouble()))
-                            },
-                            label = { Text("$count resin") },
-                        )
+                    if (!pinPreview) ResinPreview(form, onDismiss)
+                    val focus = LocalFocusManager.current
+                    ModeButtons(resin.modes, resin.auto, accent = SpdResinPill) {
+                        focus.clearFocus()
+                        edited.change(SheetChange.resinAuto(it))
+                    }
+                    Column(Modifier.fillMaxWidth().animateContentSize(LayoutSizeSpring)) {
+                        if (resin.auto) {
+                            AutoCaption(resin.caption)
+                        } else {
+                            ResinAmount(resin, typed, form.errors.firstOrNull()) {
+                                typed = it
+                                edited.change(SheetChange.resinAmount(typedAmount(it)))
+                            }
+                        }
+                    }
+                    RequirementRules(form, edited::change)
+                    edited.notice?.let {
+                        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     }
                 }
-            }
-            if (form.uncursed.visible) ResinSwitch(form.uncursed) { edited.change(SheetChange.uncursed(it)) }
-            if (form.floorLimit.visible) Column {
-                FloorLimit(
-                    form.floorLimit,
-                    onEnabled = { edited.change(SheetChange.floorLimitEnabled(it)) },
-                    onFloor = { edited.change(SheetChange.floorLimit(it)) },
-                    style = LocalTextStyle.current,
-                )
-            }
-            if (form.source.visible) SourcePicker(form.source, "Wand source") { edited.change(SheetChange.source(it)) }
-            if (resin.includeMageWand.visible) ResinSwitch(resin.includeMageWand) { edited.change(SheetChange.includeMageWand(it)) }
-            edited.notice?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!form.adding && onRemove != null) OutlinedButton(
-                    onClick = onRemove,
-                    shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier.height(52.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text("Remove") }
-                val saveInteraction = remember { MutableInteractionSource() }
-                Button(onClick = { edited.save(rows, nextKey, onSaved) },
-                    enabled = form.canSave,
-                    shapes = ButtonDefaults.shapes(),
-                    interactionSource = saveInteraction,
-                    modifier = Modifier.weight(1f).height(52.dp).pressScale(saveInteraction, pressed = 0.95f)) {
-                    Text(if (form.adding) "Add" else "Save", style = MaterialTheme.typography.titleMedium)
-                }
+                DetailActions(form, onRemove) { edited.save(rows, nextKey, onSaved) }
             }
         }
     }
 }
 
-/** A switch of the resin section: its label and help text beside it, the switch named by the label. */
+/** Resin has no item preview in the form. Ask the board for the exact chip and spoken summary. */
+private fun SheetForm.resinChip(): ResinChipView? {
+    if (!canSave) return null
+    val filter = ArcaneResinFilter(
+        uncursed = uncursed.value,
+        maximumDepth = floorLimit.value.takeIf { floorLimit.enabled },
+        source = ScoutItemSource.entries.firstOrNull { it.name.lowercase() == source.value },
+        includeMageWand = resin.includeMageWand.value,
+    )
+    val amount = if (resin.auto) 0 else resin.amount?.toInt() ?: return null
+    return RequirementEditor.view(emptyList(), ResinCondition(amount, resin.auto, filter)).resin
+}
+
 @Composable
-private fun ResinSwitch(toggle: SheetToggle, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(toggle.label)
-            toggle.caption?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+private fun ResinPreview(form: SheetForm, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    val chip = remember(form) { form.resinChip() }
+    val accent = SpdResinPill
+    val wideTags = LocalDensity.current.fontScale > 1.3f
+    Row(
+        modifier.fillMaxWidth().padding(top = 16.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).clearAndSetSemantics {
+            heading()
+            contentDescription = chip?.description ?: form.title
+        }) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                ShapeBackdrop(
+                    SeekerShapes.Seed, accent.copy(alpha = 0.14f),
+                    Modifier.size(if (wideTags) 48.dp else 72.dp).background(Brush.radialGradient(listOf(accent.copy(alpha = 0.18f), Color.Transparent))),
+                ) {
+                    ItemSprite(arcaneResinItem, modifier = Modifier.size(if (wideTags) 34.dp else 50.dp).popOnChange(chip?.tags, peak = 1.08f))
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(form.title, style = MaterialTheme.typography.titleLarge)
+                    if (!wideTags && chip != null) ResinBadges(chip, form.source)
+                }
+            }
+            if (wideTags && chip != null) {
+                Spacer(Modifier.height(6.dp))
+                ResinBadges(chip, form.source)
+            }
         }
-        Switch(checked = toggle.value, onCheckedChange = onChange,
-            modifier = Modifier.semantics { contentDescription = toggle.label })
+        IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Close") }
+    }
+}
+
+@Composable
+private fun ResinBadges(chip: ResinChipView, source: SheetPicker<String?>) {
+    FlowRow(
+        Modifier.animateContentSize(LayoutSizeSpring),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        ResinTags(chip)
+        if (chip.uncursed) UncursedTag()
+        if (source.value != null) {
+            Text(source.label.orEmpty(), style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun AutoCaption(caption: String) {
+    val colors = MaterialTheme.colorScheme
+    val text = buildAnnotatedString {
+        append(caption)
+        val lead = caption.substringBefore('.')
+        addStyle(SpanStyle(color = colors.onSurface, fontWeight = FontWeight.SemiBold), 0, lead.length)
+        val level = lead.indexOf('+')
+        if (level >= 0) addStyle(SpanStyle(color = SpdResinPill), level, lead.length)
+    }
+    Text(text, Modifier.padding(horizontal = 6.dp), color = colors.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium)
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ResinAmount(resin: SheetResin, typed: String, error: String?, change: (String) -> Unit) {
+    val focus = LocalFocusManager.current
+    val palette = MaterialTheme.colorScheme
+    TextField(
+        value = typed,
+        onValueChange = change,
+        label = { Text(resin.label) },
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = palette.surfaceContainerHighest,
+            unfocusedContainerColor = palette.surfaceContainerHigh,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            errorIndicatorColor = Color.Transparent,
+            focusedLabelColor = SpdResinPill,
+            cursorColor = SpdResinPill,
+        ),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+        singleLine = true,
+        isError = error != null,
+        supportingText = error?.let { { Text(it) } },
+    )
+    Spacer(Modifier.height(6.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(resin.min, 3, 6, 9).distinct().filter { it in resin.min..resin.max }.forEach { count ->
+            val active = resin.amount == count.toDouble()
+            FilledTonalButton(
+                onClick = {
+                    focus.clearFocus()
+                    change(count.toString())
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics {
+                    selected = active
+                    contentDescription = "$count resin"
+                },
+                shapes = ButtonDefaults.shapes(),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = if (active) SpdResinPill else SpdResinPill.copy(alpha = 0.12f),
+                    contentColor = if (active) palette.surfaceContainerLowest else SpdResinPill,
+                ),
+            ) {
+                ItemSprite(arcaneResinItem, modifier = Modifier.size(20.dp).clearAndSetSemantics {})
+                Spacer(Modifier.width(5.dp))
+                Text(count.toString(), Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleMedium)
+            }
+        }
     }
 }
 

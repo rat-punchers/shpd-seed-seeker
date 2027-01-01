@@ -776,9 +776,7 @@ private fun ArcaneResinChip(
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Text(resin.name, style = chipTitleStyle, fontWeight = FontWeight.SemiBold)
-            val (credits, filters) = resin.tags.partition { it.style == TagStyle.CREDIT }
-            if (credits.isNotEmpty()) ResinCredits(credits)
-            filters.forEach { ChipTag(it) }
+            ResinTags(resin)
         }
         if (resin.uncursed) {
             Spacer(Modifier.width(5.dp))
@@ -1225,6 +1223,13 @@ internal fun ItemTag(
             Text(text, style = itemTagStyle, color = content, maxLines = 1)
         }
     }
+}
+
+@Composable
+internal fun ResinTags(resin: ResinChipView) {
+    val (credits, filters) = resin.tags.partition { it.style == TagStyle.CREDIT }
+    if (credits.isNotEmpty()) ResinCredits(credits)
+    filters.forEach { ChipTag(it) }
 }
 
 /** One credit pill, with the amount and optional Mage contribution explained separately. */

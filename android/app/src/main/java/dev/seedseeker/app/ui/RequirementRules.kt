@@ -17,11 +17,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.seedseeker.app.R
+import dev.seedseeker.app.catalog.ItemCatalog
 import dev.seedseeker.app.model.*
 import dev.seedseeker.app.ui.theme.SpdGreen
 
@@ -66,7 +68,9 @@ internal fun RequirementRules(form: SheetForm, change: (SheetChange) -> Unit) {
                 RuleSwitch(form.uncursed.label, form.uncursed.value, { change(SheetChange.uncursed(it)) },
                     icon = { RuleIcon(R.drawable.ic_uncursed) }) { HelpText(form.uncursed.caption) }
             }
-            if (form.source.visible) SourceRow(form.source) { change(SheetChange.source(it)) }
+            if (form.source.visible) {
+                SourceRow(if (form.resinPicked) "Wand source" else "Source", form.source) { change(SheetChange.source(it)) }
+            }
             if (form.floorLimit.visible) {
                 FloorRow(form.floorLimit, { change(SheetChange.floorLimitEnabled(it)) }, { change(SheetChange.floorLimit(it)) })
             }
@@ -75,7 +79,9 @@ internal fun RequirementRules(form: SheetForm, change: (SheetChange) -> Unit) {
             }
         }
     }
-    if (form.allowExtraCopies.visible || form.excludeResin.visible) WandRules(form, change)
+    if (form.allowExtraCopies.visible || form.excludeResin.visible || form.resin.includeMageWand.visible) {
+        WandRules(form, change)
+    }
 }
 
 @Composable
@@ -95,6 +101,16 @@ private fun WandRules(form: SheetForm, change: (SheetChange) -> Unit) {
                 tint = if (help) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant)
         }
         RuleGroup {
+            val mage = form.resin.includeMageWand
+            if (mage.visible) {
+                RuleSwitch(mage.label, mage.value, { change(SheetChange.includeMageWand(it)) }, icon = {
+                    ItemCatalog.findById("wand_magic_missile")?.let {
+                        ItemSprite(it, modifier = Modifier.size(24.dp).clearAndSetSemantics {})
+                    }
+                }) {
+                    if (help) HelpText(mage.caption)
+                }
+            }
             val copies = form.allowExtraCopies
             if (copies.visible) {
                 RuleSwitch(copies.label, copies.value, { change(SheetChange.allowExtraCopies(it)) },
@@ -189,7 +205,7 @@ private fun CountRow(stack: SheetStack, change: (Int) -> Unit) {
 }
 
 @Composable
-private fun SourceRow(source: SheetPicker<String?>, change: (String?) -> Unit) {
+private fun SourceRow(label: String, source: SheetPicker<String?>, change: (String?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(
@@ -198,10 +214,22 @@ private fun SourceRow(source: SheetPicker<String?>, change: (String?) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RuleIcon(R.drawable.ic_loot_source)
-            Text("Source", Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodyLarge)
-            Text(source.label.orEmpty(), Modifier.weight(1f), textAlign = TextAlign.End,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (source.value == null) MaterialTheme.colorScheme.onSurfaceVariant else SpdGreen)
+            val color = if (source.value == null) MaterialTheme.colorScheme.onSurfaceVariant else SpdGreen
+            val typography = MaterialTheme.typography
+            BoxWithConstraints(Modifier.weight(1f).padding(start = 12.dp)) {
+                if (maxWidth < 220.dp || LocalDensity.current.fontScale > 1.3f) {
+                    Column {
+                        Text(label, style = typography.bodyLarge)
+                        Text(source.label.orEmpty(), style = typography.labelLarge, color = color)
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, Modifier.padding(end = 8.dp), style = typography.bodyLarge)
+                        Text(source.label.orEmpty(), Modifier.weight(1f), textAlign = TextAlign.End,
+                            style = typography.labelLarge, color = color)
+                    }
+                }
+            }
             Icon(Icons.Filled.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = MaterialTheme.shapes.large) {

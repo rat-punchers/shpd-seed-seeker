@@ -137,7 +137,7 @@ private fun PreviewBadges(chip: ChipView, source: String?) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun DetailActions(form: SheetForm, onRemove: (() -> Unit)?, onSave: () -> Unit) {
+internal fun DetailActions(form: SheetForm, onRemove: (() -> Unit)?, onSave: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, top = 10.dp, end = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -152,13 +152,21 @@ private fun DetailActions(form: SheetForm, onRemove: (() -> Unit)?, onSave: () -
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
                 ),
             ) {
-                Icon(Icons.Filled.Delete, if (form.inCluster) "Remove alternative" else "Remove requirement")
+                Icon(Icons.Filled.Delete, when {
+                    form.resinPicked -> "Remove Arcane Resin"
+                    form.inCluster -> "Remove alternative"
+                    else -> "Remove requirement"
+                })
             }
         }
         val interaction = remember { MutableInteractionSource() }
         Button(
             onClick = onSave,
             enabled = form.canSave,
+            colors = ButtonDefaults.buttonColors(
+                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
             modifier = Modifier.weight(1f).heightIn(min = 54.dp)
                 .pressScale(interaction, pressed = 0.96f).shakeOnChange(form.errors.firstOrNull()),
             shapes = ButtonDefaults.shapes(),

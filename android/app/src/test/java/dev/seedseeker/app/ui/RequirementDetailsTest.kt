@@ -6,7 +6,9 @@ import android.graphics.BitmapFactory
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
@@ -52,22 +54,31 @@ class RequirementDetailsTest {
 
     private fun text(label: String) = compose.onNodeWithText(label)
 
-    @Test fun namedLevelsRespectTheEngineCeilingAndUpdateThePreview() {
+    private fun slider() = compose.onNodeWithContentDescription("Upgrade level")
+
+    private fun choose(level: Int) = slider().performScrollTo()
+        .performSemanticsAction(SemanticsActions.SetProgress) { it(level.toFloat()) }
+
+    @Test fun upgradeSliderRespectsTheEngineCeilingAndUpdatesThePreview() {
         showWand()
-        text("+1").assertIsSelected().assertHeightIsAtLeast(48.dp)
+        text("Exactly").assertIsSelected()
+        slider().assertHeightIsAtLeast(48.dp).assert(hasStateDescription("+1"))
+        slider().assert(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo,
+            ProgressBarRangeInfo(1f, 1f..4f, 2)))
         compose.onNodeWithContentDescription("Wand of Lightning, exactly +1").assertIsDisplayed()
         text("Exclude from Auto resin").assertIsDisplayed()
+        choose(3).assert(hasStateDescription("+3"))
         capture("requirement-wand")
-        text("+4").performClick().assertIsSelected()
-        text("At least").performClick()
-        text("+4").assertDoesNotExist()
-        text("+3").assertIsSelected()
-        text("+2").performClick()
+        choose(4).assert(hasStateDescription("+4"))
+        text("At least").performClick().assertIsSelected()
+        slider().assert(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo,
+            ProgressBarRangeInfo(3f, 1f..3f, 1)))
+        choose(2).assert(hasStateDescription("+2 or higher"))
         compose.onNodeWithContentDescription("Wand of Lightning, +2 or higher").assertIsDisplayed()
         compose.onNode(hasText("Any") and isSelectable()).performClick()
-        text("+2").assertDoesNotExist()
+        slider().assertDoesNotExist()
         text("At least").performClick()
-        text("+2").assertIsSelected()
+        slider().assert(hasStateDescription("+2 or higher"))
         text("Require uncursed").performClick().assertIsOn()
         text("Source").performClick()
         text("Locked chest").performClick()
@@ -84,10 +95,21 @@ class RequirementDetailsTest {
         }
     }
 
+    @Test fun draggingAndTappingTheTrackOnlyChangeTheUpgrade() {
+        showWand()
+        slider().performTouchInput { swipe(centerLeft, centerRight, durationMillis = 420) }
+            .assert(hasStateDescription("+4"))
+        slider().performTouchInput { click(percentOffset(0.65f, 0.5f)) }
+            .assert(hasStateDescription("+3"))
+        text("×1").assertIsDisplayed()
+        text("Add").performClick()
+        compose.runOnIdle { assertEquals(3, saved!!.rows!!.single().upgrade) }
+    }
+
     @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.8f)
     fun largeTextKeepsBothWandRulesAndSaveReachable() {
         showWand()
-        text("+3").performScrollTo().performClick().assertIsSelected()
+        choose(3).assert(hasStateDescription("+3"))
         text("Wand rules").performScrollTo().performClick()
         compose.onNodeWithText("An extra wand from a stack", substring = true).performScrollTo().assertIsDisplayed()
         text("Wand rules").performScrollTo().performClick()
@@ -99,6 +121,7 @@ class RequirementDetailsTest {
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
             assertFalse(results.single().hasVisualOverflow)
         }
+        text("Exclude from Auto resin").performScrollTo().assertIsDisplayed()
         capture("requirement-large")
         text("Add").assertIsDisplayed().performClick()
         compose.runOnIdle {

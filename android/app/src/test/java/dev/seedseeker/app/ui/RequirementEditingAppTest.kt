@@ -156,8 +156,8 @@ class RequirementEditingAppTest {
         val before = draft
         resinChip().performClick()
         inSheet("Within first 4 floors").performScrollTo().assertIsDisplayed()
-        inSheet("Remove").performScrollTo().assertIsDisplayed()
-        inSheet("Save").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Remove Arcane Resin").assertIsDisplayed()
+        inSheet("Save").assertIsDisplayed().performClick()
         inSheet("Save").assertDoesNotExist()
         compose.runOnIdle {
             assertEquals(before, draft)
@@ -172,16 +172,16 @@ class RequirementEditingAppTest {
         inSheet("Wand").performClick()
         inSheet("Arcane Resin").performClick()
         // The editor opens the resin the query lacks as new: Add, nothing to remove.
-        inSheet("Remove").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Remove Arcane Resin").assertDoesNotExist()
         inSheet("Save").assertDoesNotExist()
-        inSheet("Add").performScrollTo().performClick()
+        inSheet("Add").assertIsDisplayed().performClick()
         inSheet("Add").assertDoesNotExist()
         compose.runOnIdle { assertEquals(2 to false, draft.arcaneResin to draft.arcaneResinAuto) }
 
         resinChip().performClick()
-        inSheet("Save").performScrollTo().assertIsDisplayed()
-        inSheet("Remove").performScrollTo().performClick()
-        inSheet("Remove").assertDoesNotExist()
+        inSheet("Save").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Remove Arcane Resin").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Remove Arcane Resin").assertDoesNotExist()
         compose.runOnIdle { assertEquals(0, draft.arcaneResin) }
         resinChip().assertDoesNotExist()
     }

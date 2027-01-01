@@ -164,7 +164,9 @@ and running searches are not restored.
 
 After choosing an item, tap **Next**. Search results open the details directly.
 The preview shows the item and its current Finder badges. Choose **Exactly** or
-**At least**, then tap a level. The available levels follow the item and mode.
+**At least**, then tap or drag the slider. Its handle shows the current upgrade
+and snaps to levels available for that item and mode. **Any** hides the slider.
+Use **Total item count** separately to change the number of copies.
 Tap **Source** to pick a location or reward. Use the back arrow to change the
 item or the close button to discard the draft. Only **Add** or **Save** applies
 the changes.
@@ -279,6 +281,10 @@ files, and version 9 share links preserve blankets.
 
 Choose **Arcane Resin** when adding a Wand requirement. Set a minimum amount or
 choose **Auto** to find enough resin to upgrade each kept wand to +3.
+In **Amount**, tap a resin shortcut or enter a whole number from 1 to 65,535.
+The preview updates as you change the amount, donor filters and Mage credit.
+Tap **Wand rules** for details about the Mage’s starting wand. **Add** or
+**Save** applies the condition.
 Extra stack copies are reserved for Blacksmith reforging: they need no resin
 upgrades and cannot also be consumed as resin donors.
 Auto counts each kept wand once. In a wand’s editor, **Exclude from Auto resin**
