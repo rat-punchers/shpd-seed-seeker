@@ -27,6 +27,15 @@ interface HostState {
   local: boolean
 }
 
+/** Listed in Community, so anyone may help. A short reconnect keeps it. */
+export const isPublicRoom = ({ cloud, status, community }: HostState) =>
+  Boolean(cloud && community?.listed) &&
+  (status === 'online' || status === 'reconnecting')
+
+/** A solo search opts in with Community boost, a room by being listed. */
+export const canUsePool = () =>
+  controller.state.status === 'standalone' || isPublicRoom(controller.state)
+
 export const LOCAL = 'local'
 
 export interface Contributions {

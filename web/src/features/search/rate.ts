@@ -37,14 +37,16 @@ export function nextRate(
   }
 }
 
+/** Swaps only the pool's share, so it also works for a room, where helper
+ * meters and not `rateSamples` measure the rest. */
 export function withPoolRate(
   state: CoordinatorState,
-  poolRate: number,
-  now: number
+  poolRate: number
 ): CoordinatorState {
-  if ((state.poolRate ?? 0) === poolRate) return state
-  const next = { ...state, poolRate }
-  return { ...next, rate: nextRate(next, state.tested, now).rate }
+  const previous = state.poolRate ?? 0
+  if (previous === poolRate) return state
+  const rate = Math.max(0, state.rate - previous) + poolRate
+  return { ...state, poolRate, rate }
 }
 
 const POOL_WINDOW_MS = 90_000

@@ -3,6 +3,7 @@ import { count, isRecord } from './client-frames'
 import {
   type CommunitySnapshot,
   HOUR,
+  MAX_GUILD_HELPERS,
   MAX_PUBLIC_RATE,
   MAX_SAMPLES,
   type SearchSummary,
@@ -52,6 +53,7 @@ function summary(raw: unknown): SearchSummary {
     tested,
     rate,
     matches,
+    guild,
     probability,
     phase,
   } = raw
@@ -67,6 +69,7 @@ function summary(raw: unknown): SearchSummary {
       count(tested, TOTAL_SEEDS) &&
       count(rate, MAX_PUBLIC_RATE) &&
       count(matches, tested) &&
+      (guild === undefined || count(guild, MAX_GUILD_HELPERS)) &&
       (probability === undefined ||
         (typeof probability === 'number' &&
           probability > 0 &&
@@ -93,6 +96,7 @@ function summary(raw: unknown): SearchSummary {
     tested,
     rate,
     matches,
+    guild,
     probability,
     seeds,
     phase,

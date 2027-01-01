@@ -9,28 +9,21 @@ import type { SearchWorkerRequest } from '../search/protocol'
 import { flushDisplacedTabs, tabSearch, updateTabSearch } from '../search/tabs'
 import type { SeedRange } from '../search/traversal'
 import { Meter } from './activity'
+import { CommunityRun } from './community-run'
 import { $contributions, controller, LOCAL } from './controller'
-import { MAX_POOL_QUERY_BYTES } from './pool-protocol'
+import { poolQueryTooLarge } from './pool-protocol'
 import type { Report } from './protocol'
-import { PublicRun } from './public-run'
-import {
-  implausibleRemoteSpeed,
-  type Lease,
-  MAX_REMOTE_CHUNK,
-  nextSize,
-  Ranges,
-} from './ranges'
+import * as r from './ranges'
 import { remoteMatchesValid, validRemoteProgress } from './verify-remote'
 
 const MAX_PUBLIC_SLOTS = 64
-const utf8 = new TextEncoder()
 
 type LocalMessage = Extract<ScanMessage, { sessionId: number }>
 
 /** Find owns both scheduling and the committed checkpoint. The hub only
  * routes commands and reports; it never has to replay an event log. */
 export class ClusterScan {
-  private readonly ranges: Ranges
+  private readonly ranges: r.Ranges
   private readonly sizes = new Map<string, number>()
   private readonly meters = new Map<string, Meter>()
   private readonly errors = new Map<string, string>()
@@ -40,7 +33,7 @@ export class ClusterScan {
   private readonly timer: ReturnType<typeof setInterval>
   private stopped = false
   private localWorkers: Worker[] = []
-  private readonly publicRun: PublicRun
+  private readonly community: CommunityRun
   private readonly queryTooLarge: boolean
 
   constructor(
@@ -52,10 +45,11 @@ export class ClusterScan {
     private readonly localCount: number,
     probability?: number | null
   ) {
-    this.publicRun = new PublicRun(queryJson, probability)
-    this.queryTooLarge =
-      utf8.encode(queryJson).byteLength > MAX_POOL_QUERY_BYTES
-    this.ranges = new Ranges(remainder)
+    const search = { tab, sessionId, queryJson, probability }
+    const done = () => this.finish('completed')
+    this.community = new CommunityRun(search, done)
+    this.queryTooLarge = poolQueryTooLarge(queryJson)
+    this.ranges = new r.Ranges(remainder)
     this.subscription = controller.subscribe(({ status }) => {
       if (status !== 'closed') return this.refresh()
       this.finish()
@@ -63,7 +57,7 @@ export class ClusterScan {
     })
     controller.report = (id, report) => this.accept(id, report)
     this.timer = setInterval(() => this.tick(), 500)
-    this.publicRun.publish('searching')
+    this.community.publish('searching')
     this.refresh()
   }
 
@@ -104,7 +98,7 @@ export class ClusterScan {
       if (!remoteMatchesValid(this.queryJson, report.matches))
         return this.rejectPeer(id, 'Unverified match')
       const matched = this.matchedJobs.has(report.job)
-      if (implausibleRemoteSpeed(active, report, matched, now))
+      if (r.implausibleRemoteSpeed(active, report, matched, now))
         return this.rejectPeer(id, 'Implausible speed')
     }
     const lease = this.ranges.commit(id, report, now)
@@ -115,7 +109,7 @@ export class ClusterScan {
         lease === 'invalid' ? 'Invalid progress' : 'Scan failed'
       )
     if (report.matches.length) this.matchedJobs.add(report.job)
-    this.publicRun.record(report)
+    this.community.record(report)
     const count = report.to - report.from
     this.meters.get(id)?.add(count, report.matches.length, now)
     const remaining = this.ranges.remaining()
@@ -133,8 +127,8 @@ export class ClusterScan {
       this.finish('completed')
     else if (lease.cursor === lease.range.endSeedExclusive) {
       this.matchedJobs.delete(lease.job)
-      const cap = id === LOCAL ? undefined : MAX_REMOTE_CHUNK
-      this.sizes.set(`${id}/${lease.slot}`, nextSize(lease, now, cap))
+      const cap = id === LOCAL ? undefined : r.MAX_REMOTE_CHUNK
+      this.sizes.set(`${id}/${lease.slot}`, r.nextSize(lease, now, cap))
       this.assign(id, lease.slot)
     }
   }
@@ -165,7 +159,7 @@ export class ClusterScan {
     })
   }
 
-  private withdraw(lease: Lease) {
+  private withdraw(lease: r.Lease) {
     this.matchedJobs.delete(lease.job)
     this.ranges.release(lease)
     const stop: SearchWorkerRequest = {
@@ -243,7 +237,7 @@ export class ClusterScan {
   }
 
   private publish() {
-    if (!this.stopped) this.publicRun.publish('searching')
+    const guildRate = this.stopped ? 0 : this.community.publish('searching')
     const active = new Set(Array.from(this.ranges.active.values(), (l) => l.id))
     const byId = Object.fromEntries(
       Array.from(this.meters, ([id, meter]) => [
@@ -255,13 +249,14 @@ export class ClusterScan {
         },
       ])
     )
-    const rate = Object.values(byId).reduce((sum, item) => sum + item.rate, 0)
+    let rate = guildRate
+    for (const item of Object.values(byId)) rate += item.rate
     if (!this.stopped && tabSearch(this.tab)?.rate !== rate)
       updateTabSearch(this.tab, (state) => ({ ...state, rate }))
     $contributions.set({
       sessionId: this.sessionId,
       byId,
-      waiting: !this.stopped && !active.size,
+      waiting: !this.stopped && !active.size && !guildRate,
     })
   }
 
@@ -275,7 +270,7 @@ export class ClusterScan {
     this.stopped = true
     this.subscription.unsubscribe()
     controller.report = undefined
-    this.publicRun.publish(status === 'completed' ? 'completed' : 'paused')
+    this.community.publish(status === 'completed' ? 'completed' : 'paused')
     clearInterval(this.timer)
     for (const lease of this.ranges.active.values()) this.withdraw(lease)
     for (const peer of controller.state.peers)

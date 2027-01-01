@@ -25,8 +25,8 @@ finds, speed stats, and the all-time helper leaderboard.
   Visitors see the title, targets, floor limits, challenges, progress and up to
   three recent codes per update. Shared codes stay public until Seed Seeker
   switches to a new Shattered Pixel Dungeon version.
-- **Seed Guild (Volunteer)** helps players who turn on **Community boost** in
-  Find, pausing automatically while your own Find search runs.
+- **Seed Guild (Volunteer)** helps publicly listed rooms and players who turn on
+  **Community boost** in Find, pausing automatically while your own Find search runs.
 - **Optional helper profile** lets you link devices with a private recovery
   code for all-time leaderboard credit (no account reset; guests can help
   without one).
