@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json;
 using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
@@ -11,10 +10,8 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
-using Windows.Graphics.Imaging;
 using Windows.Storage;
 using Windows.System;
 using Windows.UI;
@@ -381,8 +378,8 @@ public sealed partial class MainWindow : Window
         var smith = ScoutQuests.Window(QuestGiver.Blacksmith);
         RequireBlacksmith.IsEnabled = query.MaximumDepth < smith.Last;
         BlacksmithHint.Text = RequireBlacksmith.IsEnabled
-            ? $"The Blacksmith appears on floors {smith.First}–{smith.Last}."
-            : $"Your floor limit already covers all Blacksmith floors ({smith.First}–{smith.Last}).";
+            ? $"Caves · Floors {smith.First}–{smith.Last}"
+            : $"Floors {smith.First}–{smith.Last} already included.";
         UpdateStartButtonState(); CopyLinkButton.IsEnabled = CopySearchButton.IsEnabled = !searchRunning && query.HasRequirements;
         var count = BitOperations.PopCount((uint)query.Challenges); ChallengeSummary.Text = count == 0 ? "None" : $"{count} enabled";
     }
@@ -1201,11 +1198,6 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// The app ships GPL-3.0-or-later artwork from Shattered Pixel Dungeon, so it
     /// has to surface the attribution and a way to read the full license text.
-    ///
-    /// Every passage below is quoted verbatim from README.md, minus its inline link
-    /// markup, and matches the Android About screen line for line. Keep it that way:
-    /// the app's prose is the project's own, not a second description of it that can
-    /// drift. Section titles are the README's own headings.
     /// </summary>
     private async void About_Click(object sender, RoutedEventArgs e)
     {
@@ -1215,14 +1207,8 @@ public sealed partial class MainWindow : Window
         var current = version is null ? "0.0.0" : $"{version.Major}.{version.Minor}.{version.Build}";
         var panel = new StackPanel { Spacing = 12, Width = 418 };
 
-        var heading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
-        heading.Children.Add(new Image { Width = 68, Height = 68, Source = await BrandMarkAsync(), VerticalAlignment = VerticalAlignment.Center });
-        heading.Children.Add(new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = {
-            new TextBlock { Text = "Seed Seeker", FontSize = 24, FontWeight = FontWeights.SemiBold },
-            new TextBlock { Text = $"Version {current} · {RuntimeInformation.ProcessArchitecture}", Foreground = secondary },
-            new TextBlock { Text = $"Shattered Pixel Dungeon v{EngineInfo.ShpdVersion}", Foreground = secondary },
-        } });
-        panel.Children.Add(heading);
+        panel.Children.Add(new TextBlock { Text = $"Version {current} · {RuntimeInformation.ProcessArchitecture}" });
+        panel.Children.Add(new TextBlock { Text = $"Shattered Pixel Dungeon v{EngineInfo.ShpdVersion}", Foreground = secondary });
         var copyVersion = new Button { Content = "Copy version details" };
         copyVersion.Click += (_, _) =>
         {
@@ -1230,14 +1216,6 @@ public sealed partial class MainWindow : Window
             copyVersion.Content = "Version copied";
         };
         panel.Children.Add(copyVersion);
-
-        panel.Children.Add(new TextBlock
-        {
-            Text = "Find seeds and explore dungeons with the same Rust engine on Windows, macOS, Linux, Android and iOS.",
-            TextWrapping = TextWrapping.Wrap,
-            Foreground = secondary,
-            Margin = new Thickness(4, 0, 4, 0),
-        });
 
         var acknowledgements = AboutSection(panel, "Acknowledgements");
         acknowledgements.Children.Add(AboutText("Seed Seeker reimplements the generation of Shattered Pixel Dungeon by Evan Debenham, itself based on Pixel Dungeon by Oleg Dolya."));
@@ -1260,7 +1238,7 @@ public sealed partial class MainWindow : Window
         var dialog = new ContentDialog
         {
             XamlRoot = Content.XamlRoot,
-            Title = "About & licenses",
+            Title = "About Seed Seeker",
             CloseButtonText = "Close",
             DefaultButton = ContentDialogButton.Close,
             Content = VerticalScrollView(panel, 450, 440),
@@ -1288,41 +1266,6 @@ public sealed partial class MainWindow : Window
     }
 
     private static TextBlock AboutText(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
-
-    /// <summary>
-    /// The app icon, for the About dialog's brand mark. The bundled .ico stores its
-    /// frames smallest first, so the largest one is picked explicitly rather than
-    /// letting the decoder settle for the 16×16 frame.
-    /// </summary>
-    private static async Task<ImageSource?> BrandMarkAsync()
-    {
-        try
-        {
-            var file = await StorageFile.GetFileFromPathAsync(Path.Combine(AppContext.BaseDirectory, "Assets", "SeedSeeker.ico"));
-            using var stream = await file.OpenReadAsync();
-            var decoder = await BitmapDecoder.CreateAsync(stream);
-            var frame = await decoder.GetFrameAsync(0);
-            for (uint index = 1; index < decoder.FrameCount; index++)
-            {
-                var candidate = await decoder.GetFrameAsync(index);
-                if (candidate.PixelWidth > frame.PixelWidth) frame = candidate;
-            }
-            var data = await frame.GetPixelDataAsync(
-                BitmapPixelFormat.Bgra8,
-                BitmapAlphaMode.Premultiplied,
-                new BitmapTransform(),
-                ExifOrientationMode.IgnoreExifOrientation,
-                ColorManagementMode.DoNotColorManage);
-            var bitmap = new WriteableBitmap((int)frame.PixelWidth, (int)frame.PixelHeight);
-            WindowsRuntimeBufferExtensions.CopyTo(data.DetachPixelData(), bitmap.PixelBuffer);
-            bitmap.Invalidate();
-            return bitmap;
-        }
-        catch
-        {
-            return null;
-        }
-    }
 
     /// <summary>An expander that reads a bundled text file the first time it opens.</summary>
     private static Expander FileReader(string name, string header)
@@ -1930,7 +1873,7 @@ public sealed partial class MainWindow : Window
             var groups = depths.Select(depth =>
             {
                 var g = entries[depth];
-                var group = new ScoutGroup { Depth = depth, Floor = $"Floor {depth}", Region = Region(depth), Feeling = world.FloorFeelings?.FirstOrDefault(f => f.Depth == depth)?.Feeling ?? FloorFeeling.None,
+                var group = new ScoutGroup { Depth = depth, Floor = $"Floor {depth}", Region = ScoutFloorGuide.RegionName(depth), Feeling = world.FloorFeelings?.FirstOrDefault(f => f.Depth == depth)?.Feeling ?? FloorFeeling.None,
                     Header = FloorHeader(world, depth) };
                 var trinkets = g.Where(entry => entry.Item.Item.Kind == ItemKind.Trinket).ToList();
                 foreach (var entry in g)
@@ -1961,7 +1904,7 @@ public sealed partial class MainWindow : Window
             RememberScout(seed);
             floorGuide = groups.Select(group =>
             {
-                var features = new[] { QuestLabel(world.Quests, group.Depth),
+                var features = new[] { ScoutFloorGuide.QuestLabel(world, group.Depth),
                     group.Feeling == FloorFeeling.None ? "" : $"{group.Feeling} floor",
                     world.IsFarmingFloor(group.Depth) ? "Garden" : "" };
                 return (group, new ScoutFloorGuide(group.Depth, group.Region,
@@ -2017,17 +1960,19 @@ public sealed partial class MainWindow : Window
     {
         var title = new WrapPanel { Spacing = 8, LineSpacing = 4 };
         title.Children.Add(new TextBlock { Text = $"Floor {depth}", FontWeight = FontWeights.SemiBold });
-        title.Children.Add(new FloorFeelingView { Feeling = world.FloorFeelings?.FirstOrDefault(f => f.Depth == depth)?.Feeling ?? FloorFeeling.None, VerticalAlignment = VerticalAlignment.Center });
-        title.Children.Add(new TextBlock { Text = Region(depth), FontSize = 12, Opacity = .7, VerticalAlignment = VerticalAlignment.Center });
-        var quest = QuestLabel(world.Quests, depth);
-        if (quest.Length > 0) title.Children.Add(new TextBlock { Text = $"· {quest}", FontSize = 12, Opacity = .7, VerticalAlignment = VerticalAlignment.Center });
+        var description = new TextBlock
+        {
+            Text = ScoutFloorGuide.Heading(world, depth), Style = (Style)Application.Current.Resources["Caption"],
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        title.Children.Add(description);
         if (world.IsFarmingFloor(depth))
         {
             var garden = new TextBlock { Text = "· Garden", FontSize = 12, Foreground = Palette.Green, VerticalAlignment = VerticalAlignment.Center };
             ToolTipService.SetToolTip(garden, "Dark floor with a garden.");
             title.Children.Add(garden);
         }
-        return EngineInfo.MapDepths.Contains(depth) ? MapDisclosure(depth, title) : title;
+        return EngineInfo.MapDepths.Contains(depth) ? MapDisclosure(depth, title, description) : title;
     }
 
     /// <summary>
@@ -2045,7 +1990,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private Expander MapDisclosure(int depth, UIElement title)
+    private Expander MapDisclosure(int depth, UIElement title, TextBlock description)
     {
         var profile = mapSession!;
         var disclosure = new Expander { Header = title, HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -2055,11 +2000,17 @@ public sealed partial class MainWindow : Window
         {
             if (openMap is not null && openMap != disclosure) openMap.IsExpanded = false;
             openMap = disclosure; openMapDepth = depth;
-            disclosure.Content = new LevelMapView(profile, depth);
+            var map = new LevelMapView(profile, depth);
+            map.HeadingChanged += text =>
+            {
+                if (ReferenceEquals(disclosure.Content, map)) description.Text = text;
+            };
+            disclosure.Content = map;
         };
         disclosure.Collapsed += (_, _) =>
         {
             disclosure.Content = null;
+            description.Text = ScoutFloorGuide.Heading(profile.World, depth);
             if (openMap == disclosure) { openMap = null; openMapDepth = null; }
         };
         disclosure.KeyDown += (_, e) =>
@@ -2176,10 +2127,6 @@ public sealed partial class MainWindow : Window
             button.IsTabStop = progress > 0 && !scoutLoading;
     }
 
-    private static string Region(int depth) => depth switch { <= 5 => "Sewers", <= 10 => "Prison", <= 15 => "Caves", <= 20 => "Dwarven City", _ => "Demon Halls" };
-    /// <summary>The variant label of the quest hosted on <paramref name="depth"/>, or "" for quest-less floors.</summary>
-    private static string QuestLabel(IReadOnlyList<ScoutQuest> quests, int depth) =>
-        quests.FirstOrDefault(quest => quest.Depth == depth) is { } quest ? ScoutQuests.VariantLabel(quest.Variant) : "";
     private async void SeedInfo_Click(object sender, RoutedEventArgs e)
     {
         if (renderedSeed is string seed && itemMappings is { } mappings)

@@ -27,8 +27,8 @@ public sealed partial class MainWindow
         Shortcut(VirtualKey.Number1, () => FocusPane(FinderPane.Query));
         Shortcut(VirtualKey.Number2, () => FocusPane(FinderPane.Results));
         Shortcut(VirtualKey.Number3, () => FocusPane(FinderPane.Scout));
-        Shortcut(VirtualKey.L, () => FocusPane(FinderPane.Scout));
-        Shortcut(VirtualKey.F, () => FocusPane(FinderPane.Results));
+        Shortcut(VirtualKey.L, () => FocusPane(FinderPane.Scout), () => FocusCommunityInput(CommunityShareLink));
+        Shortcut(VirtualKey.F, () => FocusPane(FinderPane.Results), () => FocusCommunityInput(CommunityFilter));
         Shortcut(VirtualKey.G, () =>
         {
             FocusPane(FinderPane.Scout);
@@ -53,15 +53,21 @@ public sealed partial class MainWindow
             e.Handled = true;
             if (!e.KeyStatus.WasKeyDown && StartButton.IsEnabled) _ = StartOrCancelAsync();
         };
+        // Empty live regions otherwise reserve a caption line above the content.
+        foreach (var status in new[] { SearchStatus, ScoutStatus })
+            status.RegisterPropertyChangedCallback(TextBlock.TextProperty,
+                (_, _) => status.Visibility = Shown(!string.IsNullOrEmpty(status.Text)));
         InitializeResultView();
     }
 
-    private void Shortcut(VirtualKey key, Action action)
+    private void Shortcut(VirtualKey key, Action finder, Action? community = null)
     {
         var shortcut = new KeyboardAccelerator { Key = key, Modifiers = VirtualKeyModifiers.Control };
         shortcut.Invoked += (_, args) =>
         {
-            if (windowClosed || dialogs.IsOpen || CommunityWorkspace.Visibility == Visibility.Visible) return;
+            if (windowClosed || dialogs.IsOpen) return;
+            var action = CommunityWorkspace.Visibility == Visibility.Visible ? community : finder;
+            if (action is null) return;
             args.Handled = true;
             action();
         };

@@ -24,15 +24,8 @@ public sealed partial class MainWindow
     private Button PresetCard(QueryPreset preset)
     {
         var row = new Grid { ColumnSpacing = 12 };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition());
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var lead = preset.Query.Requirements.Select(r => r.Item).OfType<CatalogItem>().FirstOrDefault();
-        if (lead is not null) row.Children.Add(new SpriteView
-        {
-            SpriteIndex = lead.SpriteIndex, TypeIconIndex = lead.TypeIconIndex ?? -1, SpriteSize = 32,
-            VerticalAlignment = VerticalAlignment.Center,
-        });
         var details = new StackPanel { Spacing = 2 };
         var summary = ScopeSummary(preset.Query);
         details.Children.Add(new TextBlock
@@ -41,10 +34,9 @@ public sealed partial class MainWindow
             TextWrapping = TextWrapping.Wrap,
         });
         details.Children.Add(new TextBlock { Text = summary, Style = (Style)Application.Current.Resources["Caption"] });
-        Grid.SetColumn(details, 1);
         row.Children.Add(details);
         var arrow = new FontIcon { Glyph = "\uE76C", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetColumn(arrow, 2);
+        Grid.SetColumn(arrow, 1);
         row.Children.Add(arrow);
         var button = new Button { Style = (Style)Application.Current.Resources["CardButton"], Content = row };
         AutomationProperties.SetName(button, $"Load {preset.Name}. {summary}");

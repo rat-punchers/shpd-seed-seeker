@@ -21,6 +21,19 @@ public sealed class NetworkPresentationTests
         Assert.Empty(NetworkPresentation.Filter(Listings, "hidden-room", false));
     }
 
+    [Theory]
+    [InlineData(0, 0, false, "No public searches yet")]
+    [InlineData(0, 0, true, "No public searches yet")]
+    [InlineData(0, 3, true, "No matching searches")]
+    [InlineData(1, 3, true, "1 of 3 shown")]
+    [InlineData(3, 3, false, "3 available")]
+    public void LobbyHasOneStatusWhetherEmptyOrFiltered(int shown, int total, bool filtering, string expected)
+    {
+        Assert.Equal(expected, NetworkPresentation.LobbySummary(shown, total, filtering, null));
+        var time = new DateTime(2026, 6, 1, 9, 0, 0);
+        Assert.Equal($"{expected} · Updated {time:t}", NetworkPresentation.LobbySummary(shown, total, filtering, time));
+    }
+
     [Fact]
     public void RoleFollowsAnActiveSessionWhenReopening()
     {

@@ -31,21 +31,16 @@ public sealed partial class MainWindow
         CommunityNotice.Visibility = Shown(CommunityNotice.IsOpen);
 
         var visible = VisibleListings();
-        var recommended = visible.FirstOrDefault();
         RenderLobbySummary(visible.Count);
-        CommunityAutoJoinButton.Visibility = Shown(recommended is not null && !IsHelping());
-        CommunityAutoJoinButton.IsEnabled = canJoin && !communityLoading;
-        if (recommended is not null) CommunityAutoJoinLabel.Text = $"Help with {recommended.Title}";
-
+        CommunitySearchList.Visibility = Shown(visible.Count > 0);
         var nextKey = BuildCommunityLobbyKey(visible, canJoin);
         if (!string.Equals(nextKey, communityLobbyKey, StringComparison.Ordinal))
         {
             communityLobbyKey = nextKey;
             CommunitySearchList.Children.Clear();
             foreach (var listing in visible)
-                CommunitySearchList.Children.Add(BuildCommunityListingCard(listing, canJoin));
+                CommunitySearchList.Children.Add(BuildCommunityListingRow(listing, canJoin));
         }
-        CommunityEmptyState.Visibility = Shown(!communityLoading && visible.Count == 0 && string.IsNullOrEmpty(communityLobbyError));
     }
 
     private static string BuildCommunityLobbyKey(IReadOnlyList<PublicSearchListing> listings, bool canJoin)
@@ -57,7 +52,7 @@ public sealed partial class MainWindow
         return sb.ToString();
     }
 
-    private Border BuildCommunityListingCard(PublicSearchListing listing, bool canJoin)
+    private Border BuildCommunityListingRow(PublicSearchListing listing, bool canJoin)
     {
         var row = new Grid { ColumnSpacing = 12 };
         row.ColumnDefinitions.Add(new ColumnDefinition());
@@ -88,7 +83,11 @@ public sealed partial class MainWindow
         Grid.SetColumn(helpButton, 1);
         row.Children.Add(info);
         row.Children.Add(helpButton);
-        return new Border { Style = (Style)Application.Current.Resources["SettingsCard"], Child = row };
+        return new Border
+        {
+            BorderBrush = ThemeBrush("DividerStrokeColorDefaultBrush", Microsoft.UI.Colors.Gray),
+            BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 8, 0, 0), Child = row,
+        };
     }
 
     private void RenderCommunityShareLink()
@@ -98,10 +97,10 @@ public sealed partial class MainWindow
         CommunityShareLink.IsEnabled = !IsHelping() && !controller.Status.Active && !searchRunning;
         CommunityShareLinkHint.Text = host switch
         {
-            null => "Paste a cluster join link or LAN/Tailnet address.",
-            _ when host.StartsWith("http://", StringComparison.OrdinalIgnoreCase) => $"Host · {host} — unencrypted HTTP host. Only connect on a private network you trust.",
-            _ when !string.Equals(host, CommunityLobby.DefaultOrigin, StringComparison.OrdinalIgnoreCase) => $"Host · {host} — third-party host. Only connect if you trust this host.",
-            _ => $"Host · {host}",
+            null => "Enter a valid share link or private network address.",
+            _ when host.StartsWith("http://", StringComparison.OrdinalIgnoreCase) => $"{host} · Unencrypted HTTP. Only join on a trusted private network.",
+            _ when !string.Equals(host, CommunityLobby.DefaultOrigin, StringComparison.OrdinalIgnoreCase) => $"{host} · Only join if you trust this host.",
+            _ => host,
         };
         CommunityShareLinkHint.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         CommunityJoinLinkButton.IsEnabled = CanStartHelping() && host is not null;

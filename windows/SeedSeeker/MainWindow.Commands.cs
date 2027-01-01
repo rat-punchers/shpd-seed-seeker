@@ -64,7 +64,12 @@ public sealed partial class MainWindow
         var panel = new StackPanel { Spacing = 10 };
         var community = CommunityWorkspace.Visibility == Visibility.Visible;
         (string, string)[] commands = community
-            ? [("F5", "Refresh public searches"), ("Enter", "Join a valid private link from its field")]
+            ? [
+                ("Ctrl+L", "Select the private link"),
+                ("Enter", "Join from the link field"),
+                ("Ctrl+F", "Filter public searches"),
+                ("F5", "Refresh public searches"),
+            ]
             : new (string, string)[]
         {
             ("Ctrl+1", "Focus query"),

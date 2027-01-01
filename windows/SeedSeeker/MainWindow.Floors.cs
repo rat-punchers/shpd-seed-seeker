@@ -97,7 +97,7 @@ public sealed partial class MainWindow
     private void ChooseFloor_Click(object sender, RoutedEventArgs e)
     {
         var menu = new MenuFlyout();
-        foreach (var region in FloorLimits.Options.GroupBy(Region))
+        foreach (var region in FloorLimits.Options.GroupBy(ScoutFloorGuide.RegionName))
         {
             var section = new MenuFlyoutSubItem { Text = $"{region.Key}  ·  {region.First()}–{region.Last()}" };
             foreach (var depth in region)

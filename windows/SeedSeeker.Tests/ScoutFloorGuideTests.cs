@@ -10,6 +10,19 @@ public sealed class ScoutFloorGuideTests
     ]);
 
     [Fact]
+    public void VaultAppearsOnceAndBlacksmithKeepsItsVariant()
+    {
+        var world = new ScoutWorld("AAA-AAA-AAA",
+            [new(QuestGiver.Imp, QuestVariant.Vault, 18), new(QuestGiver.Blacksmith, QuestVariant.Crystal, 13)],
+            [], RingGems.Unshuffled, FloorFeelings: [new(18, FloorFeeling.Dark)]);
+        Assert.Equal("Dwarven City · Dark floor · Vault", ScoutFloorGuide.Heading(world, 18));
+        Assert.Equal("Dwarven City · Dark floor", ScoutFloorGuide.Heading(world, 18, [new(18, 2, "imp_vault", 7)]));
+        Assert.Equal("Caves · Crystal Spire", ScoutFloorGuide.Heading(world, 13, [new(13, 1, "blacksmith_mine", 12)]));
+        Assert.Equal("Sewers", ScoutFloorGuide.Heading(world, 1));
+        Assert.Equal("Vault", ScoutFloorGuide.QuestLabel(world, 18));
+    }
+
+    [Fact]
     public void QueryMatchesOneItemAndCanIncludeItsFloor()
     {
         Assert.Contains("Ring of Wealth", Floor.Summary("12 CAVES ring +2", false));

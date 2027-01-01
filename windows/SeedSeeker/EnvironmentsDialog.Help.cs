@@ -86,9 +86,8 @@ internal static partial class EnvironmentsDialog
                 },
             });
 
-            var warning = Caption("Only join a host you trust on a private network. It can use this PC’s CPU up to your limit and receive matches. HTTP is unencrypted.");
+            var warning = Caption("Only join trusted private hosts. They receive matches and can use up to your CPU limit. HTTP is unencrypted.");
             nameWarning.Foreground = Palette.Danger;
-            Root.Children.Add(Intro("\uE716", "Offer this PC’s spare CPU", "Choose how many workers to share, then select a controller or enter its address."));
             Root.Children.Add(blocked);
             Root.Children.Add(options);
             Root.Children.Add(nameWarning);

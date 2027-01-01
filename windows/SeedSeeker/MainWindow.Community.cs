@@ -90,11 +90,6 @@ public sealed partial class MainWindow
 
     private void CommunityRefresh_Click(object sender, RoutedEventArgs e) => _ = RefreshCommunityLobbyAsync();
 
-    private void CommunityAutoJoin_Click(object sender, RoutedEventArgs e)
-    {
-        if (VisibleListings().FirstOrDefault() is { } listing) JoinCommunityListing(listing);
-    }
-
     private void CommunityJoinLink_Click(object sender, RoutedEventArgs e)
     {
         var link = CommunityShareLink.Password.Trim();
@@ -247,8 +242,8 @@ public sealed partial class MainWindow
         CommunityHelperWorkers.Text = $"{status.Active} of {status.Workers} assigned (limit {status.Capacity})";
         CommunityHelperHint.Visibility = Shown(helping);
         CommunityHelperHint.Text = status.Active == 0
-            ? "When the host starts a search, this PC contributes up to your worker limit. You can switch to Finder while you wait."
-            : "Helping continues while you browse Finder. Stop helping to start a search on this PC.";
+            ? "Waiting for the host to start a search."
+            : "Stop helping to start a local search.";
 
         CommunityStatus.Text = helping ? $"{status.Description} · {status.Active} of {status.Capacity} workers"
             : controller.Status.Active ? controller.Status.Description : searchRunning ? "Local search running" : "F5 to refresh";

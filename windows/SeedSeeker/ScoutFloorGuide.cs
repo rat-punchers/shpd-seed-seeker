@@ -4,6 +4,28 @@ namespace SeedSeeker;
 /// <summary>Search the displayed manifest only, retaining empty floors and exact floor numbers.</summary>
 internal sealed record ScoutFloorGuide(int Depth, string Region, string Feature, IReadOnlyList<ScoutFloorGuide.Entry> Items)
 {
+    public static string RegionName(int depth) => depth switch
+    {
+        <= 5 => "Sewers", <= 10 => "Prison", <= 15 => "Caves", <= 20 => "Dwarven City", _ => "Demon Halls",
+    };
+
+    public static string QuestLabel(ScoutWorld world, int depth, IReadOnlyList<MapBranch>? branches = null)
+    {
+        var quest = world.Quests.FirstOrDefault(q => q.Depth == depth);
+        if (quest is null) return "";
+        // Imp Vault already names the whole quest. Blacksmith Mine still needs its variant.
+        if (quest.Variant == QuestVariant.Vault && branches?.Any(area => area.Kind == "imp_vault") == true) return "";
+        return ScoutQuests.VariantLabel(quest.Variant);
+    }
+
+    public static string Heading(ScoutWorld world, int depth, IReadOnlyList<MapBranch>? branches = null)
+    {
+        var feeling = world.FloorFeelings?.FirstOrDefault(f => f.Depth == depth)?.Feeling ?? FloorFeeling.None;
+        var labels = new[] { RegionName(depth), feeling == FloorFeeling.None ? "" : $"{feeling} floor",
+            QuestLabel(world, depth, branches) };
+        return string.Join(" · ", labels.Where(label => label.Length != 0));
+    }
+
     internal sealed record Entry(string Name, string Source, bool Matched)
     {
         public static Entry From(ScoutItem item, bool matched)

@@ -27,24 +27,6 @@ internal static partial class EnvironmentsDialog
         return tabs;
     }
 
-    private static Grid Intro(string glyph, string title, string description)
-    {
-        var icon = new Border
-        {
-            Background = Palette.GreenFill, Width = 42, Height = 42, CornerRadius = new CornerRadius(8),
-            VerticalAlignment = VerticalAlignment.Top,
-            Child = new FontIcon { Glyph = glyph, Foreground = Palette.Green, FontSize = 22 },
-        };
-        var words = new StackPanel { Spacing = 3, Children = { Heading(title), Caption(description) } };
-        var grid = new Grid { ColumnSpacing = 12 };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition());
-        Grid.SetColumn(words, 1);
-        grid.Children.Add(icon);
-        grid.Children.Add(words);
-        return grid;
-    }
-
     private static Grid Totals(out TextBlock rate, out TextBlock tested, out TextBlock matches)
     {
         var grid = new Grid { ColumnSpacing = 6 };

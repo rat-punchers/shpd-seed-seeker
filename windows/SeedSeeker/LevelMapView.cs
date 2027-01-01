@@ -96,7 +96,9 @@ internal sealed class LevelMapSession(ScoutWorld world, QuerySettings query, Fun
 /// <summary>Fluent controls around a native scene; no browser or external assets.</summary>
 internal sealed class LevelMapView : Grid
 {
+    public event Action<string>? HeadingChanged;
     private readonly LevelMapSession session;
+    private XamlRoot? attachedRoot;
     private readonly bool expanded;
     private readonly WrapPanel toolbar = new() { Spacing = 6, LineSpacing = 6 };
     private readonly StackPanel areas = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
@@ -207,7 +209,8 @@ internal sealed class LevelMapView : Grid
         RowSpacing = 8;
         if (!expanded) Height = 390;
         toolbar.Children.Add(areas); toolbar.Children.Add(secrets);
-        AddButton("", () => Zoom(zoom / 1.5, new Point()), "Zoom out (−)");
+        var zoomTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        zoomTools.Children.Add(MapButton("", () => Zoom(zoom / 1.5, new Point()), "Zoom out (−)"));
         var levels = new MenuFlyout();
         foreach (var level in new[] { 1, 1.5, 2, 4, 8, 12 })
         {
@@ -218,9 +221,10 @@ internal sealed class LevelMapView : Grid
         zoomLevel.Flyout = levels;
         AutomationProperties.SetName(zoomLevel, "Map zoom");
         ToolTipService.SetToolTip(zoomLevel, "Choose zoom or fit the map (0)");
-        toolbar.Children.Add(zoomLevel);
-        AddButton("", () => Zoom(zoom * 1.5, new Point()), "Zoom in (+)");
-        if (!expanded) AddButton("", () => _ = Expand(), "Expand floor map");
+        zoomTools.Children.Add(zoomLevel);
+        zoomTools.Children.Add(MapButton("", () => Zoom(zoom * 1.5, new Point()), "Zoom in (+)"));
+        if (!expanded) zoomTools.Children.Add(MapButton("", () => _ = Expand(), "Expand floor map"));
+        toolbar.Children.Add(zoomTools);
         var header = new StackPanel { Spacing = 8 };
         if (expanded)
         {
@@ -228,7 +232,10 @@ internal sealed class LevelMapView : Grid
             navigation.Children.Add(floors); navigation.Children.Add(trinkets);
             previous.Click += (_, _) => Navigate(-1); next.Click += (_, _) => Navigate(1);
             ToolTipService.SetToolTip(previous, "Previous floor (K)"); ToolTipService.SetToolTip(next, "Next floor (J)");
-            navigation.Children.Add(previous); navigation.Children.Add(next); header.Children.Add(navigation); header.Children.Add(identity);
+            navigation.Children.Add(previous); navigation.Children.Add(next);
+            identity.Margin = new Thickness(4, 6, 0, 0);
+            navigation.Children.Add(identity);
+            header.Children.Add(navigation);
             floors.ItemsSource = session.Floors.Select(d => $"Floor {d}").ToArray();
             floors.SelectedIndex = Array.IndexOf(session.Floors, depth);
             floors.SelectionChanged += (_, _) => { if (!updating && floors.SelectedIndex >= 0) ChangeFloor(session.Floors[floors.SelectedIndex]); };
@@ -301,15 +308,21 @@ internal sealed class LevelMapView : Grid
         KeyDown += OnKeyDown;
         Loaded += (_, _) =>
         {
+            if (live) return;
             live = true; session.Changed += ProfileChanged;
-            if (XamlRoot is not null) XamlRoot.Changed += RootChanged;
+            attachedRoot = XamlRoot;
+            if (attachedRoot is not null) attachedRoot.Changed += RootChanged;
             ProfileChanged(); _ = Load(); SyncAnimation();
         };
         Unloaded += (_, _) =>
         {
+            // ContentDialog reparents its content into a popup. The old tree can
+            // deliver Unloaded after the map is already live in its new host.
+            if (!live || IsLoaded) return;
             HideItem();
             live = false; ++generation; requestKey = null; session.Changed -= ProfileChanged;
-            if (XamlRoot is not null) XamlRoot.Changed -= RootChanged;
+            if (attachedRoot is not null) attachedRoot.Changed -= RootChanged;
+            attachedRoot = null;
             SyncAnimation();
         };
         EffectiveViewportChanged += (sender, e) =>
@@ -324,10 +337,10 @@ internal sealed class LevelMapView : Grid
 
     private void RootChanged(XamlRoot sender, XamlRootChangedEventArgs args) { SyncAnimation(); Render(); }
     /// <summary>A toolbar icon button; its tooltip names it and its shortcut.</summary>
-    private void AddButton(string glyph, Action action, string help)
+    private static Button MapButton(string glyph, Action action, string help)
     {
         var button = new Button { Content = new FontIcon { Glyph = glyph, FontSize = 14 }, Width = 36, Height = 32, Padding = new Thickness(0) };
-        button.Click += (_, _) => action(); ToolTipService.SetToolTip(button, help); AutomationProperties.SetName(button, help); toolbar.Children.Add(button);
+        button.Click += (_, _) => action(); ToolTipService.SetToolTip(button, help); AutomationProperties.SetName(button, help); return button;
     }
     /// <summary>A glyph beside its label, the content of a labelled toolbar button.</summary>
     private static StackPanel IconLabel(string glyph, string label)
@@ -391,19 +404,24 @@ internal sealed class LevelMapView : Grid
     private void UpdateToolbar()
     {
         previous.IsEnabled = depth != session.Floors.FirstOrDefault(); next.IsEnabled = depth != session.Floors.LastOrDefault();
-        var region = depth switch { <= 5 => "Sewers", <= 10 => "Prison", <= 15 => "Caves", <= 20 => "Dwarven City", _ => "Demon Halls" };
-        var feeling = session.World.FloorFeelings?.FirstOrDefault(f => f.Depth == depth)?.Feeling ?? FloorFeeling.None;
-        var quest = session.World.Quests.FirstOrDefault(q => q.Depth == depth);
-        identity.Text = string.Join(" · ", new[] { region, feeling == FloorFeeling.None ? "" : $"{feeling} floor",
-            quest is null ? "" : ScoutQuests.VariantLabel(quest.Variant) }.Where(text => text.Length > 0));
+        var heading = ScoutFloorGuide.Heading(session.World, depth, branches);
+        if (expanded) identity.Text = heading;
+        else HeadingChanged?.Invoke(heading);
         secrets.IsChecked = session.Secrets; secrets.IsEnabled = bundle?.Map.HasSecrets == true;
         ToolTipService.SetToolTip(secrets, bundle?.Map.HasSecrets == false ? "No secrets on this map" : "Reveal secret rooms, doors and traps");
         areas.Children.Clear();
+        areas.Visibility = branches.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (branches.Length == 0) return;
         foreach (var area in new[] { (Branch: 0, Label: "Main") }.Concat(branches.Select(b => (b.Branch, Label: b.Kind == "imp_vault" ? "Imp Vault" : "Blacksmith Mine"))))
         {
             var button = new ToggleButton { Content = area.Label, IsChecked = area.Branch == branch, Height = 32, Padding = new Thickness(10, 0, 10, 0) };
-            button.Click += (_, _) => { branch = area.Branch; _ = Load(); }; areas.Children.Add(button);
+            button.Click += (_, _) =>
+            {
+                if (branch == area.Branch) { button.IsChecked = true; return; }
+                branch = area.Branch;
+                _ = Load();
+            };
+            areas.Children.Add(button);
         }
     }
     private void ChangeFloor(int next)
@@ -483,6 +501,8 @@ internal sealed class LevelMapView : Grid
             var width = Math.Max(1, (int)Math.Round(stage.ActualWidth * density)); var height = Math.Max(1, (int)Math.Round(stage.ActualHeight * density));
             if (bitmap?.PixelWidth != width || bitmap.PixelHeight != height)
             { bitmap = new(width, height); viewport = new uint[width * height]; art.Source = bitmap; }
+            // Load clears the previous floor, but the viewport often keeps its size.
+            else if (art.Source is null) art.Source = bitmap;
             var scale = Fit * zoom * density;
             var left = width / 2d + panX * density - renderer.Width * scale / 2;
             var top = height / 2d + panY * density - renderer.Height * scale / 2;

@@ -24,8 +24,8 @@ internal static partial class EnvironmentsDialog
         };
         private readonly PasswordBox link = new()
         {
-            Header = "Private controller URL",
-            PlaceholderText = "Paste the link containing #host=",
+            Header = "Private controller link",
+            PlaceholderText = "Paste the host terminal’s #host= link",
             PasswordRevealMode = PasswordRevealMode.Hidden,
         };
         private readonly TextBlock destination = Caption("");
@@ -69,8 +69,8 @@ internal static partial class EnvironmentsDialog
                 Spacing = 10,
                 Children =
                 {
-                    Intro("\uE770", "Host on this PC", "Other Seed Seeker apps and CLI workers on your LAN or Tailnet can discover and join this search."),
-                    Caption("Use 0.0.0.0 or leave the address blank for all private interfaces. Only private IPv4 peers can join."),
+                    Heading("Host on this PC"),
+                    Caption("Use 0.0.0.0 or leave the address blank for all private network interfaces. Only private IPv4 peers can join."),
                     bindRow,
                     hostHint,
                     startHosting,
@@ -82,7 +82,6 @@ internal static partial class EnvironmentsDialog
                 Spacing = 10,
                 Children =
                 {
-                    Intro("\uE71B", "Use an external host", "Paste the controller link from the host terminal. The destination appears here before you connect."),
                     link,
                     destination,
                     Caption("Connecting replaces any other controller. Only use a trusted private network. HTTP is unencrypted."),

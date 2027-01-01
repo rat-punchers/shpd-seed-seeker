@@ -50,9 +50,10 @@ the first visible floor.
 
 ## Community
 
-Use **F5** to refresh the public lobby. Search by title or use **Searching now**
-to hide idle searches. Set the worker limit before joining. A private link
-goes in the masked join field. Enter submits a valid link. While helping,
+Use **F5** to refresh the public lobby. When searches are available, press
+**Ctrl+F** to filter by title or use **Searching now** to hide idle searches.
+Set the worker limit before joining. For a private search, press **Ctrl+L**
+to focus the masked link field. Enter submits a valid link. While helping,
 the status card shows worker activity and progress. **Stop helping** frees
 the local workers.
 
@@ -123,7 +124,10 @@ Scouted items and requirements render the real Shattered Pixel Dungeon sprites, 
 
 ## Colours
 
-The app keeps Fluent's controls and materials but takes its colours from the original web app. `App.xaml` sets the accent to its green and defines the Shattered palette it used for tags and highlights: the game's yellow for qualifiers, counts and either/or capsules, its upgrade green for every "+N", a softer green for matches and applied trinkets, red for curses and Cancel Search, and violet for secrets and Arcane Resin. The dark theme uses its values; the light theme darkens each ink so it reads on a light background. Chip qualifiers, stack badges, Scout badges and the map's item card all draw the same monospace tag (`Palette.Tag`).
+Fluent controls use dark green (`#125331`) on light surfaces and light green
+(`#98EDA2`) on dark surfaces. High contrast uses Windows system colours.
+Item qualifiers stay yellow, upgrades green, curses red, and secrets and
+Arcane Resin violet. The board, Scout and map tooltips share `Palette.Tag`.
 
 Requirements with several selected effects show their count inside a stationary ring, with the effect colours evenly spaced and smoothly blended around its circumference.
 
@@ -139,7 +143,11 @@ The Artifact category requires a named artifact and supports floor limits, sourc
 
 ## Floor maps
 
-Each supported Scout floor heading is a native map disclosure, retaining its feeling, region and quest labels. Floors without notable loot, including supported boss floors 5 and 15, remain available within the scouted prefix. Opening a map loads the engine's v3 scene and embedded PNGs on demand. Main/Mine/Vault area buttons follow the generated parent map's branches. Secrets start concealed and the toggle reveals rooms, doors and traps without regeneration.
+Each supported Scout floor opens from a native disclosure. The heading shows
+the region, feeling and quest as text. With the map open, **Imp Vault** appears
+once in the area picker. **Ctrl+G** still finds the quest by name.
+
+Floors without notable loot, including supported boss floors 5 and 15, remain available within the scouted prefix. Opening a map loads the engine's v3 scene and embedded PNGs on demand. Main/Mine/Vault area buttons follow the generated parent map's branches. Secrets start concealed and the toggle reveals rooms, doors and traps without regeneration.
 
 Use the wheel, pinch, or the zoom menu to zoom, drag to pan, and choose **Fit map** to reset. With the map focused, press **I** to inspect the next visible item. The expanded Fluent dialog includes floor and trinket selectors, Previous/Next buttons, J/K floor navigation, and swipe navigation while fitted. Arrow keys pan, +/− zoom and 0 fits the map. Changing trinkets preserves the expanded dialog, floor, available quest area, zoom and pan while regenerating the map and Scout manifest together. Choice-group letter chips include the complete choice explanation as an accessible tooltip; alternatives conflicting with a matched choice dim to 45% opacity.
 

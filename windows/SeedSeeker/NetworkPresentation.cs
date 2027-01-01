@@ -25,6 +25,18 @@ internal static class NetworkPresentation
             : ("Cluster host", "Helpers on your private network can join using this address.");
     }
 
+    public static string LobbySummary(int shown, int available, bool filtering, DateTime? refreshed)
+    {
+        var count = (available, shown, filtering) switch
+        {
+            (0, _, _) => "No public searches yet",
+            (_, 0, true) => "No matching searches",
+            (_, _, true) => $"{shown} of {available} shown",
+            _ => $"{available} available",
+        };
+        return refreshed is { } last ? $"{count} · Updated {last:t}" : count;
+    }
+
     public static int Half(int limit) => Math.Max(1, limit / 2);
 
     public static string? DeviceWarning(string name, bool validWorkers) =>

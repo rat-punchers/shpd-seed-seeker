@@ -30,7 +30,7 @@ internal static partial class EnvironmentsDialog
         } };
 
         var notice = new InfoBar { IsClosable = false };
-        var helpNote = Caption("Helping continues in the background until you click Stop helping or close Seed Seeker.");
+        var helpNote = Caption("Helping continues until you stop or quit Seed Seeker.");
         var dialog = new ContentDialog
         {
             Title = "Environments", XamlRoot = owner.Content.XamlRoot, CloseButtonText = "Close",
@@ -64,7 +64,7 @@ internal static partial class EnvironmentsDialog
             control.Root.Visibility = Shown(showControl);
             if (helpSetup is not null) helpSetup.Root.Visibility = Shown(!controlling && status.CanJoin);
             live.Visibility = Shown(!controlling && !status.CanJoin);
-            helpNote.Visibility = Shown(!controlling);
+            helpNote.Visibility = live.Visibility;
             dialog.CloseButtonText = showControl ? "Back to search" : "Close";
             if (controlling)
             {

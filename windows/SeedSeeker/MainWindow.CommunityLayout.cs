@@ -40,31 +40,29 @@ public sealed partial class MainWindow
         var filtering = CommunityActiveOnly.IsChecked == true || !string.IsNullOrWhiteSpace(CommunityFilter.Text);
         var available = communityListings.Count;
         CommunityFilters.Visibility = Shown(available > 0 || filtering);
-        var fetched = lastLobbyRefresh is { } last ? $" · Updated {last:t}" : "";
-        var summary = filtering ? $"{shown} of {available} shown" : $"{available} available";
+        CommunityClearFilters.Visibility = Shown(filtering && shown == 0 && !communityLoading);
         CommunitySummary.Text = communityLoading ? "Checking for searches…"
-            : communityLobbyError is not null && available == 0 ? "Refresh to try again" : summary + fetched;
-        CommunityEmptyTitle.Text = filtering ? "No matching searches" : "No public searches yet";
-        CommunityEmptyHint.Text = filtering ? "Try another title or include searches waiting for helpers."
-            : "Have a friend’s link? Join their search privately, or refresh to check for new public searches.";
-        CommunityEmptyAction.Content = filtering ? "Clear filters" : "Use a private link";
-        CommunityEmptyAction.IsEnabled = filtering || (!IsHelping() && !controller.Status.Active && !searchRunning);
+            : communityLobbyError is not null && available == 0 ? "Refresh to try again"
+            : NetworkPresentation.LobbySummary(shown, available, filtering, lastLobbyRefresh);
     }
 
-    private void CommunityEmpty_Click(object sender, RoutedEventArgs e)
+    private void CommunityClearFilters_Click(object sender, RoutedEventArgs e)
     {
-        if (CommunityActiveOnly.IsChecked == true || !string.IsNullOrWhiteSpace(CommunityFilter.Text))
-        {
-            CommunityActiveOnly.IsChecked = false;
-            CommunityFilter.Text = "";
-            RenderCommunityLobby();
-            CommunityFilter.Focus(FocusState.Programmatic);
-        }
-        else
-        {
-            CommunityShareLink.Focus(FocusState.Programmatic);
-            CommunityShareLink.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = .5 });
-        }
+        CommunityActiveOnly.IsChecked = false;
+        CommunityFilter.Text = "";
+        RenderCommunityLobby();
+        if (CommunityFilters.Visibility == Visibility.Visible) CommunityFilter.Focus(FocusState.Keyboard);
+        else CommunityRefreshButton.Focus(FocusState.Keyboard);
+    }
+
+    private void FocusCommunityInput(Control field)
+    {
+        if (IsHelping() || !field.IsEnabled ||
+            (field == CommunityFilter && CommunityFilters.Visibility != Visibility.Visible)) return;
+        field.Focus(FocusState.Keyboard);
+        if (field is TextBox filter) filter.SelectAll();
+        else if (field is PasswordBox link) link.SelectAll();
+        field.StartBringIntoView();
     }
 
     private void RenderDeviceBudget(bool enabled)
