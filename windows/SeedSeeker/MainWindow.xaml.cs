@@ -1339,6 +1339,11 @@ public sealed partial class MainWindow : Window
             ScanMetrics.Visibility = Visibility.Collapsed;
             return;
         }
+        if (IsGuildActive())
+        {
+            SearchStatus.Text = "Stop volunteering for Seed Guild before starting a local search.";
+            return;
+        }
         if (IsHelping())
         {
             SearchStatus.Text = "Stop helping in Community before starting a local search.";

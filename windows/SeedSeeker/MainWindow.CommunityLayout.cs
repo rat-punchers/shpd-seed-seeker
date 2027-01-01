@@ -27,7 +27,12 @@ public sealed partial class MainWindow
         {
             if (CommunityWorkspace.Visibility != Visibility.Visible || dialogs.IsOpen || windowClosed) return;
             args.Handled = true;
-            if (!communityLoading && !IsHelping()) _ = RefreshCommunityLobbyAsync();
+            if (IsGuildActive())
+            {
+                communityGuild?.Poll();
+                RenderCommunityState();
+            }
+            else if (!communityLoading && !IsHelping()) _ = RefreshCommunityLobbyAsync();
         };
         Root.KeyboardAccelerators.Add(refresh);
     }
@@ -57,7 +62,7 @@ public sealed partial class MainWindow
 
     private void FocusCommunityInput(Control field)
     {
-        if (IsHelping() || !field.IsEnabled ||
+        if (IsHelping() || IsGuildActive() || !field.IsEnabled ||
             (field == CommunityFilter && CommunityFilters.Visibility != Visibility.Visible)) return;
         field.Focus(FocusState.Keyboard);
         if (field is TextBox filter) filter.SelectAll();

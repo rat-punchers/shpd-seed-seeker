@@ -18,6 +18,7 @@ public sealed partial class MainWindow
     private void InitializeCommunity()
     {
         communityHelper = new ClusterHelper();
+        InitializeGuild();
         ConfigureCommunity();
         communityPollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         communityPollTimer.Tick += CommunityPollTimer_Tick;
@@ -44,6 +45,7 @@ public sealed partial class MainWindow
             communityFetchCts?.Cancel();
             communityFetchCts?.Dispose();
             communityFetchCts = null;
+            communityGuild?.Dispose();
             communityHelper.Dispose();
         };
         RenderCommunityState();
@@ -61,6 +63,7 @@ public sealed partial class MainWindow
     {
         if (windowClosed || communityHelper is null) { communityPollTimer?.Stop(); return; }
         communityHelper.Poll();
+        communityGuild?.Poll();
         RenderCommunityState();
     }
 
@@ -76,13 +79,14 @@ public sealed partial class MainWindow
 
         CancelDrag();
         RenderCommunityState();
-        if (!communityLoadedOnce && !communityLoading) _ = RefreshCommunityLobbyAsync();
+        if (!communityLoadedOnce && !communityLoading && !IsGuildActive()) _ = RefreshCommunityLobbyAsync();
     }
 
     private void RefreshCommunityAfterEnvironments()
     {
         if (windowClosed) return;
         communityHelper?.Poll();
+        communityGuild?.Poll();
         if (communityHelper?.Status.CanJoin == true) communityActiveTitle = null;
         RenderCommunityState();
         UpdateStartButtonState();
@@ -127,7 +131,7 @@ public sealed partial class MainWindow
 
     private async Task RefreshCommunityLobbyAsync()
     {
-        if (windowClosed) return;
+        if (windowClosed || IsGuildActive()) return;
         communityFetchCts?.Cancel();
         communityFetchCts?.Dispose();
         var cts = new CancellationTokenSource();
@@ -168,7 +172,7 @@ public sealed partial class MainWindow
 
     private void JoinCommunityLink(string link, string title)
     {
-        if (windowClosed || communityHelper is null || controller.Status.Active || searchRunning || !communityHelper.Status.CanJoin) return;
+        if (windowClosed || communityHelper is null || !CanUseCommunity()) return;
         if (!TryGetCommunityWorkerCount(out var count) || !ClusterHelper.ValidName(CommunityDeviceName.Text)) return;
         communityDismissedError = null;
         communityLastClearedError = null;
@@ -190,6 +194,20 @@ public sealed partial class MainWindow
     private void RenderCommunityState()
     {
         if (windowClosed || communityHelper is null) return;
+        if (IsHelping() || IsGuildActive())
+        {
+            if (communityPollTimer is { IsEnabled: false }) communityPollTimer.Start();
+        }
+        else communityPollTimer?.Stop();
+
+        CommunityColumns.Visibility = Shown(!IsHelping() && !IsGuildActive());
+        RenderGuild();
+        if (IsGuildActive())
+        {
+            CommunityNotice.Visibility = CommunityHelperCard.Visibility = Visibility.Collapsed;
+            CommunityJoinLinkButton.IsEnabled = CommunityShareLink.IsEnabled = false;
+            return;
+        }
         RenderCommunityHelper();
         RenderCommunityLobby();
         RenderCommunityShareLink();
@@ -200,8 +218,6 @@ public sealed partial class MainWindow
         static Visibility Shown(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
         var status = communityHelper!.Status;
         var helping = !status.CanJoin;
-        if (helping) { if (communityPollTimer is { IsEnabled: false }) communityPollTimer.Start(); }
-        else communityPollTimer?.Stop();
 
         var currentError = string.IsNullOrEmpty(status.Error) ? null : status.Error;
         if (helping && !communityWasHelping) ClearCommunityShareLink();
@@ -252,8 +268,7 @@ public sealed partial class MainWindow
         CommunityHelperError.IsOpen = showError;
         CommunityHelperError.Visibility = Shown(showError);
 
-        CommunityColumns.Visibility = Shown(!helping);
-        RenderDeviceBudget(!helping && !controller.Status.Active && !searchRunning);
+        RenderDeviceBudget(CanUseCommunity());
     }
 
     private void UpdateStartButtonState()
@@ -264,17 +279,18 @@ public sealed partial class MainWindow
             ToolTipService.SetToolTip(StartButton, null);
             return;
         }
-        var helping = IsHelping();
-        StartButton.IsEnabled = query.HasRequirements && !helping;
-        ToolTipService.SetToolTip(StartButton, helping
-            ? "Stop helping a community search before starting a local search."
-            : null);
+        StartButton.IsEnabled = query.HasRequirements && !IsHelping() && !IsGuildActive();
+        ToolTipService.SetToolTip(StartButton, IsGuildActive()
+            ? "Stop volunteering for Seed Guild before starting a local search."
+            : IsHelping() ? "Stop helping a community search before starting a local search." : null);
     }
 
     private bool IsHelping() => communityHelper is not null && !communityHelper.Status.CanJoin;
 
+    private bool CanUseCommunity() => !IsHelping() && !IsGuildActive() && controller.CanConnect;
+
     private bool CanStartHelping() =>
-        !IsHelping() && !controller.Status.Active && !searchRunning &&
+        CanUseCommunity() &&
         ClusterHelper.ValidName(CommunityDeviceName.Text) &&
         TryGetCommunityWorkerCount(out _);
 }

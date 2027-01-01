@@ -121,13 +121,13 @@ internal static partial class EnvironmentsDialog
 
         public void ClearSecrets() => link.Password = "";
 
-        public void Render(NetworkRole role, bool allowStart, bool controllerCanConnect)
+        public void Render(NetworkRole role, bool volunteering)
         {
             hostCard.Visibility = Shown(role == NetworkRole.Host);
             externalCard.Visibility = Shown(role == NetworkRole.Connect);
-            enabled = allowStart;
-            blockedNote.Visibility = Shown(!controllerCanConnect);
-            hostAddress.IsEnabled = hostPort.IsEnabled = link.IsEnabled = allowStart;
+            enabled = canStart();
+            blockedNote.Visibility = Shown(!volunteering && !controller.CanConnect);
+            hostAddress.IsEnabled = hostPort.IsEnabled = link.IsEnabled = enabled;
             Validate();
         }
 

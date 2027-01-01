@@ -110,14 +110,14 @@ internal static partial class EnvironmentsDialog
             joinManual.Click += (_, _) => JoinWith(null);
         }
 
-        public void Render(bool allowJoin)
+        public void Render(bool controllerCanConnect, bool volunteering)
         {
-            enabled = allowJoin;
-            blocked.Visibility = Shown(!allowJoin);
+            enabled = controllerCanConnect && !volunteering;
+            blocked.Visibility = Shown(!volunteering && !controllerCanConnect);
             scan.IsIndeterminate = helper.Discovering;
             scan.Visibility = Shown(helper.Discovering);
-            name.IsEnabled = limit.IsEnabled = address.IsEnabled = allowJoin;
-            refresh.IsEnabled = allowJoin && !helper.Discovering;
+            name.IsEnabled = limit.IsEnabled = address.IsEnabled = enabled;
+            refresh.IsEnabled = enabled && !helper.Discovering;
 
             if (helper.Discovering)
             {

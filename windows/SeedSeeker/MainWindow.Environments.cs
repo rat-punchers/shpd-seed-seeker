@@ -53,7 +53,8 @@ public sealed partial class MainWindow
     private async void Environments_Click(object sender, RoutedEventArgs e)
     {
         ClearCommunityShareLink();
-        await dialogs.TryRunAsync(() => EnvironmentsDialog.ShowAsync(this, controller, communityHelper ??= new ClusterHelper()));
+        await dialogs.TryRunAsync(() => EnvironmentsDialog.ShowAsync(
+            this, controller, communityHelper ??= new ClusterHelper(), communityGuild));
         RefreshCommunityAfterEnvironments();
     }
 }
