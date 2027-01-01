@@ -245,6 +245,7 @@ impl SeedPreview {
                 cum_overall_max += usize::from(budget.overall_max);
                 cum_direct_art_max += usize::from(budget.direct_artifact_max);
                 for &(pos, trigger_depth) in &early_checks[..early_count] {
+                    debug_assert!(trigger_depth < 20);
                     if trigger_depth == depth {
                         let max_rem = max_overall_category_draws(
                             cum_overall_max,

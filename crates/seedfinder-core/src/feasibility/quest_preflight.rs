@@ -57,9 +57,9 @@ impl<'a> SeedPreflight<'a> {
         plan: &'a QueryPlan,
         run: &RunState,
         selected_trinket: Option<Option<ItemId>>,
-        check_feelings: bool,
+        check_pre_run_init: bool,
     ) -> Result<Option<Self>, ()> {
-        Self::init_inner(plan, run, selected_trinket, check_feelings, None)
+        Self::init_inner(plan, run, selected_trinket, check_pre_run_init, None)
     }
 
     /// Like [`Self::init`], reusing `pool` when exact Vault preflight runs so
@@ -68,20 +68,20 @@ impl<'a> SeedPreflight<'a> {
         plan: &'a QueryPlan,
         run: &RunState,
         selected_trinket: Option<Option<ItemId>>,
-        check_feelings: bool,
+        check_pre_run_init: bool,
         pool: &mut Tier1Pool,
     ) -> Result<Option<Self>, ()> {
-        Self::init_inner(plan, run, selected_trinket, check_feelings, Some(pool))
+        Self::init_inner(plan, run, selected_trinket, check_pre_run_init, Some(pool))
     }
 
     fn init_inner(
         plan: &'a QueryPlan,
         run: &RunState,
         selected_trinket: Option<Option<ItemId>>,
-        check_feelings: bool,
+        check_pre_run_init: bool,
         pool: Option<&mut Tier1Pool>,
     ) -> Result<Option<Self>, ()> {
-        if !plan.continue_after_run_init_trinkets_and_feelings(run, check_feelings) {
+        if !plan.continue_after_run_init_trinkets_and_feelings(run, check_pre_run_init) {
             return Err(());
         }
         let config = plan.preflight_config;

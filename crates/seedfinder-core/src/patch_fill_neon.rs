@@ -115,7 +115,7 @@ unsafe fn fill_32(
     yb: &FastBound,
     lxm1: u32,
     lym1: u32,
-    ptr_p1: *const u64,
+    rows: &[u64],
     x_arr: &mut [u8; 32],
     y_arr: &mut [u8; 32],
 ) -> (u32, u32) {
@@ -130,11 +130,11 @@ unsafe fn fill_32(
             rej |= lxm1.wrapping_sub(bx) | lym1.wrapping_sub(by);
             let x0 = fast_rem_u32(bx, xb.bound as u32, xb.magic) as usize;
             let y0 = fast_rem_u32(by, yb.bound as u32, yb.magic) as usize;
-            // SAFETY: `base + i < 32`; `y0 in 0..=height - 3` so `ptr_p1.add(y0)` is in bounds.
+            // SAFETY: `base + i < 32`; `y0 in 0..=height - 3` so `y0 + 1 < height <= rows.len()`.
             unsafe {
                 *x_arr.get_unchecked_mut(base + i) = x0 as u8;
                 *y_arr.get_unchecked_mut(base + i) = y0 as u8;
-                nib |= ((*ptr_p1.add(y0) >> x0) & 2) << i;
+                nib |= ((*rows.get_unchecked(y0 + 1) >> x0) & 2) << i;
             }
         }
         m |= ((nib >> 1) as u32) << base;
@@ -157,6 +157,7 @@ unsafe fn correct_fill_32(
     diff: i32,
     rng: &mut JavaRandom,
 ) {
+    assert!(width > 2 && width <= 64 && height > 2 && rows.len() >= height as usize);
     let (xb, yb) = (FastBound::new(width - 2), FastBound::new(height - 2));
     let (lxm1, lym1) = (xb.limit.wrapping_sub(1), yb.limit.wrapping_sub(1));
     let (m64, a64) = PAIR_JUMP_32[31];
@@ -167,14 +168,12 @@ unsafe fn correct_fill_32(
     let mut remaining = diff.unsigned_abs();
     let (mut tries, mut state) = (0_i32, rng.state());
     let (mut sx, mut sy) = init_4(state);
-    // SAFETY: `rows.len() == height >= 3`.
-    let ptr_p1 = unsafe { rows.as_ptr().add(1) };
 
     while remaining >= 16 {
         let (mut x_arr, mut y_arr) = ([0_u8; 32], [0_u8; 32]);
         let (m, rej) = unsafe {
             fill_32(
-                &mut sx, &mut sy, &xb, &yb, lxm1, lym1, ptr_p1, &mut x_arr, &mut y_arr,
+                &mut sx, &mut sy, &xb, &yb, lxm1, lym1, rows, &mut x_arr, &mut y_arr,
             )
         };
         if (rej as i32) < 0 {
@@ -278,7 +277,9 @@ unsafe fn correct_fill_32(
             y0 = fast_rem_u32(by, yb.bound as u32, yb.magic) as usize;
             state = s2;
             tries += 1;
-            if ((unsafe { *ptr_p1.add(y0) } >> x0) & 2) != target2 && tries < max_tries {
+            // SAFETY: `y0 < height - 2`, so `y0 + 1 < height <= rows.len()`.
+            if ((unsafe { *rows.get_unchecked(y0 + 1) } >> x0) & 2) != target2 && tries < max_tries
+            {
                 continue;
             }
         }

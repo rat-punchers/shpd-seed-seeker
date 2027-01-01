@@ -83,9 +83,10 @@ impl QueryPlan {
             return;
         }
         #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+        #[allow(unsafe_code)]
         {
-            self.screen_feelings_first_avx2(start, end, out);
-            return;
+            // SAFETY: AVX2 is statically enabled on this target.
+            unsafe { self.screen_feelings_first_avx2(start, end, out) };
         }
         #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
         for raw in start..end {
@@ -228,10 +229,11 @@ mod tests {
         ));
         assert!(!none.has_before_run_init_filter());
 
-        // Cap at 1,024 seeds total across slices testing 4-wide/2-wide + odd tails.
+        // Cap at <= 1,024 seed evaluations total across all 6 plans (170 * 6 = 1,020),
+        // exercising 4-wide/2-wide SIMD loops, odd tails, empty, and 1-seed slices.
         for plan in [&four, &row, &disint, &general, &feelings_only, &none] {
-            assert_range_matches_scalar(plan, 0, 515);
-            assert_range_matches_scalar(plan, 10_001, 10_510);
+            assert_range_matches_scalar(plan, 0, 115);
+            assert_range_matches_scalar(plan, 10_001, 10_055);
             assert_range_matches_scalar(plan, 42, 42);
             assert_range_matches_scalar(plan, 42, 43);
         }
@@ -240,8 +242,8 @@ mod tests {
     #[test]
     #[allow(clippy::cast_possible_truncation)]
     fn screen_range_handles_retry_fallback_seeds_identically() {
-        // Construct seeds whose prefix hits the Java bounded-draw retry screen,
-        // including a known retry-triggering seed inside the base-26 seed space.
+        // Verified base-26 seed whose prefix hits the Java bounded-draw retry screen.
+        const RETRY_HIT_RAW: u64 = 633;
         let disint = QueryPlan::analyze(&base_query(
             vec![trinket_req(ItemId::EyeOfNewt, 1)],
             Vec::new(),
@@ -250,25 +252,19 @@ mod tests {
             vec![trinket_req(ItemId::RatSkull, 0)],
             Vec::new(),
         ));
-        // Around 40_000 seeds contain multiple retry::possible hits; test a
-        // focused 256-seed slice around a verified retry-possible seed.
-        let hit = (0..50_000_u64)
-            .find(|&raw| {
-                let state = crate::rng::JavaRandom::new(crate::rng::scramble_seed(
-                    i64::try_from(raw).unwrap().wrapping_add(1),
-                ))
-                .state();
-                let triples = crate::trinkets::prefix_retry_constants();
-                let (lo, hi) = ((state & 65_535) as u32, (state >> 16) as u32);
-                triples.2.iter().any(|&(m, mh, a)| {
-                    hi.wrapping_mul(m)
-                        .wrapping_add(lo.wrapping_mul(mh))
-                        .wrapping_add(a)
-                        >= triples.0
-                })
-            })
-            .expect("retry-screen trigger exists within first 50k seeds");
-        let start = hit.saturating_sub(5);
+        let state = crate::rng::JavaRandom::new(crate::rng::scramble_seed(
+            i64::try_from(RETRY_HIT_RAW).unwrap().wrapping_add(1),
+        ))
+        .state();
+        let triples = crate::trinkets::prefix_retry_constants();
+        let (lo, hi) = ((state & 65_535) as u32, (state >> 16) as u32);
+        assert!(triples.2.iter().any(|&(m, mh, a)| {
+            hi.wrapping_mul(m)
+                .wrapping_add(lo.wrapping_mul(mh))
+                .wrapping_add(a)
+                >= triples.0
+        }));
+        let start = RETRY_HIT_RAW.saturating_sub(5);
         let end = start + 19;
         assert_range_matches_scalar(&disint, start, end);
         assert_range_matches_scalar(&single, start, end);

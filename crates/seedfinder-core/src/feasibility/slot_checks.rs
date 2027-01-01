@@ -121,12 +121,11 @@ pub(super) fn check_all_slots(
             continue;
         }
         if hall_eligible {
-            if (live & Quest::Imp.bit()) == 0
-                && vault_possible
-                && pending_hall_vault_len < pending_hall_vault.len()
-            {
-                pending_hall_vault[pending_hall_vault_len] = (slot_idx, live);
-                pending_hall_vault_len += 1;
+            if (live & Quest::Imp.bit()) == 0 && vault_possible {
+                if pending_hall_vault_len < pending_hall_vault.len() {
+                    pending_hall_vault[pending_hall_vault_len] = (slot_idx, live);
+                    pending_hall_vault_len += 1;
+                }
             } else {
                 quest_only[usize::from(live)] += 1;
                 quest_count += 1;

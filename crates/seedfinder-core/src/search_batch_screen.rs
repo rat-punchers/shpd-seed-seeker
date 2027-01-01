@@ -237,12 +237,15 @@ pub(super) fn streaming_seed_range<G: WorldGenerator>(
     let mut span_cursor = start;
     let mut consumed = 0_u64;
     let mut matches = 0_u64;
-    let mut cancelled = false;
+    let mut stopped = false;
     let mut saturated = false;
 
     for slice in seeds.chunks(batch_limit) {
-        if shared.cancelled.load(Ordering::Acquire) {
-            cancelled = true;
+        if shared.cancelled.load(Ordering::Acquire)
+            || saturated
+            || shared.accepted.load(Ordering::Acquire) >= shared.max_results
+        {
+            stopped = true;
             break;
         }
         let worlds = generator.generate_batch_gated(slice, generation_depth, plan);
@@ -255,7 +258,7 @@ pub(super) fn streaming_seed_range<G: WorldGenerator>(
         let mut local_tested = 0_u64;
         for (&seed, world) in slice.iter().zip(worlds) {
             if shared.cancelled.load(Ordering::Acquire) {
-                cancelled = true;
+                stopped = true;
                 break;
             }
             let delta = step_tested(seed, use_stage_a, &mut span_cursor);
@@ -275,11 +278,11 @@ pub(super) fn streaming_seed_range<G: WorldGenerator>(
             shared.tested.fetch_add(local_tested, Ordering::Relaxed);
         }
         flush_results(&shared.results, local_results);
-        if cancelled {
+        if stopped {
             break;
         }
     }
-    if use_stage_a && !cancelled && span_cursor < end {
+    if use_stage_a && !stopped && span_cursor < end {
         let tail = end - span_cursor;
         shared.tested.fetch_add(tail, Ordering::Relaxed);
         consumed += tail;

@@ -277,7 +277,8 @@ fn step<const ACTIVE: bool, const XP: bool, const YP: bool, const SQUARE: bool>(
             cursor.advance(hit_bits, &mut rem);
             continue;
         }
-        if let Some(hit) = advance_active(g, hit_bits, pack_128(vw), &mut rem, &mut state, rng) {
+        let valid_bits = pack_128(vw) & ((1_u128 << 124) - 1);
+        if let Some(hit) = advance_active(g, hit_bits, valid_bits, &mut rem, &mut state, rng) {
             return Some(hit);
         }
         lanes = init_aligned(state);

@@ -759,6 +759,7 @@ pub fn spawn_partial_streaming_search_with_screener<G: WorldGenerator + Send + '
     Ok(StreamingSearchHandle { shared, workers })
 }
 
+#[allow(clippy::too_many_lines)]
 fn streaming_worker<G: WorldGenerator>(
     generator: &G,
     query: &SearchQuery,
@@ -836,7 +837,11 @@ fn streaming_worker<G: WorldGenerator>(
             // This branch runs for at most one claimed chunk in the entire
             // search. Keeping the two numeric ranges separate preserves the
             // ordinary increment loop and accurate panic diagnostics.
-            if logical_end > seeds_before_wrap && !shared.cancelled.load(Ordering::Acquire) {
+            if logical_end > seeds_before_wrap
+                && c == first_end - logical_start
+                && !shared.cancelled.load(Ordering::Acquire)
+                && shared.accepted.load(Ordering::Acquire) < shared.max_results
+            {
                 let (c2, m2) = streaming_seed_range(
                     generator,
                     query,

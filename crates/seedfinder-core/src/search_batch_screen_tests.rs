@@ -241,3 +241,55 @@ fn streaming_stage_a_capped_passes_preserve_disjoint_coverage_across_wrap() {
     }
     assert_eq!(actual, expected);
 }
+
+#[test]
+fn streaming_ramped_stride_still_respects_max_results_overshoot_bound() {
+    // `max_results = 20 > cap_guard = 16` allows `StreamingStride` to ramp past
+    // `chunk_size`, yet slice-level checks keep overshoot <= `workers * chunk_size`.
+    let query = decode(r#"{"max_depth":1,"requirements":[{"kind":"trinket","item":"rat_skull"}]}"#);
+    let capped = SearchOptions {
+        start_seed: 0,
+        end_seed_exclusive: 512,
+        workers: NonZeroUsize::new(2).unwrap(),
+        chunk_size: NonZeroUsize::new(4).unwrap(),
+        max_results: NonZeroUsize::new(20).unwrap(),
+    };
+    let unlimited = SearchOptions {
+        max_results: NonZeroUsize::MAX,
+        ..capped
+    };
+    let expected: BTreeMap<u64, GeneratedWorld> = search_parallel(
+        &UnscreenedCanonical(Challenges::NONE),
+        &query,
+        unlimited,
+        &SearchProgress::default(),
+    )
+    .unwrap()
+    .worlds
+    .into_iter()
+    .map(|w| (w.seed.value(), w))
+    .collect();
+    let generator = Arc::new(CanonicalMainWorldGenerator);
+    let mut cov = ResumeCoverage {
+        position: 0,
+        remaining: 512,
+    };
+    let mut actual = BTreeMap::new();
+    while cov.remaining > 0 {
+        let h = spawn_partial_streaming_search(
+            &generator,
+            query.clone(),
+            capped,
+            cov.position,
+            cov.remaining,
+        )
+        .unwrap();
+        let batch = finish_stream(&h);
+        assert!(h.accepted() <= 28);
+        for w in batch {
+            assert!(actual.insert(w.seed.value(), w).is_none());
+        }
+        cov = h.resume_coverage();
+    }
+    assert_eq!(actual, expected);
+}

@@ -171,14 +171,15 @@ unsafe fn filter_dir<const DIR: u8>(
         vdupq_n_s8(start.y as i8),
         vdupq_n_s8(radius),
     );
+    let valid = (!0_u64) >> (64 - len);
     let (dx0, dy0, f0, h0, fl0) = unsafe { scan_chunk::<DIR>(bounds, 0, sx, sy, v_rad, weights) };
     if len <= 16 {
         let q = vpaddq_u8(vpaddq_u8(f0, h0), vpaddq_u8(f0, h0));
         let m = vgetq_lane_u64::<0>(vreinterpretq_u64_u8(vpaddq_u8(q, q)));
         let (mask, eff, sl) = select_mask::<DIR>(
             reduce_flags(fl0),
-            m & 0xFFFF,
-            (m >> 16) & 0xFFFF,
+            m & valid,
+            (m >> 16) & valid,
             start,
             space,
         )?;
@@ -195,7 +196,11 @@ unsafe fn filter_dir<const DIR: u8>(
     let (contacts, full, half) = if len <= 32 {
         let q = vpaddq_u8(vpaddq_u8(f0, f1), vpaddq_u8(h0, h1));
         let m = vgetq_lane_u64::<0>(vreinterpretq_u64_u8(vpaddq_u8(q, q)));
-        (reduce_flags(vorrq_u8(fl0, fl1)), m & 0xFFFF_FFFF, m >> 32)
+        (
+            reduce_flags(vorrq_u8(fl0, fl1)),
+            m & valid,
+            (m >> 32) & valid,
+        )
     } else {
         let (x2, y2, f2, h2, fl2) =
             unsafe { scan_chunk::<DIR>(bounds, 32, sx, sy, v_rad, weights) };
@@ -207,8 +212,8 @@ unsafe fn filter_dir<const DIR: u8>(
         let c = reduce_flags(vorrq_u8(vorrq_u8(fl0, fl1), fl2));
         (
             c,
-            lo & 0xFFFF_FFFF_FFFF,
-            (lo >> 48) | ((hi & 0xFFFF_FFFF) << 16),
+            lo & valid,
+            ((lo >> 48) | ((hi & 0xFFFF_FFFF) << 16)) & valid,
         )
     };
     let (mask, eff, sliver) = select_mask::<DIR>(contacts, full, half, start, space)?;

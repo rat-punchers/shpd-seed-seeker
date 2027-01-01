@@ -22,7 +22,7 @@ use crate::rng::lanes::{advance_lanes, initial_lanes};
 use crate::rng::{JUMP_32, JavaRandom, SmallBound31};
 
 #[target_feature(enable = "avx2,popcnt,bmi2")]
-pub(crate) fn correct_fill_avx2(
+pub(crate) unsafe fn correct_fill_avx2(
     rows: &mut [u64],
     width: i32,
     height: i32,
