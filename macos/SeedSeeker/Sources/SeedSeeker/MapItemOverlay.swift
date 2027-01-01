@@ -57,7 +57,7 @@ struct MapItemOverlay: View {
                 ZStack(alignment: .topLeading) {
                     if let card = presentation.card {
                         content(card)
-                            .glassEffect(.regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.35)), in: .rect(cornerRadius: 16))
+                            .glassEffect(.regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.35)), in: .rect(cornerRadius: 9))
                             .glassEffectID(card.tip.cell, in: glassNamespace)
                             .glassEffectTransition(.materialize)
                             .offset(x: card.frame.minX, y: card.frame.minY)
@@ -68,8 +68,8 @@ struct MapItemOverlay: View {
             ZStack(alignment: .topLeading) {
                 if let card = presentation.card {
                     content(card)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-                        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
+                        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
                         .offset(x: card.frame.minX, y: card.frame.minY)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -89,7 +89,7 @@ struct MapItemCard: View {
     let tip: LevelMapDocument.ItemTooltip
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !tip.label.isEmpty { Label(tip.label, systemImage: "mappin.and.ellipse").font(.callout.weight(.medium)).foregroundStyle(Color.iris).padding(.bottom, 4) }
+            if !tip.label.isEmpty { Label(tip.label, systemImage: "mappin.and.ellipse").font(.callout.weight(.medium)).foregroundStyle(Color.seedAccent).padding(.bottom, 4) }
             ForEach(Array(tip.items.enumerated()), id: \.offset) { index, item in
                 if index > 0 { Divider() }
                 MapItemHeading(item: item)
@@ -99,7 +99,7 @@ struct MapItemCard: View {
                 if !item.deterministic { Text("Varies with play").font(.caption).foregroundStyle(.primary.opacity(0.75)) }
                 if !item.description.isEmpty { Text(item.description).font(.callout).foregroundStyle(.primary.opacity(0.85)).fixedSize(horizontal: false, vertical: true) }
             }
-        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

@@ -17,7 +17,7 @@ struct Rollover: ButtonStyle {
         var body: some View {
             configuration.label
                 .contentShape(Rectangle())
-                .background(Color.iris.opacity(configuration.isPressed ? 0.18 : hovered && enabled ? 0.09 : 0),
+                .background(Color.seedAccent.opacity(configuration.isPressed ? 0.18 : hovered && enabled ? 0.09 : 0),
                             in: RoundedRectangle(cornerRadius: radius))
                 .opacity(enabled ? 1 : 0.45)
                 .onHover { hovered = $0 }

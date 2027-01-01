@@ -6,6 +6,9 @@ import UniformTypeIdentifiers
 enum WorkspaceTab: Hashable { case finder, community }
 
 struct ContentView: View {
+    static let minimumSize = CGSize(width: 990, height: 530)
+    static let initialSize = CGSize(width: 1080, height: 600)
+
     let cluster: ClusterSession
     @Environment(\.openWindow) private var openWindow
     @State var workspaceTab: WorkspaceTab = .finder
@@ -55,9 +58,9 @@ struct ContentView: View {
                               onSavePreset: savePreset, onDeletePreset: deletePreset,
                               controller: controller, onStart: { showLibrary = false },
                               canUndo: previousDraft != nil, undo: undoLoad)
-                        .frame(minWidth: 365, idealWidth: 395, maxWidth: 580)
+                        .frame(minWidth: 312, idealWidth: 332, maxWidth: 500)
                     workspace
-                        .frame(minWidth: 710, maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(minWidth: 660, maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color.workspace)
                         .layoutPriority(1)
                 }
@@ -65,7 +68,7 @@ struct ContentView: View {
             Divider()
             statusBar
         }
-        .tint(Color.iris)
+        .tint(Color.seedAccent)
         .toolbar { toolbarItems }
         .focusedSceneValue(\.searchWorkspace, menuActions)
         .sheet(isPresented: $showingShortcuts) { WorkspaceGuide() }
@@ -113,7 +116,7 @@ struct ContentView: View {
         } message: {
             Text(transferError ?? "")
         }
-        .frame(minWidth: 1_100, minHeight: 620)
+        .frame(minWidth: Self.minimumSize.width, minHeight: Self.minimumSize.height)
         .background(WindowAccessor(window: $hostWindow))
         .modifier(CancelFindOnClose(window: hostWindow, controller: controller))
         .onAppear {
@@ -150,8 +153,8 @@ struct ContentView: View {
         } else if hasResultsPane {
             HSplitView {
                 ResultsView(controller: controller, pins: $pins, scout: scoutResult)
-                    .frame(minWidth: 243, idealWidth: 276, maxWidth: 440)
-                detail.frame(minWidth: 450).layoutPriority(1)
+                    .frame(minWidth: 221, idealWidth: 240, maxWidth: 390)
+                detail.frame(minWidth: 428).layoutPriority(1)
             }
         } else {
             detail
@@ -166,7 +169,7 @@ struct ContentView: View {
     private var statusBar: some View {
         HStack(spacing: 8) {
             Button { showingAbout = true } label: {
-                Label("Shattered Pixel Dungeon v\(EngineInfo.shared.shpdVersion) · Artwork & licenses",
+                Label("Shattered Pixel Dungeon v\(EngineInfo.shared.shpdVersion)",
                       systemImage: "info.circle")
             }
             .buttonStyle(.plain)
@@ -177,13 +180,13 @@ struct ContentView: View {
             Button(cluster.finderTitle ?? "Environments", systemImage: "network") {
                 openWindow(id: "environments")
             }
-            .buttonStyle(.link)
+            .buttonStyle(.borderless)
             .layoutPriority(1)
             .help("Control a distributed search or help another device")
         }
         .font(.callout).foregroundStyle(.secondary)
-        .padding(.horizontal, 18).frame(height: 31)
-        .background(.bar)
+        .padding(.horizontal, 12).frame(height: 25)
+        .background(Color.inspector)
     }
 
     /// Global challenge settings take precedence over a per-window snapshot.

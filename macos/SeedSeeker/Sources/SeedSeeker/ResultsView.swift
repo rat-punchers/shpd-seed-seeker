@@ -25,29 +25,26 @@ struct ResultsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 7) {
                 HStack {
-                    Text("Results").font(.system(size: 20, weight: .bold))
+                    Text("Results").font(.headline)
                     Spacer()
                     Text(controller.results.count, format: .number)
-                        .font(.system(.body, design: .rounded).bold().monospacedDigit())
-                        .foregroundStyle(Color.iris)
-                        .padding(.horizontal, 9).padding(.vertical, 3)
-                        .background(Color.iris.opacity(0.12), in: Capsule())
+                        .font(.system(.body).bold().monospacedDigit())
+                        .foregroundStyle(Color.shatteredYellow)
                         .accessibilityLabel("\(controller.results.count) listed seeds")
                 }
                 ResultsStatusView(controller: controller)
-            }.padding(16)
+            }.padding(12)
             GpuIntroNote(controller: controller)
             Divider()
             if controller.results.isEmpty {
-                VStack(spacing: 10) {
+                VStack(spacing: 7) {
                     if controller.isRunning {
                         ProgressView().controlSize(.small)
                         Text("Waiting for a match…").font(.headline)
-                        Text("New seeds will appear here as the search runs.").font(.callout)
                     } else {
-                        Image(systemName: "magnifyingglass").font(.title).foregroundStyle(Color.iris)
+                        Image(systemName: "magnifyingglass").font(.title).foregroundStyle(Color.seedAccent)
                         Text("No results").font(.headline)
                         Text(controller.isImpossibleQuery ? "Review the conditions in the builder." :
                              "Try a higher floor limit or fewer requirements.").font(.callout)
@@ -65,7 +62,7 @@ struct ResultsView: View {
                     Text("⌘C  Copy seed")
                 }
                 .font(.callout).foregroundStyle(.secondary)
-                .padding(.horizontal, 16).frame(height: 38)
+                .padding(.horizontal, 12).frame(height: 28)
             }
         }
         .background(Color.workspace)
@@ -85,24 +82,24 @@ private struct ResultsList: View {
         ScrollViewReader { proxy in
             List(Array(rows.enumerated()), id: \.element.id, selection: Bindable(controller).selectedSeed) { index, row in
                 let pinned = pins.seeds.contains(row.seed)
-                HStack(spacing: 8) {
+                HStack(spacing: 5) {
                     Text("\(index + 1)").font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary).frame(width: 27, alignment: .leading)
-                    Text(row.seed).font(.system(.body, design: .monospaced).weight(.medium)).fixedSize()
+                    Text(row.seed).font(.system(.body).weight(.medium)).fixedSize()
                     if let id = row.selectedTrinket, let item = ItemCatalog.findById(id) {
                         ItemSpriteView(item: item, pointSize: 16, label: item.name).help(item.name)
                     }
                     Spacer(minLength: 0)
                     Button { pins.toggle(row.seed) } label: {
                         Image(systemName: pinned ? "pin.fill" : "pin")
-                            .foregroundStyle(pinned ? Color.iris : .secondary.opacity(0.75))
+                            .foregroundStyle(pinned ? Color.shatteredYellow : .secondary.opacity(0.75))
                             .frame(width: 24, height: 26).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help(pinned ? "Unpin this seed" : "Pin this seed to the top of this window")
                     .accessibilityLabel((pinned ? "Unpin " : "Pin ") + row.seed)
                 }
-                .frame(height: 31).contentShape(Rectangle())
+                .frame(height: 26).contentShape(Rectangle())
                 .tag(row.seed)
                 .listRowSeparator(.hidden)
                 .contextMenu {
@@ -140,7 +137,7 @@ struct ResultsStatusView: View {
                 HStack {
                     Label(controller.isPreparing ? "Preparing" : controller.refineProgress == nil ? "Searching" : "Refining",
                           systemImage: "waveform.path.ecg")
-                        .font(.headline).foregroundStyle(Color.iris)
+                        .font(.headline).foregroundStyle(Color.seedAccent)
                     Spacer(minLength: 0)
                     if controller.showsGpuTag { GpuTag(info: controller.gpuInfo) }
                 }
@@ -156,7 +153,7 @@ struct ResultsStatusView: View {
                 }
             } else if controller.isImported {
                 Label("Imported", systemImage: "square.and.arrow.down")
-                    .foregroundStyle(Color.iris)
+                    .foregroundStyle(Color.seedAccent)
                 if controller.importedDropped > 0 {
                     Text("\(controller.importedDropped) duplicate or over-limit entries dropped")
                 }

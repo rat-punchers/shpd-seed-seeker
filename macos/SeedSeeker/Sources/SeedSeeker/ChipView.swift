@@ -83,7 +83,7 @@ struct ChipView: View {
             ForEach(face.trailingTags, id: \.self) { tag in RequirementTagView(tag: tag) }
             if face.uncursed {
                 Text("✓")
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Color.shatteredMint)
                     .padding(.horizontal, 4)
                     .background(Color.shatteredMint.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
@@ -95,58 +95,27 @@ struct ChipView: View {
         if isTargeted, case .item(let source)? = dragging, let dragged = board.chip(source),
            let colour = dropColour(dragged, onto: [chip.key]) { return colour }
         if chip.problem != nil { return .red }
-        if focused { return .accentColor }
+        if focused { return .seedAccent }
         return .secondary.opacity(0.35)
     }
 
     // MARK: The effect badge
 
-    /// A single effect on a named item wants no badge of its own: the sprite
-    /// is already pulsing that very colour — black, for a curse — and the
-    /// tooltip names it. What is left for a badge is what one pulse cannot
-    /// say: several effects at once, "any enchantment", which settles on no
-    /// colour, and a wildcard's one effect, since its grayscale silhouette
-    /// never pulses.
     @ViewBuilder private func effectBadge(_ effect: ChipEffect?, wildcard: Bool) -> some View {
         if let effect {
             if effect.anyEnchantment {
-                Circle()
-                    .fill(AngularGradient(colors: Self.spectrum, center: .center))
-                    .frame(width: 11, height: 11)
+                Image(systemName: "sparkles").foregroundStyle(Color.shatteredYellow)
+                    .accessibilityLabel("Any enchantment")
             } else if effect.effects.count > 1 {
-                Text("\(effect.effects.count)")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 16)
-                    .overlay(Capsule().strokeBorder(
-                        AngularGradient(colors: effectColours(effect.effects), center: .center), lineWidth: 2.5))
-            } else if wildcard, let glow = effectGlow(effect.effects.first) {
-                let (red, green, blue) = glow.components
-                let colour = Color(.sRGB, red: red, green: green, blue: blue)
-                Circle()
-                    .fill(colour)
-                    .frame(width: 11, height: 11)
-                    .shadow(color: colour, radius: 2.5)
+                Label("\(effect.effects.count)", systemImage: "sparkles")
+                    .font(.caption.bold()).foregroundStyle(Color.shatteredYellow)
+                    .help(effect.effects.joined(separator: ", "))
+            } else if wildcard, let name = effect.effects.first {
+                Image(systemName: "sparkle").foregroundStyle(Color.shatteredYellow)
+                    .accessibilityLabel(name).help(name)
             }
         }
     }
-
-    /// Every effect's glow colour around the ring, the first closing it.
-    private func effectColours(_ names: [String]) -> [Color] {
-        let colours = names.map { name -> Color in
-            let glow = effectGlow(name) ?? curseGlow
-            let (red, green, blue) = glow.components
-            return Color(.sRGB, red: red, green: green, blue: blue)
-        }
-        return colours + [colours[0]]
-    }
-
-    /// "Any enchantment" settles on no colour, so its dot holds them all.
-    private static let spectrum: [Color] = [
-        Color(red: 1, green: 1 / 3, blue: 1 / 3), Color(red: 1, green: 1, blue: 1 / 3),
-        Color(red: 1 / 3, green: 1, blue: 1 / 3), Color(red: 1 / 3, green: 1, blue: 1),
-        Color(red: 1 / 3, green: 1 / 3, blue: 1), Color(red: 1, green: 1 / 3, blue: 1),
-        Color(red: 1, green: 1 / 3, blue: 1 / 3),
-    ]
 
     // MARK: The tooltip
 

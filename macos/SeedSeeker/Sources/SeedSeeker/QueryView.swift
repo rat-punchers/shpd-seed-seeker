@@ -34,19 +34,19 @@ struct QueryView: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 19) {
+                VStack(alignment: .leading, spacing: 12) {
                     heading
                     requirements
                     blanketBoard
                     Divider()
                     SearchOptions(query: $query, controller: controller, workerCount: $workerCount)
                 }
-                .padding(21)
+                .padding(14)
             }
             Divider()
             searchAction
         }
-        .background(Color.inspector)
+        .inspectorBackground()
         .sheet(item: $editor) { session in
             RequirementEditor(sheet: session.sheet, onCancel: { editor = nil }, onSave: save)
         }
@@ -62,7 +62,7 @@ struct QueryView: View {
 
     private var heading: some View {
         HStack(spacing: 10) {
-            Text("Search builder").font(.system(size: 22, weight: .bold))
+            Text("Search builder").font(.title3.weight(.semibold))
             Spacer()
             if canUndo {
                 Button(action: undo) { Image(systemName: "arrow.uturn.backward") }
@@ -97,13 +97,13 @@ struct QueryView: View {
     }
 
     private var requirements: some View {
-        VStack(alignment: .leading, spacing: 11) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text("Requirements").font(.headline)
                 if itemCount > 0 { CountBadge(itemCount) }
                 Spacer()
                 if itemCount > 1 {
-                    Text("Drag together for either/or").font(.caption).foregroundStyle(.secondary)
+                    Text("Drag to group").font(.caption).foregroundStyle(.secondary)
                 }
             }
             if itemCount == 0 {
@@ -134,7 +134,7 @@ struct QueryView: View {
     private var blanketBoard: some View {
         DisclosureGroup(isExpanded: $blanketsExpanded) {
             VStack(alignment: .leading, spacing: 9) {
-                Text("Apply extra filters to items already required by this search.")
+                Text("Filter items already required.")
                     .font(.callout).foregroundStyle(.secondary)
                 chips(blanket: true)
             }.padding(.top, 8)
@@ -185,9 +185,6 @@ struct QueryView: View {
                     analyzedDocument = document
                     analysis = result
                 }
-            } else if !running {
-                Text("Choose an item or a preset to start a search.")
-                    .font(.callout).foregroundStyle(.secondary)
             }
             Button {
                 if running {
@@ -204,15 +201,15 @@ struct QueryView: View {
                     Label(running ? "Cancel Search" : empty ? "Add Requirement" : "Start Search",
                           systemImage: running ? "stop.fill" : empty ? "plus" : "play.fill")
                     Spacer()
-                    Text("⌘ ↩").font(.callout).opacity(0.82).accessibilityHidden(true)
-                }.font(.headline).padding(.horizontal, 6).frame(height: 30)
+                    Text("⌘↩").font(.callout).opacity(0.82).accessibilityHidden(true)
+                }.font(.body.weight(.medium)).frame(height: 22)
             }
             .buttonStyle(.borderedProminent)
             .tint(running ? .red : Color.action)
             .disabled(!running && !empty && (!controller.canStart || document == nil || impossible || !board.problems.isEmpty))
             .keyboardShortcut(.return, modifiers: .command)
         }
-        .padding(.horizontal, 21).padding(.vertical, 16)
+        .padding(.horizontal, 13).padding(.vertical, 10)
     }
 
     private func addRequirement(blanket: Bool = false, category: ItemCategory? = nil) {

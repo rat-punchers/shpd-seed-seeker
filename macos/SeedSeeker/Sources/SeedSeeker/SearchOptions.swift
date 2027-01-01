@@ -33,17 +33,17 @@ struct CategoryGrid: View {
     let select: (ItemCategory) -> Void
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 6) {
             ForEach(ItemCategory.allCases, id: \.self) { category in
                 Button { select(category) } label: {
-                    VStack(spacing: 6) {
-                        ItemSpriteView(item: category.item, pointSize: 32)
-                        Text(category.title).font(.callout.weight(.medium))
+                    HStack(spacing: 7) {
+                        ItemSpriteView(item: category.item, pointSize: 18)
+                        Text(category.title)
+                        Spacer(minLength: 0)
                     }
-                    .frame(maxWidth: .infinity).frame(height: 73)
+                    .frame(maxWidth: .infinity).frame(height: 20)
                 }
-                .buttonStyle(Rollover(radius: 10))
-                .insetPanel(radius: 10)
+                .buttonStyle(.bordered)
                 .help("Add a requirement from \(category.title)")
             }
         }
@@ -83,7 +83,7 @@ struct SearchOptions: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 8) {
             depth
             VStack(spacing: 0) {
                 HStack {
@@ -92,7 +92,7 @@ struct SearchOptions: View {
                     Toggle("AutoTrinket", isOn: $query.autoApplyTrinket)
                         .toggleStyle(.switch).controlSize(.small).labelsHidden()
                 }
-                .frame(height: 39)
+                .frame(height: 31)
                 .help("Apply a helpful +3 trinket at the first brewing opportunity. Keep it only when the match needs it.")
                 Divider()
                 option("Quests", icon: "scroll", value: questSummary.isEmpty ? "Any" : questSummary,
@@ -107,9 +107,9 @@ struct SearchOptions: View {
                         optionLabel("Challenges", icon: "flag")
                         Spacer()
                         Text(query.challenges == 0 ? "None" : "\(query.challenges.nonzeroBitCount) active")
-                            .foregroundStyle(query.challenges == 0 ? Color.secondary : Color.iris)
+                            .foregroundStyle(query.challenges == 0 ? Color.secondary : Color.seedAccent)
                         Image(systemName: "arrow.up.forward").font(.caption.bold()).foregroundStyle(.secondary)
-                    }.frame(height: 39).contentShape(Rectangle())
+                    }.frame(height: 31).contentShape(Rectangle())
                 }.buttonStyle(.plain).help("Open challenge settings")
                 if workerCeiling > 1 || gpu.isVisible {
                     Divider()
@@ -117,8 +117,6 @@ struct SearchOptions: View {
                            expanded: $performance) { performanceSettings }
                 }
             }
-            .padding(.horizontal, 13)
-            .insetPanel()
         }
     }
 
@@ -144,7 +142,7 @@ struct SearchOptions: View {
         Label {
             Text(title).font(.body.weight(.medium))
         } icon: {
-            Image(systemName: icon).foregroundStyle(Color.iris).frame(width: 17)
+            Image(systemName: icon).foregroundStyle(.secondary).frame(width: 17)
         }
         .fixedSize()
     }
@@ -159,14 +157,14 @@ struct SearchOptions: View {
                     Text(value).lineLimit(1).foregroundStyle(.secondary)
                     Image(systemName: expanded.wrappedValue ? "chevron.down" : "chevron.right")
                         .font(.caption.bold()).frame(width: 10).foregroundStyle(.secondary)
-                }.frame(height: 39).contentShape(Rectangle())
+                }.frame(height: 31).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityValue(expanded.wrappedValue ? "Expanded" : "Collapsed")
             if expanded.wrappedValue {
                 VStack(alignment: .leading, spacing: 10) { content() }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 4).padding(.bottom, 14)
+                    .padding(.top, 4).padding(.bottom, 9)
             }
         }
     }
@@ -203,7 +201,7 @@ struct SearchOptions: View {
                 Button("Half") { workerCount = max(1, workerCeiling / 2) }
                 Spacer()
                 Button("All cores") { workerCount = workerCeiling }
-            }.buttonStyle(.link).font(.callout)
+            }.buttonStyle(.borderless).font(.callout)
             SettingsCaption("Changes to CPU workers apply to the next search.")
             Divider()
         }

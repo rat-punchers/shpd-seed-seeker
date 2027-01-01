@@ -126,7 +126,7 @@ struct ScoutFloorHeader: View {
                 Text("· \(quest.variant.label)").foregroundStyle(.tertiary)
             }
             if world.isFarmingFloor(depth) {
-                Text("· Garden").foregroundStyle(.green)
+                Text("· Garden").foregroundStyle(Color.seedAccent)
                     .help("Dark floor with a garden.")
             }
         }

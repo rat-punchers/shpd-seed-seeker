@@ -5,7 +5,6 @@ import SwiftUI
 struct SeedEntry: View {
     @Bindable var model: ScoutViewModel
     let onScout: (String) -> Void
-    var featured = false
     @FocusState private var focused: Bool
     @State private var calendarVisible = false
     @State private var formatHelp = false
@@ -15,30 +14,22 @@ struct SeedEntry: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: featured ? 15 : 5) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 7) {
                 entry
-                if !featured {
-                    dateButton
-                    todayButton
-                    randomButton
-                }
-            }
-            if featured {
-                HStack(spacing: 19) {
-                    todayButton
-                    dateButton
-                    randomButton
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.white.opacity(0.94))
-                .font(.body.weight(.medium))
+                Button("Scout") { submit(model.input) }
+                    .buttonStyle(.borderedProminent).tint(Color.action)
+                    .help("Scout this seed")
+                Divider().frame(height: 16)
+                todayButton
+                dateButton
+                randomButton
             }
             if let error = model.error {
-                Text(error).font(.callout).foregroundStyle(featured ? Color.white : .red)
+                Text(error).font(.callout).foregroundStyle(.red)
             } else if formatHelp {
                 Text("Enter nine letters or a valid YYYY-MM-DD date.")
-                    .font(.callout).foregroundStyle(featured ? Color.white : .secondary)
+                    .font(.callout).foregroundStyle(.secondary)
             }
         }
         .disabled(model.loading)
@@ -51,10 +42,9 @@ struct SeedEntry: View {
     }
 
     private var entry: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 5) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
             TextField("Seed or YYYY-MM-DD", text: $model.input)
-                .font(.system(size: featured ? 16 : 14, weight: .medium, design: .monospaced))
                 .textFieldStyle(.plain)
                 .focused($focused)
                 .accessibilityLabel("Seed code or daily date")
@@ -75,46 +65,27 @@ struct SeedEntry: View {
                 } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                     .buttonStyle(.plain).accessibilityLabel("Clear seed")
             }
-            Button { submit(model.input) } label: {
-                HStack(spacing: 6) {
-                    Text("Scout").fontWeight(.semibold)
-                    if featured { Image(systemName: "arrow.right").font(.callout.bold()) }
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, featured ? 15 : 11).frame(height: featured ? 34 : 26)
-                .background(Color.action, in: RoundedRectangle(cornerRadius: featured ? 9 : 7))
-            }
-            .buttonStyle(.plain)
-            .help("Scout this seed")
         }
-        .padding(.leading, 13).padding(.trailing, 5)
-        .frame(height: featured ? 44 : 36)
-        .background(Color.panel, in: RoundedRectangle(cornerRadius: featured ? 13 : 10))
-        .overlay(RoundedRectangle(cornerRadius: featured ? 13 : 10)
-            .strokeBorder(focused ? Color.iris : Color.hairline, lineWidth: focused ? 2 : 0.8))
-        .environment(\.colorScheme, featured ? .light : colorScheme)
+        .padding(.horizontal, 7)
+        .frame(height: 23)
+        .background(Color.panel, in: RoundedRectangle(cornerRadius: 5))
+        .overlay(RoundedRectangle(cornerRadius: 5)
+            .strokeBorder(focused ? Color.seedAccent : Color.hairline, lineWidth: focused ? 1.5 : 1))
     }
 
-    @Environment(\.colorScheme) private var colorScheme
-
     private var todayButton: some View {
-        Button { submit(DailyRunDate.code()) } label: {
-            if featured { Label("Today’s run", systemImage: "sun.max") } else { Text("Today") }
-        }
-        .help("Scout today’s daily run (UTC)")
+        Button("Today") { submit(DailyRunDate.code()) }
+            .help("Scout today’s daily run (UTC)")
     }
 
     private var randomButton: some View {
-        Button { submit(Self.randomCode()) } label: {
-            if featured { Label("Random", systemImage: "dice") } else { Image(systemName: "dice") }
-        }.help("Scout a random seed").accessibilityLabel("Scout random seed")
+        Button("Random seed", systemImage: "dice") { submit(Self.randomCode()) }
+            .labelStyle(.iconOnly).help("Scout a random seed")
     }
 
     private var dateButton: some View {
-        Button { calendarVisible = true } label: {
-            if featured { Label("Pick date", systemImage: "calendar") } else { Image(systemName: "calendar") }
-        }
-        .accessibilityLabel("Choose daily run date").help("Choose date")
+        Button("Choose daily run date", systemImage: "calendar") { calendarVisible = true }
+            .labelStyle(.iconOnly).help("Choose date")
         .popover(isPresented: $calendarVisible) {
             VStack(alignment: .leading, spacing: 12) {
                 Label("Daily run", systemImage: "calendar").font(.headline)
@@ -129,7 +100,7 @@ struct SeedEntry: View {
                 Button("Today · " + DailyRunDate.code() + " UTC") {
                     calendarVisible = false
                     submit(DailyRunDate.code())
-                }.buttonStyle(.link)
+                }.buttonStyle(.borderless)
             }.fixedSize().padding(16)
         }
     }

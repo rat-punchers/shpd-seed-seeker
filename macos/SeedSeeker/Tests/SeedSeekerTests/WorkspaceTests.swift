@@ -69,9 +69,8 @@ final class WorkspaceTests: XCTestCase {
     func testInitialWorkspace() async throws {
         let cluster = ClusterSession(deviceName: "Mac")
         defer { cluster.shutdown() }
-        try await render(ContentView(cluster: cluster), "01-start", dark: false)
-        try await render(ContentView(cluster: cluster), "02-night", dark: true)
-        try await render(ContentView(cluster: cluster), "08-small", dark: false, size: .init(width: 1100, height: 620))
+        try await render(ContentView(cluster: cluster), "01-start", dark: false, both: true)
+        try await render(ContentView(cluster: cluster), "08-small", dark: false, size: ContentView.minimumSize)
     }
 
     func testLoadedWorkspace() async throws {
@@ -81,7 +80,7 @@ final class WorkspaceTests: XCTestCase {
         try await render(ContentView(cluster: cluster), "03-preset", dark: true, query: draft)
         let sheet = try XCTUnwrap(RequirementSheet.open(rows: draft.requirements, key: 4))
         try await render(RequirementEditor(sheet: sheet, onCancel: {}, onSave: { _ in nil }),
-                         "04-editor", dark: false, size: .init(width: 820, height: 608))
+                         "04-editor", dark: false, fit: true)
     }
 
     func testImportedScoutWorkspace() async throws {
@@ -112,7 +111,7 @@ final class WorkspaceTests: XCTestCase {
         try await render(root, "06-map", dark: false, query: draft)
         scout.toggleMap(1)
         XCTAssertNil(scout.openMapDepth)
-        try await render(root, "07-compact", dark: false, query: draft, size: .init(width: 1100, height: 620))
+        try await render(root, "07-compact", dark: false, query: draft, size: ContentView.minimumSize)
     }
 
 }
@@ -120,7 +119,18 @@ final class WorkspaceTests: XCTestCase {
 @MainActor
 extension XCTestCase {
     func render(_ view: some View, _ name: String, dark: Bool, query: SavedQuery = .init(),
-                        size: CGSize = .init(width: 1320, height: 790)) async throws {
+                size: CGSize = ContentView.initialSize, fit: Bool = false, both: Bool = false,
+                prepare: () -> Void = {}) async throws {
+        let capture = ProcessInfo.processInfo.environment["SEEDSEEKER_MAC_CAPTURES"] != nil
+        for appearance in both || capture ? [dark, !dark] : [dark] {
+            prepare()
+            try await renderAppearance(view, name + (appearance ? "-dark" : "-light"), dark: appearance,
+                                       query: query, proposed: size, fit: fit)
+        }
+    }
+
+    private func renderAppearance(_ view: some View, _ name: String, dark: Bool,
+                                  query: SavedQuery, proposed: CGSize, fit: Bool) async throws {
         _ = NSApplication.shared
         let suite = "WorkspaceTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -129,8 +139,12 @@ extension XCTestCase {
         let host = NSHostingView(rootView: view.defaultAppStorage(defaults)
             .environment(\.appearsActive, true)
             .environment(\.colorScheme, dark ? .dark : .light)
-            .frame(width: size.width, height: size.height)
+            .frame(width: fit ? nil : proposed.width, height: fit ? nil : proposed.height)
             .background(Color.workspace))
+        let size = fit ? NSIntegralRect(NSRect(origin: .zero, size: host.fittingSize)).size : proposed
+        // A sheet’s ideal height can include a fractional point. Keep the
+        // integral bitmap size instead of letting AppKit round it down again.
+        if fit { host.sizingOptions = [] }
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

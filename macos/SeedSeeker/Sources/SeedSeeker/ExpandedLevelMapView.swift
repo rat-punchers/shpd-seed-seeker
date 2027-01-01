@@ -21,8 +21,8 @@ struct ExpandedLevelMapView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Label(world.seed, systemImage: "map").monospaced().fontWeight(.semibold)
-                    .foregroundStyle(Color.iris).frame(width: 160, alignment: .leading)
+                Label(world.seed, systemImage: "map").monospacedDigit().fontWeight(.semibold)
+                    .foregroundStyle(Color.seedAccent).frame(width: 160, alignment: .leading)
                 Divider().frame(height: 20)
                 HStack(spacing: 4) {
                     Button { navigate(-1) } label: { floorArrow("chevron.left") }
@@ -61,10 +61,10 @@ struct ExpandedLevelMapView: View {
                 }
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            .padding(.horizontal, 16).frame(height: 60)
+            .padding(.horizontal, 16).frame(height: 46)
             Divider()
             HStack(spacing: 0) {
-                floorList.frame(width: 188).background(Color.inspector)
+                floorList.frame(width: 174).inspectorBackground()
                 Divider()
                 VStack(spacing: 12) {
                     LevelMapPanel(world: world, depth: currentDepth, challenges: challenges, animated: true,
@@ -73,14 +73,14 @@ struct ExpandedLevelMapView: View {
                         Label("Drag to pan", systemImage: "hand.draw")
                         Label("Scroll to zoom", systemImage: "plus.magnifyingglass")
                         Spacer()
-                        Text("J / K   Floors     ·     I   Inspect     ·     0   Fit").monospaced()
+                        Text("J / K   Floors     ·     I   Inspect     ·     0   Fit").monospacedDigit()
                     }
                     .font(.callout).foregroundStyle(.secondary)
-                }.padding(16)
+                }.padding(12)
             }
         }
-        .frame(minWidth: 780, idealWidth: 1000, minHeight: 560, idealHeight: 730)
-        .background(Color.workspace).tint(Color.iris)
+        .frame(minWidth: 780, idealWidth: 926, minHeight: 560, idealHeight: 650)
+        .background(Color.workspace).tint(Color.seedAccent)
     }
 
     private var floorList: some View {
@@ -92,7 +92,7 @@ struct ExpandedLevelMapView: View {
                         let depths = floors.filter { Region.at($0) == region }
                         if !depths.isEmpty {
                             Text(region.rawValue).font(.headline).foregroundStyle(.secondary)
-                                .padding(.top, 12).padding(.bottom, 4).padding(.leading, 9)
+                                .padding(.top, 8).padding(.bottom, 4).padding(.leading, 9)
                             ForEach(depths, id: \.self) { depth in
                                 Button { selectedDepth = depth } label: {
                                     HStack(spacing: 6) {
@@ -102,7 +102,7 @@ struct ExpandedLevelMapView: View {
                                         let count = counts[depth] ?? 0
                                         Text("\(count) \(count == 1 ? "item" : "items")").font(.caption)
                                     }
-                                    .padding(.horizontal, 10).frame(height: 32)
+                                    .padding(.horizontal, 10).frame(height: 27)
                                     .foregroundStyle(depth == currentDepth ? Color.white : Color.primary)
                                     .background(depth == currentDepth ? Color.action : .clear, in: RoundedRectangle(cornerRadius: 8))
                                 }

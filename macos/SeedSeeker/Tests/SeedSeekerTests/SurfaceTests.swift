@@ -51,31 +51,31 @@ final class SurfaceTests: XCTestCase {
         XCTAssertEqual(rows.last?.item, last)
         XCTAssertTrue(SeedInfoView.entries(mappings, category: "All", filter: last.appearance).contains { $0.item == last })
         try await render(SeedInfoView(seed: world.seed, mappings: mappings), "19-identities", dark: false,
-                         size: .init(width: 636, height: 580))
+                         fit: true)
         let floors = EngineInfo.shared.levelMapDepths.sorted()
         try await render(ExpandedLevelMapView(world: world, initialDepth: 2, floors: floors, initialBranch: 0,
                                               initialSecrets: true, challenges: 0, changingTrinket: false, onSelectTrinket: { _ in }),
-                         "20-map", dark: true, size: .init(width: 1000, height: 730))
+                         "20-map", dark: true, size: .init(width: 926, height: 650))
     }
 
     func testQueryTools() async throws {
         let draft = BuiltInPresets.ringOfWealth.query
         let floor = try XCTUnwrap(draft.floorRequirements.first)
         try await render(FloorEditor(query: .constant(draft), floor: floor), "21-floor-filter", dark: false,
-                         size: .init(width: 708, height: 574))
+                         fit: true)
         try await render(SavePresetSheet(query: draft, presets: [], save: { _ in }), "22-save", dark: true,
-                         size: .init(width: 456, height: 291))
+                         fit: true)
         try await render(ShareQuerySheet(query: draft, resultsQuery: BuiltInPresets.disintegrate.query, count: 37),
-                         "23-share", dark: false, size: .init(width: 490, height: 398))
-        try await render(BlanketHelp(), "24-blankets", dark: true, size: .init(width: 352, height: 294))
+                         "23-share", dark: false, fit: true)
+        try await render(BlanketHelp(), "24-blankets", dark: true, fit: true)
         let sheet = try XCTUnwrap(RequirementSheet.open(rows: draft.requirements, blanket: true))
         try await render(RequirementEditor(sheet: sheet, onCancel: {}, onSave: { _ in nil }),
-                         "25-blanket-editor", dark: true, size: .init(width: 820, height: 608))
+                         "25-blanket-editor", dark: true, fit: true)
     }
 
     func testUtilityWindows() async throws {
-        try await render(ChallengesSettingsView(), "26-settings", dark: false, size: .init(width: 484, height: 538))
-        try await render(WorkspaceGuide(), "27-shortcuts", dark: true, size: .init(width: 480, height: 510))
-        try await render(AboutView(), "28-licenses", dark: false, size: .init(width: 580, height: 630))
+        try await render(ChallengesSettingsView(), "26-settings", dark: false, fit: true)
+        try await render(WorkspaceGuide(), "27-shortcuts", dark: true, fit: true)
+        try await render(AboutView(), "28-licenses", dark: false, fit: true)
     }
 }

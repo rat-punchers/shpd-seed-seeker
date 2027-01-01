@@ -145,16 +145,13 @@ public struct CameraQrScannerSheet: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            NetworkHeading("Open a helper QR code", "qrcode.viewfinder")
+            NetworkHeading("Join with QR Code", "qrcode.viewfinder")
             VStack(spacing: 11) {
                 if reading {
                     ProgressView()
                     Text("Reading image…")
                 } else {
-                    Image(systemName: "photo.on.rectangle.angled").font(.system(size: 36))
-                        .foregroundStyle(Color.iris)
-                    Text("Drop an image or screenshot here").font(.headline)
-                    Text("Up to 20 MB").foregroundStyle(.secondary)
+                    Text("Drop an image here (up to 20 MB)").foregroundStyle(.secondary)
                     HStack {
                         Button("Choose Image…") { showingImporter = true }
                             .buttonStyle(.borderedProminent).tint(Color.action).keyboardShortcut("o")
@@ -162,10 +159,10 @@ public struct CameraQrScannerSheet: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 181)
-            .background(Color.iris.opacity(highlighted ? 0.16 : 0.05), in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(Color.iris.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [5, 5])))
+            .frame(maxWidth: .infinity, minHeight: 92)
+            .background(Color.seedAccent.opacity(highlighted ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [5, 5])))
             .dropDestination(for: URL.self) { urls, _ in
                 guard !reading, urls.count == 1, let url = urls.first, url.isFileURL else { return false }
                 read(url)
@@ -173,14 +170,14 @@ public struct CameraQrScannerSheet: View {
             } isTargeted: { highlighted = $0 }
             if let decodeError { NetworkNotice(decodeError) }
             HStack(spacing: 18) {
-                Label("Scanned locally. Review the host before connecting.", systemImage: "lock")
+                Label("Images are scanned locally.", systemImage: "lock")
                     .font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel", role: .cancel) { task?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .padding(22).frame(width: 464)
-        .background(Color.workspace).tint(Color.iris)
+        .padding(16).frame(width: 360)
+        .background(Color.inspector).tint(Color.seedAccent)
         .onDisappear { task?.cancel() }
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.image]) { result in
             switch result {

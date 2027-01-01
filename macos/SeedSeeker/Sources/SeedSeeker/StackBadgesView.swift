@@ -18,7 +18,7 @@ struct RequirementTagView: View {
 
     private var label: some View {
         Text(tag.text)
-            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            .font(.system(size: 11, weight: .semibold))
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(colour)
@@ -77,7 +77,7 @@ struct StackBadgesView: View {
     /// not want.
     private func badgeView(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(Color.shatteredYellow)
             .padding(.horizontal, 4)
             .background(Color.shatteredYellow.opacity(0.13), in: RoundedRectangle(cornerRadius: 4))
@@ -109,7 +109,7 @@ private struct StackEditor: View {
                 HStack {
                     Text(title).font(.headline)
                     Spacer()
-                    Text(display).font(.headline.monospacedDigit()).foregroundStyle(Color.iris)
+                    Text(display).font(.headline.monospacedDigit()).foregroundStyle(Color.seedAccent)
                 }
             }
             if bounds.lowerBound < bounds.upperBound {
@@ -119,6 +119,6 @@ private struct StackEditor: View {
             }
             Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(16).frame(width: 254).tint(Color.iris)
+        .padding(16).frame(width: 254).tint(Color.seedAccent)
     }
 }

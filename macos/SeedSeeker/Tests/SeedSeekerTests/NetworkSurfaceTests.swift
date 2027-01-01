@@ -37,8 +37,8 @@ final class NetworkSurfaceTests: XCTestCase {
         """.utf8)
     }
 
-    private let size = CGSize(width: 838, height: 624)
-    private let communitySize = CGSize(width: 1200, height: 790)
+    private let size = EnvironmentsView.initialSize
+    private let communitySize = ContentView.initialSize
 
     private static let listings = ["Ring of Wealth +2 in the sewers", "Early wand of lightning", "Prison garden",
                                    "Blacksmith and plate armor", "Huntress • first five floors"].enumerated().map { index, title in
@@ -77,19 +77,35 @@ final class NetworkSurfaceTests: XCTestCase {
     func testEnvironmentSetup() async throws {
         let session = ClusterSession(deviceName: "Studio Mac", command: Self.devices)
         defer { session.shutdown() }
-        try await render(EnvironmentsView(session: session), "09-control", dark: false, size: size)
-        try await render(EnvironmentsView(session: session), "09-control-dark", dark: true, size: size)
-        session.paste("https://example.org/#host=" + String(repeating: "a", count: 32))
-        try await render(EnvironmentsView(session: session), "10-external", dark: true, size: .init(width: 816, height: 730))
+        try await render(EnvironmentsView(session: session), "09-control", dark: false, size: size, both: true)
+        try await render(EnvironmentsView(session: session), "09-control-compact", dark: false,
+                         size: .init(width: 400, height: size.height))
+        try await render(EnvironmentsView(session: session), "10-external", dark: true,
+                         size: .init(width: size.width, height: 365)) {
+            session.paste("https://example.org/#host=" + String(repeating: "a", count: 32))
+        }
         session.discardControllerLink()
         XCTAssertFalse(session.canConnect)
         XCTAssertNil(session.origin)
         session.select(.help)
         await session.helper.discover()
         XCTAssertEqual(session.helper.discovered.count, 2)
-        try await render(EnvironmentsView(session: session), "11-help", dark: true, size: .init(width: 860, height: 750))
-        try await render(EnvironmentsView(session: session), "12-compact", dark: false, size: .init(width: 400, height: 640))
+        try await render(EnvironmentsView(session: session), "11-help", dark: true, size: .init(width: size.width, height: 432))
+        try await render(EnvironmentsView(session: session), "12-compact", dark: false, size: .init(width: 400, height: 432))
         XCTAssertNil(session.helper.status)
+        XCTAssertNil(session.status)
+    }
+
+    func testReopenWithInvalidPort() async throws {
+        let session = ClusterSession(deviceName: "Studio Mac", command: Self.devices)
+        defer { session.shutdown() }
+        session.hostPortText = "65536"
+        XCTAssertFalse(session.canStartHosting)
+        try await render(EnvironmentsView(session: session), "09-address", dark: false,
+                         size: .init(width: size.width, height: 300))
+        XCTAssertEqual(session.hostPortText, "65536")
+        session.hostPortText = "46003"
+        XCTAssertTrue(session.canStartHosting)
         XCTAssertNil(session.status)
     }
 
@@ -98,7 +114,7 @@ final class NetworkSurfaceTests: XCTestCase {
         defer { session.shutdown() }
         session.refresh()
         XCTAssertEqual(session.status?.onlineHelperCount, 2)
-        try await render(EnvironmentsView(session: session), "13-hosting", dark: false, size: .init(width: 838, height: 662))
+        try await render(EnvironmentsView(session: session), "13-hosting", dark: false, size: .init(width: size.width, height: 452))
     }
 
     func testCommunity() async throws {
@@ -108,19 +124,21 @@ final class NetworkSurfaceTests: XCTestCase {
         func page(_ fetch: @escaping @Sendable (String) async throws -> [PublicSearchListing]) -> CommunityView {
             CommunityView(cluster: session, onOpenEnvironments: {}, origin: CommunityLobby.defaultOrigin, fetch: fetch)
         }
-        try await render(page { _ in entries }, "14-community", dark: false, size: .init(width: 1200, height: 838))
-        try await render(page { _ in entries }, "14-community-dark", dark: true, size: .init(width: 1200, height: 838))
+        try await render(page { _ in entries }, "14-community", dark: false, size: communitySize, both: true)
+        try await render(page { _ in entries }, "14-compact", dark: true, size: ContentView.minimumSize)
         try await render(page { _ in [] }, "15-empty", dark: true, size: communitySize)
         try await render(page { _ in throw CommunityLobbyError.unavailable(statusCode: 503) },
                          "16-offline", dark: false, size: communitySize)
         XCTAssertNil(session.helper.status)
         session.helper.activeTitle = entries.first?.title
         session.joinHelper(link: CommunityLobby.joinLink(origin: CommunityLobby.defaultOrigin, listing: entries[0]))
-        try await render(page { _ in [] }, "17-helping", dark: true, size: .init(width: 1100, height: 730))
+        try await render(page { _ in [] }, "17-helping", dark: true, size: communitySize)
+        try await render(EnvironmentsView(session: session), "17-session", dark: false,
+                         size: .init(width: size.width, height: 288))
         session.closePanel()
         XCTAssertEqual(session.helper.status?.state, .searching)
         session.helper.stop()
         XCTAssertNil(session.helper.status)
-        try await render(CameraQrScannerSheet { _ in }, "18-qr", dark: false, size: .init(width: 464, height: 322))
+        try await render(CameraQrScannerSheet { _ in }, "18-qr", dark: false, fit: true)
     }
 }

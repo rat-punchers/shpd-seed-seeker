@@ -14,7 +14,7 @@ struct TrinketScoutRow: View {
                                           kind: .trinket, spriteIndex: 70)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 ItemSpriteView(item: catalystArt)
                 VStack(alignment: .leading, spacing: 2) {
@@ -34,44 +34,31 @@ struct TrinketScoutRow: View {
                 Spacer(minLength: 0)
                 ScoutChoiceChip(accessibility: catalyst.accessibility)
             }
-            HStack(spacing: 10) {
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 3) {
                 ForEach(Array(order.prefix(4))) { item in
-                    GeometryReader { geometry in
-                        let edge = geometry.size.width
-                        Button { onSelect(item.id) } label: {
-                            VStack(spacing: 4) {
-                                Spacer(minLength: 0)
-                                ItemSpriteView(item: item, pointSize: max(1, min(44, Int(edge * 0.5))))
-                                Text(item.name).font(.system(size: 11, weight: .medium))
-                                    .lineLimit(2).minimumScaleFactor(0.84).multilineTextAlignment(.center)
-                                    .frame(maxWidth: .infinity)
-                                Spacer(minLength: 0)
-                            }
-                            .padding(8)
-                            .frame(width: edge, height: edge)
-                            .background(matchedIDs.contains(item.id) ? Color.shatteredMint.opacity(0.12) : Color.secondary.opacity(0.05),
-                                        in: RoundedRectangle(cornerRadius: 6))
-                            .overlay(RoundedRectangle(cornerRadius: 6)
-                                .strokeBorder(selectedTrinket == item.id || matchedIDs.contains(item.id) ? Color.shatteredMint : Color.secondary.opacity(0.25), lineWidth: selectedTrinket == item.id ? 2 : 1))
-                            .overlay(alignment: .top) {
-                                if selectedTrinket == item.id {
-                                    Text("Applied +3").font(.caption2.bold()).foregroundStyle(Color.shatteredMint)
-                                        .padding(.horizontal, 4).background(.background).offset(y: -6)
-                                }
+                    let applied = selectedTrinket == item.id
+                    let matched = matchedIDs.contains(item.id)
+                    Button { onSelect(item.id) } label: {
+                        HStack(spacing: 6) {
+                            ItemSpriteView(item: item, pointSize: 21)
+                            Text(item.name).font(.callout).lineLimit(2)
+                            Spacer(minLength: 0)
+                            if applied { Text("+3").fontWeight(.semibold).foregroundStyle(Color.shatteredYellow) }
+                            if applied || matched {
+                                Image(systemName: applied ? "checkmark.circle.fill" : "checkmark")
+                                    .foregroundStyle(Color.seedAccent)
                             }
                         }
-                        .buttonStyle(Rollover())
-                        .help(selectedTrinket == item.id ? "Remove \(item.name)" : "Apply \(item.name) at +3")
-                        .disabled(loading)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(item.name + (selectedTrinket == item.id ? ", applied at +3" : "") + (matchedIDs.contains(item.id) ? ", matches requirement" : ""))
-                        .accessibilityValue(selectedTrinket == item.id ? "Selected" : "Not selected")
+                        .padding(.horizontal, 5).frame(minHeight: 27)
+                        .background(applied ? Color.seedAccent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 5))
                     }
-                    .aspectRatio(1, contentMode: .fit)
+                    .buttonStyle(Rollover(radius: 5)).disabled(loading)
+                    .help(applied ? "Remove \(item.name)" : "Apply \(item.name) at +3")
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(item.name + (applied ? ", applied at +3" : "") + (matched ? ", matches requirement" : ""))
+                    .accessibilityValue(applied ? "Selected" : "Not selected")
                 }
             }
-            .frame(maxWidth: 536)
-            .padding(.horizontal, 8)
             .background(GeometryReader { geometry in
                 Color.clear.preference(key: ScoutOfferFrame.self, value: geometry.frame(in: .named("scout-manifest")))
             })
@@ -106,30 +93,26 @@ struct ScoutItemRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             ItemSpriteView(item: item.item, ringGems: ringGems,
-                           glow: itemGlow(item), pointSize: 32, label: item.item.name)
+                           glow: itemGlow(item), pointSize: 26, label: item.item.name)
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(item.item.name).fontWeight(matches ? .semibold : .regular)
                     if item.displayedUpgrade > 0 {
                         Text("+\(item.displayedUpgrade)").font(.caption.bold())
-                            .foregroundStyle(Color.shatteredGreen)
+                            .foregroundStyle(Color.shatteredYellow)
                     }
                     if item.cursed {
                         Text("cursed").font(.caption2.bold()).foregroundStyle(.red)
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(.red.opacity(0.12), in: Capsule())
                     }
                     if item.secret {
-                        Text("secret").font(.caption2.bold()).foregroundStyle(.purple)
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(.purple.opacity(0.12), in: Capsule())
+                        Text("secret").font(.caption2.bold()).foregroundStyle(Color.shatteredYellow)
                             .help("Hidden in a secret room — search to reveal it")
                     }
                 }
                 HStack(spacing: 6) {
                     if let effect = item.effect {
-                        Text(effect).foregroundStyle(ItemCatalog.cursesFor(item.item.kind).contains(effect) ? .red : .teal)
+                        Text(effect).foregroundStyle(ItemCatalog.cursesFor(item.item.kind).contains(effect) ? Color.red : Color.seedAccent)
                         Text("·").foregroundStyle(.tertiary)
                     }
                     Text(item.source.label).foregroundStyle(.secondary)
@@ -150,8 +133,6 @@ struct ScoutItemRow: View {
                 } else if matches {
                     Label("Match", systemImage: "checkmark")
                         .font(.caption.bold()).foregroundStyle(Color.shatteredMint)
-                        .padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(Color.shatteredMint.opacity(0.12), in: Capsule())
                         .help("Selected as part of a jointly obtainable requirement match")
                 }
                 ScoutChoiceChip(accessibility: item.accessibility)

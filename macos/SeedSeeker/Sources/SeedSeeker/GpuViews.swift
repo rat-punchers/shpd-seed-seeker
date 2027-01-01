@@ -57,7 +57,7 @@ struct GpuIntroNote: View {
     var body: some View {
         if controller.showsGpuIntro {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "memorychip").foregroundStyle(Color.iris).accessibilityHidden(true)
+                Image(systemName: "memorychip").foregroundStyle(Color.seedAccent).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(GpuCopy.introTitle).font(.caption.bold())
                     // No vertical `fixedSize`: a pane is measured at zero width, where
@@ -75,7 +75,7 @@ struct GpuIntroNote: View {
                 .accessibilityLabel("Dismiss")
             }
             .padding(10)
-            .background(Color.iris.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
+            .background(Color.seedAccent.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
             .padding(.horizontal)
         }
     }

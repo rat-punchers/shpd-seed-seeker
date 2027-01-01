@@ -14,22 +14,25 @@ struct AboutView: View {
                     Button("Back", systemImage: "chevron.left") { showingLicense = false }
                     Text("GNU General Public License").font(.headline)
                     Spacer()
-                }.padding(18)
+                }.padding(14)
                 Divider()
                 ScrollView {
-                    Text(licenseText).font(.body.monospaced()).textSelection(.enabled)
+                    Text(licenseText).font(.body.monospacedDigit()).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(20)
                 }
             } else {
-                Moonrise().frame(height: 135)
-                    .overlay(alignment: .leading) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Seed Seeker").font(.system(size: 30, weight: .bold, design: .serif))
-                            Text("Artwork & licenses").font(.headline)
-                        }.foregroundStyle(.white).padding(22)
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Seed Seeker").font(.title3.weight(.semibold))
+                    if Bundle.main.bundleURL.pathExtension == "app",
+                       let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                        Text(verbatim: version).foregroundStyle(.secondary)
                     }
+                    Spacer()
+                    Text("Artwork & licenses").foregroundStyle(.secondary)
+                }.padding(14)
+                Divider()
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 17) {
+                    VStack(alignment: .leading, spacing: 12) {
                         Text("The item sprites, ring type glyphs, and floor feeling icons are unchanged copies of "
                              + "Shattered Pixel Dungeon’s artwork. Floor feeling icons are from v3.3.8.")
                         VStack(spacing: 10) {
@@ -40,7 +43,8 @@ struct AboutView: View {
                             attribution("Shattered Pixel Dungeon", "© 2014–2026 Evan Debenham")
                             attribution("Project", "github.com/00-Evan/shattered-pixel-dungeon")
                             attribution("Bundled notices", "ATTRIBUTION.md and LICENSE.txt in Resources")
-                        }.padding(14).insetPanel()
+                        }
+                        Divider()
                         VStack(alignment: .leading, spacing: 7) {
                             Text("GNU GPL v3 or later").font(.headline)
                             Text("This program is free software. You may redistribute and modify it under "
@@ -50,7 +54,7 @@ struct AboutView: View {
                         Text("Seed Seeker is an independent utility and is not affiliated with or endorsed by "
                              + "Shattered Pixel Dungeon or its authors. Its interface is original and uses no game UI components.")
                             .font(.callout).foregroundStyle(.secondary)
-                    }.padding(20)
+                    }.padding(15)
                 }
             }
             Divider()
@@ -61,9 +65,9 @@ struct AboutView: View {
                 Spacer()
                 Button("Done") { dismiss() }
                     .buttonStyle(.borderedProminent).tint(Color.action).keyboardShortcut(.cancelAction)
-            }.padding(15)
+            }.padding(12)
         }
-        .frame(width: 580, height: 630).background(Color.inspector).tint(Color.iris)
+        .frame(width: 536, height: 490).background(Color.inspector).tint(Color.seedAccent)
     }
 
     private func attribution(_ label: String, _ value: String) -> some View {

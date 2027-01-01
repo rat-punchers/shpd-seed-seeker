@@ -14,7 +14,7 @@ struct QueryEstimateView: View {
             if let reason = current?.reason { Text(reason) }
         }
             .font(.caption).monospacedDigit()
-            .foregroundStyle(current?.impossible == true ? Color.orange : Color.secondary)
+            .foregroundStyle(current?.impossible == true ? Color.shatteredYellow : Color.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .task(id: document) {
                 // Coalesce slider changes and keep engine analysis off the UI thread.

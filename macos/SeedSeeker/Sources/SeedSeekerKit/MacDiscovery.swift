@@ -4,126 +4,96 @@ import SwiftUI
 
 struct MacDiscovery: View {
     let session: ClusterSession
-    let wide: Bool
     private var helper: ClusterHelper { session.helper }
 
     var body: some View {
-        NetworkBanner(title: "Help another device",
-                      subtitle: "Offer CPU time to a controller you trust. Choose how much of this Mac to share.")
-        if session.hasFinders { NetworkNotice("Stop all running searches before helping.") }
+        if session.hasFinders { NetworkNotice("Stop running searches before helping.") }
         if let error = helper.error { NetworkNotice(error) }
-        let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 16)) : AnyLayout(VStackLayout(spacing: 16))
-        layout {
-            VStack(spacing: 16) {
-                nearby
-                MacJoinCard(cluster: session, enabled: helper.canQuickJoin, manual: true) {
-                    session.joinHelper(link: $0)
-                }
-            }
-            MacWorkerCard(helper: helper, workers: Bindable(helper).capacity)
-                .frame(width: wide ? 268 : nil)
+        HStack {
+            NetworkHeading("Nearby controllers", "network")
+            Spacer()
+            if helper.discovering { ProgressView().controlSize(.small) }
+            Button("Refresh", systemImage: "arrow.clockwise", action: helper.refreshDiscovery)
+                .labelStyle(.iconOnly).disabled(helper.discovering)
+                .keyboardShortcut("r").help("Refresh  ⌘R")
         }
-    }
-
-    private var nearby: some View {
-        NetworkCard {
-            HStack {
-                NetworkHeading("Nearby controllers", "dot.radiowaves.left.and.right")
-                Spacer()
-                if helper.discovering { ProgressView().controlSize(.small) }
-                Button("Refresh", systemImage: "arrow.clockwise", action: helper.refreshDiscovery)
-                    .labelStyle(.iconOnly).disabled(helper.discovering)
-                    .keyboardShortcut("r").help("Scan again  ⌘R")
-            }
-            if helper.discovered.isEmpty {
-                Text(helper.discovering ? "Looking on your LAN and tailnet…" : "No controllers nearby")
-                    .font(.headline)
-                Text("Choose Control → Start hosting on another device, then refresh this list. You can also use an address or invitation below.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            ForEach(helper.discovered) { host in
-                Divider()
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: host.name).font(.headline)
-                        if let origin = ClusterLink.sanitizedOrigin(host.origin) {
-                            Text(verbatim: origin).font(.caption.monospaced()).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Text("\(host.sourceLabel)  ·  \(host.peers) \(host.peers == 1 ? "helper" : "helpers")")
-                            .font(.caption).foregroundStyle(Color.iris)
-                        if !host.compatible { Text("Incompatible version").foregroundStyle(Color.shatteredYellow) }
+        if helper.discovered.isEmpty {
+            Text(helper.discovering ? "Looking on your LAN and tailnet…" : "No controllers found on your LAN or tailnet.")
+                .foregroundStyle(.secondary)
+        }
+        ForEach(helper.discovered) { host in
+            HStack(spacing: 10) {
+                Image(systemName: "desktopcomputer").foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: host.name).fontWeight(.medium)
+                    if let origin = ClusterLink.sanitizedOrigin(host.origin) {
+                        Text(verbatim: origin).font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    Spacer()
-                    Button("Join") { helper.join(address: host.origin) }
-                        .disabled(!host.compatible || !helper.canQuickJoin || ClusterLink.sanitizedOrigin(host.origin) == nil)
-                        .accessibilityLabel("Join \(host.name)")
+                    if !host.compatible { Text("Incompatible version").foregroundStyle(Color.shatteredYellow) }
                 }
-            }
-            if !helper.discovered.isEmpty {
-                Text("Only join a trusted network. The controller sees your device name and IP address.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Text("\(host.sourceLabel) · \(host.peers) \(host.peers == 1 ? "helper" : "helpers")")
+                    .font(.callout).foregroundStyle(.secondary)
+                Button("Join") { helper.join(address: host.origin) }
+                    .disabled(!host.compatible || !helper.canQuickJoin || ClusterLink.sanitizedOrigin(host.origin) == nil)
+                    .accessibilityLabel("Join \(host.name)")
             }
         }
+        Divider()
+        MacJoinControls(cluster: session, enabled: helper.canQuickJoin, manual: true) {
+            session.joinHelper(link: $0)
+        }
+        Divider()
+        MacWorkerSettings(helper: helper, workers: Bindable(helper).capacity)
     }
 }
 
-struct MacWorkerCard: View {
+struct MacWorkerSettings: View {
     @Bindable var helper: ClusterHelper
     @Binding var workers: Int
+    var inspector = false
+
     var body: some View {
-        NetworkCard {
-            NetworkHeading("This Mac", "desktopcomputer")
-            Text("Device name").font(.subheadline.weight(.semibold))
-            TextField("Device name", text: $helper.name)
-                .textFieldStyle(.roundedBorder).controlSize(.large).autocorrectionDisabled()
+        VStack(alignment: .leading, spacing: inspector ? 12 : 8) {
+            HStack {
+                Text("Device name")
+                TextField("Device name", text: $helper.name)
+                    .textFieldStyle(.roundedBorder).labelsHidden().autocorrectionDisabled()
+            }
             if !helper.validName { NetworkNotice("Enter a name of 1–40 characters.") }
-            Divider()
-            HStack(alignment: .firstTextBaseline) {
-                Text("CPU workers").fontWeight(.medium)
-                Spacer()
-                Text("\(workers)").font(.title.bold()).foregroundStyle(Color.iris)
-                Text("of \(helper.maxWorkers)").monospacedDigit().foregroundStyle(.secondary)
+            HStack {
+                Text("CPU workers")
+                if !inspector && helper.maxWorkers > 1 { slider }
+                Spacer(minLength: inspector ? 0 : 6)
+                Text("\(workers) of \(helper.maxWorkers)").monospacedDigit()
+                    .foregroundStyle(Color.shatteredYellow).fontWeight(.medium)
                 Stepper("CPU workers", value: $workers, in: 1...helper.maxWorkers).labelsHidden()
                     .accessibilityValue("\(workers) of \(helper.maxWorkers)")
             }
+            if inspector && helper.maxWorkers > 1 { slider }
             if helper.maxWorkers > 1 {
-                if helper.maxWorkers <= 24 {
-                    HStack(spacing: 4) {
-                        ForEach(1...helper.maxWorkers, id: \.self) { count in
-                            Button {
-                                workers = count
-                            } label: {
-                                RoundedRectangle(cornerRadius: 4)
-                                    .fill(count <= workers ? Color.iris : Color.hairline).frame(height: 29)
-                            }
-                            .buttonStyle(.plain)
-                            .help("Use \(count) \(count == 1 ? "worker" : "workers")")
-                        }
-                    }.accessibilityHidden(true)
-                } else {
-                    Slider(value: Binding(get: { Double(workers) }, set: { workers = Int($0) }),
-                           in: 1...Double(helper.maxWorkers), step: 1)
-                        .accessibilityLabel("Worker limit").accessibilityValue("\(workers)")
-                }
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
+                    if !inspector { Spacer() }
                     Button("One") { workers = 1 }
-                    Spacer()
                     Button("Half") { workers = max(1, helper.maxWorkers / 2) }
+                    Button("All") { workers = helper.maxWorkers }
                     Spacer()
-                    Button("All cores") { workers = helper.maxWorkers }
-                }
-                .buttonStyle(.link).font(.callout)
-                let spare = helper.maxWorkers - workers
-                Label(spare == 0 ? "Uses every available core" :
-                      "\(spare) \(spare == 1 ? "core" : "cores") left for other apps",
-                      systemImage: workers == helper.maxWorkers ? "bolt.fill" : "leaf.fill")
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(workers == helper.maxWorkers ? Color.shatteredYellow : Color.shatteredMint)
+                    let free = helper.maxWorkers - workers
+                    Text(free == 0 ? "Full CPU" : free == 1 ? "1 core free" : "\(free) cores free")
+                        .font(.callout).foregroundStyle(.secondary)
+                }.controlSize(.small)
             }
-            Text("More workers use more power. Helping runs in the background until you stop or quit.")
+            Text("Trusted hosts only. They see your device name and IP address.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private var slider: some View {
+        Slider(value: Binding(get: { Double(workers) }, set: { workers = Int($0) }),
+               in: 1...Double(helper.maxWorkers), step: 1)
+            .accessibilityLabel("Worker limit").accessibilityValue("\(workers)")
+            .help("More workers use more power. Helping continues until you stop or quit.")
     }
 }
 
@@ -146,7 +116,7 @@ struct MacJoinDraft {
     }
 }
 
-struct MacJoinCard: View {
+struct MacJoinControls: View {
     let cluster: ClusterSession
     let enabled: Bool
     let manual: Bool
@@ -157,8 +127,7 @@ struct MacJoinCard: View {
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        NetworkCard {
-            NetworkHeading(manual ? "Connect manually" : "Join by invitation", "link")
+        VStack(alignment: .leading, spacing: 8) {
             if let pending = draft.link {
                 HostPreview(origin: pending.origin)
                 HStack {
@@ -179,13 +148,14 @@ struct MacJoinCard: View {
                         Button("Review") { preview(address) }.disabled(address.isEmpty)
                     }
                 }
-                Text(manual ? "Use a private IPv4 address with an optional port, an HTTPS host or a helper link."
-                     : "Paste a helper link or open a QR image to review the host before connecting.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack {
+                    if manual {
+                        Text("Invitation").foregroundStyle(.secondary)
+                        Spacer()
+                    }
                     PasteButton(payloadType: String.self) { preview($0.first ?? "") }
                         .accessibilityLabel("Paste helper link")
-                    Button("Open QR Image…", systemImage: "qrcode.viewfinder") { scan = true }
+                    Button("QR Image…", systemImage: "qrcode.viewfinder") { scan = true }
                 }
                 if draft.invalid { NetworkNotice("Use a valid Seed Seeker helper link or private address.") }
             }

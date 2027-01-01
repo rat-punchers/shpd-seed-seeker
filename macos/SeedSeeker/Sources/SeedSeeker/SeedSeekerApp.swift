@@ -28,7 +28,7 @@ struct SeedSeekerApp: App {
 
     var body: some Scene {
         WindowGroup("Seed Seeker") { ContentView(cluster: delegate.cluster) }
-            .defaultSize(width: 1_320, height: 810)
+            .defaultSize(width: ContentView.initialSize.width, height: ContentView.initialSize.height)
             .commands {
                 WorkspaceCommands()
                 CommandGroup(after: .appInfo) {
@@ -38,9 +38,9 @@ struct SeedSeekerApp: App {
         // A single window owns the helper across all open search windows.
         Window("Environments", id: "environments") {
             EnvironmentsView(session: delegate.cluster)
-                .frame(minWidth: 400, minHeight: 440)
         }
-        .defaultSize(width: 838, height: 624)
+        .defaultSize(width: EnvironmentsView.initialSize.width, height: EnvironmentsView.initialSize.height)
+        .windowResizability(.contentMinSize)
         Settings { ChallengesSettingsView() }
     }
 }
@@ -75,19 +75,19 @@ struct ChallengesSettingsView: View {
     @AppStorage("challenges") private var challenges = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("Challenges", systemImage: "flag.fill").font(.title.bold())
+                Label("Challenges", systemImage: "flag.fill").font(.title3.weight(.semibold))
                 CountBadge(challenges.nonzeroBitCount).accessibilityLabel("\(challenges.nonzeroBitCount) active challenges")
                 Spacer()
                 Button("Reset") { challenges = 0 }.disabled(challenges == 0)
             }
-            Text("Applies to searches in all windows. Match these settings to your run.")
+            Text("Applies to searches in all windows.")
                 .foregroundStyle(.secondary)
             group("Changes level generation", changes: true)
             group("No effect on seed content", changes: false)
         }
-        .padding(22).frame(width: 484).background(Color.inspector).tint(Color.iris)
+        .padding(16).frame(width: 400).background(Color.inspector).tint(Color.seedAccent)
     }
 
     private func group(_ title: String, changes: Bool) -> some View {
@@ -99,13 +99,13 @@ struct ChallengesSettingsView: View {
                     if challenge != rows.first { Divider() }
                     Toggle(isOn: binding(for: challenge)) {
                         HStack(spacing: 10) {
-                            Image(systemName: symbol(challenge)).foregroundStyle(Color.iris).frame(width: 21)
+                            Image(systemName: symbol(challenge)).foregroundStyle(Color.seedAccent).frame(width: 21)
                             Text(challenge.label)
                             Spacer()
                         }
-                    }.toggleStyle(.switch).controlSize(.small).frame(height: 38)
+                    }.toggleStyle(.switch).controlSize(.small).frame(height: 30)
                 }
-            }.padding(.horizontal, 14).insetPanel()
+            }
         }
     }
 

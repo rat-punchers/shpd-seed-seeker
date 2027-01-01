@@ -29,11 +29,6 @@ struct WildcardSpriteView: View {
                     .grayscale(1)
                     .opacity(0.3)
             }
-            Circle().fill(RadialGradient(
-                stops: [.init(color: .black.opacity(0.4), location: 0),
-                        .init(color: .black.opacity(0.18), location: 0.45),
-                        .init(color: .clear, location: 1)],
-                center: .center, startRadius: 0, endRadius: CGFloat(pointSize) / 2))
             Text("?")
                 .font(.system(size: CGFloat(pointSize) * 14 / 18, weight: .semibold))
                 .foregroundStyle(Color.shatteredGreen)

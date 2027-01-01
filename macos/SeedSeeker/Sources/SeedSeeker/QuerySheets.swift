@@ -6,20 +6,20 @@ struct QuerySummary: View {
     let query: SavedQuery
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 ForEach(Array(query.requirements.prefix(7).enumerated()), id: \.offset) { _, row in
                     if let item = row.item {
-                        ItemSpriteView(item: item, pointSize: 27, label: item.name).help(item.name)
+                        ItemSpriteView(item: item, pointSize: 21, label: item.name).help(item.name)
                     } else {
-                        WildcardSpriteView(kind: row.kind, pointSize: 27)
+                        WildcardSpriteView(kind: row.kind, pointSize: 21)
                     }
                 }
                 if query.requirements.count > 7 { Text("+\(query.requirements.count - 7)") }
-                if query.boardResin != nil { ItemSpriteView(item: arcaneResinItem, pointSize: 27) }
+                if query.boardResin != nil { ItemSpriteView(item: arcaneResinItem, pointSize: 21) }
                 Spacer()
                 Label("Floor \(query.maximumDepth)", systemImage: "square.stack.3d.down.right")
-                    .foregroundStyle(Color.iris)
+                    .foregroundStyle(Color.shatteredYellow)
             }
             Divider()
             HStack {
@@ -30,7 +30,6 @@ struct QuerySummary: View {
                 Text(query.autoApplyTrinket ? "AutoTrinket on" : "AutoTrinket off")
             }.font(.callout).foregroundStyle(.secondary)
         }
-        .padding(14).insetPanel()
     }
 }
 
@@ -47,15 +46,13 @@ struct SavePresetSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Label("Save preset", systemImage: "bookmark.fill").font(.title2.bold())
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Save preset", systemImage: "bookmark.fill").font(.title3.weight(.semibold))
             QuerySummary(query: query)
-            TextField("Preset name", text: $name).textFieldStyle(.roundedBorder).controlSize(.large).focused($focused)
+            TextField("Preset name", text: $name).textFieldStyle(.roundedBorder).focused($focused)
             if existing {
-                Label("Saving will replace your existing preset with this name.", systemImage: "exclamationmark.triangle")
+                Label("This replaces your existing preset.", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(Color.shatteredYellow)
-            } else {
-                Text("Find this search under Saved in the preset library.").foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()
@@ -63,10 +60,10 @@ struct SavePresetSheet: View {
                 Button(existing ? "Replace Preset" : "Save Preset") {
                     save(cleanName)
                     dismiss()
-                }.keyboardShortcut(.defaultAction).disabled(cleanName.isEmpty)
+                }.buttonStyle(.borderedProminent).tint(Color.action).keyboardShortcut(.defaultAction).disabled(cleanName.isEmpty)
             }
         }
-        .padding(22).frame(width: 456).background(Color.inspector).tint(Color.iris)
+        .padding(16).frame(width: 414).background(Color.inspector).tint(Color.seedAccent)
         .onAppear { focused = true }
     }
 }
@@ -88,9 +85,9 @@ struct ShareQuerySheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("Share search", systemImage: "square.and.arrow.up").font(.title2.bold())
+                Label("Share search", systemImage: "square.and.arrow.up").font(.title3.weight(.semibold))
                 Spacer()
                 Picker("Format", selection: $format) {
                     Text("Link").tag(CopiedQuery.link)
@@ -100,13 +97,13 @@ struct ShareQuerySheet: View {
             QuerySummary(query: query)
             if let payload {
                 ScrollView {
-                    Text(verbatim: payload).font(.callout.monospaced())
+                    Text(verbatim: payload).font(.callout.monospacedDigit())
                         .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
                         .padding(12)
                 }
                 .frame(height: format == .link ? 92 : 218).insetPanel()
                 if failed { Text("Can’t copy right now. Select the text above and try again.").foregroundStyle(Color.shatteredYellow) }
-                Text("Shares the search settings. Use Export to include results and the search that produced them.")
+                Text("Shares settings only. Use Export to include results.")
                     .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
                 if count > 0, let resultsQuery, resultsQuery != query {
                     Label("Your \(count) results came from a different search.", systemImage: "info.circle")
@@ -123,7 +120,7 @@ struct ShareQuerySheet: View {
                         NSPasteboard.general.clearContents()
                         copied = NSPasteboard.general.setString(payload, forType: .string)
                         failed = !copied
-                    }.keyboardShortcut(.defaultAction)
+                    }.buttonStyle(.borderedProminent).tint(Color.action).keyboardShortcut(.defaultAction)
                 }
             } else {
                 Text(query.board.problems.first?.message ?? "Add a valid requirement to share this search.")
@@ -131,7 +128,7 @@ struct ShareQuerySheet: View {
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .padding(22).frame(width: 490).background(Color.inspector).tint(Color.iris)
+        .padding(16).frame(width: 462).background(Color.inspector).tint(Color.seedAccent)
         .onChange(of: format) { copied = false; failed = false }
         .task(id: copied) {
             guard copied else { return }
@@ -143,9 +140,9 @@ struct ShareQuerySheet: View {
 
 struct BlanketHelp: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Blanket requirements", systemImage: "square.stack.3d.up").font(.title3.bold())
-            Text("Each blanket checks one item already fulfilling a requirement or contributing Arcane Resin. All its filters must match that same item.")
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Blanket requirements", systemImage: "square.stack.3d.up").font(.headline)
+            Text("A blanket filters one required item or Arcane Resin donor. All its conditions must match that item.")
             VStack(alignment: .leading, spacing: 9) {
                 HStack {
                     ForEach(["wand_lightning", "wand_disintegration", "wand_frost"], id: \.self) { id in
@@ -155,9 +152,9 @@ struct BlanketHelp: View {
                 }
                 Divider()
                 Text("Add an Any wand blanket at exactly +3 from the Wandmaker. One of these three wands must qualify.")
-            }.padding(12).insetPanel()
+            }
             Text("Separate blankets can match the same or different items.").foregroundStyle(.secondary)
         }
-        .fixedSize(horizontal: false, vertical: true).padding(18).frame(width: 352)
+        .fixedSize(horizontal: false, vertical: true).padding(14).frame(width: 336)
     }
 }

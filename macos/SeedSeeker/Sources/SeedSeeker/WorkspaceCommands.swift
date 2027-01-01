@@ -133,12 +133,12 @@ struct WorkspaceGuide: View {
         let matches = Self.matches(filter)
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "keyboard").font(.title2).foregroundStyle(Color.iris)
-                Text("Keyboard Shortcuts").font(.title2.bold())
+                Image(systemName: "keyboard").font(.title3).foregroundStyle(Color.seedAccent)
+                Text("Keyboard Shortcuts").font(.title3.weight(.semibold))
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            .padding(18)
+            .padding(13)
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Find an action or key", text: $filter)
@@ -150,7 +150,8 @@ struct WorkspaceGuide: View {
                     .buttonStyle(.borderless).accessibilityLabel("Clear search")
                 }
             }
-            .padding(10).insetPanel(radius: 9).padding(.horizontal, 18).padding(.bottom, 12)
+            .padding(.horizontal, 6).frame(height: 23).insetPanel(radius: 5)
+            .padding(.horizontal, 13).padding(.bottom, 10)
             Divider()
             if matches.isEmpty {
                 ContentUnavailableView.search(text: filter)
@@ -162,7 +163,7 @@ struct WorkspaceGuide: View {
                             Section(group) {
                                 ForEach(rows) { row in
                                     LabeledContent {
-                                        Text(row.keys).font(.body.monospaced().weight(.medium))
+                                        Text(row.keys).font(.body.monospacedDigit().weight(.medium))
                                             .padding(.horizontal, 8).padding(.vertical, 3)
                                             .background(.quaternary, in: .rect(cornerRadius: 5))
                                     } label: { Text(row.action) }
@@ -175,7 +176,7 @@ struct WorkspaceGuide: View {
                 .listStyle(.inset)
             }
         }
-        .frame(width: 480, height: 510)
+        .frame(width: 460, height: 470)
         .background(Color.workspace)
         .onAppear { isFiltering = true }
     }

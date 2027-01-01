@@ -31,7 +31,7 @@ struct ArcaneResinChip: View {
         .padding(.horizontal, 7)
         .frame(height: 30)
         .background(Color.resinDonor.opacity(0.08), in: Capsule())
-        .overlay(Capsule().strokeBorder(focused ? Color.iris : Color.resinDonor.opacity(0.45),
+        .overlay(Capsule().strokeBorder(focused ? Color.seedAccent : Color.resinDonor.opacity(0.45),
                                       lineWidth: focused ? 2 : 1))
         .opacity(dragging == .resin ? 0.35 : 1)
         .contentShape(Capsule())
@@ -65,7 +65,7 @@ struct ArcaneResinChip: View {
 
     private func tagView(_ text: String, color: Color) -> some View {
         Text(text)
-            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(color)
             .padding(.horizontal, 4)
             .background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 4))

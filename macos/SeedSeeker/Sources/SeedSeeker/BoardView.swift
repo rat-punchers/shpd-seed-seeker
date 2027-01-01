@@ -60,7 +60,7 @@ struct RequirementBoardView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if let notice {
                 Label(notice, systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.orange)
+                    .font(.caption).foregroundStyle(Color.shatteredYellow)
                     .transition(.opacity)
             }
             if dragging != nil { bin }
@@ -164,7 +164,7 @@ struct ClusterView: View {
                 HStack(spacing: 2) {
                     if entry.offset > 0 {
                         Text("or")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(Color.shatteredYellow.opacity(0.9))
                             .padding(.horizontal, 2)
                     }

@@ -34,16 +34,11 @@ struct SeedDetailView: View {
             if let world = model.world {
                 manifest(world)
             } else {
-                VStack(spacing: 16) {
-                    Moonrise().frame(maxWidth: 620).frame(height: 148)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                    Text(model.loading ? "Scouting…" : "Explore a seed").font(.title2.bold())
+                VStack(spacing: 9) {
                     if model.loading { ProgressView().controlSize(.small) }
-                    else {
-                        Text("Choose a result or enter a seed above to see its floors.")
-                            .foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    }
-                }
+                    else { Image(systemName: "map").font(.system(size: 30, weight: .light)) }
+                    Text(model.loading ? "Scouting…" : "Choose a result or enter a seed.")
+                }.foregroundStyle(.secondary)
                 .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -57,18 +52,18 @@ struct SeedDetailView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                Button("Explore", systemImage: "chevron.left", action: onLibrary)
+                Button("Presets", systemImage: "chevron.left", action: onLibrary)
                     .help("Return to seed scouting and presets")
-                    .buttonStyle(.link).keyboardShortcut("[")
+                    .buttonStyle(.borderless).keyboardShortcut("[")
                 Spacer()
                 if let world = model.world {
                     if world.itemMappings != nil {
                         Button("Identities", systemImage: "eye") { showSeedInfo = true }
                             .help("Potion colors, scroll runes and ring gems")
                     }
-                    Button(copied ? "Copied" : "Copy seed", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                    Button(copied ? "Copied" : "Copy Seed", systemImage: copied ? "checkmark" : "doc.on.doc") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(world.seed, forType: .string)
                         copied = true
@@ -97,7 +92,7 @@ struct SeedDetailView: View {
                             .accessibilityLabel("Next result")
                             .help("Scout the next search result (J)")
                     } else if let world = model.world {
-                        Text(world.seed).font(.system(.body, design: .monospaced).weight(.semibold))
+                        Text(world.seed).font(.system(.body).weight(.semibold))
                         Text("·  Scout").foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 4)
@@ -156,7 +151,7 @@ struct SeedDetailView: View {
                                             challenges: model.renderedChallenges, active: visibleMapDepths.contains(depth),
                                             changingTrinket: model.loading, onSelectTrinket: selectTrinket)
                                             // The Expand control sits over black in both appearances.
-                                            .tint(Color(rgb: 0x886ee5))
+                                            .tint(Color.seedAccent)
                                     }
                                     if let catalyst = byDepth[depth]?.first(where: { $0.element.item.kind == .trinket })?.element {
                                         TrinketScoutRow(catalyst: catalyst, order: world.trinketOrder,

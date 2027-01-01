@@ -35,7 +35,7 @@ The app is written to `dist/Seed Seeker.app`. Local builds are ad-hoc signed. Se
   Drag requirements together for either/or groups. ⌘Return starts or stops a search.
 - Use ⌘L to enter a seed or UTC date, or choose today’s run, another date or a
   random seed. The first result opens automatically when the scout is empty.
-  The Explore button returns to the library while keeping the session available.
+  The Presets back button returns to the library while keeping the session available.
 - Pin results to the top of the window. J and K navigate in the displayed order.
   Pins stay in this window until Clear or close. They never reorder exported data.
   Use Jump to floor in Scout to find floors with matched items. In an expanded
@@ -56,17 +56,16 @@ Open **Environments** in the bottom bar or Window menu and choose one role.
 See [the cluster guide](../docs/cluster.md) for network details.
 
 - **Control** — Finish or cancel local searches in all windows first.
-  For native helpers (macOS, Linux, Windows, Android, iOS, or CLI
-  `seed-seeker --cluster-worker`), click **Start hosting** under **Host on this
-  Mac** (defaults to `0.0.0.0:46003`, broadcasting on LAN and Tailnet while
-  accepting private IPv4 peers only) — no Bun, WASM build, or link copy-paste
-  is needed. Alternatively, to coordinate browser helpers or a mixed cluster,
-  paste the private controller link from the optional Bun web host and click
-  **Connect as controller** (this replaces any other controller). Close
-  Environments and start searches in the main window; all search windows share
+  Choose **Start Hosting** beside **This Mac** for native helpers on your LAN
+  or tailnet. Expand **Address and port** to change the default
+  `0.0.0.0:46003`. The host accepts private IPv4 peers only. For browser
+  helpers or a mixed cluster, paste the private link from the Bun web host
+  beside **External controller**. Review the host and click **Connect**.
+  This replaces the current controller. Close Environments and start a
+  search in the main window. All search windows share
   the connection, with one active search at a time. Local scanning preserves
   local GPU Stage-A screening alongside this Mac’s CPU workers (using the
-  **GPU acceleration** setting); turning off **Scan locally** leaves
+  **GPU acceleration** setting). Turning off **Scan locally** leaves
   the local GPU idle while helpers run CPU workers. Click the Environments
   status in the bottom bar to view live rates, tested seeds and matches,
   toggle local scans, or edit and forget helpers (including offline ones).
@@ -75,12 +74,13 @@ See [the cluster guide](../docs/cluster.md) for network details.
   **Nearby controllers** (click **Join**), or enter a host address (such as
   `192.168.1.20:46003`), choose a device name and CPU worker limit (one by
   default), then **Review** and **Connect**. Closing the window leaves the
-  session running. Use **Stop helping** or quit Seed Seeker to disconnect.
+  session running. Use **Stop Helping** or quit Seed Seeker to disconnect.
 
 Use ⌘1 for Control, ⌘2 for Help, and ⌘R to refresh nearby controllers.
-In Community, filter public searches by title or activity, or use a helper
-link or QR image. Review the host before connecting. A host sees the
-device name and IP address. More CPU workers use more power.
+In Community, filter public searches by title or activity. Set the device
+name and CPU limit in the inspector. To join by invitation, paste a helper
+link or choose a QR image, then review the host before connecting.
+Hosts see your device name and IP address. More CPU workers use more power.
 
 ## Test
 
@@ -98,7 +98,7 @@ See [`SeedSeeker/LINKING.md`](SeedSeeker/LINKING.md) for SwiftPM linking details
 this Mac's real GPU.
 
 To inspect the native workspace at 2× in both appearances, run
-`SEEDSEEKER_MAC_CAPTURES=/tmp/seed-seeker-captures swift test --filter WorkspaceTests`
+`SEEDSEEKER_MAC_CAPTURES=/tmp/seed-seeker-captures swift test --filter 'WorkspaceTests|SurfaceTests'`
 in the Swift package. This renders only unshown AppKit windows with isolated defaults.
 Debug builds also read the existing artwork from the checkout when run outside a bundle.
 

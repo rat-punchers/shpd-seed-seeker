@@ -5,17 +5,16 @@ import SwiftUI
 struct MacController: View {
     let session: ClusterSession
     let status: ClusterControllerStatus
-    let wide: Bool
     @State private var confirm = false
     @State private var copied = false
 
     var body: some View {
-        NetworkCard {
+        VStack(alignment: .leading, spacing: 9) {
             HStack {
                 NetworkHeading(status.title, status.hosting ? "antenna.radiowaves.left.and.right" : "network")
                 if !session.online { ProgressView().controlSize(.small) }
                 Spacer()
-                Button(status.hosting ? "Stop hosting" : "Disconnect", role: .destructive) {
+                Button(status.hosting ? "Stop Hosting" : "Disconnect", role: .destructive) {
                     session.refresh()
                     if session.controlsSearch { confirm = true } else { session.disconnect() }
                 }
@@ -27,10 +26,10 @@ struct MacController: View {
             }
             if let origin = session.origin {
                 HStack {
-                    Text(verbatim: origin).font(.body.monospaced()).textSelection(.enabled)
+                    Text(verbatim: origin).font(.body.monospacedDigit()).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    Button(copied ? "Copied" : "Copy address", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                    Button(copied ? "Copied" : "Copy Address", systemImage: copied ? "checkmark" : "doc.on.doc") {
                         NSPasteboard.general.clearContents()
                         copied = NSPasteboard.general.setString(origin, forType: .string)
                     }
@@ -46,43 +45,38 @@ struct MacController: View {
             if status.state != .connecting {
                 SessionTotals(rate: status.liveRate, tested: status.tested, matches: status.matches)
                 if !status.searching {
-                    Text("Start a search in the main window. Local scans use the CPU and GPU settings in Search builder.")
+                    Text("Start a search in the Finder tab.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
         if status.state != .connecting {
-            NetworkCard {
+            Divider()
+            VStack(alignment: .leading, spacing: 9) {
                 HStack {
                     NetworkHeading("This Mac", "desktopcomputer")
                     Spacer()
                     Toggle("Scan locally", isOn: Binding(get: { status.local }, set: session.setLocal))
-                        .toggleStyle(.switch)
+                        .toggleStyle(.switch).controlSize(.small)
                 }
-                ClusterMetrics(rate: status.localRate, tested: status.localTested, matches: status.localMatches)
+                DeviceMetrics(rate: status.localRate, tested: status.localTested, matches: status.localMatches)
             }
+            Divider()
             HStack {
-                Text("Helpers").font(.title3.bold())
+                NetworkHeading("Helpers", "person.2")
                 Spacer()
                 Text("\(status.onlineHelperCount) online  ·  \(status.peers.count) total")
                     .foregroundStyle(.secondary).monospacedDigit()
-            }.padding(.horizontal, 4)
+            }
             if status.peers.isEmpty {
-                NetworkCard {
-                    NetworkHeading("Invite a helper", "plus.circle")
-                    Text(status.hosting
-                         ? "On another device, open Environments → Help. Choose this Mac from nearby controllers or enter its address."
-                         : "Give your helpers the host address. Keep your private controller link to yourself.")
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("Only invite trusted devices. Helpers receive the search query and send matches back.")
-                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
+                Text(status.hosting
+                     ? "Trusted helpers can find this Mac under Environments → Help."
+                     : "Share only the host address with trusted helpers. Keep your controller link private.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: wide ? 2 : 1),
-                          spacing: 16) {
-                    ForEach(status.peers) { peer in
-                        NetworkCard { ClusterPeerSection(session: session, peer: peer) }
-                    }
+                ForEach(status.peers) { peer in
+                    if peer.id != status.peers.first?.id { Divider() }
+                    ClusterPeerSection(session: session, peer: peer)
                 }
             }
         }
@@ -94,35 +88,66 @@ struct MacHelping: View {
     let status: ClusterStatus
 
     var body: some View {
-        NetworkBanner(title: status.state.title, subtitle: helper.activeTitle ?? "Sharing this Mac’s CPU with another device.")
-        NetworkCard {
+        VStack(alignment: .leading, spacing: 9) {
             HStack {
-                NetworkHeading("Your contribution", "chart.bar.fill")
+                NetworkHeading(status.state.title, "waveform")
                 if [.connecting, .reconnecting].contains(status.state) {
                     ProgressView().controlSize(.small)
                 }
                 Spacer()
-                Button("Stop helping", systemImage: "stop.fill", role: .destructive, action: helper.stop).tint(.red)
+                Button("Stop Helping", systemImage: "stop.fill", role: .destructive, action: helper.stop).tint(.red)
             }
+            if let title = helper.activeTitle { Text(verbatim: title).font(.headline) }
             SessionTotals(rate: status.rate, tested: status.tested, matches: status.matches)
             if let error = helper.error { NetworkNotice(error) }
         }
-        NetworkCard {
-            NetworkHeading(status.name, "desktopcomputer")
-            if let host = helper.host {
-                LabeledContent("Host") {
-                    Text(verbatim: host).font(.callout.monospaced()).textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
+        Divider()
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                NetworkHeading(status.name, "desktopcomputer")
+                Spacer()
+                if let host = helper.host {
+                    Text(verbatim: host).font(.callout.monospacedDigit()).textSelection(.enabled)
+                        .foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
+                        .accessibilityLabel("Host \(host)")
                 }
             }
-            Divider()
-            LabeledContent("Active workers", value: "\(status.active) of \(status.workers)")
+            HStack {
+                Text("\(status.active) of \(status.workers) workers active")
+                Spacer()
+                Text("Limit \(status.capacity)").foregroundStyle(.secondary)
+            }.monospacedDigit()
             ProgressView(value: Double(status.active), total: Double(max(status.workers, 1)))
                 .accessibilityLabel("Active workers")
-            LabeledContent("Worker limit", value: status.capacity.formatted())
-            Text("Helping continues while Seed Seeker is open. Stop helping to change your worker limit or join a different search.")
+            Text("Stop helping to change the worker limit or switch searches.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+struct DeviceMetrics: View {
+    let rate: Double
+    let tested, matches: UInt64
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 13) {
+                metric(rate.formatted(.number.precision(.fractionLength(0...1))), "seeds/s")
+                metric(tested.formatted(), "tested")
+                metric(matches.formatted(), matches == 1 ? "match" : "matches", .shatteredYellow)
+            }
+            ClusterMetrics(rate: rate, tested: tested, matches: matches)
+        }
+    }
+
+    private func metric(_ value: String, _ title: String, _ color: Color = .primary) -> some View {
+        HStack(spacing: 4) {
+            Text(value).fontWeight(.medium).foregroundStyle(color)
+            Text(title).foregroundStyle(.secondary)
+        }
+        .font(.callout.monospacedDigit()).fixedSize()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -132,22 +157,23 @@ private struct SessionTotals: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                number("Seeds / sec", rate.formatted(.number.precision(.fractionLength(0...1))), .iris)
+            HStack(spacing: 6) {
+                number("Seeds/s", rate.formatted(.number.precision(.fractionLength(0...1))), .seedAccent)
                 Divider()
                 number("Tested", tested.formatted(), .primary)
                 Divider()
-                number("Matches", matches.formatted(), .shatteredMint)
+                number("Matches", matches.formatted(), .shatteredYellow)
             }
             ClusterMetrics(rate: rate, tested: tested, matches: matches)
         }
-        .padding(14).background(Color.inspector, in: RoundedRectangle(cornerRadius: 10))
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 3)
     }
 
     private func number(_ title: String, _ value: String, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.callout).foregroundStyle(.secondary)
-            Text(value).font(.title.bold().monospacedDigit()).foregroundStyle(color)
+            Text(value).font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(color)
         }
         .fixedSize().frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)

@@ -42,7 +42,7 @@ struct FloorOptions: View {
                         .labelStyle(.iconOnly).buttonStyle(.borderless)
                         .accessibilityLabel("Remove floor \(floor.depth) requirement")
                 }
-                .padding(9).background(Color.inspector, in: RoundedRectangle(cornerRadius: 8))
+                .padding(.vertical, 4)
             }
             Button("Add a floor filter…", systemImage: "plus") {
                 if let first = FloorEditor.depths(excluding: query.floorRequirements).first {
@@ -87,14 +87,14 @@ struct FloorEditor: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Label("Floor filter", systemImage: "square.grid.2x2").font(.title2.bold())
+                Label("Floor filter", systemImage: "square.grid.2x2").font(.title3.weight(.semibold))
                 Spacer()
                 Picker("Floor", selection: $floor.depth) {
                     ForEach(Self.depths(excluding: query.floorRequirements.filter { $0.depth != originalDepth }), id: \.self) { depth in
                         Text("\(Region.at(depth).rawValue) · \(depth)").tag(depth)
                     }
                 }.fixedSize()
-            }.padding(18)
+            }.padding(13)
             Divider()
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 7) {
@@ -102,7 +102,7 @@ struct FloorEditor: View {
                     feeling(nil)
                     ForEach(FloorFeeling.allCases, id: \.self) { feeling($0) }
                     Spacer()
-                }.padding(18).frame(width: 210).background(Color.inspector)
+                }.padding(13).frame(width: 178).inspectorBackground()
                 Divider()
                 roomBrowser
             }
@@ -121,9 +121,9 @@ struct FloorEditor: View {
                     Self.save(floor, replacing: originalDepth, in: &query)
                     dismiss()
                 }.buttonStyle(.borderedProminent).tint(Color.action).keyboardShortcut(.defaultAction).disabled(!floor.isValid)
-            }.padding(16)
+            }.padding(12)
         }
-        .background(Color.workspace).tint(Color.iris).frame(width: 708, height: 574)
+        .background(Color.workspace).tint(Color.seedAccent).frame(width: 660, height: 498)
     }
 
     private func feeling(_ value: FloorFeeling?) -> some View {
@@ -138,10 +138,10 @@ struct FloorEditor: View {
                 }
                 Text(value?.label ?? "Any feeling")
                 Spacer()
-                if selected { Image(systemName: "checkmark").foregroundStyle(Color.iris) }
+                if selected { Image(systemName: "checkmark").foregroundStyle(Color.seedAccent) }
             }
-            .padding(.horizontal, 10).frame(height: 34)
-            .background(selected ? Color.iris.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 10).frame(height: 28)
+            .background(selected ? Color.seedAccent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))
         }.buttonStyle(Rollover()).accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -164,14 +164,14 @@ struct FloorEditor: View {
             } else {
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)],
-                              alignment: .leading, spacing: 12) {
+                              alignment: .leading, spacing: 9) {
                         ForEach(rooms, id: \.self) { room in
                             Toggle(label(room), isOn: selection(room)).toggleStyle(.checkbox)
                         }
                     }.padding(.vertical, 6)
                 }
             }
-        }.padding(18)
+        }.padding(13)
     }
 
     private func selection(_ room: String) -> Binding<Bool> {

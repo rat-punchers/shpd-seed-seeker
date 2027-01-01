@@ -57,7 +57,7 @@ struct ClusterPeerSection: View {
 
     var body: some View {
         #if os(macOS)
-        VStack(alignment: .leading, spacing: 10) { controls }
+        VStack(alignment: .leading, spacing: 5) { controls }
             .textFieldStyle(.roundedBorder)
         #else
         Section { controls }
@@ -67,7 +67,11 @@ struct ClusterPeerSection: View {
     @ViewBuilder private var controls: some View {
         HStack {
             Image(systemName: icon)
+                #if os(macOS)
+                .foregroundStyle(peer.online && peer.enabled ? Color.seedAccent : .secondary)
+                #else
                 .foregroundStyle(peer.online && peer.enabled ? Color.accentColor : .secondary)
+                #endif
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: peer.name).font(.headline)
                 Text("\(peer.activity) · \(peer.workers) of \(peer.capacity) workers")
@@ -85,7 +89,11 @@ struct ClusterPeerSection: View {
             .buttonStyle(.bordered)
             .accessibilityLabel(editing ? "Cancel editing \(peer.name)" : "Edit \(peer.name)")
         }
+        #if os(macOS)
+        DeviceMetrics(rate: peer.rate, tested: peer.tested, matches: peer.matches)
+        #else
         ClusterMetrics(rate: peer.rate, tested: peer.tested, matches: peer.matches)
+        #endif
         if let error = peer.error {
             Label(error, systemImage: "exclamationmark.triangle")
                 .foregroundStyle(.orange)

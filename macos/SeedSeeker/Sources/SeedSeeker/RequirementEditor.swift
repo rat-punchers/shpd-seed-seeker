@@ -34,13 +34,13 @@ struct RequirementEditor: View {
                             }.pickerStyle(.segmented).labelsHidden()
                         }
                     }
-                    .frame(width: 265)
+                    .frame(width: 250)
                     Divider()
                 }
                 Form {
                     if form.blanket {
-                        Label("Match these filters on one item already required by the search.", systemImage: "square.stack.3d.up")
-                            .font(.callout).foregroundStyle(Color.iris)
+                        Label("Apply all filters to one required item.", systemImage: "square.stack.3d.up")
+                            .font(.callout).foregroundStyle(Color.seedAccent)
                     }
                     if form.transmutations.visible || form.selectTrinket.visible || form.tier.visible { itemOptions }
                     if form.resin.visible { resinSection }
@@ -52,29 +52,29 @@ struct RequirementEditor: View {
                 }
                 .formStyle(.grouped)
                 .scrollContentBackground(.hidden)
-                .background(Color.inspector)
+                .inspectorBackground()
             }
             Divider()
             footer
         }
         .background(Color.workspace)
-        .tint(Color.iris)
-        .frame(width: form.origin == .resin ? 510 : 820, height: 608)
+        .tint(Color.seedAccent)
+        .frame(width: form.origin == .resin ? 480 : 778, height: 540)
     }
 
     private var header: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 12) {
             if form.origin == .resin { ItemSpriteView(item: arcaneResinItem, pointSize: 28) }
-            Text(title).font(.system(size: 17, weight: .semibold))
+            Text(title).font(.system(size: 14, weight: .semibold))
             Spacer(minLength: 0)
             if form.origin != .resin {
                 WideSegmentedPicker(options: form.category.options.map { ($0.label, $0.value ?? "") },
                                     selection: pick(form.category.value ?? "") { .category($0) },
                                     accessibilityLabel: "Category")
-                    .frame(width: 510)
+                    .frame(width: 495)
             }
         }
-        .padding(.horizontal, 18).frame(height: 58)
+        .padding(.horizontal, 13).frame(height: 46)
     }
 
     private var footer: some View {
@@ -94,7 +94,7 @@ struct RequirementEditor: View {
             .buttonStyle(.borderedProminent).tint(Color.action).keyboardShortcut(.defaultAction)
             .disabled(!form.canSave)
         }
-        .padding(.horizontal, 18).frame(height: 58)
+        .padding(.horizontal, 13).frame(height: 46)
     }
 
     private var title: String {
@@ -146,7 +146,7 @@ private struct ItemBrowser<Filter: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 10) {
+            VStack(spacing: 7) {
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("Find in category", text: $search).textFieldStyle(.plain)
@@ -158,9 +158,9 @@ private struct ItemBrowser<Filter: View>: View {
                             .buttonStyle(.plain).accessibilityLabel("Clear filter")
                     }
                 }
-                .padding(9).insetPanel(radius: 9)
+                .padding(.horizontal, 6).frame(height: 23).insetPanel(radius: 5)
                 filter
-            }.padding(13)
+            }.padding(10)
             if matching.isEmpty {
                 ContentUnavailableView.search(text: search)
             } else {
@@ -171,7 +171,7 @@ private struct ItemBrowser<Filter: View>: View {
                             Spacer()
                             if let group = option.group { Text(group).font(.caption).foregroundStyle(.secondary) }
                         }
-                        .frame(height: 32)
+                        .frame(height: 26)
                         .contentShape(Rectangle())
                         .tag(option.id)
                         .listRowSeparator(.hidden)
@@ -198,9 +198,9 @@ private struct ItemOptionLabel: View {
         HStack(spacing: 9) {
             if let value = option.value {
                 ItemSpriteView(item: option.isArcaneResin ? arcaneResinItem : ItemCatalog.findById(value),
-                               pointSize: 24)
+                               pointSize: 20)
             } else {
-                Image(systemName: "square.grid.2x2").frame(width: 24).foregroundStyle(Color.iris)
+                Image(systemName: "square.grid.2x2").frame(width: 20).foregroundStyle(Color.seedAccent)
             }
             Text(option.label).fontWeight(.medium).lineLimit(2)
         }

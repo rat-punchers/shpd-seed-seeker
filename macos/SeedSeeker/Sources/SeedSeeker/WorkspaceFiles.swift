@@ -7,7 +7,7 @@ extension ContentView {
     @ToolbarContentBuilder var toolbarItems: some ToolbarContent {
         ToolbarItem(placement: .principal) {
             Picker("Workspace", selection: $workspaceTab) {
-                Text("Find").tag(WorkspaceTab.finder)
+                Text("Finder").tag(WorkspaceTab.finder)
                 Text("Community").tag(WorkspaceTab.community)
             }
             .pickerStyle(.segmented)
@@ -15,75 +15,36 @@ extension ContentView {
             .frame(width: 200)
         }
         if workspaceTab == .finder {
-            ToolbarActionBubble {
-                Menu {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Menu("Import", systemImage: "square.and.arrow.down") {
                     Button("From File…", systemImage: "doc") { showingImporter = true }
                     Button("From Clipboard", systemImage: "doc.on.clipboard") { importClipboard() }
-                } label: {
-                    Label("Import", systemImage: "square.and.arrow.down")
                 }
-                // Toolbar labels default to icon-only, which left the
-                // glyphs looking uncentred inside their glass capsules.
-                .labelStyle(ToolbarActionLabelStyle(trailingEllipsis: false))
-                .help("Import results and their query, or a copied search, from a file or clipboard")
+                .help("Import results or a search from a file or the clipboard")
                 .disabled(controller.isRunning)
-                Button {
-                    beginExport()
-                } label: {
-                    Label("Export…", systemImage: "square.and.arrow.up")
-                }
-                .labelStyle(ToolbarActionLabelStyle())
-                .help("Export the results and the query that produced them to a file")
-                .disabled(controller.isRunning || controller.results.isEmpty
-                    || controller.exportQuery == nil)
+                Button("Export…", systemImage: "square.and.arrow.up", action: beginExport)
+                    .help("Export results and their original query")
+                    .disabled(controller.isRunning || controller.results.isEmpty || controller.exportQuery == nil)
+                Button("Clear", systemImage: "trash") { confirmClear = true }
+                    .help("Clear results").disabled(!controller.canClearResults)
             }
-            ToolbarActionBubble {
-                Button {
-                    confirmClear = true
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button("Review & Share…", systemImage: "square.and.arrow.up") { showingShare = true }
+                    Divider()
+                    Button("Copy Link", systemImage: "link", action: copyQueryLink)
+                    Button("Copy Search as JSON", systemImage: "curlybraces", action: copySearch)
                 } label: {
-                    Label("Clear", systemImage: "trash")
-                }
-                .labelStyle(ToolbarActionLabelStyle(trailingEllipsis: false))
-                .help("Clear the results, so the next search starts from scratch")
-                .disabled(!controller.canClearResults)
-                // Clicking copies the link; the chevron's menu adds the query as
-                // JSON, which the CLI reads and Import › From Clipboard accepts
-                // back. A split `Menu(primaryAction:)` draws a taller native
-                // control that stretched this bubble past its neighbours, so the
-                // button and its menu are kept as two plain controls instead.
-                HStack(spacing: 0) {
-                    Button {
-                        copyQueryLink()
-                    } label: {
-                        Label(copied != nil ? "Copied" : "Copy Link",
-                              systemImage: copied == nil ? "link" : "checkmark")
-                    }
-                    .labelStyle(ToolbarActionLabelStyle())
-                    .help("Copy a shareable link to the current query")
-                    Menu {
-                        Button("Review & Share…", systemImage: "square.and.arrow.up") { showingShare = true }
-                        Divider()
-                        Button("Copy Link", systemImage: "link") { copyQueryLink() }
-                        Button("Copy Search as JSON", systemImage: "curlybraces") { copySearch() }
-                    } label: {
-                        Label("More Copy Options", systemImage: "chevron.down")
-                            .labelStyle(.iconOnly)
-                            .padding(.horizontal, 4)
-                    }
-                    .menuIndicator(.hidden)
-                    // Sized like the indicator Import's menu draws beside its title.
-                    .controlSize(.small)
-                    .help("Copy the current query as a link or as JSON")
-                }
-                .disabled(controller.isRunning)
+                    Label(copied == nil ? "Copy Link" : "Copied", systemImage: copied == nil ? "link" : "checkmark")
+                } primaryAction: { copyQueryLink() }
+                .help("Copy a link to this search").disabled(controller.isRunning)
             }
         } else {
-            ToolbarActionBubble {
+            ToolbarItemGroup(placement: .primaryAction) {
                 Button("Environments", systemImage: "network", action: openEnvironments)
-                    .labelStyle(ToolbarActionLabelStyle(trailingEllipsis: false))
                     .help("Control a private search or help another device")
                 Button("Keyboard Shortcuts", systemImage: "keyboard") { showingShortcuts = true }
-                    .labelStyle(.iconOnly).help("Keyboard shortcuts  ⌘/")
+                    .help("Keyboard shortcuts  ⌘/")
             }
         }
     }

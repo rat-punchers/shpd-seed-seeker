@@ -8,7 +8,7 @@ struct CountBadge: View {
 
     var body: some View {
         Text("\(count)")
-            .font(.system(size: 11, weight: .bold, design: .monospaced))
+            .font(.system(size: 11, weight: .bold))
             .foregroundStyle(.secondary)
             .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
             .background(.quaternary, in: Capsule())

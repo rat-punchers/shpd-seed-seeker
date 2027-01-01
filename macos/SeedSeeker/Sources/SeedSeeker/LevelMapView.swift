@@ -139,7 +139,7 @@ struct LevelMapPanel: View {
                 }.pickerStyle(.segmented).labelsHidden().fixedSize()
             }
             if branches.isEmpty, onExpand == nil {
-                Text(Region.at(depth).rawValue).font(.title3.bold())
+                Text(Region.at(depth).rawValue).font(.headline)
             }
             Spacer(minLength: 0)
             HStack(spacing: 5) {
@@ -164,7 +164,7 @@ struct LevelMapPanel: View {
 
     private var stage: some View {
         ZStack {
-            Color(rgb: 0x111221)
+            Color.black
             // Keep the AppKit viewport mounted while loading. Replacing it
             // with the spinner would discard zoom and pan on trinket changes.
             TimelineView(.animation(paused: !animated || reduceMotion || map == nil)) { _ in
@@ -177,7 +177,7 @@ struct LevelMapPanel: View {
                     Label("Couldn’t load this map", systemImage: "map").font(.headline)
                     Text(error).font(.caption).multilineTextAlignment(.center)
                     Button("Try Again") { retry += 1 }
-                }.foregroundStyle(.white).padding(18).background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                }.foregroundStyle(.white).padding(12)
             } else if map == nil {
                 VStack(spacing: 10) {
                     ProgressView().controlSize(.small).colorScheme(.dark)
