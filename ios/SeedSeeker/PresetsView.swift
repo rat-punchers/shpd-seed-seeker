@@ -8,42 +8,72 @@ struct PresetsView: View {
     @Binding var query: SavedQuery
     @Binding var presets: [QueryPreset]
     @State private var presetName = ""
+    @State private var deleteCandidate: QueryPreset?
+    @State private var filter = ""
     @State private var saved = 0
     @FocusState private var naming: Bool
     @Namespace private var saveGlass
 
     private var trimmedName: String { presetName.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var builtInIDs: Set<UUID> { Set(BuiltInPresets.all.map(\.id)) }
+    private var savedPresets: [QueryPreset] { presets.filter { !builtInIDs.contains($0.id) } }
     private var replacesPreset: Bool {
         presets.contains { $0.name.caseInsensitiveCompare(trimmedName) == .orderedSame }
     }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    ForEach(BuiltInPresets.all) { preset in
-                        presetButton(preset)
-                    }
-                    ForEach(presets.filter { !builtInIDs.contains($0.id) }) { preset in
-                        HStack {
-                            presetButton(preset)
-                            Spacer()
-                            Button("Delete", role: .destructive) {
-                                withAnimation(AppTheme.glassSpring(reduceMotion)) {
-                                    presets.removeAll { $0.id == preset.id }
-                                }
-                            }
-                            .buttonStyle(.borderless)
+            List {
+                if filter.isEmpty {
+                    Section {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("On your board").font(.headline).foregroundStyle(AppTheme.accent)
+                            Text(query.slotCount > 0 ? FinderResults.summary(of: query) : "No requirements")
+                                .font(.subheadline).lineLimit(3)
+                            Text("Floor \(query.maximumDepth)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                         }
-                        .swipeActions {
-                            Button("Delete", role: .destructive) {
-                                presets.removeAll { $0.id == preset.id }
+                        .padding(.vertical, 10)
+                    }.listRowBackground(AppTheme.surface)
+                }
+                if !savedPresets.filter(matches).isEmpty {
+                    Section("My presets") {
+                        ForEach(savedPresets.filter(matches)) { preset in
+                            HStack {
+                                presetButton(preset)
+                                Button("Delete", systemImage: "trash", role: .destructive) {
+                                    deleteCandidate = preset
+                                }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Delete \(preset.name)")
                             }
+                            .swipeActions {
+                                Button("Delete", role: .destructive) { deleteCandidate = preset }
+                            }
+                            .listRowBackground(AppTheme.surface)
                         }
                     }
                 }
+                Section("Built-in searches") {
+                    ForEach(BuiltInPresets.all.filter(matches)) { preset in
+                        presetButton(preset)
+                            .listRowBackground(AppTheme.surface)
+                    }
+                }
             }
+            .searchable(text: $filter, prompt: "Preset or item")
+            .overlay {
+                if !filter.isEmpty && !(savedPresets + BuiltInPresets.all).contains(where: matches) {
+                    ContentUnavailableView.search(text: filter)
+                }
+            }
+            .confirmationDialog("Delete this preset?", isPresented: Binding(
+                get: { deleteCandidate != nil }, set: { if !$0 { deleteCandidate = nil } }
+            ), titleVisibility: .visible, presenting: deleteCandidate) { preset in
+                Button("Delete \(preset.name)", role: .destructive) { remove(preset) }
+            }
+            .scrollContentBackground(.hidden)
+            .background(AppTheme.background)
             .safeAreaBar(edge: .bottom) { saveBar }
             .sensoryFeedback(.success, trigger: saved)
             .navigationTitle("Presets")
@@ -60,7 +90,7 @@ struct PresetsView: View {
     private var saveBar: some View {
         GlassEffectContainer(spacing: 10) {
             HStack(spacing: 10) {
-                TextField("New preset name", text: $presetName)
+                TextField("Save this search as…", text: $presetName)
                     .submitLabel(.done)
                     .onSubmit(savePreset)
                     .focused($naming)
@@ -68,7 +98,7 @@ struct PresetsView: View {
                     .frame(minHeight: 52)
                     .contentShape(.capsule)
                     .onTapGesture { naming = true }
-                    .glassEffect(.regular.tint(naming ? AppTheme.accent.opacity(0.1) : nil).interactive(), in: .capsule)
+                    .navigationGlass(.regular.tint(naming ? AppTheme.accent.opacity(0.1) : nil).interactive(), in: .capsule)
                     .glassEffectID("name", in: saveGlass)
                 if !trimmedName.isEmpty {
                     Button(action: savePreset) {
@@ -82,7 +112,7 @@ struct PresetsView: View {
                         .padding(.horizontal, 20)
                         .frame(minHeight: 52)
                         .contentShape(.capsule)
-                        .glassEffect(.regular.tint(AppTheme.accent.opacity(0.3)).interactive(), in: .capsule)
+                        .navigationGlass(.regular.tint(AppTheme.accent.opacity(0.14)).interactive(), in: .capsule)
                         .glassEffectID("save", in: saveGlass)
                         .glassEffectTransition(.matchedGeometry)
                     }
@@ -105,11 +135,43 @@ struct PresetsView: View {
             query = preset.query.loadedForBoard()
             dismiss()
         } label: {
-            Text(preset.name)
-                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                .contentShape(Rectangle())
+            HStack(spacing: 14) {
+                let first = preset.query.requirements.first(where: { $0.item != nil })?.item
+                ZStack {
+                    if let first {
+                        ItemSpriteView(item: first, pointSize: 36)
+                    } else {
+                        Image(systemName: "square.stack.3d.up").foregroundStyle(AppTheme.accent)
+                    }
+                }
+                .frame(width: 54, height: 54)
+                .background(AppTheme.raised, in: .rect(cornerRadius: 16))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(preset.name).font(.headline)
+                    Text("\(preset.query.slotCount) \(preset.query.slotCount == 1 ? "requirement" : "requirements") · Floor \(preset.query.maximumDepth)")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 7)
+            .contentShape(.rect)
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.plain)
+        .accessibilityHint("Load this search")
+    }
+
+    private func matches(_ preset: QueryPreset) -> Bool {
+        filter.isEmpty || preset.name.localizedCaseInsensitiveContains(filter)
+            || FinderResults.summary(of: preset.query).localizedCaseInsensitiveContains(filter)
+    }
+
+    private func remove(_ preset: QueryPreset) {
+        withAnimation(AppTheme.glassSpring(reduceMotion)) {
+            presets.removeAll { $0.id == preset.id }
+        }
     }
 
     private func savePreset() {

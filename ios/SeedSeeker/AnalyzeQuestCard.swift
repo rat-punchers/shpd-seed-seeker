@@ -2,10 +2,6 @@
 import SeedSeekerKit
 import SwiftUI
 
-/// Inline per-floor quest card matching the web app's `QuestCard`:
-/// animated quest giver & target sprites from `LevelMapAssetStore`, reward
-/// summary, rewards grid, Imp vault
-/// treasure, and quest branch map launcher.
 struct AnalyzeQuestCard: View {
     let quest: SeedReportDocument.Quest
     let items: AnalyzeReportHelpers.QuestItemGroups
@@ -19,7 +15,7 @@ struct AnalyzeQuestCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
-            Divider().overlay(Color.white.opacity(0.08))
+            Divider()
             rewardsHeading
             if !items.rewards.isEmpty {
                 AnalyzeItemGrid(items: items.rewards, ringGems: ringGems) { item in
@@ -29,7 +25,7 @@ struct AnalyzeQuestCard: View {
             if isImp && !items.vaultTreasure.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
-                        Text("Vault treasure")
+                        Text("Treasure")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                         Text("\(items.vaultTreasure.count)")
@@ -44,26 +40,11 @@ struct AnalyzeQuestCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            ZStack {
-                AppTheme.raised
-                AppTheme.accent.opacity(0.08)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(AppTheme.accent.opacity(0.28), lineWidth: 1)
-        }
+        .background(AppTheme.surface, in: .rect(cornerRadius: 14))
     }
 
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
-            if let npc = AnalyzeArt.questNPCs[quest.quest] {
-                AnalyzeFilmSprite(spec: npc, scale: 2)
-                    .frame(width: 34, height: 34)
-                    .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 8))
-            }
             VStack(alignment: .leading, spacing: 3) {
                 Text(AnalyzeReportHelpers.questTitle(quest.quest))
                     .font(.subheadline.weight(.bold))
@@ -74,12 +55,12 @@ struct AnalyzeQuestCard: View {
                 Button {
                     onOpenBranch(branch.branch)
                 } label: {
-                    Label(AnalyzeReportHelpers.branchLabel(branch.kind), systemImage: "arrow.branch")
+                    Text(AnalyzeReportHelpers.branchLabel(branch.kind))
                         .font(.caption.weight(.semibold))
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.borderless)
                 .controlSize(.small)
-                .tint(AppTheme.teal)
+                .tint(AppTheme.accent)
             }
         }
     }
@@ -91,7 +72,7 @@ struct AnalyzeQuestCard: View {
                 onInspect(.impStatue)
             } label: {
                 HStack(spacing: 6) {
-                    ReportSpriteView(spriteIndex: AnalyzeArt.impStatueSpriteIndex, icon: nil, pointSize: 18)
+                    ReportSpriteView(spriteIndex: 474, icon: nil, pointSize: 18)
                     Text("Obsidian statuette")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
@@ -101,31 +82,14 @@ struct AnalyzeQuestCard: View {
                 }
             }
             .buttonStyle(.plain)
-        } else if quest.quest == "ghost", let mob = AnalyzeArt.ghostTargets[quest.variant] {
-            HStack(spacing: 6) {
-                AnalyzeFilmSprite(spec: mob, scale: 1.4)
-                Text(AnalyzeReportHelpers.humanize(quest.variant))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        } else if quest.quest == "blacksmith", let mob = AnalyzeArt.blacksmithTargets[quest.variant] {
-            HStack(spacing: 6) {
-                AnalyzeFilmSprite(spec: mob, scale: 1.4)
-                Text(quest.variant == "gnoll" ? "Gnoll geomancer" : "Crystal guardian")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        } else if quest.quest == "wandmaker", let sprite = AnalyzeArt.wandmakerItems[quest.variant] {
-            HStack(spacing: 6) {
-                ReportSpriteView(spriteIndex: sprite, icon: nil, pointSize: 18)
-                Text(AnalyzeReportHelpers.itemDisplayName(quest.variant))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
         } else {
-            Text(AnalyzeReportHelpers.humanize(quest.variant))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            let target = switch (quest.quest, quest.variant) {
+            case ("blacksmith", "gnoll"): "Gnoll geomancer"
+            case ("blacksmith", "crystal"): "Crystal guardian"
+            case ("wandmaker", _): AnalyzeReportHelpers.itemDisplayName(quest.variant)
+            default: AnalyzeReportHelpers.humanize(quest.variant)
+            }
+            Text(target).font(.caption).foregroundStyle(.secondary)
         }
     }
 

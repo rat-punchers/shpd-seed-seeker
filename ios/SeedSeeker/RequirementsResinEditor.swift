@@ -33,7 +33,8 @@ struct RequirementsResinEditor: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("Arcane Resin").font(.title2.bold()).foregroundStyle(AppTheme.accent)
                     HStack(spacing: 14) {
                         ItemSpriteView(item: CatalogItem(id: "arcane_resin", name: "Arcane Resin",
                                                         kind: .wand, spriteIndex: 317), pointSize: 44)
@@ -56,7 +57,7 @@ struct RequirementsResinEditor: View {
                                 .keyboardType(.numberPad)
                                 .font(.body.monospacedDigit())
                                 .padding(.horizontal, 16).padding(.vertical, 14)
-                                .glassEffect(.regular, in: .rect(cornerRadius: 18))
+                                .navigationGlass(.regular, in: .rect(cornerRadius: 18))
                                 .accessibilityLabel(form.resin.label)
                                 .onChange(of: minimum) { _, text in
                                     send(.resinAmount(Double(text.trimmingCharacters(in: .whitespaces))))
@@ -69,6 +70,9 @@ struct RequirementsResinEditor: View {
                         }
                     }
 
+                    Divider()
+                    Label("Donor filters", systemImage: "wand.and.stars")
+                        .font(.headline).foregroundStyle(AppTheme.accent)
                     if form.uncursed.visible {
                         Toggle(form.uncursed.label, isOn: flag(form.uncursed.value) { .uncursed($0) })
                     }
@@ -98,9 +102,10 @@ struct RequirementsResinEditor: View {
                         .accessibilityLabel(form.resin.includeMageWand.label)
                     }
                 }
-                .padding(20)
+                .fieldPanel().padding(16)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .scrollDismissesKeyboard(.interactively)
+            .background(AppTheme.background)
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 GlassEffectContainer(spacing: 18) {
                     HStack(spacing: 12) {
@@ -113,7 +118,7 @@ struct RequirementsResinEditor: View {
                                     .font(.system(size: 19, weight: .medium))
                                     .foregroundStyle(.red)
                                     .frame(width: 48, height: 48)
-                                    .glassEffect(.regular.tint(.red.opacity(0.07)).interactive(), in: .circle)
+                                    .navigationGlass(.regular.tint(.red.opacity(0.07)).interactive(), in: .circle)
                             }
                             .buttonStyle(.plain)
                             .tint(.red)
@@ -130,8 +135,8 @@ struct RequirementsResinEditor: View {
                             .font(.headline)
                             .frame(minHeight: 52)
                             .padding(.horizontal, 23)
-                            .foregroundStyle(.primary)
-                            .glassEffect(.regular.tint(AppTheme.accent.opacity(0.3)).interactive(), in: .capsule)
+                            .foregroundStyle(AppTheme.onAccent)
+                            .background(AppTheme.accent, in: .capsule)
                         }
                         .buttonStyle(.plain)
                         .disabled(!form.canSave)

@@ -49,7 +49,7 @@ struct RequirementsLiftOverlay: View {
                     max(halfWidth, lift.frame.midX + lift.translation.width - origin.x))
                 preview
                     .frame(width: lift.frame.width, height: lift.frame.height)
-                    .glassEffect(.regular.tint(interaction.isOverRemove ? .red.opacity(0.16) : .white.opacity(0.07)), in: .capsule)
+                    .navigationGlass(.regular.tint(interaction.isOverRemove ? .red.opacity(0.16) : .white.opacity(0.07)), in: .capsule)
                     .shadow(color: .black.opacity(0.3), radius: 16, y: 12)
                     .scaleEffect(x: lift.scale * (!reduceMotion && interaction.isOverRemove ? 0.76 : 1),
                                  y: lift.scale * (!reduceMotion && interaction.isOverRemove ? 1.08 : 1))
@@ -77,7 +77,7 @@ struct RequirementsRemoveTarget: View {
             .frame(width: !reduceMotion && interaction.isOverRemove ? 252 : 228,
                    height: !reduceMotion && interaction.isOverRemove ? 62 : 54,
                    alignment: .center)
-            .glassEffect(.regular.tint(.red.opacity(interaction.isOverRemove ? 0.3 : 0.1)), in: .capsule)
+            .navigationGlass(.regular.tint(.red.opacity(interaction.isOverRemove ? 0.3 : 0.1)), in: .capsule)
             .frame(height: 62, alignment: .center)
             .symbolEffect(.bounce, value: !reduceMotion && interaction.isOverRemove)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {

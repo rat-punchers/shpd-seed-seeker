@@ -75,78 +75,80 @@ struct QuickAnalyzeSummary: Sendable {
     }
 }
 
-/// SwiftUI snippet shown inside the iOS Shortcuts overlay when peeking a seed.
+/// Shortcuts renders snippets outside the app, in either system appearance.
 struct QuickAnalyzeSnippetView: View {
     let summary: QuickAnalyzeSummary?
     var errorMessage: String = "No dungeon seed found. Make sure the hero stats window is visible."
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             if let summary {
-                HStack(spacing: 8) {
-                    Text(summary.seedCode)
-                        .font(.headline.monospaced().weight(.bold))
-                        .foregroundStyle(AppTheme.seed)
-                    Spacer()
-                    Text("SHPD v\(EngineInfo.shared.shpdVersion)")
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack { code(summary).fixedSize(); Spacer(); version.fixedSize() }
+                    VStack(alignment: .leading, spacing: 4) { code(summary); version }
                 }
-
-                if let trinketLine = summary.trinketLine {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Catalyst")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        Text(trinketLine)
-                            .font(.caption)
-                            .fixedSize(horizontal: false, vertical: true)
+                if let line = summary.trinketLine {
+                    Label {
+                        Text(line).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: "flask.fill").foregroundStyle(AppTheme.accent)
                     }
+                    .accessibilityLabel("Catalyst, \(line)")
                 }
-
                 if !summary.highlights.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Early highlights (Floors 1–10)")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                    Divider()
+                    Text("Early finds").font(.subheadline.bold())
+                    VStack(alignment: .leading, spacing: 8) {
                         ForEach(summary.highlights) { item in
-                            HStack(spacing: 6) {
-                                Text("F\(item.depth)")
-                                    .font(.caption2.monospaced().weight(.bold))
-                                    .foregroundStyle(AppTheme.accent)
-                                    .frame(width: 24, alignment: .leading)
-                                Text(item.title)
-                                    .font(.caption.weight(.medium))
-                                    .lineLimit(1)
-                                Spacer(minLength: 4)
-                                Text(item.detail)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
+                            highlight(item)
                         }
                     }
                 }
-
                 if !summary.quests.isEmpty {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Quests")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                    Divider()
+                    Text("Quests").font(.subheadline.bold())
+                    VStack(alignment: .leading, spacing: 4) {
                         ForEach(summary.quests, id: \.self) { line in
-                            Text(line)
-                                .font(.caption2)
-                                .lineLimit(1)
+                            Text(line).font(.caption).fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
             } else {
-                Label(errorMessage, systemImage: "exclamationmark.triangle")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                Label("Can’t read this seed", systemImage: "text.viewfinder").font(.headline)
+                Text(errorMessage).font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(14)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func code(_ summary: QuickAnalyzeSummary) -> some View {
+        Text(summary.seedCode)
+            .font(.title3.monospacedDigit().bold()).foregroundStyle(AppTheme.accent)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var version: some View {
+        Text("SHPD v\(EngineInfo.shared.shpdVersion)")
+            .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+    }
+
+    private func highlight(_ item: QuickAnalyzeSummary.Highlight) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("F\(item.depth)").font(.caption.monospacedDigit().bold())
+                .padding(.horizontal, 6).padding(.vertical, 3)
+                .foregroundStyle(AppTheme.accent)
+                .fixedSize()
+            let name = Text(item.title).font(.caption.weight(.semibold))
+            let origin = Text(item.detail).font(.caption2).foregroundStyle(.secondary)
+            ViewThatFits(in: .horizontal) {
+                HStack { name.fixedSize(); Spacer(minLength: 6); origin.fixedSize() }
+                VStack(alignment: .leading, spacing: 2) { name; origin }
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Floor \(item.depth), \(item.title), \(item.detail)")
     }
 }

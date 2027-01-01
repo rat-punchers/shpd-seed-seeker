@@ -10,6 +10,14 @@ enum ScreenshotInbox {
     static let pendingSeedName = "pending-seed.txt"
     static let analyzeURL = URL(string: "seedseeker://analyze-screenshot")!
 
+    /// Preserve the original, parameterless URL for sideloads. A source
+    /// explicitly naming the shared container must never read the clipboard.
+    static func allowsPasteboard(from url: URL) -> Bool {
+        guard url.scheme?.lowercased() == analyzeURL.scheme,
+              url.host?.lowercased() == analyzeURL.host else { return false }
+        return url.query == nil
+    }
+
     struct PendingScreenshot {
         let image: UIImage
         let autoAnalyzeSingle: Bool

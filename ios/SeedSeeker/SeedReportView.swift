@@ -8,6 +8,7 @@ struct SeedReportView: View {
     var onScrollMetrics: ((_ jump: @escaping (Int) -> Void, _ bannerTops: [Int: CGFloat], _ contentTops: [Int: CGFloat]) -> Void)? = nil
     var onHeaderHiddenChange: ((Bool) -> Void)? = nil
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var activeMap: AnalyzeReportHelpers.MapTarget?
     @State private var detailTarget: AnalyzeDetailTarget?
     @State private var visibleDepth: Int?
@@ -16,38 +17,13 @@ struct SeedReportView: View {
     @State private var jumpTargetDepth: Int?
     @State private var needsSettleCorrection = false
     @State private var scrollAtBottom = false
+    @State private var position = ScrollPosition(edge: .top)
+    @State private var firstAnchor: CGFloat = 0
 
     var body: some View {
         Group {
-            if session.loading && session.report == nil {
-                VStack(spacing: 14) {
-                    ProgressView("Analyzing \(session.displaySeedCode)…")
-                    Button("Cancel analysis", role: .destructive) {
-                        session.cancel()
-                    }
-                    .buttonStyle(.bordered)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if session.cancelled && session.report == nil {
-                ContentUnavailableView {
-                    Label("Analysis cancelled", systemImage: "xmark.circle")
-                } description: {
-                    Text("Retry to generate the report for \(session.displaySeedCode).")
-                } actions: {
-                    Button("Retry") { session.load(onComplete: onPersist) }
-                        .buttonStyle(.borderedProminent)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let error = session.error, session.report == nil {
-                ContentUnavailableView {
-                    Label("Could not analyze", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(error)
-                } actions: {
-                    Button("Retry") { session.load(onComplete: onPersist) }
-                        .buttonStyle(.borderedProminent)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if session.report == nil {
+                ReportStateView(session: session, onPersist: onPersist)
             } else if let report = session.report {
                 reportContent(report)
             }
@@ -83,7 +59,8 @@ struct SeedReportView: View {
                     analyzeFeeling: feeling,
                     analyzeAlchemyPots: pots,
                     canStepPrevious: targetIndex > 0,
-                    canStepNext: targetIndex < targets.count - 1
+                    canStepNext: targetIndex < targets.count - 1,
+                    mapTargets: targets
                 )
                 .id(target)
                 .background {
@@ -99,6 +76,7 @@ struct SeedReportView: View {
             activeMap = nil
             detailTarget = nil
             visibleDepth = nil
+            contentTops = [:]
             bannerTops = [:]
             jumpTargetDepth = nil
             needsSettleCorrection = false
@@ -116,7 +94,14 @@ struct SeedReportView: View {
             VStack(spacing: 0) {
                 AnalyzeDescentRail(
                     report: report,
-                    activeDepth: visibleDepth
+                    activeDepth: visibleDepth,
+                    onOverview: {
+                        jumpTargetDepth = nil
+                        needsSettleCorrection = false
+                        withAnimation(reduceMotion ? nil : .snappy) {
+                            proxy.scrollTo("overview", anchor: .top)
+                        }
+                    }
                 ) { depth in
                     jumpToFloor(depth, proxy: proxy)
                 }
@@ -124,59 +109,70 @@ struct SeedReportView: View {
                     onScrollMetrics?({ jumpToFloor($0, proxy: proxy) }, bannerTops, contentTops)
                 }
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    // Keep the overview measured. Its height changes with the
+                    // match summary and trinket offers, and estimating it skews
+                    // the first floor's anchor when returning from deep floors.
+                    VStack(alignment: .leading, spacing: 0) {
                         AnalyzeRunHeader(
                             session: session,
                             report: report,
                             onPersist: onPersist,
-                            onInspect: { detailTarget = $0 }
+                            onInspect: { detailTarget = $0 },
+                            onJump: { jumpToFloor($0, proxy: proxy) }
                         )
+                        .id("overview")
                         .padding(.bottom, 14)
                         if showTopTrinkets, let trinkets = report.trinkets {
                             trinketBand(trinkets, hasTiming: hasTiming)
                                 .padding(.bottom, 14)
                                 .id("trinket-choice")
                         }
-                        ForEach(report.floors) { floor in
-                            // Unpinned anchor above the Section so scrollTo lands at the
-                            // banner's top instead of tucking floor content under it.
-                            Color.clear
-                                .frame(height: 1)
-                                .id("floor-\(floor.depth)")
-                            AnalyzeFloorSection(
-                                floor: floor,
-                                report: report,
-                                ringGems: session.ringGems,
-                                heldTrinket: AnalyzeReportHelpers.heldTrinket(for: floor.depth, in: report),
-                                onJumpToTrinket: {
-                                    jumpToTrinket(selectionDepth: selectionDepth, proxy: proxy)
-                                },
-                                onOpenMap: openMap,
-                                onInspect: { detailTarget = $0 },
-                                onBannerMinYChange: { minY in
-                                    bannerTops[floor.depth] = minY
-                                    if jumpTargetDepth == nil {
-                                        visibleDepth = AnalyzeReportHelpers.activeFloorDepth(bannerTops: bannerTops)
-                                    }
-                                    onScrollMetrics?({ jumpToFloor($0, proxy: proxy) }, bannerTops, contentTops)
-                                },
-                                onContentMinYChange: { minY in
-                                    contentTops[floor.depth] = minY
-                                    onScrollMetrics?({ jumpToFloor($0, proxy: proxy) }, bannerTops, contentTops)
-                                },
-                                onBannerDisappear: {
-                                    bannerTops.removeValue(forKey: floor.depth)
-                                    contentTops.removeValue(forKey: floor.depth)
-                                    if jumpTargetDepth == nil {
-                                        visibleDepth = AnalyzeReportHelpers.activeFloorDepth(bannerTops: bannerTops)
-                                    }
+                        if let first = report.floors.first {
+                            floorAnchor(first.depth)
+                                .onGeometryChange(for: CGFloat.self) { proxy in
+                                    proxy.frame(in: .named("report-content")).minY
+                                } action: { firstAnchor = $0 }
+                        }
+                        LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                            ForEach(report.floors) { floor in
+                                if floor.depth != report.floors.first?.depth {
+                                    floorAnchor(floor.depth)
                                 }
-                            ) {
-                                if selectionDepth == floor.depth,
-                                   report.hasSection("trinketOffers"),
-                                   let trinkets = report.trinkets {
-                                    trinketBand(trinkets, hasTiming: hasTiming)
-                                        .id("trinket-choice")
+                                AnalyzeFloorSection(
+                                    floor: floor,
+                                    report: report,
+                                    ringGems: session.ringGems,
+                                    heldTrinket: AnalyzeReportHelpers.heldTrinket(for: floor.depth, in: report),
+                                    onJumpToTrinket: {
+                                        jumpToTrinket(selectionDepth: selectionDepth, proxy: proxy)
+                                    },
+                                    onOpenMap: openMap,
+                                    onInspect: { detailTarget = $0 },
+                                    onBannerMinYChange: { minY in
+                                        bannerTops[floor.depth] = minY
+                                        if jumpTargetDepth == nil {
+                                            visibleDepth = AnalyzeReportHelpers.activeFloorDepth(bannerTops: bannerTops)
+                                        }
+                                        onScrollMetrics?({ jumpToFloor($0, proxy: proxy) }, bannerTops, contentTops)
+                                    },
+                                    onContentMinYChange: { minY in
+                                        contentTops[floor.depth] = minY
+                                        onScrollMetrics?({ jumpToFloor($0, proxy: proxy) }, bannerTops, contentTops)
+                                    },
+                                    onBannerDisappear: {
+                                        bannerTops.removeValue(forKey: floor.depth)
+                                        contentTops.removeValue(forKey: floor.depth)
+                                        if jumpTargetDepth == nil {
+                                            visibleDepth = AnalyzeReportHelpers.activeFloorDepth(bannerTops: bannerTops)
+                                        }
+                                    }
+                                ) {
+                                    if selectionDepth == floor.depth,
+                                       report.hasSection("trinketOffers"),
+                                       let trinkets = report.trinkets {
+                                        trinketBand(trinkets, hasTiming: hasTiming)
+                                            .id("trinket-choice")
+                                    }
                                 }
                             }
                         }
@@ -185,8 +181,10 @@ struct SeedReportView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 16)
                     .padding(.bottom, 24)
+                    .coordinateSpace(name: "report-content")
                     .frame(maxWidth: .infinity)
                 }
+                .scrollPosition($position)
                 .onScrollGeometryChange(for: Bool.self) { geometry in
                     let maxOffset = max(
                         0,
@@ -218,11 +216,21 @@ struct SeedReportView: View {
         }
     }
 
+    // An unpinned destination keeps the first item below its sticky banner.
+    private func floorAnchor(_ depth: Int) -> some View {
+        Color.clear.frame(height: 1).id("floor-\(depth)")
+    }
+
     private func jumpToFloor(_ depth: Int, proxy: ScrollViewProxy) {
         jumpTargetDepth = depth
         visibleDepth = depth
+        if depth == session.report?.floors.first?.depth, firstAnchor > 0 {
+            needsSettleCorrection = false
+            position.scrollTo(y: firstAnchor)
+            return
+        }
         needsSettleCorrection = true
-        withAnimation(.easeInOut(duration: 0.25)) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
             proxy.scrollTo("floor-\(depth)", anchor: .top)
         }
     }
@@ -233,7 +241,7 @@ struct SeedReportView: View {
         } else {
             jumpTargetDepth = nil
             needsSettleCorrection = false
-            withAnimation(.easeInOut(duration: 0.25)) {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
                 proxy.scrollTo("trinket-choice", anchor: .top)
             }
         }

@@ -153,32 +153,14 @@ import XCTest
         let impQuest = try XCTUnwrap(report.quests?.first { $0.quest == "imp" })
         XCTAssertTrue((impQuest.slots ?? []).contains { $0.levelRule != nil && $0.candidates != nil })
 
-        // Verify all 5 boss sprites, quest NPCs, dungeon icons, and 16x20 alchemy pots load.
-        for (depth, spec) in AnalyzeArt.bossFilms {
-            let rect = spec.frameRect(at: 0)
-            let crop = LevelMapAssetStore.shared.crop(assetID: spec.assetID, x: rect.x, y: rect.y, width: rect.w, height: rect.h)
-                ?? AnalyzeBundleAssets.shared.crop(fileName: spec.assetID, x: rect.x, y: rect.y, width: rect.w, height: rect.h)
-            XCTAssertNotNil(crop, "Missing boss sprite for floor \(depth) (\(spec.assetID))")
+        // Floor details use text and system controls. No separate header sprite sheets are needed.
+        for file in ["dungeon-icons", "alchemy_pots", "tengu", "dm300", "king", "yog"] {
+            XCTAssertNil(Bundle.main.url(forResource: file, withExtension: "png"))
         }
-        for (_, spec) in AnalyzeArt.questNPCs {
-            let rect = spec.frameRect(at: 0)
-            XCTAssertNotNil(
-                LevelMapAssetStore.shared.crop(assetID: spec.assetID, x: rect.x, y: rect.y, width: rect.w, height: rect.h),
-                "Missing embedded asset \(spec.assetID)"
-            )
-        }
-        for kind in [AnalyzeDungeonIcon.Kind.catalog, .challengeOff, .challengeOn, .stairs, .feeling(.dark)] {
-            let r = kind.rect
-            XCTAssertNotNil(
-                AnalyzeBundleAssets.shared.crop(fileName: "dungeon-icons.png", x: r.x, y: r.y, width: r.w, height: r.h),
-                "Missing dungeon-icons crop for \(kind)"
-            )
-        }
-        for depth in [1, 6, 11, 16, 21] {
-            let pot = try XCTUnwrap(AnalyzeArt.alchemyPotImage(depth: depth), "Missing alchemy pot for floor \(depth)")
-            XCTAssertEqual(pot.width, 16)
-            XCTAssertEqual(pot.height, 20)
-        }
+        let targets = AnalyzeReportHelpers.mapTargets(in: report, mapDepths: Set(EngineInfo.shared.levelMapDepths))
+        XCTAssertTrue(targets.contains { $0.depth == impQuest.depth && $0.branch != 0 })
+        XCTAssertEqual(Set(targets).count, targets.count)
+        XCTAssertFalse(report.floors.flatMap { AnalyzeReportHelpers.alchemyPots(for: $0, in: report) }.isEmpty)
 
         // Verify fadeSecrets renders cleanly on a real floor map.
         let mapReq = LevelMapRequest(seed: "AAA-AAA-AAA", depth: 2, challenges: 0, lorePages: false, selectedTrinket: nil)

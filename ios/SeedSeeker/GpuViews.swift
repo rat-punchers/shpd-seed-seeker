@@ -38,9 +38,9 @@ struct GpuTag: View {
 
     var body: some View {
         Text(GpuCopy.tag).font(.caption2.weight(.bold))
-            .foregroundStyle(AppTheme.seed)
+            .foregroundStyle(AppTheme.accent)
             .padding(.horizontal, 6).padding(.vertical, 1)
-            .background(AppTheme.seed.opacity(0.13), in: .capsule)
+            .background(AppTheme.accent.opacity(0.13), in: .capsule)
             .fixedSize()
             .accessibilityLabel(GpuCopy.tagHelp(info))
     }
@@ -91,7 +91,7 @@ struct GpuIntroNote: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "cpu").font(.title3).foregroundStyle(AppTheme.seed)
+            Image(systemName: "cpu").font(.title3).foregroundStyle(AppTheme.accent)
                 .padding(.top, 14).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(GpuCopy.introTitle).font(.subheadline.weight(.semibold))

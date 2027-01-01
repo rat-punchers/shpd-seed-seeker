@@ -2,16 +2,14 @@
 import SeedSeekerKit
 import SwiftUI
 
-/// Compact clickable item tile matching the web app's `ItemSlot` semantics:
-/// seeded sprite + glow, enchantment/curse border, the game's pixel-font
-/// `+N` level and stack quantity, dashed variable border, and matched highlight ring.
+/// Preserve the real item sprite and use system text for quantities and upgrades.
 struct AnalyzeItemSlot: View {
     let item: SeedReportDocument.Item
     let ringGems: RingGems?
     let onInspect: () -> Void
 
     private var borderColor: Color {
-        AnalyzeReportHelpers.effectBorderColor(item) ?? Color.white.opacity(0.1)
+        AnalyzeReportHelpers.effectBorderColor(item) ?? AppTheme.separator
     }
 
     private var borderWidth: CGFloat {
@@ -45,17 +43,12 @@ struct AnalyzeItemSlot: View {
                 .frame(width: 48, height: 48)
                 .overlay(alignment: .topLeading) {
                     if let quantityText {
-                        AnalyzePixelText(text: quantityText)
-                            .padding(3)
+                        badge(quantityText, color: .primary)
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if let upgradeText {
-                        AnalyzePixelText(
-                            text: upgradeText,
-                            color: item.displayedUpgrade > 0 ? AnalyzePixelText.upgraded : AnalyzePixelText.degraded
-                        )
-                        .padding(3)
+                        badge(upgradeText, color: item.displayedUpgrade > 0 ? AppTheme.accent : AppTheme.curse)
                     }
                 }
                 .overlay {
@@ -89,10 +82,19 @@ struct AnalyzeItemSlot: View {
         .accessibilityLabel(accessibilityTitle)
     }
 
+    private func badge(_ value: String, color: Color) -> some View {
+        Text(value)
+            .font(.caption2.monospacedDigit().weight(.bold)).foregroundStyle(color)
+            .padding(.horizontal, 3).padding(.vertical, 1)
+            .background(AppTheme.surface, in: .rect(cornerRadius: 4))
+            .padding(2)
+    }
+
     private var accessibilityTitle: String {
         let parts = AnalyzeReportHelpers.itemTitleParts(item)
         var text = "\(parts.prefix ?? "")\(parts.name)\(parts.suffix ?? "")"
         if let upgrade = parts.upgrade { text += " \(upgrade)" }
+        if let quantityText { text += ", quantity \(quantityText)" }
         if item.cursed { text += ", cursed" }
         if item.matched { text += ", matches query" }
         return text

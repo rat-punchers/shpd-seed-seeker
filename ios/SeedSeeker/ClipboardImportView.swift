@@ -1,3 +1,4 @@
+import SeedSeekerKit
 import SwiftUI
 
 /// The system paste control supplies user-authorized text even when direct
@@ -8,12 +9,19 @@ struct ClipboardImportView: View {
 
     var body: some View {
         NavigationStack {
-            PasteButton(payloadType: String.self) { values in
-                onPaste(values.first ?? "")
-            }
-            .controlSize(.large)
-            .buttonStyle(.glassProminent)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Label("Search or results JSON", systemImage: "doc.on.clipboard")
+                        .font(.headline).foregroundStyle(AppTheme.accent)
+                    Text("Paste to replace the current search and results. Seed Seeker only reads what you paste.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    PasteButton(payloadType: String.self) { values in
+                        onPaste(values.first ?? "")
+                    }
+                    .controlSize(.large).buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity)
+                }.fieldPanel().padding(18)
+            }.background(AppTheme.background)
             .navigationTitle("Import from clipboard")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -22,7 +30,7 @@ struct ClipboardImportView: View {
                 }
             }
         }
-        .presentationDetents([.height(220)])
+        .presentationDetents([.height(310), .large])
         .presentationDragIndicator(.visible)
     }
 }

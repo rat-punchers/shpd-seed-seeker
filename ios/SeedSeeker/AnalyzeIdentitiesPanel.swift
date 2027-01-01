@@ -2,65 +2,84 @@
 import SeedSeekerKit
 import SwiftUI
 
-/// Unidentified potions, scrolls (uppercase runes), and rings for a seed.
 struct AnalyzeIdentitiesPanel: View {
     let identities: SeedReportDocument.Identities
     let onInspect: (AnalyzeDetailTarget) -> Void
+    @State private var filter = ""
+    @State private var page = 0
+    @Environment(\.dynamicTypeSize) private var type
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                AnalyzeDungeonIcon(kind: .catalog, pointSize: 20)
-                Text("Identities").font(.headline)
-            }
-            Text("Unidentified appearances for this seed")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            identityRow("Potions", identities.potions, uppercase: false)
-            identityRow("Scrolls", identities.scrolls, uppercase: true)
-            identityRow("Rings", identities.rings, uppercase: false)
-        }
-        .padding(12)
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+    private var groups: [[SeedReportDocument.Identity]] {
+        [identities.potions, identities.scrolls, identities.rings]
     }
 
-    private func identityRow(
-        _ title: String,
-        _ items: [SeedReportDocument.Identity],
-        uppercase: Bool
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(items) { item in
-                        let appearance = uppercase
-                            ? item.appearance.uppercased()
-                            : item.appearance.lowercased()
-                        Button {
-                            onInspect(.identity(item))
-                        } label: {
-                            VStack(spacing: 3) {
-                                ReportSpriteView(spriteIndex: item.spriteIndex, icon: item.icon, pointSize: 26)
-                                Text(shortName(item.name))
-                                    .font(.caption2.weight(.semibold))
-                                    .lineLimit(1)
-                                Text(appearance)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            .frame(width: 72)
-                            .padding(.vertical, 6)
-                            .background(AppTheme.raised, in: RoundedRectangle(cornerRadius: 8))
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("\(item.name), \(appearance)")
+    private var matches: [SeedReportDocument.Identity] {
+        let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return groups[page] }
+        return groups.flatMap { $0 }.filter {
+            $0.name.localizedCaseInsensitiveContains(query) || $0.appearance.localizedCaseInsensitiveContains(query)
+        }
+    }
+
+    var body: some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                    TextField("Name, color, rune or gem", text: $filter)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    if !filter.isEmpty {
+                        Button("Clear", systemImage: "xmark.circle.fill") { filter = "" }
+                            .labelStyle(.iconOnly).frame(width: 44, height: 44)
                     }
                 }
-            }
+                .padding(.horizontal, 12).frame(minHeight: 46)
+                .background(AppTheme.background, in: .rect(cornerRadius: 14))
+                if filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Picker("Identity type", selection: $page) {
+                        Text("Potions").tag(0)
+                        Text("Scrolls").tag(1)
+                        Text("Rings").tag(2)
+                    }.pickerStyle(.segmented)
+                } else if matches.isEmpty {
+                    Text("No matching identities").font(.subheadline).foregroundStyle(.secondary)
+                }
+                let cols = type.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 140))]
+                LazyVGrid(columns: cols, spacing: 8) {
+                    ForEach(matches) { item in identity(item) }
+                }
+            }.padding(.vertical, 8)
+        } label: {
+            HStack(spacing: 10) {
+                Text("Identities").font(.headline)
+                Spacer()
+                if !type.isAccessibilitySize {
+                    Text(groups.reduce(0) { $0 + $1.count }.formatted())
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            }.frame(minHeight: 36)
         }
+        .accessibilityHint("Search unidentified potions, scrolls and rings")
+        .padding(.horizontal, 14).padding(.vertical, 6)
+        .background(AppTheme.surface, in: .rect(cornerRadius: 14))
+    }
+
+    private func identity(_ item: SeedReportDocument.Identity) -> some View {
+        let appearance = item.name.hasPrefix("Scroll of ") ? item.appearance.uppercased() : item.appearance.lowercased()
+        return Button { onInspect(.identity(item)) } label: {
+            HStack(spacing: 8) {
+                ReportSpriteView(spriteIndex: item.spriteIndex, icon: item.icon, pointSize: 30)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(appearance).font(.caption.weight(.bold)).foregroundStyle(AppTheme.accent)
+                    Text(shortName(item.name)).font(.caption.weight(.medium))
+                }.fixedSize(horizontal: false, vertical: true)
+            }
+            .multilineTextAlignment(.leading).padding(10)
+            .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+            .background(AppTheme.raised, in: .rect(cornerRadius: 14)).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(item.name), \(appearance)")
     }
 
     private func shortName(_ name: String) -> String {

@@ -10,18 +10,9 @@ extension AppTheme {
         reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.8)
     }
 
-    /// A glow as seen through dark glass. The game's darkest glows (Grim,
-    /// Stone, Vampiric…) would vanish on this background, so they are lifted
-    /// toward white by how dark they are while keeping their hue.
     static func glowDisplayColor(_ glow: ItemGlow) -> Color {
-        let (red, green, blue) = glow.components
-        let luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
-        let lift = luminance < 0.4 ? (0.4 - luminance) * 1.2 : 0
-        return Color(.sRGB, red: red + (1 - red) * lift, green: green + (1 - green) * lift,
-                     blue: blue + (1 - blue) * lift)
+        glow == curseGlow ? curse : accent
     }
-
-    static let curse = Color(red: 217 / 255, green: 108 / 255, blue: 95 / 255)
 }
 
 extension View {
@@ -35,12 +26,12 @@ extension View {
     ) -> some View {
         background {
             if selected {
-                shape.fill(tint.opacity(0.34))
-                    .overlay { shape.stroke(tint.opacity(0.35), lineWidth: 0.5) }
+                shape.fill(tint.opacity(0.12))
+                    .overlay { shape.stroke(tint.opacity(0.48), lineWidth: 0.5) }
                     .matchedGeometryEffect(id: lens, in: namespace)
             }
         }
-        .glassEffect(.regular.interactive(), in: shape)
+        .navigationGlass(.regular.interactive(), in: shape)
         .glassEffectID(value, in: namespace)
     }
 
@@ -58,6 +49,7 @@ struct GlassCopyButton: View {
     let text: String
     let label: String
     var size: CGFloat = 40
+    var inline = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var copied = false
     @State private var reset: Task<Void, Never>?
@@ -75,10 +67,14 @@ struct GlassCopyButton: View {
         } label: {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")
                 .font(.system(size: size * 0.4, weight: .semibold))
-                .foregroundStyle(copied ? AppTheme.upgrade : Color.primary.opacity(0.8))
+                .foregroundStyle(copied || inline ? AppTheme.accent : Color.primary.opacity(0.8))
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: size, height: size)
-                .glassEffect(.regular.tint(copied ? AppTheme.accent.opacity(0.3) : nil).interactive(), in: .circle)
+                .background {
+                    if !inline {
+                        Color.clear.navigationGlass(.regular.interactive(), in: .circle)
+                    }
+                }
         }
         .buttonStyle(.plain)
         .sensoryFeedback(.success, trigger: copied) { _, now in now }
@@ -121,46 +117,5 @@ struct TrinketGlassShortcuts: View {
         }
         .animation(AppTheme.glassSpring(reduceMotion), value: world.selectedTrinket)
         .sensoryFeedback(.selection, trigger: world.selectedTrinket)
-    }
-}
-
-/// Light travelling through the glass while work is under way. It is a
-/// highlight band clipped to the host's shape, never a hit target.
-struct GlassSheen<S: Shape>: View {
-    let shape: S
-    var period: Double = 2.4
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var sweep = false
-
-    var body: some View {
-        GeometryReader { geometry in
-            let band = max(80, geometry.size.width * 0.55)
-            // Overscan the height so the tilted band's ends stay outside the
-            // clip; only its soft gradient edges should ever be visible.
-            let height = geometry.size.height + band * 2
-            // An eased falloff with a low peak, so the light reads as a glint
-            // rather than a visible stripe.
-            LinearGradient(stops: [.init(color: .clear, location: 0),
-                                   .init(color: .white.opacity(0.012), location: 0.2),
-                                   .init(color: .white.opacity(0.04), location: 0.36),
-                                   .init(color: .white.opacity(0.065), location: 0.5),
-                                   .init(color: .white.opacity(0.04), location: 0.64),
-                                   .init(color: .white.opacity(0.012), location: 0.8),
-                                   .init(color: .clear, location: 1)],
-                           startPoint: .leading, endPoint: .trailing)
-                .frame(width: band, height: height)
-                .rotationEffect(.degrees(12))
-                .position(x: sweep ? geometry.size.width + band : -band,
-                          y: geometry.size.height / 2)
-        }
-        .clipShape(shape)
-        .blendMode(.plusLighter)
-        .opacity(reduceMotion ? 0 : 1)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: period).repeatForever(autoreverses: false)) { sweep = true }
-        }
     }
 }

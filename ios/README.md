@@ -9,55 +9,52 @@ implementation of the wire formats or query models.
 See the [iPhone screenshot gallery](../docs/ios/screenshots/README.md) for the
 Finder, requirement editors, search results, and Scout workflows.
 
+## Finder
+
+The interface follows system appearance, text size and accessibility settings.
+Edit a requirement or add another. Drag one item onto another to match either.
+Use the floor slider or the region menu for an exact limit. The numbered
+shortcuts select the last ordinary floor of each region. Tap **Quests & rooms**,
+**Challenges** or **Performance** to open the related search settings.
+On a wide iPad, Finder shows requirements and results side by side.
+
 ## Distributed searches
 
-Open **Finder → More options → Environments** to host directly via the embedded
-Rust hub or help another native app, CLI host, or the optional
-[Bun web host](../docs/cluster.md). Grant local network access if prompted.
+Open **Finder → More options → Environments** or tap **Environments** in Community.
+Grant local network access if prompted.
 
-- **Control** — Finish any local search, then under **Host on this device** tap
-  **Start hosting** (defaults to `0.0.0.0:46003`, broadcasting on LAN and
-  Tailnet with private IPv4 peers only), or paste a Bun web host controller
-  link and tap **Connect as controller**. Close the sheet and search in Finder:
-  local scanning keeps GPU Stage-A screening alongside CPU workers when
-  **Scan on this device** is on (idle when off); helpers run CPU workers. Tap
-  Environments to view rates, toggle local scans, or edit/forget helpers.
-  Disconnecting or backgrounding cancels the search while keeping confirmed
-  results.
-- **Help** — Nearby LAN controllers appear automatically under **Nearby
-  controllers** (tap **Join**), or enter a LAN/Tailnet host address (such as
-  `192.168.1.20:46003` or `100.x.y.z`), set a name and CPU limit (default 1),
-  and tap **Join as a helper**. The screen stays awake; **Stop helping**,
-  closing the sheet or backgrounding ends the session.
+- **Control** — Finish active searches. Start hosting on your LAN or tailnet (default
+  `0.0.0.0:46003`, private IPv4 only) or paste a private [web host](../docs/cluster.md)
+  controller link and confirm the host. Start the search in Finder. You can check rates,
+  configure helpers and toggle local CPU/GPU scans in Environments. Disconnecting or
+  backgrounding cancels the search and keeps confirmed results.
+- **Help** — Tap **Find nearby hosts**, enter a private IPv4 address with optional port
+  or HTTPS host, paste a helper link, or scan an invite using the camera or Photos.
+  Check the host, device name and CPU limit before joining. The host sees your IP and
+  device name. Closing the sheet keeps helping. The screen stays awake until you
+  stop helping or put the app in the background.
+- **Community** — **Browse searches** loads the public lobby and refreshes it every
+  15 seconds while open. Review a host before joining. Private invites and Environments
+  work without loading the lobby. The review shows only the origin and clears on loss of focus.
+- **Share & transfer** in Finder shows the current board and the original query for saved
+  matches. Export packages matches with their original query through the iOS document picker.
 
 ## Scout Analyze beta and screenshots
 
-The **Scout** tab defaults to the Analyze beta UI: it opens a seed (or daily
-date) through `seedfinder_seed_report` and shows identities, Catalyst offers and
-transmutation order, inline quest cards with the seed's rewards, a floor
-descent rail that stays at the top while the header hides on scroll, region floor
-banners with alchemy pots, tap-to-inspect item/identity/trinket sheets, query
-match highlighting, shared Finder result stepping, open seeds persisted and
-switched from the navigation title menu, `/analyze?seed=…` link sharing/opening,
-and floor/branch maps (reusing `level_map` with `lorePages`). App settings can turn the beta off
-to restore Classic Scout, and includes a link to send Scout beta feedback via a
-GitHub issue template.
+**Analyze** generates a seed report for a code or daily date. Search identities by name,
+color, rune or gem. Tap a match to jump to its floor, inspect quest rewards, compare
+Catalyst offers or browse transmutations. Use the title menu to switch saved seeds.
+Tap **Jump to** on a map to move between floors and branches, or fit the map to
+restore its original zoom. Share a report with a `/analyze?seed=…` link. App settings
+include beta feedback and a switch back to Classic Scout.
 
-Seed codes can also be read from a hero-stats screenshot:
+Read a hero stats screenshot using Analyze’s photo, file or paste menu, the **Analyze
+Screenshot** shortcut, **Analyze in Seed Seeker** in the Share sheet, or Open In from Files.
+A screenshot opens Analyze even when Classic Scout is preferred and leaves that preference intact.
 
-- In Scout (beta): the screenshot menu beside the seed field (**Photo Library**, **Files**, or **Paste Image**)
-- Shortcuts / App Intent: **Analyze Screenshot**
-- Share Sheet: **Analyze in Seed Seeker** (Share Extension
-  `dev.seedseeker.ios.share`)
-- Files / Open In: PNG and JPEG document types
-
-Screenshot handoffs always open Scout's Analyze UI for that handoff, even when
-Classic Scout is preferred; the Classic preference itself is not changed.
-
-The Share Extension prefers the App Group `group.dev.seedseeker.ios` and falls
-back to the pasteboard for unsigned sideload builds. The host opens
-`seedseeker://analyze-screenshot` and runs the same confirmation sheet as an
-in-app open.
+The Share extension prefers the App Group `group.dev.seedseeker.ios`. When the shared
+container is unavailable, copying requires consent and replaces the clipboard with a
+device-only image that expires after two minutes. An inbox handoff never reads the clipboard.
 
 Artifact requirements support natural finds or up to ten transmutations, using
 the remaining deck at the requirement's floor limit. Scout shows the compact
@@ -172,7 +169,7 @@ arm64 iOS simulator and writes `dist/ios/simulator/Seed Seeker.app`.
 
 Open `ios/SeedSeeker.xcodeproj`, select the **SeedSeeker** scheme and an iOS 26
 or later simulator such as **iPhone 18 Pro**, then Run. Building directly from
-Xcode also builds the Rust archive and bundles the shared artwork automatically.
+Xcode also builds the Rust archive and bundles the catalog and item atlases.
 
 ## Device build
 
@@ -289,12 +286,9 @@ Debug. Shared randomized test samples retain the repository's CI test budget.
 - `../scripts/build-ios-native.sh`: builds the target-specific Rust static
   archive in `target/aarch64-apple-ios[-sim]/release/` and generates the engine
   revision header under `target/ios/generated/`.
-- `Assets.xcassets/`: app icon and About preview rendered from the existing
-  `assets/icon/seed-seeker-square.svg`. `scripts/generate-icons.sh` regenerates
-  them alongside the other platform icons.
+- `Assets.xcassets/` contains the app icon from `assets/icon/seed-seeker-square.svg`.
 
 The project bundles the canonical Android catalog, item atlases, metadata, and
 Shattered Pixel Dungeon license from
-`android/app/src/main/assets/third_party/shattered-pixel-dungeon/`. Dungeon icons
-come from the web frontend's shared assets. Both artwork attributions and the
+`android/app/src/main/assets/third_party/shattered-pixel-dungeon/`. Both artwork attributions and the
 full license ship in the application bundle. No Sparkle framework is included.
