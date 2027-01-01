@@ -43,8 +43,20 @@ pub fn finder(
     app: &adw::Application,
     child: &impl IsA<gtk::Widget>,
     results: &Rc<ResultsPane>,
+    views: &adw::ViewStack,
 ) -> gtk::Box {
     let monitor = Monitor::new(results, controller::send);
+    // Hosting can start in the Community tab. Return to the search controls
+    // once the controller connects so its status and disconnect action are visible.
+    monitor.banner.connect_revealed_notify(glib::clone!(
+        #[weak]
+        views,
+        move |banner| {
+            if banner.is_revealed() {
+                views.set_visible_child_name("finder");
+            }
+        }
+    ));
     let finder = gtk::Box::new(gtk::Orientation::Vertical, 0);
     child.set_vexpand(true);
     finder.append(child);
@@ -80,6 +92,7 @@ pub fn sidebar_group() -> adw::PreferencesGroup {
         .action_name("app.environments")
         .activatable(true)
         .build();
+    row.add_prefix(&gtk::Image::from_icon_name("network-workgroup-symbolic"));
     row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
     let group = adw::PreferencesGroup::new();
     group.add(&row);
@@ -125,13 +138,13 @@ impl Monitor {
         let dialog = adw::PreferencesDialog::builder()
             .title("Environments")
             .search_enabled(false)
-            .content_width(480)
-            .content_height(620)
+            .content_width(540)
+            .content_height(690)
             .build();
         let page = adw::PreferencesPage::new();
         let role = adw::ToggleGroup::builder().homogeneous(true).build();
-        role.add(adw::Toggle::builder().label("Control").build());
-        role.add(adw::Toggle::builder().label("Help").build());
+        role.add(adw::Toggle::builder().label("Control a Search").build());
+        role.add(adw::Toggle::builder().label("Help a Device").build());
         let group = adw::PreferencesGroup::new();
         group.add(&role);
         page.add(&group);

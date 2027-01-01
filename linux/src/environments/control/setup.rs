@@ -9,19 +9,19 @@ use gtk::glib;
 
 use super::super::controller::{DEFAULT_HOST, DEFAULT_PORT, Request, normalize_host, parse_port};
 use super::super::helper::valid_name;
+use super::super::ui::{intro, paste_button};
 use super::super::{Monitor, button, note, preview};
 
-const HOST_DESCRIPTION: &str = "Host an open cluster on this computer so other Seed Seeker \
-    devices on your LAN or Tailnet discover and join it automatically. Leave Bind IPv4 as \
-    0.0.0.0 or blank to listen on LAN and Tailnet.";
-const CONNECT_DESCRIPTION: &str = "Paste the private controller link printed by an external \
-    cluster host. Connecting replaces any other controller.";
+const HOST_DESCRIPTION: &str =
+    "Devices on your LAN or Tailnet can discover and join automatically.";
+const CONNECT_DESCRIPTION: &str = "Connecting replaces any other controller.";
 const HOST_LOCKED: &str =
     "Stop the current search or wait for it to finish before hosting or connecting.";
 const CONNECT_LOCKED: &str = "Stop the current search or wait for it to finish before connecting.";
 
 pub(super) struct Setup {
     host_group: adw::PreferencesGroup,
+    heading: adw::PreferencesGroup,
     connect_group: adw::PreferencesGroup,
     link: adw::PasswordEntryRow,
     error: gtk::Label,
@@ -29,6 +29,13 @@ pub(super) struct Setup {
 
 impl Setup {
     pub(super) fn new(page: &adw::PreferencesPage, monitor: &Rc<Monitor>) -> Self {
+        let heading = adw::PreferencesGroup::new();
+        heading.add(&intro(
+            "network-workgroup-symbolic",
+            "Search together",
+            "Run a search here and let other devices share the work.",
+        ));
+        page.add(&heading);
         let host_group = adw::PreferencesGroup::builder()
             .title("Host on this computer")
             .description(HOST_DESCRIPTION)
@@ -49,9 +56,22 @@ impl Setup {
         error.add_css_class("error");
         error.set_visible(false);
         let start_hosting = button("Start Hosting", "suggested-action");
-        host_group.add(&bind_host);
-        host_group.add(&port);
+        let options = adw::ExpanderRow::builder()
+            .title("Network Settings")
+            .subtitle("All LAN and Tailnet interfaces · Port 46003")
+            .build();
+        options.add_prefix(&gtk::Image::from_icon_name("network-wired-symbolic"));
+        options.add_row(&bind_host);
+        options.add_row(&port);
+        options.add_row(
+            &adw::ActionRow::builder()
+                .title("Use 0.0.0.0 or leave the address blank to listen on all local interfaces.")
+                .css_classes(["caption", "dim-label"])
+                .build(),
+        );
+        wire_network_summary(&options, &bind_host, &port);
         host_group.add(&name);
+        host_group.add(&options);
         host_group.add(&error);
         host_group.add(&start_hosting);
         page.add(&host_group);
@@ -66,21 +86,28 @@ impl Setup {
             .title("Private controller link")
             .enable_undo(false)
             .build();
+        link.add_suffix(&paste_button(&link));
+        let connect = gtk::Button::builder()
+            .label("Connect")
+            .valign(gtk::Align::Center)
+            .build();
+        connect_group.set_header_suffix(Some(&connect));
         connect_group.add(&link);
         let destination = note("");
         connect_group.add(&destination);
         connect_group.add(&note(
-            "Use a trusted private network. The host and helpers receive your search. \
-             Keep this controller link private.",
+            "The host and helpers see your search. Only use a trusted network and keep the controller link private.",
         ));
-        let connect = gtk::Button::builder()
-            .label("Connect")
-            .css_classes(["pill"])
-            .halign(gtk::Align::Center)
-            .margin_top(18)
-            .build();
         preview(&link, &destination, &connect);
-        connect_group.add(&connect);
+        link.connect_entry_activated(glib::clone!(
+            #[weak]
+            connect,
+            move |_| {
+                if connect.is_sensitive() {
+                    connect.emit_clicked();
+                }
+            }
+        ));
         page.add(&connect_group);
 
         connect.connect_clicked(glib::clone!(
@@ -97,6 +124,7 @@ impl Setup {
 
         Self {
             host_group,
+            heading,
             connect_group,
             link,
             error,
@@ -108,6 +136,7 @@ impl Setup {
     }
 
     pub(super) fn set_visible(&self, visible: bool) {
+        self.heading.set_visible(visible);
         self.host_group.set_visible(visible);
         self.connect_group.set_visible(visible);
     }
@@ -197,4 +226,32 @@ fn wire_host_form(
             }
         }
     ));
+}
+
+fn wire_network_summary(options: &adw::ExpanderRow, host: &adw::EntryRow, port: &adw::EntryRow) {
+    options.set_use_markup(false);
+    let update = glib::clone!(
+        #[weak]
+        options,
+        #[weak]
+        host,
+        #[weak]
+        port,
+        move |_: &adw::EntryRow| {
+            let address = host.text();
+            let address = match normalize_host(&address) {
+                DEFAULT_HOST => "All LAN and Tailnet interfaces",
+                other => other,
+            };
+            if let Some(value) = parse_port(&port.text()) {
+                options.set_subtitle(&format!("{address} · Port {value}"));
+                port.remove_css_class("error");
+            } else {
+                options.set_subtitle("Enter a port from 1 to 65535");
+                port.add_css_class("error");
+            }
+        }
+    );
+    host.connect_changed(update.clone());
+    port.connect_changed(update);
 }

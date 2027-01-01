@@ -88,3 +88,105 @@ pub(super) fn button(label: &str, style: &str) -> gtk::Button {
         .margin_top(18)
         .build()
 }
+
+/// A compact role description that wraps down to phone-width dialogs.
+pub(super) fn intro(icon: &str, title: &str, explanation: &str) -> gtk::Box {
+    let root = gtk::Box::builder()
+        .css_classes(["cluster-intro"])
+        .spacing(14)
+        .build();
+    let symbol = gtk::Image::builder()
+        .icon_name(icon)
+        .pixel_size(28)
+        .css_classes(["cluster-symbol"])
+        .valign(gtk::Align::Center)
+        .build();
+    root.append(&symbol);
+    let words = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    words.append(
+        &gtk::Label::builder()
+            .label(title)
+            .xalign(0.0)
+            .wrap(true)
+            .css_classes(["title-2"])
+            .build(),
+    );
+    words.append(
+        &gtk::Label::builder()
+            .label(explanation)
+            .xalign(0.0)
+            .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
+            .build(),
+    );
+    root.append(&words);
+    root
+}
+
+pub(super) fn paste_button(entry: &impl IsA<gtk::Editable>) -> gtk::Button {
+    let button = gtk::Button::builder()
+        .icon_name("edit-paste-symbolic")
+        .tooltip_text("Paste from Clipboard")
+        .valign(gtk::Align::Center)
+        .css_classes(["flat"])
+        .build();
+    let weak = entry.as_ref().downgrade();
+    button.connect_clicked(move |button| {
+        let clipboard = button.clipboard();
+        let weak = weak.clone();
+        let button = button.downgrade();
+        gtk::glib::spawn_future_local(async move {
+            let text = clipboard.read_text_future().await;
+            let (Some(button), Some(entry)) = (button.upgrade(), weak.upgrade()) else {
+                return;
+            };
+            if !button.is_mapped() || !button.is_sensitive() {
+                return;
+            }
+            if let Ok(Some(text)) = text
+                && !text.trim().is_empty()
+            {
+                button.set_tooltip_text(Some("Paste from Clipboard"));
+                entry.set_text(text.trim());
+            } else {
+                button.set_tooltip_text(Some("No text on the clipboard"));
+                toast(&button, "No text on the clipboard");
+            }
+        });
+    });
+    button
+}
+
+/// Keep the values in the same place even when the digits change every second.
+pub(super) fn counters() -> (gtk::Box, [gtk::Label; 3]) {
+    let box_ = gtk::Box::builder()
+        .homogeneous(true)
+        .spacing(4)
+        .margin_top(8)
+        .build();
+    let values = ["Seeds/s", "Tested", "Matches"].map(|caption| {
+        let tile = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(4)
+            .css_classes(["cluster-counter"])
+            .build();
+        let value = gtk::Label::builder()
+            .css_classes(["heading", "numeric"])
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .build();
+        value
+            .bind_property("label", &value, "tooltip-text")
+            .sync_create()
+            .build();
+        tile.append(&value);
+        tile.append(
+            &gtk::Label::builder()
+                .css_classes(["dim-label", "caption"])
+                .label(caption)
+                .build(),
+        );
+        box_.append(&tile);
+        value
+    });
+    (box_, values)
+}

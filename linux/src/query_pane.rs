@@ -177,7 +177,7 @@ impl QueryPane {
             .title("Blanket Requirements")
             .build();
         let help = gtk::Label::builder().label(
-            "Each blanket must match at least one item fulfilling your ordinary requirements or contributing Arcane Resin, without asking for an additional item. All filters in one blanket apply to the same item; separate blankets can match the same or different chosen items.\n\nFor example, require Lightning, Disintegration, and Frost at +2 or higher, then add an Any wand blanket at exactly +3 from the Wandmaker.")
+            "Apply an extra condition to one of your required items or a wand used for Arcane Resin. All filters in one blanket must match the same item. Another blanket can match that item or a different one.\n\nFor example, require three +2 wands. Add an Any wand blanket to make sure at least one is +3 from the Wandmaker.")
             .wrap(true).max_width_chars(42).xalign(0.0).margin_start(12).margin_end(12).margin_top(12).margin_bottom(12).build();
         let help_popover = gtk::Popover::builder().child(&help).build();
         let help_button = gtk::MenuButton::builder()
@@ -246,6 +246,7 @@ impl QueryPane {
             .title("Quest")
             .model(&gtk::StringList::new(&wandmaker_labels))
             .build();
+        wandmaker_row.add_prefix(&gtk::Image::from_icon_name("kind-wand-symbolic"));
         let wandmaker_group = adw::PreferencesGroup::builder().title("Wandmaker").build();
         wandmaker_group.add(&wandmaker_row);
 
@@ -282,6 +283,9 @@ impl QueryPane {
             .build();
         performance_group.add(&workers_row);
         performance_group.add(&gpu.row);
+        if ceiling > 1 {
+            performance_group.add(&cpu_shortcuts(&workers_row, ceiling));
+        }
 
         let rooms_expander = adw::ExpanderRow::builder()
             .title("Rooms and feelings")
@@ -290,6 +294,8 @@ impl QueryPane {
             .title("Ring of Wealth farming floors")
             .subtitle("Dark floor with a garden.")
             .build();
+        rooms_expander.add_prefix(&gtk::Image::from_icon_name("view-grid-symbolic"));
+        farming_row.add_prefix(&gtk::Image::from_icon_name("kind-ring-symbolic"));
         rooms_expander.add_row(&farming_row);
         let choices = gtk::Box::builder()
             .spacing(8)
@@ -1669,6 +1675,37 @@ fn requirements_title(entries: usize) -> String {
     } else {
         format!("Requirements ({entries})")
     }
+}
+
+/// Preset buttons feed the regular spin row, so fine-tuning, persistence,
+/// and changes during a running search all take the same path.
+fn cpu_shortcuts(workers: &adw::SpinRow, ceiling: usize) -> gtk::Box {
+    let buttons = gtk::Box::builder()
+        .css_classes(["linked"])
+        .halign(gtk::Align::Center)
+        .margin_top(10)
+        .build();
+    for (title, count) in [
+        ("Quiet", 1),
+        ("Balanced", ceiling.div_ceil(2)),
+        ("All Cores", ceiling),
+    ] {
+        if count == 1 && title == "Balanced" {
+            continue;
+        }
+        let noun = if count == 1 { "worker" } else { "workers" };
+        let button = gtk::Button::builder()
+            .label(title)
+            .tooltip_text(format!("Set the CPU limit to {count} {noun}"))
+            .build();
+        button.connect_clicked(glib::clone!(
+            #[weak]
+            workers,
+            move |_| workers.set_value(usize_to_f64(count))
+        ));
+        buttons.append(&button);
+    }
+    buttons
 }
 
 /// The worker row's subtitle: how much of the machine the search will use,

@@ -20,6 +20,14 @@ For example, the wand asks for a Wand of Disintegration at +1 or better by floor
 Use **Undo** in the toast to restore your previous query before editing or starting.
 Press **Ctrl+Enter** to start or stop. Small windows also show **Stop Search**
 above the results when the sidebar is hidden. **Ctrl+O** opens a results file.
+**Ctrl+Shift+V** imports from the clipboard and **Ctrl+Shift+S** exports results.
+After exporting, choose **Show in Files** to reveal the file.
+
+Press **Ctrl+N**, then use the search icon to find a specific item across
+categories. **Enter** selects the first match. **Ctrl+P** opens presets, with
+an **Undo** action after deleting a saved preset. Under **Performance**,
+choose a CPU limit with **Quiet**, **Balanced** or **All Cores**, or adjust
+the exact worker count. Only distinct choices appear on smaller machines.
 
 ### Scout without a search
 
@@ -32,6 +40,8 @@ In a scouted seed, press **Ctrl+F** to find a floor by number, region or loot.
 Combine terms such as `secret wand` or `ring +2` to find them on the same item.
 **Only matched items** narrows the list to floors with a contributing item.
 Press **Enter** to jump to the first result, or choose a floor in the list.
+Open **Seed Information** to filter the appearance grid by item name, color
+or rune. Press **Enter** to inspect the first match.
 
 ### Panes
 
@@ -83,16 +93,27 @@ Generation runs off the GTK thread with a bounded scene cache; hidden maps stop
 painting, and disabling system animations samples the complete scene at time zero.
 
 Drag to pan, scroll or pinch to zoom, and use the fit button (or `0`) to reset.
-The adaptive expanded dialog includes previous/next floor controls (`K`/`J`) and
-trinket shortcuts. Switching trinkets refreshes the map and loot while keeping the
+The expanded dialog shows the seed and zoom level. Use its grid button to
+jump directly to a floor, step through floors with `K` and `J`, or choose a
+trinket shortcut. Switching trinkets refreshes the map and loot while keeping the
 dialog's floor, zoom, pan and selected area when it remains available. Native branch tabs open the
 Blacksmith mine or Imp vault; the Secrets toggle reveals the alternative scene.
 Load failures offer Retry. Choice-group letter chips sit beside match badges;
 only alternatives conflicting with a matched choice are dimmed.
 
+## Community
+
+Open **Community** to see public searches asking for help. Expand **This
+Computer** to set a device name and CPU limit before joining. **Join by Link**
+also accepts a local address. The host preview omits the invitation token.
+Only connect to a host you trust. **Stop Helping** disconnects the worker.
+
+**Host a Search** opens Environments to set up local hosting. Hosting on your
+network does not publish a public listing.
+
 ## Environments
 
-Host an open cluster directly on a trusted LAN or Tailnet, or connect to an
+Press **Ctrl+E** to open **Environments**. Host an open cluster directly on a trusted LAN or Tailnet, or connect to an
 optional [Bun web host](../docs/cluster.md) when including browser helpers.
 In **Environments**, choose one role. The app never saves external controller
 links.
@@ -101,7 +122,8 @@ links.
 
 1. Finish or stop any local search first, including checks of saved results.
    For native helpers (desktop apps, phones, or `seed-seeker --cluster-worker`),
-   keep **Bind IPv4** as `0.0.0.0` (or blank) and port `46003` (with an optional
+   expand **Network Settings** to change the defaults if needed. Keep
+   **Bind IPv4** as `0.0.0.0` (or blank) and port `46003` (with an optional
    host name) and click **Start Hosting** — no Bun, WASM build, or `#host=` link
    copy-paste is needed. The embedded Rust hub listens on private LAN/Tailnet
    interfaces and broadcasts its presence for auto-discovery. Alternatively,
@@ -131,7 +153,7 @@ new search explicitly to continue locally or with a different controller.
 
 ### Help
 
-Switching to **Help** automatically scans your LAN and Tailnet in the
+Switching to **Help a Device** automatically scans your LAN and Tailnet in the
 background and lists discovered controllers under **Nearby controllers** (use
 **Refresh** to scan again). Choose a device name and CPU limit (one worker by
 default), then click **Join** beside a compatible controller, or enter a host

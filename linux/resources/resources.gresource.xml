@@ -16,6 +16,7 @@
       so "Clear Results" ships its own.
     -->
     <file preprocess="xml-stripblanks">icons/scalable/actions/clear-results-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">campfire.svg</file>
     <file>style/style.css</file>
     <file>style/board.css</file>
     <file>style/style-dark.css</file>

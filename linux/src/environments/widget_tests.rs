@@ -75,6 +75,8 @@ fn fake_monitor(
 #[ignore = "requires a GTK display"]
 fn control_and_help() {
     adw::init().unwrap();
+    gtk::gio::resources_register_include!("dev.seedseeker.SeedSeeker.gresource").unwrap();
+    exercise_community();
     help::tests::exercise_joining();
     let view = Rc::new(RefCell::new(fixture()));
     let commands = Rc::new(RefCell::new(Vec::new()));
@@ -264,5 +266,34 @@ fn exercise_peer(
     );
     view.borrow_mut()["peers"] = json!([]);
     monitor.send(Request::Controller);
-    assert!(find::<adw::ExpanderRow>(root, &|_| true).is_none());
+    assert!(find::<adw::ExpanderRow>(root, &|row| row == &peer).is_none());
+}
+
+// The view owns its callbacks even after construction. Leave it unmapped
+// here so opening and closing the private form does not query the lobby.
+fn exercise_community() {
+    let view = super::community();
+    let invite =
+        find::<gtk::ToggleButton>(&view, &|b| b.label().as_deref() == Some("Join by Link"))
+            .unwrap();
+    let entry =
+        find::<adw::PasswordEntryRow>(&view, &|e| e.title() == "Share link or local address")
+            .unwrap();
+    let join = button(&view, "Join");
+    let section = entry
+        .ancestor(adw::PreferencesGroup::static_type())
+        .unwrap();
+    assert!(!section.get_visible());
+    assert!(!join.is_sensitive());
+    invite.set_active(true);
+    assert!(section.get_visible());
+    entry.set_text("https://example.test/#host=private");
+    assert!(!join.is_sensitive());
+    entry.set_text("https://example.test/join#join=private");
+    assert!(join.is_sensitive());
+    assert!(find::<gtk::Label>(&view, &|l| l.label() == "Host · https://example.test").is_some());
+    invite.set_active(false);
+    assert!(!section.get_visible());
+    assert!(entry.text().is_empty());
+    assert!(!join.is_sensitive());
 }

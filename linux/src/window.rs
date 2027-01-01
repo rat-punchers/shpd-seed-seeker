@@ -4,6 +4,7 @@
 //! navigation split views (query → results → seed), following GNOME's
 //! multi-pane navigation pattern.
 
+mod files;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -74,9 +75,9 @@ pub fn present(app: &adw::Application) {
         .max_sidebar_width(420.0)
         .sidebar_width_fraction(0.3)
         .build();
-    let finder_view = crate::environments::finder(app, &outer_split, &results);
-    let community_view = crate::environments::community();
     let view_stack = adw::ViewStack::new();
+    let finder_view = crate::environments::finder(app, &outer_split, &results, &view_stack);
+    let community_view = crate::environments::community();
     view_stack.add_titled_with_icon(
         &finder_view,
         Some("finder"),
@@ -653,10 +654,9 @@ pub fn present(app: &adw::Application) {
             let recipes = results.seed_recipes();
             let contents =
                 results_export::encode_recipes(&query, &recipes, env!("CARGO_PKG_VERSION"));
-            let dialog = gtk::FileDialog::builder()
-                .title("Export Results")
-                .initial_name("seed-seeker-results.json")
-                .build();
+            let dialog = files::picker("Export Results");
+            dialog.set_initial_name(Some("seed-seeker-results.json"));
+            let exported = recipes.len();
             let toasts = toasts.clone();
             dialog.save(Some(&window), gio::Cancellable::NONE, move |chosen| {
                 // Cancelling the dialog is not an error worth reporting.
@@ -668,7 +668,7 @@ pub fn present(app: &adw::Application) {
                     gio::FileCreateFlags::REPLACE_DESTINATION,
                     gio::Cancellable::NONE,
                 ) {
-                    Ok(_) => toasts.add_toast(adw::Toast::new("Results exported")),
+                    Ok(_) => files::exported(&toasts, &file, exported),
                     Err(error) => {
                         toasts.add_toast(adw::Toast::new(&format!("Export failed: {error}")));
                     }
@@ -755,7 +755,7 @@ pub fn present(app: &adw::Application) {
                 toasts.add_toast(adw::Toast::new("Stop the search before importing results"));
                 return;
             }
-            let dialog = gtk::FileDialog::builder().title("Import Results").build();
+            let dialog = files::picker("Import Results");
             let import_text = Rc::clone(&import_text);
             let toasts = toasts.clone();
             dialog.open(Some(&window), gio::Cancellable::NONE, move |chosen| {
@@ -948,22 +948,48 @@ fn build_menu() -> gio::Menu {
 }
 
 fn present_shortcuts(window: &adw::ApplicationWindow) {
-    let section = adw::ShortcutsSection::new(None);
-    for (title, accelerator) in [
-        ("Add requirement", "<primary>n"),
-        ("Start or stop the search", "<primary>Return"),
-        ("Enter a seed code", "<primary>l"),
-        ("Find loot or jump to a floor", "<primary>f"),
-        ("Open results", "<primary>o"),
-        ("Scout the next search result", "j"),
-        ("Scout the previous search result", "k"),
-        ("Challenges", "<primary>comma"),
-        ("Keyboard shortcuts", "<primary>question"),
-        ("Quit", "<primary>q"),
-    ] {
-        section.add(adw::ShortcutsItem::new(title, accelerator));
-    }
     let dialog = adw::ShortcutsDialog::new();
-    dialog.add(section);
+    let add = |title: &str, keys: &[(&str, &str)]| {
+        let section = adw::ShortcutsSection::new(Some(title));
+        for (label, accelerator) in keys {
+            section.add(adw::ShortcutsItem::new(label, accelerator));
+        }
+        dialog.add(section);
+    };
+    add(
+        "Search",
+        &[
+            ("Add requirement", "<primary>n"),
+            ("Start or stop the search", "<primary>Return"),
+            ("Presets", "<primary>p"),
+            ("Challenges", "<primary>comma"),
+            ("Environments", "<primary>e"),
+        ],
+    );
+    add(
+        "Scout",
+        &[
+            ("Enter a seed code", "<primary>l"),
+            ("Find loot or jump to a floor", "<primary>f"),
+            ("Next result or expanded floor", "j"),
+            ("Previous result or expanded floor", "k"),
+            ("Fit the map", "0"),
+        ],
+    );
+    add(
+        "Files",
+        &[
+            ("Open results", "<primary>o"),
+            ("Import from clipboard", "<primary><shift>v"),
+            ("Export results", "<primary><shift>s"),
+        ],
+    );
+    add(
+        "Application",
+        &[
+            ("Keyboard shortcuts", "<primary>question"),
+            ("Quit", "<primary>q"),
+        ],
+    );
     dialog.present(Some(window));
 }

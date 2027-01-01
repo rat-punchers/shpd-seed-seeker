@@ -133,9 +133,15 @@ fn exercise_direct_hosting(
     let start_hosting = button(root, "Start Hosting");
     assert_eq!(bind_host.text(), "0.0.0.0");
     assert_eq!(port.text(), "46003");
+    let options = find::<adw::ExpanderRow>(root, &|row| row.title() == "Network Settings").unwrap();
+    assert!(!options.is_expanded());
     port.set_text("0");
+    assert!(options.subtitle().contains("1 to 65535"));
+    assert!(port.has_css_class("error"));
     assert!(!start_hosting.is_sensitive());
     port.set_text("46003");
+    assert!(options.subtitle().contains("Port 46003"));
+    assert!(!port.has_css_class("error"));
     host_name.set_text(&"🌱".repeat(21));
     assert!(!start_hosting.is_sensitive());
     host_name.set_text(" Desk Host ");

@@ -9,7 +9,9 @@ use adw::prelude::*;
 use gtk::glib;
 
 use super::controller::{Request, Snapshot, State};
+use super::ui::{counters, speed};
 use super::{Monitor, confirm, metrics, note, peers, toast};
+use crate::format::group_digits;
 use setup::Setup;
 
 pub(super) struct Panel {
@@ -20,6 +22,7 @@ pub(super) struct Panel {
     host: adw::ActionRow,
     disconnect: gtk::Button,
     summary: adw::ActionRow,
+    counters: [gtk::Label; 3],
     local: adw::SwitchRow,
     updating: Cell<bool>,
     searching: Cell<bool>,
@@ -53,12 +56,19 @@ impl Panel {
             .valign(gtk::Align::Center)
             .build();
         host.add_suffix(&disconnect);
+        host.add_prefix(&gtk::Image::from_icon_name("network-server-symbolic"));
         live.add(&host);
         let summary = adw::ActionRow::new();
+        let (strip, counters) = counters();
+        summary.add_prefix(&gtk::Image::from_icon_name(
+            "network-transmit-receive-symbolic",
+        ));
         live.add(&summary);
+        live.add(&strip);
         let local = adw::SwitchRow::builder()
             .title("Scan on this computer")
             .build();
+        local.add_prefix(&gtk::Image::from_icon_name("computer-symbolic"));
         live.add(&local);
         let issue = note("");
         issue.add_css_class("error");
@@ -86,6 +96,7 @@ impl Panel {
             host,
             disconnect,
             summary,
+            counters,
             local,
             updating: Cell::default(),
             searching: Cell::default(),
@@ -211,9 +222,11 @@ impl Panel {
         } else {
             "Disconnect"
         });
-        self.summary.set_title(view.status());
-        self.summary
-            .set_subtitle(&metrics(view.live_rate(), view.tested, view.matches));
+        self.summary.set_title(&view.banner_title());
+        let [rate, tested, matches] = &self.counters;
+        rate.set_label(&speed(view.live_rate()));
+        tested.set_label(&group_digits(view.tested));
+        matches.set_label(&group_digits(view.matches));
         self.updating.set(true);
         self.local.set_active(view.local);
         self.updating.set(false);
@@ -228,6 +241,8 @@ impl Panel {
 
         let online = view.state == State::Online;
         self.helpers.set_sensitive(online);
+        self.helpers
+            .set_title(&format!("Helpers ({})", view.peers.len()));
         self.broadcast.set_title(if view.hosting {
             "Broadcasting on LAN & Tailnet"
         } else {

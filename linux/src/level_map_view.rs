@@ -7,6 +7,7 @@
     clippy::cast_sign_loss
 )]
 
+mod chooser;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::fmt::Write;
@@ -77,6 +78,7 @@ pub struct FloorMapView {
     retry: gtk::Button,
     title: gtk::Label,
     toolbar: gtk::Box,
+    zoom_label: gtk::Label,
     branches: gtk::Box,
     secrets_button: gtk::ToggleButton,
     previous: gtk::Button,
@@ -123,6 +125,7 @@ impl FloorMapView {
             .xalign(0.0)
             .valign(gtk::Align::Center)
             .css_classes(["map-item-title"])
+            .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
         let previous = button("go-previous-symbolic", "Previous floor (K)");
         let next = button("go-next-symbolic", "Next floor (J)");
@@ -130,6 +133,12 @@ impl FloorMapView {
         next.set_visible(false);
         let expand = button("view-fullscreen-symbolic", "Expand map");
         toolbar.append(&title);
+        let zoom_label = gtk::Label::builder()
+            .label("100%")
+            .css_classes(["numeric", "dim-label"])
+            .tooltip_text("Zoom relative to a fitted map")
+            .build();
+        toolbar.append(&zoom_label);
         toolbar.append(&previous);
         toolbar.append(&next);
         // Inline, the floor's own heading already names the map, so the
@@ -160,9 +169,11 @@ impl FloorMapView {
         secrets_button.set_hexpand(true);
         secrets_button.set_halign(gtk::Align::Start);
         controls.append(&secrets_button);
-        controls.append(&minus);
-        controls.append(&plus);
-        controls.append(&fit);
+        let zoom_group = gtk::Box::builder().css_classes(["linked"]).build();
+        zoom_group.append(&minus);
+        zoom_group.append(&plus);
+        zoom_group.append(&fit);
+        controls.append(&zoom_group);
         controls.append(&expand);
         content.append(&controls);
         let area = gtk::DrawingArea::builder()
@@ -206,6 +217,7 @@ impl FloorMapView {
             retry,
             title,
             toolbar,
+            zoom_label,
             branches,
             secrets_button,
             previous,
@@ -233,6 +245,7 @@ impl FloorMapView {
             on_trinket: RefCell::new(Rc::new(on_trinket)),
             on_close: RefCell::new(None),
         });
+        chooser::add_to(&view);
         view.area.set_draw_func({
             let weak = Rc::downgrade(&view);
             move |_, context, w, h| {
@@ -654,6 +667,8 @@ impl FloorMapView {
         } else {
             (self.zoom.get() * factor).clamp(1.0, 12.0)
         });
+        self.zoom_label
+            .set_label(&format!("{:.0}%", self.zoom.get() * 100.0));
         if factor == 0.0 {
             self.pan.set((0.0, 0.0));
         } else {
@@ -898,7 +913,12 @@ impl FloorMapView {
             .content_height(800)
             .build();
         let toolbar = adw::ToolbarView::new();
-        toolbar.add_top_bar(&adw::HeaderBar::new());
+        let header = adw::HeaderBar::new();
+        header.set_title_widget(Some(&adw::WindowTitle::new(
+            "Floor Map",
+            &self.profile.get().seed.to_code(),
+        )));
+        toolbar.add_top_bar(&header);
         self.widget.remove(&self.content);
         toolbar.set_content(Some(&self.content));
         dialog.set_child(Some(&toolbar));
