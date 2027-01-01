@@ -128,8 +128,10 @@ pub(super) fn pick(serve: bool, cluster: bool) -> Result<Choice, String> {
             .map(|(label, _)| label.as_str())
             .chain(["Help by entering a host address", "Refresh list"]);
         let selected = Select::with_theme(&theme)
+            // Select hides the cursor, and Ctrl+C ends the process before it can
+            // restore it. Show it again so the shell never inherits it hidden.
             .with_prompt(format!(
-                "{title}↑/↓{reset} move · {title}Enter{reset} select · {label}Esc{reset} cancel"
+                "\x1b[?25h{title}↑/↓{reset} move · {title}Enter{reset} select · {label}Esc{reset} cancel"
             ))
             .items(menu)
             .default(0)
