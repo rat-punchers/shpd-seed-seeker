@@ -62,7 +62,7 @@ struct QueryView: View {
 
     private var heading: some View {
         HStack(spacing: 10) {
-            Text("Search builder").font(.title3.weight(.semibold))
+            Text("Search builder").font(.system(size: 14, weight: .medium))
             Spacer()
             if canUndo {
                 Button(action: undo) { Image(systemName: "arrow.uturn.backward") }
@@ -99,7 +99,7 @@ struct QueryView: View {
     private var requirements: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Text("Requirements").font(.headline)
+                Text("Requirements").font(.body.weight(.medium))
                 if itemCount > 0 { CountBadge(itemCount) }
                 Spacer()
                 if itemCount > 1 {
@@ -179,7 +179,7 @@ struct QueryView: View {
             }
             if let requestError {
                 Label(requestError, systemImage: "exclamationmark.triangle")
-                    .font(.callout).foregroundStyle(Color.shatteredYellow)
+                    .font(.callout).foregroundStyle(Color.seedAccent)
             } else if let document {
                 QueryEstimateView(document: document) { document, result in
                     analyzedDocument = document
@@ -204,8 +204,7 @@ struct QueryView: View {
                     Text("⌘↩").font(.callout).opacity(0.82).accessibilityHidden(true)
                 }.font(.body.weight(.medium)).frame(height: 22)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(running ? .red : Color.action)
+            .primaryActionStyle(destructive: running)
             .disabled(!running && !empty && (!controller.canStart || document == nil || impossible || !board.problems.isEmpty))
             .keyboardShortcut(.return, modifiers: .command)
         }

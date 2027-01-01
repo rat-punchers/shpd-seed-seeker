@@ -13,8 +13,7 @@ struct FloorOptions: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack {
-                FloorFeelingSpriteView(feeling: .dark)
-                Text("Ring of Wealth farming").font(.headline)
+                Text("Ring of Wealth farming").font(.body.weight(.medium))
             }
             SettingsCaption("Require a dark floor with a garden or secret garden.")
             HStack {
@@ -87,7 +86,7 @@ struct FloorEditor: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Label("Floor filter", systemImage: "square.grid.2x2").font(.title3.weight(.semibold))
+                Text("Floor filter").font(.system(size: 14, weight: .medium))
                 Spacer()
                 Picker("Floor", selection: $floor.depth) {
                     ForEach(Self.depths(excluding: query.floorRequirements.filter { $0.depth != originalDepth }), id: \.self) { depth in
@@ -98,7 +97,7 @@ struct FloorEditor: View {
             Divider()
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 7) {
-                    Text("Feeling").font(.headline).padding(.bottom, 4)
+                    Text("Feeling").font(.body.weight(.medium)).padding(.bottom, 4)
                     feeling(nil)
                     ForEach(FloorFeeling.allCases, id: \.self) { feeling($0) }
                     Spacer()
@@ -120,7 +119,7 @@ struct FloorEditor: View {
                 Button("Save Filter") {
                     Self.save(floor, replacing: originalDepth, in: &query)
                     dismiss()
-                }.buttonStyle(.borderedProminent).tint(Color.action).keyboardShortcut(.defaultAction).disabled(!floor.isValid)
+                }.primaryActionStyle().keyboardShortcut(.defaultAction).disabled(!floor.isValid)
             }.padding(12)
         }
         .background(Color.workspace).tint(Color.seedAccent).frame(width: 660, height: 498)
@@ -131,11 +130,6 @@ struct FloorEditor: View {
         let selected = floor.feeling == id
         return Button { floor.feeling = id } label: {
             HStack {
-                if let value, value != .none {
-                    FloorFeelingSpriteView(feeling: value).frame(width: 18)
-                } else {
-                    Image(systemName: value == nil ? "circle.dotted" : "square").frame(width: 18)
-                }
                 Text(value?.label ?? "Any feeling")
                 Spacer()
                 if selected { Image(systemName: "checkmark").foregroundStyle(Color.seedAccent) }
@@ -150,7 +144,7 @@ struct FloorEditor: View {
             filter.isEmpty || label($0).localizedStandardContains(filter)
         }.sorted { label($0) < label($1) }
         return VStack(alignment: .leading, spacing: 11) {
-            Text("Rooms on this floor").font(.headline)
+            Text("Rooms on this floor").font(.body.weight(.medium))
             Picker("Room group", selection: $any) {
                 Text("All of these (\(floor.rooms.count))").tag(false)
                 Text("Any of these (\(floor.anyRooms.count))").tag(true)

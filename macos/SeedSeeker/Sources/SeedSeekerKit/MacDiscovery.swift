@@ -30,7 +30,7 @@ struct MacDiscovery: View {
                         Text(verbatim: origin).font(.callout).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if !host.compatible { Text("Incompatible version").foregroundStyle(Color.shatteredYellow) }
+                    if !host.compatible { Text("Incompatible version").foregroundStyle(Color.seedAccent) }
                 }
                 Spacer(minLength: 0)
                 Text("\(host.sourceLabel) · \(host.peers) \(host.peers == 1 ? "helper" : "helpers")")
@@ -67,7 +67,7 @@ struct MacWorkerSettings: View {
                 if !inspector && helper.maxWorkers > 1 { slider }
                 Spacer(minLength: inspector ? 0 : 6)
                 Text("\(workers) of \(helper.maxWorkers)").monospacedDigit()
-                    .foregroundStyle(Color.shatteredYellow).fontWeight(.medium)
+                    .foregroundStyle(Color.seedAccent).fontWeight(.medium)
                 Stepper("CPU workers", value: $workers, in: 1...helper.maxWorkers).labelsHidden()
                     .accessibilityValue("\(workers) of \(helper.maxWorkers)")
             }
@@ -134,7 +134,7 @@ struct MacJoinControls: View {
                     Button("Connect") {
                         if enabled, let link = draft.take() { connect(link.value) }
                     }
-                    .buttonStyle(.borderedProminent).tint(Color.action).disabled(!enabled)
+                    .primaryActionStyle().disabled(!enabled)
                     Button("Cancel", action: clear)
                 }
             } else {

@@ -5,21 +5,20 @@ import SwiftUI
 struct QuerySummary: View {
     let query: SavedQuery
 
+    private var names: String {
+        let board = query.board
+        let groups = board.section(blanket: false) + board.section(blanket: true)
+        var labels = groups.map { group in group.chips.map(\.name).joined(separator: " or ") }
+        if board.resin != nil { labels.append("Arcane Resin") }
+        return labels.joined(separator: ", ")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                ForEach(Array(query.requirements.prefix(7).enumerated()), id: \.offset) { _, row in
-                    if let item = row.item {
-                        ItemSpriteView(item: item, pointSize: 21, label: item.name).help(item.name)
-                    } else {
-                        WildcardSpriteView(kind: row.kind, pointSize: 21)
-                    }
-                }
-                if query.requirements.count > 7 { Text("+\(query.requirements.count - 7)") }
-                if query.boardResin != nil { ItemSpriteView(item: arcaneResinItem, pointSize: 21) }
+            HStack(alignment: .firstTextBaseline) {
+                Text(names.isEmpty ? "Floor conditions" : names).lineLimit(2)
                 Spacer()
-                Label("Floor \(query.maximumDepth)", systemImage: "square.stack.3d.down.right")
-                    .foregroundStyle(Color.shatteredYellow)
+                Text("Floor \(query.maximumDepth)").foregroundStyle(Color.seedAccent).fixedSize()
             }
             Divider()
             HStack {
@@ -47,12 +46,12 @@ struct SavePresetSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Save preset", systemImage: "bookmark.fill").font(.title3.weight(.semibold))
+            Text("Save preset").font(.system(size: 14, weight: .medium))
             QuerySummary(query: query)
             TextField("Preset name", text: $name).textFieldStyle(.roundedBorder).focused($focused)
             if existing {
                 Label("This replaces your existing preset.", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(Color.shatteredYellow)
+                    .foregroundStyle(Color.seedAccent)
             }
             HStack {
                 Spacer()
@@ -60,7 +59,7 @@ struct SavePresetSheet: View {
                 Button(existing ? "Replace Preset" : "Save Preset") {
                     save(cleanName)
                     dismiss()
-                }.buttonStyle(.borderedProminent).tint(Color.action).keyboardShortcut(.defaultAction).disabled(cleanName.isEmpty)
+                }.primaryActionStyle().keyboardShortcut(.defaultAction).disabled(cleanName.isEmpty)
             }
         }
         .padding(16).frame(width: 414).background(Color.inspector).tint(Color.seedAccent)
@@ -87,7 +86,7 @@ struct ShareQuerySheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("Share search", systemImage: "square.and.arrow.up").font(.title3.weight(.semibold))
+                Text("Share search").font(.system(size: 14, weight: .medium))
                 Spacer()
                 Picker("Format", selection: $format) {
                     Text("Link").tag(CopiedQuery.link)
@@ -102,12 +101,12 @@ struct ShareQuerySheet: View {
                         .padding(12)
                 }
                 .frame(height: format == .link ? 92 : 218).insetPanel()
-                if failed { Text("Can’t copy right now. Select the text above and try again.").foregroundStyle(Color.shatteredYellow) }
+                if failed { Text("Can’t copy right now. Select the text above and try again.").foregroundStyle(Color.seedAccent) }
                 Text("Shares settings only. Use Export to include results.")
                     .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
                 if count > 0, let resultsQuery, resultsQuery != query {
                     Label("Your \(count) results came from a different search.", systemImage: "info.circle")
-                        .foregroundStyle(Color.shatteredYellow)
+                        .foregroundStyle(Color.seedAccent)
                 }
                 HStack {
                     if format == .link, let url = URL(string: payload) {
@@ -120,11 +119,11 @@ struct ShareQuerySheet: View {
                         NSPasteboard.general.clearContents()
                         copied = NSPasteboard.general.setString(payload, forType: .string)
                         failed = !copied
-                    }.buttonStyle(.borderedProminent).tint(Color.action).keyboardShortcut(.defaultAction)
+                    }.primaryActionStyle().keyboardShortcut(.defaultAction)
                 }
             } else {
                 Text(query.board.problems.first?.message ?? "Add a valid requirement to share this search.")
-                    .foregroundStyle(Color.shatteredYellow)
+                    .foregroundStyle(Color.seedAccent)
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
@@ -141,18 +140,10 @@ struct ShareQuerySheet: View {
 struct BlanketHelp: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Blanket requirements", systemImage: "square.stack.3d.up").font(.headline)
+            Text("Blanket requirements").font(.body.weight(.medium))
             Text("A blanket filters one required item or Arcane Resin donor. All its conditions must match that item.")
-            VStack(alignment: .leading, spacing: 9) {
-                HStack {
-                    ForEach(["wand_lightning", "wand_disintegration", "wand_frost"], id: \.self) { id in
-                        ItemSpriteView(item: ItemCatalog.findById(id), pointSize: 26)
-                    }
-                    Text("Each +2 or higher").foregroundStyle(Color.shatteredMint).fontWeight(.medium)
-                }
-                Divider()
-                Text("Add an Any wand blanket at exactly +3 from the Wandmaker. One of these three wands must qualify.")
-            }
+            Divider()
+            Text("For example, require three wands at +2 or higher. An Any wand blanket at exactly +3 from the Wandmaker means one of the three must meet both conditions.")
             Text("Separate blankets can match the same or different items.").foregroundStyle(.secondary)
         }
         .fixedSize(horizontal: false, vertical: true).padding(14).frame(width: 336)

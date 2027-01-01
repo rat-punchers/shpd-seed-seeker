@@ -22,16 +22,16 @@ struct ArcaneResinChip: View {
         HStack(spacing: 5) {
             ItemSpriteView(item: arcaneResinItem, pointSize: 16)
             Text(chip.name)
-                .font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                .font(.system(size: 12, weight: .medium)).lineLimit(1)
             // The resin it counts is tinted apart from its donor filter, and
             // Auto and "Mage +2" explain themselves on hover.
             ForEach(chip.tags, id: \.self) { tag in RequirementTagView(tag: tag) }
-            if chip.uncursed { tagView("✓", color: .shatteredMint) }
+            if chip.uncursed { tagView("✓", color: .seedAccent) }
         }
         .padding(.horizontal, 7)
         .frame(height: 30)
-        .background(Color.resinDonor.opacity(0.08), in: Capsule())
-        .overlay(Capsule().strokeBorder(focused ? Color.seedAccent : Color.resinDonor.opacity(0.45),
+        .background(Color.seedAccent.opacity(0.08), in: Capsule())
+        .overlay(Capsule().strokeBorder(focused ? Color.seedAccent : Color.seedAccent.opacity(0.45),
                                       lineWidth: focused ? 2 : 1))
         .opacity(dragging == .resin ? 0.35 : 1)
         .contentShape(Capsule())
@@ -65,7 +65,7 @@ struct ArcaneResinChip: View {
 
     private func tagView(_ text: String, color: Color) -> some View {
         Text(text)
-            .font(.system(size: 11, weight: .semibold))
+            .font(.system(size: 11, weight: .medium))
             .foregroundStyle(color)
             .padding(.horizontal, 4)
             .background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 4))

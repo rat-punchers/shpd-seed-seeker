@@ -25,12 +25,13 @@ public struct EnvironmentsView: View {
     public var body: some View {
         VStack(spacing: 0) {
             if session.canChangeRole {
-                Picker("Role", selection: Binding(get: { session.role }, set: session.select)) {
+                Picker("Role", selection: Binding(get: { session.role }, set: { value in session.select(value) })) {
                     Text("Control").tag(ClusterSession.Role.control)
                     Text("Help").tag(ClusterSession.Role.help)
                 }
                 .labelsHidden().pickerStyle(.segmented).frame(width: 212)
-                .padding(.vertical, 11)
+                .navigationGroup()
+                .padding(.vertical, 8)
                 .background {
                     Button("Control") { session.select(.control) }.keyboardShortcut("1").hidden()
                     Button("Help") { session.select(.help) }.keyboardShortcut("2").hidden()
@@ -71,13 +72,13 @@ public struct EnvironmentsView: View {
         HStack(spacing: 10) {
             Image(systemName: "desktopcomputer").frame(width: 22).font(.title3).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 3) {
-                Text("This Mac").font(.headline)
+                Text("This Mac").font(.body.weight(.medium))
                 Text("Share on a trusted LAN or tailnet.").font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
             Button("Start Hosting") { session.startHosting() }
-                .buttonStyle(.borderedProminent).tint(Color.action)
+                .primaryActionStyle()
                 .disabled(!session.canStartHosting).fixedSize()
                 .help("Other devices can find this Mac in Help. Connected helpers receive the search query.")
         }
@@ -99,7 +100,7 @@ public struct EnvironmentsView: View {
         HStack(spacing: 10) {
             Image(systemName: "server.rack").frame(width: 22).font(.title3).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 3) {
-                Text("External controller").font(.headline)
+                Text("External controller").font(.body.weight(.medium))
                 Text("Use the private link from your host.").font(.callout).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
@@ -112,7 +113,7 @@ public struct EnvironmentsView: View {
                 Text("Connecting replaces the host’s current controller.").font(.callout)
                 HStack {
                     Button("Connect") { session.connect() }
-                        .disabled(!session.canConnect).buttonStyle(.borderedProminent).tint(Color.action)
+                        .disabled(!session.canConnect).primaryActionStyle()
                     Button("Discard", action: session.discardControllerLink)
                 }
             }.padding(.leading, 32)
@@ -144,7 +145,7 @@ struct NetworkHeading: View {
     let icon: String
     init(_ title: String, _ icon: String) { self.title = title; self.icon = icon }
     var body: some View {
-        Label(title, systemImage: icon).font(.headline).accessibilityAddTraits(.isHeader)
+        Label(title, systemImage: icon).font(.body.weight(.medium)).accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -153,7 +154,7 @@ struct NetworkNotice: View {
     init(_ message: String) { self.message = message }
     var body: some View {
         Label(message, systemImage: "exclamationmark.triangle.fill")
-            .foregroundStyle(Color.shatteredYellow).font(.callout)
+            .foregroundStyle(Color.seedAccent).font(.callout)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

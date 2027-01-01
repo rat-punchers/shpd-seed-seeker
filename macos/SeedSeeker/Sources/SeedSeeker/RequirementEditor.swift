@@ -64,8 +64,7 @@ struct RequirementEditor: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            if form.origin == .resin { ItemSpriteView(item: arcaneResinItem, pointSize: 28) }
-            Text(title).font(.system(size: 14, weight: .semibold))
+            Text(title).font(.system(size: 14, weight: .medium))
             Spacer(minLength: 0)
             if form.origin != .resin {
                 WideSegmentedPicker(options: form.category.options.map { ($0.label, $0.value ?? "") },
@@ -83,7 +82,7 @@ struct RequirementEditor: View {
                 ItemOptionLabel(option: selected)
             }
             if let error = form.errors.first {
-                Text(error).font(.callout).foregroundStyle(Color.shatteredYellow)
+                Text(error).font(.callout).foregroundStyle(Color.seedAccent)
                     .lineLimit(2).help(form.errors.joined(separator: "\n"))
             }
             Spacer()
@@ -91,7 +90,7 @@ struct RequirementEditor: View {
             Button(form.mode == .new ? "Add Requirement" : "Save Changes") {
                 if let refused = onSave(sheet) { sheet = refused }
             }
-            .buttonStyle(.borderedProminent).tint(Color.action).keyboardShortcut(.defaultAction)
+            .primaryActionStyle().keyboardShortcut(.defaultAction)
             .disabled(!form.canSave)
         }
         .padding(.horizontal, 13).frame(height: 46)

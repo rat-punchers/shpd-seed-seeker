@@ -12,7 +12,7 @@ struct AboutView: View {
             if showingLicense {
                 HStack {
                     Button("Back", systemImage: "chevron.left") { showingLicense = false }
-                    Text("GNU General Public License").font(.headline)
+                    Text("GNU General Public License").font(.body.weight(.medium))
                     Spacer()
                 }.padding(14)
                 Divider()
@@ -22,7 +22,7 @@ struct AboutView: View {
                 }
             } else {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Seed Seeker").font(.title3.weight(.semibold))
+                    Text("Seed Seeker").font(.system(size: 14, weight: .medium))
                     if Bundle.main.bundleURL.pathExtension == "app",
                        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
                         Text(verbatim: version).foregroundStyle(.secondary)
@@ -33,8 +33,8 @@ struct AboutView: View {
                 Divider()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("The item sprites, ring type glyphs, and floor feeling icons are unchanged copies of "
-                             + "Shattered Pixel Dungeon’s artwork. Floor feeling icons are from v3.3.8.")
+                        Text("The item sprites, ring glyphs and map tiles are from "
+                             + "Shattered Pixel Dungeon.")
                         VStack(spacing: 10) {
                             attribution("Upstream", "Shattered Pixel Dungeon v\(EngineInfo.shared.shpdVersion)")
                             attribution("Source commit", EngineInfo.shared.shpdCommit)
@@ -46,7 +46,7 @@ struct AboutView: View {
                         }
                         Divider()
                         VStack(alignment: .leading, spacing: 7) {
-                            Text("GNU GPL v3 or later").font(.headline)
+                            Text("GNU GPL v3 or later").font(.body.weight(.medium))
                             Text("This program is free software. You may redistribute and modify it under "
                                  + "GPL-3.0-or-later. It comes with no warranty. Source distributions must "
                                  + "retain the license and copyright notices.")
@@ -64,10 +64,10 @@ struct AboutView: View {
                 }
                 Spacer()
                 Button("Done") { dismiss() }
-                    .buttonStyle(.borderedProminent).tint(Color.action).keyboardShortcut(.cancelAction)
+                    .primaryActionStyle().keyboardShortcut(.cancelAction)
             }.padding(12)
         }
-        .frame(width: 536, height: 490).background(Color.inspector).tint(Color.seedAccent)
+        .frame(width: 536, height: 456).background(Color.inspector).tint(Color.seedAccent)
     }
 
     private func attribution(_ label: String, _ value: String) -> some View {

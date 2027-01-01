@@ -49,10 +49,11 @@ import SwiftUI
 
 struct MapItemOverlay: View {
     @ObservedObject var presentation: MapItemPresentation
+    @Environment(\.accessibilityReduceTransparency) private var opaque
     @Namespace private var glassNamespace
 
     var body: some View {
-        if #available(macOS 26, *) {
+        if #available(macOS 26, *), !opaque {
             GlassEffectContainer {
                 ZStack(alignment: .topLeading) {
                     if let card = presentation.card {
@@ -68,7 +69,7 @@ struct MapItemOverlay: View {
             ZStack(alignment: .topLeading) {
                 if let card = presentation.card {
                     content(card)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
+                        .background(Color.inspector, in: RoundedRectangle(cornerRadius: 9))
                         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
                         .offset(x: card.frame.minX, y: card.frame.minY)
                 }
@@ -94,7 +95,7 @@ struct MapItemCard: View {
                 if index > 0 { Divider() }
                 MapItemHeading(item: item)
                 if item.cursed == true || item.curse != nil {
-                    Label(item.cursed == true ? "Cursed" : "Curse", systemImage: "exclamationmark.diamond").font(.caption.bold()).foregroundStyle(.red)
+                    Label(item.cursed == true ? "Cursed" : "Curse", systemImage: "exclamationmark.diamond").font(.caption.weight(.medium)).foregroundStyle(.red)
                 }
                 if !item.deterministic { Text("Varies with play").font(.caption).foregroundStyle(.primary.opacity(0.75)) }
                 if !item.description.isEmpty { Text(item.description).font(.callout).foregroundStyle(.primary.opacity(0.85)).fixedSize(horizontal: false, vertical: true) }
@@ -109,7 +110,7 @@ struct MapItemHeading: View {
     var body: some View {
         HStack(spacing: 10) {
             MapItemSpriteView(item: item)
-            title.font(.system(size: 15, weight: .bold))
+            title.font(.system(size: 15, weight: .medium))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(item.name + (item.upgrade.flatMap { $0 > 0 ? ", upgrade +\($0)" : nil } ?? ""))
             if item.quantity > 1 {
@@ -121,13 +122,13 @@ struct MapItemHeading: View {
 
     private var title: Text {
         guard let upgrade = item.upgrade, upgrade > 0 else { return Text(item.name) }
-        let font = NSFont.monospacedSystemFont(ofSize: 11, weight: .semibold)
+        let font = NSFont.systemFont(ofSize: 11, weight: .medium)
         let text = "+\(upgrade)" as NSString
-        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(Color.shatteredGreen)]
+        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(Color.seedAccent)]
         let size = NSSize(width: ceil(text.size(withAttributes: attributes).width) + 8,
                           height: ceil(font.ascender - font.descender) + 4)
         let badge = NSImage(size: size, flipped: false) { rect in
-            NSColor(Color.shatteredGreen).withAlphaComponent(0.12).setFill()
+            NSColor(Color.seedAccent).withAlphaComponent(0.12).setFill()
             NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4).fill()
             text.draw(at: NSPoint(x: 4, y: 2), withAttributes: attributes)
             return true

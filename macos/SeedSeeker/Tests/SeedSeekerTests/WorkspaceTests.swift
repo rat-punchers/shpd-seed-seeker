@@ -112,6 +112,29 @@ final class WorkspaceTests: XCTestCase {
         scout.toggleMap(1)
         XCTAssertNil(scout.openMapDepth)
         try await render(root, "07-compact", dark: false, query: draft, size: ContentView.minimumSize)
+        scout.browser.filter = "wand"
+        let found = try XCTUnwrap(scout.inventory).results(scout.browser)
+        XCTAssertFalse(found.targets.isEmpty)
+        XCTAssertTrue(found.floors.flatMap(\.rows).allSatisfy { $0.item.kind == .wand })
+        try await render(root, "29-find", dark: false, query: draft)
+        scout.browser = ScoutBrowserState(matchesOnly: true)
+        let inventory = try XCTUnwrap(scout.inventory)
+        let visibleMatches = inventory.results(scout.browser)
+        XCTAssertEqual(visibleMatches.targets.count, 2)
+        try await render(root, "30-matches", dark: true, query: draft, size: ContentView.minimumSize)
+        let id = try XCTUnwrap(visibleMatches.targets.first)
+        scout.browser.choose(id)
+        try await render(root, "31-source", dark: false, query: draft)
+        scout.browser = ScoutBrowserState(filter: "reward")
+        try await render(root, "32-quests", dark: true, query: draft)
+        scout.browser = ScoutBrowserState(filter: "transmutation")
+        try await render(root, "33-order", dark: true, query: draft)
+        scout.browser = ScoutBrowserState(filter: "chest")
+        try await render(root.environment(\.seedGlassEnabled, false),
+                         "34-sources", dark: false, query: draft, size: ContentView.minimumSize)
+        scout.browser = ScoutBrowserState(filter: "no-such-item")
+        try await render(root, "35-no-results", dark: false, query: draft)
+
     }
 
 }
@@ -136,7 +159,12 @@ extension XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(QueryPersistence.encode(query), forKey: "savedQuery")
+        // An invisible NSWindow has no compositor backdrop for Liquid Glass.
+        // cacheDisplay omits whole subtrees under glass buttons. Exercise the
+        // native materials in normal test runs and capture the opaque fallback.
+        let directory = ProcessInfo.processInfo.environment["SEEDSEEKER_MAC_CAPTURES"]
         let host = NSHostingView(rootView: view.defaultAppStorage(defaults)
+            .environment(\.seedGlassEnabled, directory == nil)
             .environment(\.appearsActive, true)
             .environment(\.colorScheme, dark ? .dark : .light)
             .frame(width: fit ? nil : proposed.width, height: fit ? nil : proposed.height)
@@ -156,7 +184,7 @@ extension XCTestCase {
         host.layoutSubtreeIfNeeded()
         XCTAssertEqual(host.bounds.size, size)
         XCTAssertFalse(window.isVisible)
-        guard let directory = ProcessInfo.processInfo.environment["SEEDSEEKER_MAC_CAPTURES"] else { return }
+        guard let directory else { return }
         let output = URL(fileURLWithPath: directory, isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width) * 2,

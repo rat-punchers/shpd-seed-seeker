@@ -7,10 +7,9 @@ struct SeedDetailView: View {
     let resultPosition: ResultPosition?
     let onNavigateResult: (Int) -> Void
     let onLibrary: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var scrollState = ScoutScrollState()
-    @State private var trinketReveal = ScoutTrinketReveal()
+    @State private var editingSeed = false
     @State private var visibleMapDepths: Set<Int> = [1]
     @State private var showSeedInfo = false
     @State private var copied = false
@@ -18,7 +17,7 @@ struct SeedDetailView: View {
     private func selectTrinket(_ id: String) {
         guard let world = model.world, !model.loading else { return }
         let selected = world.selectedTrinket == id ? nil : id
-        if let floor = scrollState.floorFrames.sorted(by: { $0.key < $1.key }).first(where: { $0.value.maxY > 0 }) {
+        if let floor = scrollState.floorFrames.sorted(by: { $0.value.minY < $1.value.minY }).first(where: { $0.value.maxY > 0 }) {
             scrollState.pendingAnchor = (world.seed, selected, floor.key, floor.value.minY)
         }
         // A trinket switch replays the displayed world. A missing captured
@@ -31,15 +30,14 @@ struct SeedDetailView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Divider()
-            if let world = model.world {
-                manifest(world)
+            if let world = model.world, let inventory = model.inventory {
+                manifest(world, inventory)
             } else {
-                VStack(spacing: 9) {
+                VStack(spacing: 8) {
                     if model.loading { ProgressView().controlSize(.small) }
-                    else { Image(systemName: "map").font(.system(size: 30, weight: .light)) }
                     Text(model.loading ? "Scouting…" : "Choose a result or enter a seed.")
-                }.foregroundStyle(.secondary)
-                .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .sheet(isPresented: $showSeedInfo) {
@@ -47,154 +45,117 @@ struct SeedDetailView: View {
                 SeedInfoView(seed: world.seed, mappings: mappings)
             }
         }
-        .onChange(of: model.world?.seed) { _, _ in showSeedInfo = false }
+        .onChange(of: model.world?.seed) { showSeedInfo = false; editingSeed = false }
+        .onChange(of: model.loading) { if !model.loading && model.error == nil { editingSeed = false } }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
+            HStack(spacing: 7) {
                 Button("Presets", systemImage: "chevron.left", action: onLibrary)
-                    .help("Return to seed scouting and presets")
-                    .buttonStyle(.borderless).keyboardShortcut("[")
-                Spacer()
+                    .labelStyle(.iconOnly).navigationButton()
+                    .help("Return to presets  ⌘[").keyboardShortcut("[")
+                if let position = resultPosition {
+                    HStack(spacing: 6) {
+                        Button("Previous seed", systemImage: "chevron.up") { onNavigateResult(-1) }
+                            .disabled(position.index == 0).help("Previous seed  K")
+                        Text("\(position.index + 1)/\(position.total)").font(.caption).monospacedDigit()
+                            .accessibilityLabel("Result \(position.index + 1) of \(position.total)")
+                        Button("Next seed", systemImage: "chevron.down") { onNavigateResult(1) }
+                            .disabled(position.index + 1 >= position.total).help("Next seed  J")
+                    }
+                    .fixedSize().buttonStyle(.borderless).labelStyle(.iconOnly).navigationGroup()
+                }
                 if let world = model.world {
-                    if world.itemMappings != nil {
-                        Button("Identities", systemImage: "eye") { showSeedInfo = true }
-                            .help("Potion colors, scroll runes and ring gems")
+                    Button {
+                        editingSeed.toggle()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(world.seed).fontWeight(.medium).monospacedDigit()
+                            Image(systemName: editingSeed ? "chevron.up" : "chevron.down").font(.caption)
+                        }
+                    }
+                    .buttonStyle(.plain).help("Scout another seed or date  ⌘L")
+                    .accessibilityLabel("Seed \(world.seed). Change seed or date")
+                    .background {
+                        Button("Enter seed") { editingSeed = true }.keyboardShortcut("l").hidden()
                     }
                     Button(copied ? "Copied" : "Copy Seed", systemImage: copied ? "checkmark" : "doc.on.doc") {
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(world.seed, forType: .string)
-                        copied = true
+                        copied = NSPasteboard.general.setString(world.seed, forType: .string)
                     }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("Copy \(world.seed)")
                     .task(id: copied) {
                         guard copied else { return }
                         do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
                         copied = false
                     }
                     .onChange(of: world.seed) { copied = false }
-                    .help("Copy \(world.seed)")
-                }
-            }
-            SeedEntry(model: model, onScout: onScoutSeed)
-            if resultPosition != nil || model.world?.trinketOrder.isEmpty == false {
-                HStack(spacing: 6) {
-                    if let position = resultPosition {
-                        Button { onNavigateResult(-1) } label: { Image(systemName: "chevron.left") }
-                            .buttonStyle(.borderless).disabled(position.index == 0)
-                            .accessibilityLabel("Previous result")
-                            .help("Scout the previous search result (K)")
-                        Text("Result \(position.index + 1) of \(position.total)")
-                            .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                        Button { onNavigateResult(1) } label: { Image(systemName: "chevron.right") }
-                            .buttonStyle(.borderless).disabled(position.index + 1 >= position.total)
-                            .accessibilityLabel("Next result")
-                            .help("Scout the next search result (J)")
-                    } else if let world = model.world {
-                        Text(world.seed).font(.system(.body).weight(.semibold))
-                        Text("·  Scout").foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    if model.loading { ProgressView().controlSize(.small) }
+                    if !world.trinketOrder.isEmpty {
+                        TrinketMenu(world: world, loading: model.loading, onSelect: selectTrinket)
+                            .labelStyle(.iconOnly)
                     }
-                    Spacer(minLength: 4)
-                    ScoutTrinketTools(model: model, reveal: trinketReveal,
-                                      hasResult: resultPosition != nil, onSelect: selectTrinket)
-                }
+                    if world.itemMappings != nil {
+                        Button("Identities", systemImage: "eye") { showSeedInfo = true }
+                            .labelStyle(.iconOnly).navigationButton()
+                            .help("Potion colors, scroll runes and ring gems")
+                    }
+                } else { Text("Scout a seed").fontWeight(.medium) }
             }
-        }.padding(.horizontal).padding(.top, 10).padding(.bottom, 8)
+            if editingSeed || model.world == nil || model.error != nil {
+                SeedEntry(model: model, onScout: onScoutSeed, focusOnAppear: model.world != nil)
+            }
+        }
+        .padding(.horizontal, 11).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.inspector)
     }
 
-    private func manifest(_ world: ScoutWorld) -> some View {
-        let byDepth = Dictionary(grouping: Array(world.items.enumerated()), by: { $0.element.depth })
-        let scoutedDepths = Set(byDepth.keys).union(world.feelings.keys)
-        let prefix = scoutedDepths.max() ?? 0
-        let mapDepths = EngineInfo.shared.levelMapDepths.filter { $0 <= prefix }.sorted()
-        let depths = scoutedDepths.union(mapDepths).sorted()
-        let openMapDepth = model.openMapDepth
-        let marks = model.matches
-        let matches = marks?.matched ?? []
-        let resinDonors = marks?.resinDonors ?? []
-        let choices = ScoutChoiceStatus(items: world.items, matched: matches, excluded: marks?.excluded ?? [])
-        // Slots, not rows: an "any of these" group counts once.
-        let matched = marks?.matchedRequirements ?? 0
-        let total = marks?.totalRequirements ?? 0
+    private func resetNavigation(_ proxy: ScrollViewProxy) {
+        model.browser.resetSelection()
+        scrollState.pendingAnchor = nil
+        proxy.scrollTo("start", anchor: .top)
+    }
+
+    private func manifest(_ world: ScoutWorld, _ inventory: ScoutInventory) -> some View {
+        let results = inventory.results(model.browser)
         return ScrollViewReader { proxy in
-            VStack(alignment: .leading, spacing: 0) {
-                FloorIndex(world: world, depths: depths, matches: matches, matched: matched, total: total) { depth in
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.23)) {
-                        proxy.scrollTo(depth, anchor: .top)
-                    }
-                }
+            let move: (Bool) -> Void = { backwards in
+                guard let id = results.next(after: model.browser.selection, backwards: backwards) else { return }
+                model.browser.selection = id
+                model.browser.detail = nil
+                proxy.scrollTo(id, anchor: .center)
+            }
+            VStack(spacing: 0) {
+                FloorIndex(state: $model.browser, results: results, marks: model.matches, jump: { depth in
+                    model.browser.resetSelection()
+                    proxy.scrollTo(depth, anchor: .top)
+                }, move: move)
+                Divider()
                 ScrollView {
-                    // A manifest is bounded and small enough to lay out once.
-                    // Lazy sections with variable-height floor groups can loop
-                    // in SwiftUI's placement cache while scrolling on macOS.
                     VStack(alignment: .leading, spacing: 0) {
-                        if !world.artifactDecks.isEmpty {
-                            ArtifactScoutDeck(world: world, matches: marks)
-                                .padding(.horizontal).padding(.vertical, 4)
+                        Color.clear.frame(height: 0).id("start")
+                        if results.floors.isEmpty {
+                            VStack(spacing: 8) {
+                                Text("No matching items").foregroundStyle(.secondary)
+                                Button("Clear Filters") { model.browser = ScoutBrowserState() }
+                            }.frame(maxWidth: .infinity).padding(.top, 45)
                         }
-                        ForEach(depths, id: \.self) { depth in
-                            let floorItems = (byDepth[depth] ?? []).filter { $0.element.item.kind != .trinket }
-                            VStack(alignment: .leading, spacing: 0) {
-                                ScoutMovingHeader(depth: depth, state: scrollState.headerOffset(for: depth), world: world,
-                                    mapOpen: openMapDepth == depth, onToggleMap: {
-                                        model.toggleMap(depth)
-                                    })
-                                    .background(GeometryReader { geometry in
-                                        Color.clear.preference(key: ScoutHeaderHeights.self,
-                                            value: [depth: geometry.size.height])
-                                    })
-                                    .zIndex(1)
-                                VStack(alignment: .leading, spacing: 6) {
-                                    if openMapDepth == depth && EngineInfo.shared.levelMapDepths.contains(depth) {
-                                        LevelMapView(world: world, depth: depth, floors: mapDepths,
-                                            challenges: model.renderedChallenges, active: visibleMapDepths.contains(depth),
-                                            changingTrinket: model.loading, onSelectTrinket: selectTrinket)
-                                            // The Expand control sits over black in both appearances.
-                                            .tint(Color.seedAccent)
-                                    }
-                                    if let catalyst = byDepth[depth]?.first(where: { $0.element.item.kind == .trinket })?.element {
-                                        TrinketScoutRow(catalyst: catalyst, order: world.trinketOrder,
-                                            selectedTrinket: world.selectedTrinket, loading: model.loading, onSelect: selectTrinket,
-                                            matchedIDs: Set(world.items.enumerated().filter { matches.contains($0.offset) && $0.element.item.kind == .trinket }.map { $0.element.item.id }),
-                                            transmutedTrinkets: model.matches?.transmutedTrinkets ?? [])
-                                    }
-                                    ForEach(floorItems, id: \.offset) { entry in
-                                        ScoutItemRow(item: entry.element, ringGems: world.ringGems, matches: matches.contains(entry.offset),
-                                            resinDonor: resinDonors.contains(entry.offset))
-                                            .opacity(choices.isDimmed(at: entry.offset, entry.element.accessibility, matched: matches.contains(entry.offset)) ? 0.42 : 1)
-                                            .padding(.vertical, 5)
-                                        if entry.offset != floorItems.last?.offset { Divider() }
-                                    }
-                                    if byDepth[depth]?.isEmpty ?? true {
-                                        Text("No notable items on this floor.")
-                                            .font(.caption).foregroundStyle(.secondary)
-                                            .padding(.vertical, 5)
-                                    }
-                                }
-                                .padding(.horizontal)
-                                .padding(.vertical, 4)
-                            }
-                            .id(depth)
-                            .background(GeometryReader { geometry in
-                                Color.clear.preference(key: ScoutFloorFrames.self,
-                                    value: [depth: geometry.frame(in: .named("scout-manifest"))])
-                            })
+                        ForEach(results.floors) { floor in
+                            section(floor, world: world, maps: inventory.maps, proxy: proxy)
                         }
                     }
                 }
                 .coordinateSpace(name: "scout-manifest")
-                .background(GeometryReader { geometry in Color.clear.preference(key: ScoutViewportHeight.self, value: geometry.size.height) })
+                .background(GeometryReader { geometry in
+                    Color.clear.preference(key: ScoutViewportHeight.self, value: geometry.size.height)
+                })
                 .onPreferenceChange(ScoutViewportHeight.self) {
                     scrollState.viewportHeight = $0
                     updateVisibleMaps()
-                }
-                .onPreferenceChange(ScoutOfferFrame.self) { frame in
-                    let fraction = frame.flatMap { frame -> Double? in
-                        guard frame.height > 0 else { return nil }
-                        return Double(min(1, max(0, -frame.minY / frame.height)))
-                    } ?? 0
-                    if trinketReveal.fraction != fraction { trinketReveal.fraction = fraction }
                 }
                 .onPreferenceChange(ScoutHeaderHeights.self) { heights in
                     scrollState.headerHeights = heights
@@ -210,7 +171,12 @@ struct SeedDetailView: View {
                         DispatchQueue.main.async { restoreAnchor(in: world, using: proxy) }
                     }
                 }
-                .onChange(of: world.seed) { scrollState.pendingAnchor = nil }
+                .onChange(of: world.seed) {
+                    scrollState.pendingAnchor = nil
+                    proxy.scrollTo("start", anchor: .top)
+                }
+                .onChange(of: model.browser.filter) { resetNavigation(proxy) }
+                .onChange(of: model.browser.matchesOnly) { resetNavigation(proxy) }
                 .task(id: world.selectedTrinket) {
                     // An effect-only change may leave every frame identical,
                     // so no preference callback arrives. Consume that anchor
@@ -219,6 +185,8 @@ struct SeedDetailView: View {
                     guard !Task.isCancelled else { return }
                     restoreAnchor(in: world, using: proxy)
                 }
+                Divider()
+                ScoutFooter(state: $model.browser, results: results, move: move)
             }
         }
     }
@@ -241,4 +209,47 @@ struct SeedDetailView: View {
         withTransaction(transaction) { proxy.scrollTo(anchor.depth, anchor: UnitPoint(x: 0, y: alignment)) }
     }
 
+}
+
+private extension SeedDetailView {
+    func section(_ floor: ScoutInventory.Floor, world: ScoutWorld, maps: [Int], proxy: ScrollViewProxy) -> some View {
+        let depth = floor.id
+        let open = model.openMapDepth == depth
+        let show: () -> Void = {
+            if !open { model.toggleMap(depth) }
+            DispatchQueue.main.async { proxy.scrollTo(depth, anchor: .top) }
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            ScoutMovingHeader(floor: floor, state: scrollState.headerOffset(for: depth), mapOpen: open) {
+                if open { model.toggleMap(depth) } else { show() }
+            }
+            .background(GeometryReader { geometry in
+                Color.clear.preference(key: ScoutHeaderHeights.self, value: [depth: geometry.size.height])
+            })
+            .zIndex(1)
+            if open && floor.mapAvailable {
+                LevelMapView(world: world, depth: depth, floors: maps, challenges: model.renderedChallenges,
+                             active: visibleMapDepths.contains(depth), changingTrinket: model.loading,
+                             onSelectTrinket: selectTrinket)
+                    .padding(.horizontal, 11)
+            }
+            ForEach(floor.rows) { row in
+                ScoutItemRow(row: row, world: world, selected: model.browser.selection == row.id,
+                             expanded: model.browser.detail == row.id, loading: model.loading,
+                             select: {
+                                 model.browser.choose(row.id)
+                                 if model.browser.detail == row.id {
+                                     DispatchQueue.main.async { proxy.scrollTo(row.id, anchor: .center) }
+                                 }
+                             }, showMap: floor.mapAvailable ? show : nil,
+                             applyTrinket: selectTrinket)
+                    .id(row.id)
+            }
+        }
+        .id(depth)
+        .background(GeometryReader { geometry in
+            Color.clear.preference(key: ScoutFloorFrames.self,
+                                   value: [depth: geometry.frame(in: .named("scout-manifest"))])
+        })
+    }
 }

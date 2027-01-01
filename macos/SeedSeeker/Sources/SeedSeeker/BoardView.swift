@@ -60,7 +60,7 @@ struct RequirementBoardView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if let notice {
                 Label(notice, systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(Color.shatteredYellow)
+                    .font(.caption).foregroundStyle(Color.seedAccent)
                     .transition(.opacity)
             }
             if dragging != nil { bin }
@@ -130,7 +130,7 @@ struct RequirementBoardView: View {
             Image(systemName: "xmark.circle")
             Text("drop to remove")
         }
-        .font(.caption.weight(.semibold))
+        .font(.caption.weight(.medium))
         .foregroundStyle(overBin ? Color.white : Color.red)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 7)
@@ -164,8 +164,8 @@ struct ClusterView: View {
                 HStack(spacing: 2) {
                     if entry.offset > 0 {
                         Text("or")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Color.shatteredYellow.opacity(0.9))
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Color.seedAccent.opacity(0.9))
                             .padding(.horizontal, 2)
                     }
                     ChipView(board: board, chip: entry.element,
@@ -174,9 +174,9 @@ struct ClusterView: View {
             }
         }
         .padding(3)
-        .background(Color.shatteredYellow.opacity(0.05), in: RoundedRectangle(cornerRadius: 18))
+        .background(Color.seedAccent.opacity(0.05), in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(
-            hoverColour ?? Color.shatteredYellow.opacity(0.45),
+            hoverColour ?? Color.seedAccent.opacity(0.45),
             style: StrokeStyle(lineWidth: 1, dash: hoverColour != nil ? [] : [4, 3])))
         .dropDestination(for: String.self) { payload, _ in
             onDrop(payload, item.members)
@@ -198,8 +198,8 @@ struct AddChipView: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(systemName: "plus").font(.system(size: 10, weight: .bold))
-                Text("Add").font(.system(size: 12, weight: .semibold))
+                Image(systemName: "plus").font(.system(size: 10, weight: .medium))
+                Text("Add").font(.system(size: 12, weight: .medium))
             }
             .foregroundStyle(.secondary)
             .padding(.horizontal, 11).frame(height: 30)
@@ -221,11 +221,9 @@ func draggedKey(_ payload: [String]) -> Int64? {
     payload.first.flatMap { Int64($0) }
 }
 
-/// How a drop target lights up under the dragged chip `source`: the upgrade
-/// yellow when the core offers the join, red when it refuses it, and not at
-/// all otherwise (the chip itself, its own cluster, the other section).
+/// Highlight a valid merge in green and a refused merge in red.
 func dropColour(_ source: BoardChip, onto targets: [Int64]) -> Color? {
-    if targets.contains(where: { source.join.contains($0) }) { return .shatteredYellow }
+    if targets.contains(where: { source.join.contains($0) }) { return .seedAccent }
     if source.refuse.contains(where: { targets.contains($0.key) }) { return .red }
     return nil
 }

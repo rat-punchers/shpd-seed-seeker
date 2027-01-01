@@ -38,10 +38,14 @@ The app is written to `dist/Seed Seeker.app`. Local builds are ad-hoc signed. Se
   The Presets back button returns to the library while keeping the session available.
 - Pin results to the top of the window. J and K navigate in the displayed order.
   Pins stay in this window until Clear or close. They never reorder exported data.
-  Use Jump to floor in Scout to find floors with matched items. In an expanded
-  map, use J and K to change floors. Focus the map to use + and − for zoom,
+  In Scout, press ⌘F to find items, sources, effects, quests, regions or floors.
+  Combine words with a floor number such as `F11 chest`. Toggle the matched
+  count (⇧⌘M) to show only matches. ⌘G and ⇧⌘G step through found items or
+  search matches. Click a row for details and a shortcut to its floor map.
+  Jump lists floors and both transmutation orders. Click the seed to
+  scout another run. In an expanded map, J and K change floors. Use + and − for zoom,
   0 to fit the map and I to inspect items. Identities lets you look up potions,
-  scrolls and rings by their appearance or name.
+  scrolls and rings by appearance or name.
 - Under Rooms and feelings, use Add a floor filter to combine an exact floor
   feeling with required rooms and a group of alternatives. The floor limit
   rises automatically when needed. Reopen any filter to edit it.
@@ -103,9 +107,10 @@ in the Swift package. This renders only unshown AppKit windows with isolated def
 Debug builds also read the existing artwork from the checkout when run outside a bundle.
 
 The Trinket category selects one named trinket and supports the board's existing
-Either/or grouping. Scout shows the Magical Catalyst on its generated floor,
-with four square choices and the remaining deck in order below them. Matched
-choices use the app's flat mint highlight. The native scout decoder accepts SSC4
+Either/or grouping. Scout lists the four Magical Catalyst choices on the
+generated floor. Use the trinket menu or item details to apply a choice at
++3. The remaining deck appears in transmutation order at the end of the list.
+The native scout decoder accepts SSC4
 (including the full 17-entry deck) and legacy SSC3 manifests.
 
 The Artifacts category requires a named artifact and supports floor limits,
@@ -127,8 +132,8 @@ has updated; visibility only controls animation.
 Maps use the engine's version 3 sprite scene and embedded PNG assets, including
 initial containers, loot, actors, glow and continuous effects. Generation runs
 away from the UI; maps and PNGs are cached, and offscreen maps pause. Reduce Motion
-uses the static time-zero scene. Choice-group letter chips explain mutually
-exclusive rewards; when a requirement matches, conflicting options are dimmed.
+uses the static time-zero scene. Choice letters identify mutually exclusive rewards. When a requirement
+matches, conflicting options are dimmed.
 The contract is documented in [`level-map-format.md`](../docs/level-map-format.md).
 
 ## GPU acceleration
@@ -144,10 +149,9 @@ switch is used. The engine keeps its crash marker in
 
 ## Seed information
 
-The Info button in the scout header opens all potion colors, scroll runes,
-and ring gems in six-column grids. Sprites use shared journal frames, with each
-identity glyph flush at the top right. Click a sprite for its name and appearance;
-the same description appears in tooltips and VoiceOver. The client requests SSQ5
+The **Identities** button in Scout opens a searchable list of potion colors,
+scroll runes and ring gems. Each row pairs the item name with its appearance.
+Control-click a row to copy that identity. The client requests SSQ5
 and decodes SSC8, retaining SSC3–SSC7 compatibility and omitting the control when
 legacy packets lack mappings. `build-macos-app.sh` bundles the shared artwork
 metadata with the existing game atlases.
@@ -193,6 +197,6 @@ Scout highlights the contributing wands, and the engine supplies the match estim
 
 **Allow transmutations** accepts a target in the initial offers or within at most
 1–13 transmutations. The limit survives saved queries, presets, exports and share
-links. Scout labels each deck position and uses a rounded square match border.
+links. Scout numbers each deck position and marks matches with a checkmark.
 AutoTrinket retains its existing benefit rule, and the shared estimator accounts
 for the complete allowed prefix. See [trinket search](../docs/trinket-offers.md).

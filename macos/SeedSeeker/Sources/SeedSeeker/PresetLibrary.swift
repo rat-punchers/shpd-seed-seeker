@@ -23,7 +23,7 @@ struct PresetLibrary: View {
                     Button("Back to session", systemImage: "chevron.left", action: onReturn)
                         .buttonStyle(.borderless).keyboardShortcut("[")
                 }
-                Text("Scout a seed").font(.title3.weight(.semibold))
+                Text("Scout a seed").font(.system(size: 14, weight: .medium))
                 SeedEntry(model: model, onScout: onScout)
                 Divider().padding(.vertical, 3)
                 library
@@ -46,7 +46,7 @@ struct PresetLibrary: View {
         } : BuiltInPresets.all
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center) {
-                Text("Search presets").font(.title3.weight(.semibold))
+                Text("Search presets").font(.system(size: 14, weight: .medium))
                 Spacer()
                 if !presets.isEmpty {
                     Picker("Presets", selection: $savedOnly) {
@@ -111,22 +111,12 @@ private struct PresetRow: View {
                     Text(caption).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer(minLength: 0)
-                HStack(spacing: 6) {
-                    ForEach(Array(query.requirements.prefix(5).enumerated()), id: \.offset) { _, row in
-                        if let item = row.item {
-                            ItemSpriteView(item: item, pointSize: 21, label: item.name).help(item.name)
-                        } else {
-                            WildcardSpriteView(kind: row.kind, pointSize: 21)
-                        }
-                    }
-                    if query.requirements.count > 5 { Text("+\(query.requirements.count - 5)").font(.caption) }
-                }.fixedSize()
-                Label("F\(query.maximumDepth)", systemImage: "square.stack.3d.down.right")
-                    .font(.callout.monospacedDigit().weight(.medium))
-                    .foregroundStyle(Color.shatteredYellow).frame(width: 59, alignment: .trailing)
+                Text("Floor \(query.maximumDepth)")
+                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    .frame(width: 63, alignment: .trailing)
                     .accessibilityLabel("Through floor \(query.maximumDepth)")
                 Image(systemName: selected ? "checkmark.circle.fill" : "chevron.right")
-                    .font(.caption.weight(.semibold)).frame(width: 13)
+                    .font(.caption.weight(.medium)).frame(width: 13)
                     .foregroundStyle(selected ? Color.seedAccent : Color.secondary.opacity(0.7))
             }
             .padding(.horizontal, 7).frame(minHeight: 53).contentShape(Rectangle())

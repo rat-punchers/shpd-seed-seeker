@@ -27,11 +27,11 @@ struct ResultsView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
-                    Text("Results").font(.headline)
+                    Text("Results").font(.body.weight(.medium))
                     Spacer()
                     Text(controller.results.count, format: .number)
-                        .font(.system(.body).bold().monospacedDigit())
-                        .foregroundStyle(Color.shatteredYellow)
+                        .font(.system(.body).weight(.medium).monospacedDigit())
+                        .foregroundStyle(Color.seedAccent)
                         .accessibilityLabel("\(controller.results.count) listed seeds")
                 }
                 ResultsStatusView(controller: controller)
@@ -42,10 +42,9 @@ struct ResultsView: View {
                 VStack(spacing: 7) {
                     if controller.isRunning {
                         ProgressView().controlSize(.small)
-                        Text("Waiting for a match…").font(.headline)
+                        Text("Waiting for a match…").font(.body.weight(.medium))
                     } else {
-                        Image(systemName: "magnifyingglass").font(.title).foregroundStyle(Color.seedAccent)
-                        Text("No results").font(.headline)
+                        Text("No results").font(.body.weight(.medium))
                         Text(controller.isImpossibleQuery ? "Review the conditions in the builder." :
                              "Try a higher floor limit or fewer requirements.").font(.callout)
                     }
@@ -92,7 +91,7 @@ private struct ResultsList: View {
                     Spacer(minLength: 0)
                     Button { pins.toggle(row.seed) } label: {
                         Image(systemName: pinned ? "pin.fill" : "pin")
-                            .foregroundStyle(pinned ? Color.shatteredYellow : .secondary.opacity(0.75))
+                            .foregroundStyle(pinned ? Color.seedAccent : .secondary.opacity(0.75))
                             .frame(width: 24, height: 26).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -137,7 +136,7 @@ struct ResultsStatusView: View {
                 HStack {
                     Label(controller.isPreparing ? "Preparing" : controller.refineProgress == nil ? "Searching" : "Refining",
                           systemImage: "waveform.path.ecg")
-                        .font(.headline).foregroundStyle(Color.seedAccent)
+                        .font(.body.weight(.medium)).foregroundStyle(Color.seedAccent)
                     Spacer(minLength: 0)
                     if controller.showsGpuTag { GpuTag(info: controller.gpuInfo) }
                 }
@@ -159,7 +158,7 @@ struct ResultsStatusView: View {
                 }
             } else if controller.isImpossibleQuery {
                 Label("Impossible query", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(Color.shatteredYellow)
+                    .foregroundStyle(Color.seedAccent)
                 Text(controller.impossibleReason ?? "No seed can satisfy this combination of requirements.")
             } else if let state = controller.state {
                 if state == .failed {

@@ -23,7 +23,7 @@ struct GpuSettingRow: View {
             SettingsCaption(GpuCopy.help)
             if let line = setting.statusLine {
                 Label(line, systemImage: setting.offersRetry ? "exclamationmark.triangle" : "info.circle")
-                    .font(.callout).foregroundStyle(setting.offersRetry ? Color.shatteredYellow : .secondary)
+                    .font(.callout).foregroundStyle(setting.offersRetry ? Color.seedAccent : .secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if setting.offersRetry {
@@ -38,10 +38,10 @@ struct GpuTag: View {
     let info: GpuInfo
 
     var body: some View {
-        Text(GpuCopy.tag).font(.caption2.bold())
+        Text(GpuCopy.tag).font(.caption2.weight(.medium))
             .padding(.horizontal, 8).padding(.vertical, 3)
-            .foregroundStyle(Color.shatteredMint)
-            .background(Color.shatteredMint.opacity(0.13), in: Capsule())
+            .foregroundStyle(Color.seedAccent)
+            .background(Color.seedAccent.opacity(0.13), in: Capsule())
             .fixedSize()
             .help(GpuCopy.tagHelp(info))
             .accessibilityLabel(GpuCopy.tagHelp(info))
@@ -59,7 +59,7 @@ struct GpuIntroNote: View {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "memorychip").foregroundStyle(Color.seedAccent).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(GpuCopy.introTitle).font(.caption.bold())
+                    Text(GpuCopy.introTitle).font(.caption.weight(.medium))
                     // No vertical `fixedSize`: a pane is measured at zero width, where
                     // it makes the text one word per line and the split view taller
                     // than the window, which hides the Stop button.
@@ -67,7 +67,7 @@ struct GpuIntroNote: View {
                 }
                 Spacer(minLength: 0)
                 Button { controller.dismissGpuIntro() } label: {
-                    Image(systemName: "xmark").font(.caption.bold()).foregroundStyle(.secondary)
+                    Image(systemName: "xmark").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                         .padding(4).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

@@ -5,6 +5,8 @@ import SwiftUI
 
 @MainActor @Observable final class ScoutViewModel {
     var input = ""
+    var browser = ScoutBrowserState()
+    private(set) var inventory: ScoutInventory?
     private(set) var world: ScoutWorld?
     var error: String?
     private(set) var loading = false
@@ -45,6 +47,9 @@ import SwiftUI
                 } else { marked = nil }
                 guard current == generation else { return }
                 if scouted.seed != world?.seed || renderedChallenges != challenges { openMapDepth = nil }
+                browser.resetSelection()
+                if (marked?.totalRequirements ?? 0) == 0 { browser.matchesOnly = false }
+                inventory = ScoutInventory(world: scouted, marks: marked, levels: EngineInfo.shared.levelMapDepths.sorted())
                 world = scouted
                 renderedRequest = request
                 renderedQuery = query

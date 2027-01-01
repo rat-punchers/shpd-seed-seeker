@@ -5,6 +5,7 @@ import SwiftUI
 struct SeedEntry: View {
     @Bindable var model: ScoutViewModel
     let onScout: (String) -> Void
+    var focusOnAppear = false
     @FocusState private var focused: Bool
     @State private var calendarVisible = false
     @State private var formatHelp = false
@@ -18,12 +19,15 @@ struct SeedEntry: View {
             HStack(spacing: 7) {
                 entry
                 Button("Scout") { submit(model.input) }
-                    .buttonStyle(.borderedProminent).tint(Color.action)
+                    .primaryActionStyle()
                     .help("Scout this seed")
                 Divider().frame(height: 16)
-                todayButton
-                dateButton
-                randomButton
+                HStack(spacing: 6) {
+                    todayButton
+                    dateButton
+                    randomButton
+                }
+                .buttonStyle(.borderless).navigationGroup()
             }
             if let error = model.error {
                 Text(error).font(.callout).foregroundStyle(.red)
@@ -34,11 +38,14 @@ struct SeedEntry: View {
         }
         .disabled(model.loading)
         .background {
-            Button("Enter seed") { focused = true }
-                .keyboardShortcut("l", modifiers: .command).hidden().frame(width: 0, height: 0)
+            if !focusOnAppear {
+                Button("Enter seed") { focused = true }
+                    .keyboardShortcut("l", modifiers: .command).hidden().frame(width: 0, height: 0)
+            }
         }
         .onChange(of: model.loading) { if model.loading { focused = false } }
-        .defaultFocus($focused, false)
+        .defaultFocus($focused, focusOnAppear)
+        .onAppear { if focusOnAppear { focused = true } }
     }
 
     private var entry: some View {
@@ -88,7 +95,7 @@ struct SeedEntry: View {
             .labelStyle(.iconOnly).help("Choose date")
         .popover(isPresented: $calendarVisible) {
             VStack(alignment: .leading, spacing: 12) {
-                Label("Daily run", systemImage: "calendar").font(.headline)
+                Label("Daily run", systemImage: "calendar").font(.body.weight(.medium))
                 DatePicker("Daily date (UTC)", selection: Binding(
                     get: { DailyRunDate.date(model.input) ?? Date() },
                     set: { calendarVisible = false; submit(DailyRunDate.code($0)) }

@@ -1,193 +1,138 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import SeedSeekerKit
 import SwiftUI
 
-/// The catalyst is one floor entry; the seed's deck determines its card order.
-struct TrinketScoutRow: View {
-    let catalyst: ScoutItem
-    let order: [CatalogItem]
-    let selectedTrinket: String?
+struct ScoutItemRow: View {
+    let row: ScoutInventory.Row
+    let world: ScoutWorld
+    let selected: Bool
+    let expanded: Bool
     let loading: Bool
-    let onSelect: (String) -> Void
-    let matchedIDs: Set<String>
-    let transmutedTrinkets: Set<Int>
-    private let catalystArt = CatalogItem(id: "trinket_catalyst", name: "Magical Catalyst",
-                                          kind: .trinket, spriteIndex: 70)
+    let select: () -> Void
+    let showMap: (() -> Void)?
+    let applyTrinket: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                ItemSpriteView(item: catalystArt)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Magical Catalyst").font(.headline)
-                    Text(catalyst.source.label + (catalyst.secret ? " · Secret room" : ""))
-                        .font(.caption).foregroundStyle(.secondary)
-                    switch catalyst.accessibility {
-                    case .independent:
-                        EmptyView()
-                    case .choice:
-                        EmptyView()
-                    case .scenarios(let group, _):
-                        Label("Only in some outcomes of scenario group \(ScoutChoiceStatus.letter(group))", systemImage: "arrow.triangle.branch")
-                            .font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer(minLength: 0)
-                ScoutChoiceChip(accessibility: catalyst.accessibility)
-            }
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 3) {
-                ForEach(Array(order.prefix(4))) { item in
-                    let applied = selectedTrinket == item.id
-                    let matched = matchedIDs.contains(item.id)
-                    Button { onSelect(item.id) } label: {
-                        HStack(spacing: 6) {
-                            ItemSpriteView(item: item, pointSize: 21)
-                            Text(item.name).font(.callout).lineLimit(2)
-                            Spacer(minLength: 0)
-                            if applied { Text("+3").fontWeight(.semibold).foregroundStyle(Color.shatteredYellow) }
-                            if applied || matched {
-                                Image(systemName: applied ? "checkmark.circle.fill" : "checkmark")
-                                    .foregroundStyle(Color.seedAccent)
+        VStack(spacing: 0) {
+            Button(action: select) {
+                HStack(spacing: 7) {
+                    ItemSpriteView(item: row.item, ringGems: world.ringGems, glow: row.drop.flatMap { itemGlow($0) },
+                                   pointSize: 20, label: row.item.name)
+                        .opacity(row.alternate || row.excluded || row.foundNaturally ? 0.5 : 1)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
+                            Text(row.item.name).lineLimit(2).multilineTextAlignment(.leading)
+                                .foregroundStyle(row.alternate || row.excluded ? Color.secondary : .primary)
+                            if let upgrade = row.upgrade {
+                                Text(upgrade).monospacedDigit().foregroundStyle(Color.seedAccent)
                             }
                         }
-                        .padding(.horizontal, 5).frame(minHeight: 27)
-                        .background(applied ? Color.seedAccent.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 5))
-                    }
-                    .buttonStyle(Rollover(radius: 5)).disabled(loading)
-                    .help(applied ? "Remove \(item.name)" : "Apply \(item.name) at +3")
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(item.name + (applied ? ", applied at +3" : "") + (matched ? ", matches requirement" : ""))
-                    .accessibilityValue(applied ? "Selected" : "Not selected")
+                        if !row.qualifiers.isEmpty {
+                            Text(row.qualifiers.joined(separator: " · ")).font(.caption)
+                                .foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    Text(row.location).font(.callout).foregroundStyle(.secondary)
+                        .frame(width: 119, alignment: .leading).multilineTextAlignment(.leading)
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.seedAccent)
+                        .opacity(row.matched ? 1 : 0).frame(width: 16)
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        .font(.caption2).foregroundStyle(.secondary).frame(width: 10)
+                }
+                .padding(.horizontal, 11).padding(.vertical, 5)
+                .frame(minHeight: 32).contentShape(Rectangle())
+            }
+            .buttonStyle(Rollover(radius: 0))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(row.summary)
+            .accessibilityValue(expanded ? "Details expanded" : "Details collapsed")
+            .accessibilityHint("Show item details")
+            .contextMenu {
+                Button(expanded ? "Hide Details" : "Show Details", systemImage: "info.circle", action: select)
+                if let showMap { Button("Show Floor Map", systemImage: "map", action: showMap) }
+                if row.offer != nil { trinketButton }
+                Divider()
+                Button("Copy Item Details", systemImage: "doc.on.doc", action: copy)
+            }
+            if expanded {
+                details
+            }
+        }
+        .background(selected || expanded ? Color.seedAccent.opacity(0.09) : .clear)
+        .overlay(alignment: .leading) {
+            if selected || expanded { Color.seedAccent.frame(width: 2) }
+        }
+        .overlay(alignment: .bottom) { Divider().padding(.leading, 38) }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text([row.typeName, row.item.tier.map { "Tier \($0)" },
+                      row.drop.map { "Floor \($0.depth)" }].compactMap { $0 }.joined(separator: " · "))
+                Spacer()
+                if row.matched {
+                    Text(row.donor ? "Used for Arcane Resin" : "Matches search").foregroundStyle(Color.seedAccent)
                 }
             }
-            .background(GeometryReader { geometry in
-                Color.clear.preference(key: ScoutOfferFrame.self, value: geometry.frame(in: .named("scout-manifest")))
-            })
-            Text("Transmutation order · 1–13").font(.caption).foregroundStyle(.secondary)
-            GeometryReader { geometry in
-                let size = max(1, min(24, Int((geometry.size.width - 24) / 13)))
-                HStack(spacing: 2) {
-                    ForEach(Array(order.dropFirst(4).enumerated()), id: \.element.id) { index, item in
-                        let matched = transmutedTrinkets.contains(index)
-                        let label = "Transmutation #\(index + 1): \(item.name)" + (matched ? ", matches requirement" : "")
-                        ItemSpriteView(item: item, pointSize: max(1, size - 4), label: label)
-                            .frame(width: CGFloat(size), height: CGFloat(size))
-                            .background(matched ? Color.shatteredMint.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 4))
-                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(matched ? Color.shatteredMint : Color.clear, lineWidth: 1))
-                            .frame(maxWidth: .infinity).help(label)
-                    }
+            if let drop = row.drop {
+                if let quest = world.quests.first(where: { $0.depth == drop.depth }) {
+                    Text("\(quest.kind.giverLabel) · \(quest.variant.label)")
                 }
-            }.frame(height: 24)
-        }.padding(.vertical, 6)
+                if drop.secret { Text("Hidden in a secret room.") }
+                if let offer = row.offer {
+                    Text("Magical Catalyst · Choice \(offer) of 4")
+                }
+                switch drop.accessibility {
+                case let .choice(group, option):
+                    Text("Only one option in group \(ScoutChoiceStatus.letter(group)) is available. This is option \(option + 1).")
+                case let .scenarios(group, _):
+                    Text("Available in some outcomes of scenario \(ScoutChoiceStatus.letter(group)).")
+                case .independent: EmptyView()
+                }
+            } else if row.item.kind == .artifact {
+                Text("Starting artifact order. Finding an artifact removes it from later draws.")
+            } else {
+                Text("Order after the four initial trinket choices.")
+            }
+            HStack {
+                if let showMap { Button("Show Map", systemImage: "map", action: showMap) }
+                if row.offer != nil { trinketButton }
+                Spacer()
+                Button("Copy", systemImage: "doc.on.doc", action: copy)
+            }.controlSize(.small)
+        }
+        .font(.callout).textSelection(.enabled)
+        .padding(.leading, 38).padding(.trailing, 12).padding(.vertical, 8)
+    }
+
+    private var trinketButton: some View {
+        Button(row.applied ? "Remove Trinket" : "Apply at +3") { applyTrinket(row.item.id) }
+            .disabled(loading)
+    }
+
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(world.seed + " · " + row.summary, forType: .string)
     }
 }
 
-struct ScoutItemRow: View {
-    let item: ScoutItem
-    /// The scouted run's gems: this row shows an item that seed actually
-    /// holds, so a ring must be drawn in the gem that run gave its class.
-    let ringGems: RingGems
-    let matches: Bool
-    /// A matched wand the Arcane Resin requirement consumes rather than keeps.
-    let resinDonor: Bool
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            ItemSpriteView(item: item.item, ringGems: ringGems,
-                           glow: itemGlow(item), pointSize: 26, label: item.item.name)
-                .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(item.item.name).fontWeight(matches ? .semibold : .regular)
-                    if item.displayedUpgrade > 0 {
-                        Text("+\(item.displayedUpgrade)").font(.caption.bold())
-                            .foregroundStyle(Color.shatteredYellow)
-                    }
-                    if item.cursed {
-                        Text("cursed").font(.caption2.bold()).foregroundStyle(.red)
-                    }
-                    if item.secret {
-                        Text("secret").font(.caption2.bold()).foregroundStyle(Color.shatteredYellow)
-                            .help("Hidden in a secret room — search to reveal it")
-                    }
-                }
-                HStack(spacing: 6) {
-                    if let effect = item.effect {
-                        Text(effect).foregroundStyle(ItemCatalog.cursesFor(item.item.kind).contains(effect) ? Color.red : Color.seedAccent)
-                        Text("·").foregroundStyle(.tertiary)
-                    }
-                    Text(item.source.label).foregroundStyle(.secondary)
-                }.font(.caption)
-                accessibilityNote
-            }
-            Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 5) {
-                if matches && resinDonor {
-                    Label { Text("Match") } icon: { ItemSpriteIcon(item: arcaneResinItem) }
-                        .font(.caption.bold()).foregroundStyle(Color.resinDonor)
-                        .padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(Color.resinDonorTint.opacity(0.14), in: Capsule())
-                        .overlay(Capsule().strokeBorder(Color.resinDonorTint.opacity(0.4)))
-                        .help("Arcane Resin donor match")
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Arcane Resin donor match")
-                } else if matches {
-                    Label("Match", systemImage: "checkmark")
-                        .font(.caption.bold()).foregroundStyle(Color.shatteredMint)
-                        .help("Selected as part of a jointly obtainable requirement match")
-                }
-                ScoutChoiceChip(accessibility: item.accessibility)
-            }
-        }
-        .padding(.vertical, 1)
-    }
-
-    @ViewBuilder private var accessibilityNote: some View {
-        switch item.accessibility {
-        case .independent:
-            EmptyView()
-        case .choice:
-            EmptyView()
-        case .scenarios(let group, _):
-            Label("Only in some outcomes of scenario group \(ScoutChoiceStatus.letter(group))", systemImage: "arrow.triangle.branch")
-                .font(.caption2).foregroundStyle(.secondary)
-        }
-    }
-}
-
-struct ScoutChoiceChip: View {
-    let accessibility: ScoutAccessibility
-    var body: some View {
-        if case let .choice(group, option) = accessibility {
-            let note = "Choice group \(ScoutChoiceStatus.letter(group)), option \(option + 1). Only one option from this group can be taken."
-            Label(ScoutChoiceStatus.letter(group), systemImage: "arrow.triangle.branch")
-                .font(.caption.bold()).foregroundStyle(.secondary)
-                .padding(.horizontal, 7).padding(.vertical, 2)
-                .background(Color.secondary.opacity(0.1), in: Capsule())
-                .help(note).accessibilityLabel(note)
-        }
-    }
-}
-
-struct ArtifactScoutDeck: View {
+struct TrinketMenu: View {
     let world: ScoutWorld
-    let matches: ScoutMatches?
+    let loading: Bool
+    let onSelect: (String) -> Void
+
     var body: some View {
-        let entries = world.startingArtifactDeck(matches: matches)
-        if !entries.isEmpty {
-            GeometryReader { geometry in
-                let size = max(1, min(36, Int((geometry.size.width - CGFloat(entries.count - 1) * 2) / CGFloat(entries.count))))
-                HStack(spacing: 2) {
-                    ForEach(entries) { entry in
-                        ItemSpriteView(item: entry.item, pointSize: max(1, size - 4), label: entry.accessibilityLabel)
-                            .padding(2).frame(width: CGFloat(size))
-                            .background(entry.matched ? Color.shatteredMint.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
-                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(entry.matched ? Color.shatteredMint : Color.clear))
-                            .opacity(entry.availableInDungeon ? 0.3 : 1)
-                            .help(entry.accessibilityLabel).accessibilityElement(children: .ignore).accessibilityLabel(entry.accessibilityLabel)
-                            .frame(maxWidth: .infinity)
-                    }
+        Menu {
+            ForEach(Array(world.trinketOrder.prefix(4))) { item in
+                Button { onSelect(item.id) } label: {
+                    if world.selectedTrinket == item.id { Label("Remove \(item.name)", systemImage: "checkmark") }
+                    else { Text("Apply \(item.name) +3") }
                 }
-            }.frame(height: 36)
+            }
+        } label: {
+            Label(world.selectedTrinket == nil ? "Trinket" : "Trinket +3", systemImage: "flask")
         }
+        .disabled(loading).fixedSize().help("Change the trinket applied to this seed")
     }
 }

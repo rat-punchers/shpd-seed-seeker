@@ -1,44 +1,6 @@
 import SeedSeekerKit
 import SwiftUI
 
-/// The web's "Any" chip art: category silhouette under a shadowed green mark.
-/// It has no ring identity glyph or effect glow because it names no specific item.
-struct WildcardSpriteView: View {
-    var kind: ItemKind
-    var pointSize: Int = 16
-
-    private var spriteIndex: Int {
-        switch kind {
-        case .weapon, .meleeWeapon: 112
-        case .thrownWeapon: 149
-        case .armor: 178
-        case .wand: 209
-        case .ring: 224
-        case .trinket: 70
-        case .artifact: 6
-        }
-    }
-
-    var body: some View {
-        ZStack {
-            if let image = GameArtwork.atlas?.composedSprite(spriteIndex: spriteIndex,
-                                                             pointSize: pointSize, layer: .art) {
-                Image(decorative: image, scale: CGFloat(SpriteAtlas.pixelScale))
-                    .interpolation(.none)
-                    .antialiased(false)
-                    .grayscale(1)
-                    .opacity(0.3)
-            }
-            Text("?")
-                .font(.system(size: CGFloat(pointSize) * 14 / 18, weight: .semibold))
-                .foregroundStyle(Color.shatteredGreen)
-                .shadow(color: Color(nsColor: .windowBackgroundColor), radius: 2, y: 1)
-        }
-        .frame(width: CGFloat(pointSize), height: CGFloat(pointSize))
-        .accessibilityHidden(true)
-    }
-}
-
 /// An item's real Shattered Pixel Dungeon sprite, pulsing with its
 /// enchantment/curse glow when it carries one.
 ///
@@ -92,8 +54,8 @@ struct ItemSpriteView: View {
             pixels(image)
         } else {
             Image(systemName: "questionmark")
-                .font(.system(size: CGFloat(pointSize) * 0.6, weight: .semibold))
-                .foregroundStyle(Color.shatteredGreen)
+                .font(.system(size: CGFloat(pointSize) * 0.6, weight: .medium))
+                .foregroundStyle(Color.seedAccent)
         }
     }
 
@@ -141,37 +103,6 @@ struct SpriteGlowLayer<Mask: View>: View {
                     atPeak = true
                 }
             }
-    }
-}
-
-/// A bare, non-glowing sprite image for places that only accept an `Image`, such
-/// as the item picker. Renders nothing when the atlas is absent.
-///
-/// The picker sets its label hard against the icon, and a ring's type glyph runs
-/// to the very edge of its box, so ring sprites are drawn with a trailing margin
-/// baked in. It has to be in the bitmap rather than applied as padding: the
-/// popup button honours the icon's own width but drops its outer padding when it
-/// draws the selected row, so padding moves the open menu's rows and leaves the
-/// collapsed control untouched. Everything else keeps its square box, and the
-/// scout list — which asks for no margin — is unaffected either way.
-///
-/// The picker names item *classes*, not the contents of any one run, so a ring
-/// keeps the catalog's cell here — there is no seed to ask for a gem.
-struct ItemSpriteIcon: View {
-    var item: CatalogItem
-    var pointSize: Int = 16
-    /// Points of transparency added to the right of a ring's glyph.
-    var typeIconMargin: Int = 2
-
-    var body: some View {
-        if let image = GameArtwork.atlas?.composedSprite(spriteIndex: item.spriteIndex,
-                                                           typeIcon: item.typeIconIndex,
-                                                           pointSize: pointSize,
-                                                           typeIconMargin: typeIconMargin) {
-            Image(decorative: image, scale: CGFloat(SpriteAtlas.pixelScale))
-                .interpolation(.none)
-                .antialiased(false)
-        }
     }
 }
 

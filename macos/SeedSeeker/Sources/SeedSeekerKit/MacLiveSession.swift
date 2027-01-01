@@ -56,7 +56,7 @@ struct MacController: View {
                 HStack {
                     NetworkHeading("This Mac", "desktopcomputer")
                     Spacer()
-                    Toggle("Scan locally", isOn: Binding(get: { status.local }, set: session.setLocal))
+                    Toggle("Scan locally", isOn: Binding(get: { status.local }, set: { value in session.setLocal(value) }))
                         .toggleStyle(.switch).controlSize(.small)
                 }
                 DeviceMetrics(rate: status.localRate, tested: status.localTested, matches: status.localMatches)
@@ -97,7 +97,7 @@ struct MacHelping: View {
                 Spacer()
                 Button("Stop Helping", systemImage: "stop.fill", role: .destructive, action: helper.stop).tint(.red)
             }
-            if let title = helper.activeTitle { Text(verbatim: title).font(.headline) }
+            if let title = helper.activeTitle { Text(verbatim: title).font(.body.weight(.medium)) }
             SessionTotals(rate: status.rate, tested: status.tested, matches: status.matches)
             if let error = helper.error { NetworkNotice(error) }
         }
@@ -134,7 +134,7 @@ struct DeviceMetrics: View {
             HStack(spacing: 13) {
                 metric(rate.formatted(.number.precision(.fractionLength(0...1))), "seeds/s")
                 metric(tested.formatted(), "tested")
-                metric(matches.formatted(), matches == 1 ? "match" : "matches", .shatteredYellow)
+                metric(matches.formatted(), matches == 1 ? "match" : "matches", .seedAccent)
             }
             ClusterMetrics(rate: rate, tested: tested, matches: matches)
         }
@@ -162,7 +162,7 @@ private struct SessionTotals: View {
                 Divider()
                 number("Tested", tested.formatted(), .primary)
                 Divider()
-                number("Matches", matches.formatted(), .shatteredYellow)
+                number("Matches", matches.formatted(), .seedAccent)
             }
             ClusterMetrics(rate: rate, tested: tested, matches: matches)
         }
@@ -173,7 +173,7 @@ private struct SessionTotals: View {
     private func number(_ title: String, _ value: String, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.callout).foregroundStyle(.secondary)
-            Text(value).font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(color)
+            Text(value).font(.system(size: 14, weight: .medium).monospacedDigit()).foregroundStyle(color)
         }
         .fixedSize().frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)

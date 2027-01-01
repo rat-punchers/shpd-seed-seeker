@@ -1,10 +1,7 @@
 import SeedSeekerKit
 import SwiftUI
 
-/// A qualifier beside a chip's name — an item chip's or the resin chip's —
-/// tinted by the core's style: the upgrade green, the resin the resin chip
-/// counts mint (its amount and "Mage +2"), a filter yellow. A tag with hover
-/// text of its own shows it over the chip's.
+/// A qualifier with its own hover text takes precedence over the chip tooltip.
 struct RequirementTagView: View {
     let tag: ChipTag
 
@@ -18,7 +15,7 @@ struct RequirementTagView: View {
 
     private var label: some View {
         Text(tag.text)
-            .font(.system(size: 11, weight: .semibold))
+            .font(.system(size: 11, weight: .medium))
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(colour)
@@ -28,9 +25,8 @@ struct RequirementTagView: View {
 
     private var colour: Color {
         switch tag.style {
-        case .upgrade: return .shatteredGreen
-        case .credit: return .shatteredMint
-        case .plain: return .shatteredYellow
+        case .upgrade, .credit: return .seedAccent
+        case .plain: return .secondary
         }
     }
 }
@@ -77,10 +73,10 @@ struct StackBadgesView: View {
     /// not want.
     private func badgeView(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(Color.shatteredYellow)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(Color.seedAccent)
             .padding(.horizontal, 4)
-            .background(Color.shatteredYellow.opacity(0.13), in: RoundedRectangle(cornerRadius: 4))
+            .background(Color.seedAccent.opacity(0.13), in: RoundedRectangle(cornerRadius: 4))
     }
 
     private var countBinding: Binding<Int> {
@@ -107,9 +103,9 @@ private struct StackEditor: View {
         VStack(alignment: .leading, spacing: 10) {
             Stepper(value: $value, in: bounds) {
                 HStack {
-                    Text(title).font(.headline)
+                    Text(title).font(.body.weight(.medium))
                     Spacer()
-                    Text(display).font(.headline.monospacedDigit()).foregroundStyle(Color.seedAccent)
+                    Text(display).font(.body.weight(.medium).monospacedDigit()).foregroundStyle(Color.seedAccent)
                 }
             }
             if bounds.lowerBound < bounds.upperBound {

@@ -15,13 +15,8 @@ package extension Color {
     static let inspector = Color(nsColor: .windowBackgroundColor)
     static let panel = Color(nsColor: .controlBackgroundColor)
     static let hairline = Color(nsColor: .separatorColor)
-    static let seedAccent = adaptive(0x146945, 0x79ca99)
-    static let action = adaptive(0x21724f, 0x247b52)
-    static let shatteredGreen = seedAccent
-    static let shatteredMint = seedAccent
-    static let shatteredYellow = adaptive(0x875606, 0xffcf65)
-    static let resinDonor = shatteredYellow
-    static let resinDonorTint = shatteredYellow
+    static let seedAccent = adaptive(0x125331, 0x98eda2)
+    static let onAccent = adaptive(0xf3ffed, 0x102918)
 }
 
 package extension View {

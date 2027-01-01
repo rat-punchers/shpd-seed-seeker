@@ -71,11 +71,9 @@ struct ChipView: View {
             if let catalogItem = face.catalogItem {
                 ItemSpriteView(item: catalogItem,
                                glow: effectGlow(face.effect?.glowNames.first), pointSize: 16)
-            } else if let kind = face.kind {
-                WildcardSpriteView(kind: kind)
             }
             Text(face.name)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 12, weight: .medium))
                 .lineLimit(1).truncationMode(.tail)
                 .frame(maxWidth: 150, alignment: .leading)
             ForEach(face.tags, id: \.self) { tag in RequirementTagView(tag: tag) }
@@ -83,10 +81,10 @@ struct ChipView: View {
             ForEach(face.trailingTags, id: \.self) { tag in RequirementTagView(tag: tag) }
             if face.uncursed {
                 Text("✓")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.shatteredMint)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color.seedAccent)
                     .padding(.horizontal, 4)
-                    .background(Color.shatteredMint.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                    .background(Color.seedAccent.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
             }
         }
     }
@@ -104,14 +102,14 @@ struct ChipView: View {
     @ViewBuilder private func effectBadge(_ effect: ChipEffect?, wildcard: Bool) -> some View {
         if let effect {
             if effect.anyEnchantment {
-                Image(systemName: "sparkles").foregroundStyle(Color.shatteredYellow)
+                Image(systemName: "sparkles").foregroundStyle(Color.seedAccent)
                     .accessibilityLabel("Any enchantment")
             } else if effect.effects.count > 1 {
                 Label("\(effect.effects.count)", systemImage: "sparkles")
-                    .font(.caption.bold()).foregroundStyle(Color.shatteredYellow)
+                    .font(.caption.weight(.medium)).foregroundStyle(Color.seedAccent)
                     .help(effect.effects.joined(separator: ", "))
             } else if wildcard, let name = effect.effects.first {
-                Image(systemName: "sparkle").foregroundStyle(Color.shatteredYellow)
+                Image(systemName: "sparkle").foregroundStyle(Color.seedAccent)
                     .accessibilityLabel(name).help(name)
             }
         }

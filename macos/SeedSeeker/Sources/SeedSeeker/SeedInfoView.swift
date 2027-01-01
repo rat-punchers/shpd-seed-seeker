@@ -34,7 +34,7 @@ struct SeedInfoView: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Label("Item identities", systemImage: "eye").font(.title3.weight(.semibold))
+                    Text("Item identities").font(.system(size: 14, weight: .medium))
                     Text(seed).monospacedDigit().foregroundStyle(Color.seedAccent).textSelection(.enabled)
                     Spacer()
                     Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)

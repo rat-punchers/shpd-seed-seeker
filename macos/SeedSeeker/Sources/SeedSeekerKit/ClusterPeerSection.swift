@@ -47,6 +47,14 @@ struct ClusterPeerSection: View {
     @State private var enabled = true
     @State private var confirmForget = false
 
+    private var warning: Color {
+        #if os(macOS)
+        .secondary
+        #else
+        .orange
+        #endif
+    }
+
     private var icon: String {
         switch peer.kind {
         case "browser": "globe"
@@ -96,7 +104,7 @@ struct ClusterPeerSection: View {
         #endif
         if let error = peer.error {
             Label(error, systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
+                .foregroundStyle(warning)
                 .fixedSize(horizontal: false, vertical: true)
         }
         if editing { editor }
@@ -111,7 +119,7 @@ struct ClusterPeerSection: View {
                 .autocorrectionDisabled()
         }
         if ClusterDeviceName.validated(name) == nil {
-            Text("Enter a device name of 1–40 characters.").foregroundStyle(.orange)
+            Text("Enter a device name of 1–40 characters.").foregroundStyle(warning)
         }
         Stepper(value: $workers, in: 1...max(1, peer.capacity)) {
             LabeledContent("Workers", value: "\(workers) of \(peer.capacity)")

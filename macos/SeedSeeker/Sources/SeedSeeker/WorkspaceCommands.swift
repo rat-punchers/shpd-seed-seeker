@@ -107,6 +107,9 @@ struct WorkspaceGuide: View {
         Shortcut("Search", "Find an item in the editor", "⌘F"),
         Shortcut("Search", "Save the query as a preset", "⌘S"),
         Shortcut("Results", "Next or previous seed", "J / K"),
+        Shortcut("Results", "Find loot, a source or a floor", "⌘F"),
+        Shortcut("Results", "Show only matching items", "⇧⌘M"),
+        Shortcut("Results", "Next or previous match", "⌘G / ⇧⌘G"),
         Shortcut("Results", "Copy selected seed", "⌘C"),
         Shortcut("Results", "Next or previous floor in the map", "J / K"),
         Shortcut("Environments", "Control in Environments", "⌘1"),
@@ -133,8 +136,7 @@ struct WorkspaceGuide: View {
         let matches = Self.matches(filter)
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "keyboard").font(.title3).foregroundStyle(Color.seedAccent)
-                Text("Keyboard Shortcuts").font(.title3.weight(.semibold))
+                Text("Keyboard Shortcuts").font(.system(size: 14, weight: .medium))
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }

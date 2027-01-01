@@ -77,7 +77,7 @@ struct ChallengesSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("Challenges", systemImage: "flag.fill").font(.title3.weight(.semibold))
+                Text("Challenges").font(.system(size: 14, weight: .medium))
                 CountBadge(challenges.nonzeroBitCount).accessibilityLabel("\(challenges.nonzeroBitCount) active challenges")
                 Spacer()
                 Button("Reset") { challenges = 0 }.disabled(challenges == 0)
@@ -93,33 +93,18 @@ struct ChallengesSettingsView: View {
     private func group(_ title: String, changes: Bool) -> some View {
         let rows = Challenge.allCases.filter { $0.changesLevelGeneration == changes }
         return VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline)
+            Text(title).font(.body.weight(.medium))
             VStack(spacing: 0) {
                 ForEach(rows, id: \.rawValue) { challenge in
                     if challenge != rows.first { Divider() }
                     Toggle(isOn: binding(for: challenge)) {
                         HStack(spacing: 10) {
-                            Image(systemName: symbol(challenge)).foregroundStyle(Color.seedAccent).frame(width: 21)
                             Text(challenge.label)
                             Spacer()
                         }
                     }.toggleStyle(.switch).controlSize(.small).frame(height: 30)
                 }
             }
-        }
-    }
-
-    private func symbol(_ challenge: Challenge) -> String {
-        switch challenge {
-        case .noFood: "fork.knife"
-        case .noArmor: "shield.slash"
-        case .noHealing: "cross.vial"
-        case .noHerbalism: "leaf"
-        case .swarmIntelligence: "ant"
-        case .darkness: "moon.stars"
-        case .noScrolls: "scroll"
-        case .championEnemies: "bolt.shield"
-        case .strongerBosses: "crown"
         }
     }
 

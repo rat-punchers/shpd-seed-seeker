@@ -154,7 +154,7 @@ public struct CameraQrScannerSheet: View {
                     Text("Drop an image here (up to 20 MB)").foregroundStyle(.secondary)
                     HStack {
                         Button("Choose Image…") { showingImporter = true }
-                            .buttonStyle(.borderedProminent).tint(Color.action).keyboardShortcut("o")
+                            .primaryActionStyle().keyboardShortcut("o")
                         Button("Paste Image") { read(nil) }.keyboardShortcut("v")
                     }
                 }

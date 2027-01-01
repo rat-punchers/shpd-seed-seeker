@@ -37,9 +37,9 @@ struct CategoryGrid: View {
             ForEach(ItemCategory.allCases, id: \.self) { category in
                 Button { select(category) } label: {
                     HStack(spacing: 7) {
-                        ItemSpriteView(item: category.item, pointSize: 18)
                         Text(category.title)
                         Spacer(minLength: 0)
+                        Image(systemName: "plus").font(.caption).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity).frame(height: 20)
                 }
@@ -108,7 +108,7 @@ struct SearchOptions: View {
                         Spacer()
                         Text(query.challenges == 0 ? "None" : "\(query.challenges.nonzeroBitCount) active")
                             .foregroundStyle(query.challenges == 0 ? Color.secondary : Color.seedAccent)
-                        Image(systemName: "arrow.up.forward").font(.caption.bold()).foregroundStyle(.secondary)
+                        Image(systemName: "arrow.up.forward").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                     }.frame(height: 31).contentShape(Rectangle())
                 }.buttonStyle(.plain).help("Open challenge settings")
                 if workerCeiling > 1 || gpu.isVisible {
@@ -123,7 +123,7 @@ struct SearchOptions: View {
     private var depth: some View {
         VStack(spacing: 8) {
             HStack {
-                Text("Floor limit").font(.headline)
+                Text("Floor limit").font(.body.weight(.medium))
                 Spacer()
                 Picker("Floor limit", selection: $query.maximumDepth) {
                     ForEach(FloorLimits.options, id: \.self) { floor in
@@ -156,7 +156,7 @@ struct SearchOptions: View {
                     Spacer(minLength: 6)
                     Text(value).lineLimit(1).foregroundStyle(.secondary)
                     Image(systemName: expanded.wrappedValue ? "chevron.down" : "chevron.right")
-                        .font(.caption.bold()).frame(width: 10).foregroundStyle(.secondary)
+                        .font(.caption.weight(.medium)).frame(width: 10).foregroundStyle(.secondary)
                 }.frame(height: 31).contentShape(Rectangle())
             }
             .buttonStyle(.plain)

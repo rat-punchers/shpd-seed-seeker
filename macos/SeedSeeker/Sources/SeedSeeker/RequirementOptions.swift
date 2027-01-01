@@ -27,7 +27,7 @@ extension RequirementEditor {
                              _ change: @escaping @Sendable (Int) -> SheetChange) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             LabeledContent(control.modeLabel) {
-                Text(control.valueLabel).fontWeight(.semibold).monospacedDigit().foregroundStyle(Color.shatteredYellow)
+                Text(control.valueLabel).fontWeight(.medium).monospacedDigit().foregroundStyle(Color.seedAccent)
             }
             if control.isAdjustable {
                 Slider(value: slider(control.value, change),
@@ -104,7 +104,7 @@ extension RequirementEditor {
                 if form.stack.countLevels.captionVisible { caption(form.stack.countLevels.caption) }
                 if form.stack.countLevels.enabled {
                     // The value in words is the whole reading (`≥ 5 across up to 2`).
-                    Text(form.stack.countLevels.valueLabel).fontWeight(.semibold).monospacedDigit().foregroundStyle(Color.shatteredYellow)
+                    Text(form.stack.countLevels.valueLabel).fontWeight(.medium).monospacedDigit().foregroundStyle(Color.seedAccent)
                     if form.stack.countLevels.isAdjustable {
                         Slider(value: slider(form.stack.countLevels.value) { .total($0) },
                                in: Double(form.stack.countLevels.min)...Double(form.stack.countLevels.max),
@@ -189,7 +189,7 @@ extension RequirementEditor {
                               move: @escaping @Sendable (Int) -> SheetChange) -> some View {
         Toggle(control.label, isOn: flag(control.enabled, enable))
         if control.enabled {
-            Text(control.valueLabel).fontWeight(.semibold).monospacedDigit().foregroundStyle(Color.shatteredYellow)
+            Text(control.valueLabel).fontWeight(.medium).monospacedDigit().foregroundStyle(Color.seedAccent)
             Slider(value: Binding(get: { Double(control.index) }, set: { position in
                 guard let floor = control.floor(at: Int(position.rounded())),
                       floor != control.value else { return }

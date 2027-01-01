@@ -21,7 +21,7 @@ struct ExpandedLevelMapView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Label(world.seed, systemImage: "map").monospacedDigit().fontWeight(.semibold)
+                Label(world.seed, systemImage: "map").monospacedDigit().fontWeight(.medium)
                     .foregroundStyle(Color.seedAccent).frame(width: 160, alignment: .leading)
                 Divider().frame(height: 20)
                 HStack(spacing: 4) {
@@ -38,26 +38,15 @@ struct ExpandedLevelMapView: View {
                         .help("Next floor (J)").keyboardShortcut("j", modifiers: [])
                         .accessibilityLabel("Next floor")
                         .disabled(floors.last == currentDepth)
-                }
-                if let feeling = world.feelings[currentDepth] { FloorFeelingSpriteView(feeling: feeling) }
+                }.navigationGroup()
+                if let feeling = world.feelings[currentDepth], feeling != .none { Text(feeling.label).foregroundStyle(.secondary) }
                 if let quest = world.quests.first(where: { $0.depth == currentDepth }) {
                     Text(quest.variant.label).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                if !world.trinketOrder.isEmpty { Text("Trinket").font(.caption).foregroundStyle(.secondary) }
-                HStack(spacing: 4) {
-                    ForEach(Array(world.trinketOrder.prefix(4))) { item in
-                        Button { onSelectTrinket(item.id) } label: {
-                            ItemSpriteView(item: item, pointSize: 22).padding(5)
-                                .background(world.selectedTrinket == item.id ? Color.shatteredMint.opacity(0.15) : .clear,
-                                            in: RoundedRectangle(cornerRadius: 6))
-                                .overlay(RoundedRectangle(cornerRadius: 6)
-                                    .strokeBorder(world.selectedTrinket == item.id ? Color.shatteredMint : Color.secondary.opacity(0.25)))
-                        }
-                        .buttonStyle(.plain).disabled(changingTrinket).help(item.name)
-                        .accessibilityLabel(item.name)
-                        .accessibilityValue(world.selectedTrinket == item.id ? "Applied at +3" : "Not selected")
-                    }
+
+                if !world.trinketOrder.isEmpty {
+                    TrinketMenu(world: world, loading: changingTrinket, onSelect: onSelectTrinket)
                 }
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
@@ -91,20 +80,19 @@ struct ExpandedLevelMapView: View {
                     ForEach(Region.allCases, id: \.self) { region in
                         let depths = floors.filter { Region.at($0) == region }
                         if !depths.isEmpty {
-                            Text(region.rawValue).font(.headline).foregroundStyle(.secondary)
+                            Text(region.rawValue).font(.body.weight(.medium)).foregroundStyle(.secondary)
                                 .padding(.top, 8).padding(.bottom, 4).padding(.leading, 9)
                             ForEach(depths, id: \.self) { depth in
                                 Button { selectedDepth = depth } label: {
                                     HStack(spacing: 6) {
-                                        Text("F\(depth)").fontWeight(.semibold).monospacedDigit()
-                                        if let feeling = world.feelings[depth] { FloorFeelingSpriteView(feeling: feeling) }
+                                        Text("F\(depth)").fontWeight(.medium).monospacedDigit()
                                         Spacer()
                                         let count = counts[depth] ?? 0
                                         Text("\(count) \(count == 1 ? "item" : "items")").font(.caption)
                                     }
                                     .padding(.horizontal, 10).frame(height: 27)
-                                    .foregroundStyle(depth == currentDepth ? Color.white : Color.primary)
-                                    .background(depth == currentDepth ? Color.action : .clear, in: RoundedRectangle(cornerRadius: 8))
+                                    .foregroundStyle(depth == currentDepth ? Color.onAccent : Color.primary)
+                                    .background(depth == currentDepth ? Color.seedAccent : .clear, in: RoundedRectangle(cornerRadius: 8))
                                 }
                                 .buttonStyle(Rollover()).accessibilityAddTraits(depth == currentDepth ? .isSelected : [])
                                 .id(depth)

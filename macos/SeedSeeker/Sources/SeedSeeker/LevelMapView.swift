@@ -96,7 +96,7 @@ struct LevelMapPanel: View {
                 .overlay(alignment: .topTrailing) {
                     if let onExpand {
                         Button { onExpand(branch, secrets) } label: { Label("Expand", systemImage: "arrow.up.left.and.arrow.down.right") }
-                            .buttonStyle(.borderedProminent).tint(Color.action)
+                            .primaryActionStyle()
                             .controlSize(.small).padding(8)
                     }
                 }
@@ -139,14 +139,14 @@ struct LevelMapPanel: View {
                 }.pickerStyle(.segmented).labelsHidden().fixedSize()
             }
             if branches.isEmpty, onExpand == nil {
-                Text(Region.at(depth).rawValue).font(.headline)
+                Text(Region.at(depth).rawValue).font(.body.weight(.medium))
             }
             Spacer(minLength: 0)
             HStack(spacing: 5) {
                 zoomButton("Zoom out", "minus", factor: 1 / 1.5)
                 zoomButton("Fit map", "arrow.down.right.and.arrow.up.left", factor: 0)
                 zoomButton("Zoom in", "plus", factor: 1.5)
-            }.disabled(map == nil)
+            }.navigationGroup().disabled(map == nil)
             Toggle(isOn: $secrets) {
                 if let count = map?.document.secretCount, count > 0 {
                     Text("Secrets (\(count))")
@@ -159,7 +159,7 @@ struct LevelMapPanel: View {
 
     private func zoomButton(_ title: String, _ icon: String, factor: CGFloat) -> some View {
         Button(title, systemImage: icon) { controls.zoom(by: factor) }
-            .labelStyle(.iconOnly).help(title)
+            .labelStyle(.iconOnly).buttonStyle(.borderless).frame(width: 23, height: 18).help(title)
     }
 
     private var stage: some View {
@@ -174,7 +174,7 @@ struct LevelMapPanel: View {
             }
             if let error {
                 VStack(spacing: 10) {
-                    Label("Couldn’t load this map", systemImage: "map").font(.headline)
+                    Label("Couldn’t load this map", systemImage: "map").font(.body.weight(.medium))
                     Text(error).font(.caption).multilineTextAlignment(.center)
                     Button("Try Again") { retry += 1 }
                 }.foregroundStyle(.white).padding(12)

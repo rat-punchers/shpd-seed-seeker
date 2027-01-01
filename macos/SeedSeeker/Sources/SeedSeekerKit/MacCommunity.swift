@@ -102,7 +102,7 @@ public struct CommunityView: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 9) {
-                    Text("Public searches").font(.headline)
+                    Text("Public searches").font(.body.weight(.medium))
                     if !listings.isEmpty {
                         Text(listings.count.formatted()).monospacedDigit().foregroundStyle(.secondary)
                     }
@@ -113,7 +113,7 @@ public struct CommunityView: View {
                     }
                     if refreshing { ProgressView().controlSize(.small) }
                     Button("Refresh", systemImage: "arrow.clockwise") { nonce += 1 }
-                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        .labelStyle(.iconOnly).navigationButton()
                         .keyboardShortcut("r").disabled(refreshing).help("Refresh public searches  ⌘R")
                 }
                 if origin != CommunityLobby.defaultOrigin { HostPreview(origin: origin) }
@@ -127,7 +127,7 @@ public struct CommunityView: View {
                 emptyLobby
             } else if visible.isEmpty {
                 VStack(spacing: 10) {
-                    Text("No matching searches").font(.headline)
+                    Text("No matching searches").font(.body.weight(.medium))
                     Button("Reset Filters") { filter = ""; onlyActive = false }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -155,10 +155,8 @@ public struct CommunityView: View {
                 ProgressView().controlSize(.small)
                 Text("Looking for searches…").foregroundStyle(.secondary)
             } else {
-                Image(systemName: loadError == nil ? "person.2" : "wifi.slash")
-                    .font(.system(size: 33, weight: .light)).foregroundStyle(.secondary)
                 Text(loadError == nil ? "No public searches yet" : "Can’t reach the lobby")
-                    .font(.title3.weight(.semibold))
+                    .font(.system(size: 14, weight: .medium))
                 if let loadError {
                     Text(loadError).foregroundStyle(.secondary)
                     Button("Try Again") { nonce += 1 }.disabled(refreshing)
