@@ -24,6 +24,22 @@ bash scripts/build-macos-app.sh
 The app is written to `dist/Seed Seeker.app`. Local builds are ad-hoc signed. Set
 `MACOS_SIGN_IDENTITY` to a Developer ID Application identity for distribution signing.
 
+## Finder
+
+- Open a preset to fill the search builder. Its curved arrow restores the previous
+  draft. The Presets menu saves or deletes custom queries. The builder remembers
+  item and floor requirements, including farming floors, between launches.
+- Pick a category for a new requirement. In the editor, use ⌘F to filter that
+  category and Return to select the first visible match. Use the inspector beside
+  the list to set upgrades, effects, stacks, placement and other conditions.
+  Drag requirements together for either/or groups. ⌘Return starts or stops a search.
+- Use ⌘L to enter a seed or UTC date, or choose today’s run, another date or a
+  random seed. The first result opens automatically when the scout is empty.
+  The Explore button returns to the library while keeping the session available.
+- Pin results to the top of the window. J and K navigate in the displayed order.
+  Pins stay in this window until Clear or close. They never reorder exported data.
+  Use Jump to floor in Scout to find floors with matched items.
+
 ## Distributed searches
 
 Open **Environments** in the bottom bar or Window menu and choose one role.
@@ -65,6 +81,11 @@ See [`SeedSeeker/LINKING.md`](SeedSeeker/LINKING.md) for SwiftPM linking details
 
 `SEEDSEEKER_GPU_TESTS=1 swift test --filter GpuLiveTests` also runs a search on
 this Mac's real GPU.
+
+To inspect the native workspace at 2× in both appearances, run
+`SEEDSEEKER_MAC_CAPTURES=/tmp/seed-seeker-captures swift test --filter WorkspaceTests`
+in the Swift package. This renders only unshown AppKit windows with isolated defaults.
+Debug builds also read the existing artwork from the checkout when run outside a bundle.
 
 The Trinket category selects one named trinket and supports the board's existing
 Either/or grouping. Scout shows the Magical Catalyst on its generated floor,
@@ -108,7 +129,7 @@ switch is used. The engine keeps its crash marker in
 
 ## Seed information
 
-The Info button in the scout toolbar group opens all potion colors, scroll runes,
+The Info button in the scout header opens all potion colors, scroll runes,
 and ring gems in six-column grids. Sprites use shared journal frames, with each
 identity glyph flush at the top right. Click a sprite for its name and appearance;
 the same description appears in tooltips and VoiceOver. The client requests SSQ5

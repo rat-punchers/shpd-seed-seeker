@@ -73,7 +73,7 @@ struct AboutView: View {
     }
 
     private var licenseText: String {
-        guard let url = Bundle.main.url(forResource: "LICENSE", withExtension: "txt"),
+        guard let url = GameArtwork.url("LICENSE", "txt"),
               let text = try? String(contentsOf: url, encoding: .utf8) else {
             return "The bundled LICENSE.txt could not be read. The full GNU General Public "
                  + "License v3 is available at https://www.gnu.org/licenses/gpl-3.0.txt"

@@ -16,7 +16,6 @@ struct QueryEstimateView: View {
             .font(.caption).monospacedDigit()
             .foregroundStyle(current?.impossible == true ? Color.orange : Color.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal).padding(.top, 10)
             .task(id: document) {
                 // Coalesce slider changes and keep engine analysis off the UI thread.
                 do { try await Task.sleep(for: .milliseconds(120)) } catch { return }

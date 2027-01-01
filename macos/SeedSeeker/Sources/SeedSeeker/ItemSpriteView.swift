@@ -21,7 +21,7 @@ struct WildcardSpriteView: View {
 
     var body: some View {
         ZStack {
-            if let image = SpriteAtlas.bundled?.composedSprite(spriteIndex: spriteIndex,
+            if let image = GameArtwork.atlas?.composedSprite(spriteIndex: spriteIndex,
                                                              pointSize: pointSize, layer: .art) {
                 Image(decorative: image, scale: CGFloat(SpriteAtlas.pixelScale))
                     .interpolation(.none)
@@ -54,8 +54,7 @@ struct WildcardSpriteView: View {
 /// reproduction of upstream's `texel*(1-v) + glow*v` shader the web app uses, so
 /// only the silhouette tints and there is no halo outside it.
 ///
-/// Falls back to a question mark when the item is missing or the atlas is not
-/// bundled, which is the case for a bare `swift run` outside the `.app`.
+/// Falls back to a question mark if the item or its atlas is missing.
 struct ItemSpriteView: View {
     /// The concrete item, or nil when it is unavailable.
     var item: CatalogItem?
@@ -117,7 +116,7 @@ struct ItemSpriteView: View {
 
     private func sprite(_ layer: SpriteLayer) -> CGImage? {
         guard let item else { return nil }
-        return SpriteAtlas.bundled?.composedSprite(spriteIndex: item.spriteIndex(in: ringGems),
+        return GameArtwork.atlas?.composedSprite(spriteIndex: item.spriteIndex(in: ringGems),
                                                    typeIcon: item.typeIconIndex,
                                                    pointSize: pointSize, layer: layer)
     }
@@ -170,7 +169,7 @@ struct ItemSpriteIcon: View {
     var typeIconMargin: Int = 2
 
     var body: some View {
-        if let image = SpriteAtlas.bundled?.composedSprite(spriteIndex: item.spriteIndex,
+        if let image = GameArtwork.atlas?.composedSprite(spriteIndex: item.spriteIndex,
                                                            typeIcon: item.typeIconIndex,
                                                            pointSize: pointSize,
                                                            typeIconMargin: typeIconMargin) {
@@ -195,12 +194,12 @@ struct MapItemSpriteView: View {
             }
             pixels(.typeIcon)
         }
-        .offset(x: -CGFloat(16 - (SpriteAtlas.bundled?.bounds(forSprite: item.image).width ?? 16)))
+        .offset(x: -CGFloat(16 - (GameArtwork.atlas?.bounds(forSprite: item.image).width ?? 16)))
         .frame(width: 32, height: 32).accessibilityHidden(true)
     }
 
     @ViewBuilder private func pixels(_ layer: SpriteLayer) -> some View {
-        if let image = SpriteAtlas.bundled?.inspectionSprite(spriteIndex: item.image, icon: item.icon, pointSize: 32, layer: layer) {
+        if let image = GameArtwork.atlas?.inspectionSprite(spriteIndex: item.image, icon: item.icon, pointSize: 32, layer: layer) {
             Image(decorative: image, scale: CGFloat(SpriteAtlas.pixelScale)).interpolation(.none).antialiased(false)
         }
     }

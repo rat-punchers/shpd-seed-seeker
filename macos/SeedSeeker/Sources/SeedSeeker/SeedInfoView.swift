@@ -42,7 +42,7 @@ struct SeedInfoView: View {
                     } label: {
                         Group {
                             if let art = artwork.categories[category],
-                               let image = SpriteAtlas.bundled?.mappingSprite(entry: entry, art: art, classIndex: index, pointSize: size) {
+                               let image = GameArtwork.atlas?.mappingSprite(entry: entry, art: art, classIndex: index, pointSize: size) {
                                 Image(decorative: image, scale: CGFloat(SpriteAtlas.pixelScale))
                                     .resizable().interpolation(.none)
                             } else {

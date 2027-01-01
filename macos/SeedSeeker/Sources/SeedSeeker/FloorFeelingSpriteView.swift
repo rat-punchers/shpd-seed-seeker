@@ -8,7 +8,7 @@ struct FloorFeelingSpriteView: View {
     let feeling: FloorFeeling
 
     private static let atlas: CGImage? = {
-        guard let url = Bundle.main.url(forResource: "dungeon-icons", withExtension: "png"),
+        guard let url = GameArtwork.url("dungeon-icons", "png"),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }()
