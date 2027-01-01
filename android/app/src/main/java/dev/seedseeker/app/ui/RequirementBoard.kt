@@ -45,7 +45,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -86,6 +85,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -98,6 +98,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.seedseeker.app.R
 import dev.seedseeker.app.model.BadgeView
 import dev.seedseeker.app.model.BadgesView
 import dev.seedseeker.app.model.BoardEdit
@@ -111,6 +112,7 @@ import dev.seedseeker.app.model.TagStyle
 import dev.seedseeker.app.model.TagView
 import dev.seedseeker.app.ui.theme.RegionPrison
 import dev.seedseeker.app.ui.theme.SpdGreen
+import dev.seedseeker.app.ui.theme.SpdResinPill
 import dev.seedseeker.app.ui.theme.SpdUpgrade
 import dev.seedseeker.app.ui.theme.SpdYellow
 
@@ -766,8 +768,18 @@ private fun ArcaneResinChip(
     ) {
         SpriteTile(item = arcaneResinItem, tileSize = metrics.tile)
         Spacer(Modifier.width(metrics.spriteGap))
-        ChipTitle(resin.name)
-        ChipTags(resin.tags)
+        // Wrap between the name, resin credit and floor limit before shortening the name.
+        FlowRow(
+            Modifier.weight(1f, fill = false),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(resin.name, style = chipTitleStyle, fontWeight = FontWeight.SemiBold)
+            val (credits, filters) = resin.tags.partition { it.style == TagStyle.CREDIT }
+            if (credits.isNotEmpty()) ResinCredits(credits)
+            filters.forEach { ChipTag(it) }
+        }
         if (resin.uncursed) {
             Spacer(Modifier.width(5.dp))
             UncursedTag()
@@ -1189,9 +1201,6 @@ private fun Modifier.dashedOutline(
     )
 }
 
-/** Shape for the uncursed icon and Scout choice groups. */
-internal val TagShape = RoundedCornerShape(6.dp)
-
 internal val itemTagStyle: TextStyle
     @Composable get() = chipLabelStyle.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
 
@@ -1206,14 +1215,33 @@ internal fun ItemTag(
     content: Color,
     modifier: Modifier = Modifier,
     backgroundInset: Dp = 0.dp,
+    leading: (@Composable () -> Unit)? = null,
 ) {
     val padding = itemTagPadding
     Box(modifier) {
         Spacer(Modifier.matchParentSize().padding(vertical = backgroundInset).background(container, CircleShape))
-        Text(
-            text, modifier = Modifier.padding(horizontal = padding, vertical = padding - 4.dp),
-            style = itemTagStyle, color = content,
-        )
+        Row(Modifier.padding(horizontal = padding, vertical = padding - 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            leading?.invoke()
+            Text(text, style = itemTagStyle, color = content, maxLines = 1)
+        }
+    }
+}
+
+/** One credit pill, with the amount and optional Mage contribution explained separately. */
+@Composable
+private fun ResinCredits(credits: List<TagView>) {
+    val ink = MaterialTheme.colorScheme.surfaceContainerLowest
+    val padding = itemTagPadding
+    Row(Modifier.background(SpdResinPill, CircleShape), verticalAlignment = Alignment.CenterVertically) {
+        credits.forEachIndexed { index, tag ->
+            if (index > 0) Spacer(Modifier.width(1.dp).height(11.dp).background(ink.copy(alpha = 0.32f)))
+            HoverTooltip(tag.tooltip) { modifier ->
+                Text(
+                    tag.text, modifier.padding(horizontal = padding + 1.dp, vertical = padding - 4.dp),
+                    style = itemTagStyle, color = ink, maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -1230,22 +1258,18 @@ private fun ChipTags(tags: List<TagView>) {
     }
 }
 
-/**
- * One qualifier badge, tinted by its style: an upgrade in the upgrade colour,
- * everything else — the resin a chip credits (`≥4`, `Auto`, `Mage +2`)
- * included, as the resin chip has always drawn them here — in the qualifier
- * tint. A tag with a tooltip of its own shows it while a mouse rests on it;
- * touch keeps the long press for picking the chip up.
- */
+/** Upgrades, ordinary filters and resin credits each keep their own color. */
 @Composable
 private fun ChipTag(tag: TagView, backgroundInset: Dp = 0.dp) {
     val container = when (tag.style) {
         TagStyle.UPGRADE -> SpdUpgrade.copy(alpha = 0.85f).compositeOver(MaterialTheme.colorScheme.surface)
-        TagStyle.PLAIN, TagStyle.CREDIT -> MaterialTheme.colorScheme.tertiaryContainer
+        TagStyle.PLAIN -> MaterialTheme.colorScheme.tertiaryContainer
+        TagStyle.CREDIT -> SpdResinPill
     }
     val content = when (tag.style) {
         TagStyle.UPGRADE -> MaterialTheme.colorScheme.onPrimary
-        TagStyle.PLAIN, TagStyle.CREDIT -> MaterialTheme.colorScheme.onTertiaryContainer
+        TagStyle.PLAIN -> MaterialTheme.colorScheme.onTertiaryContainer
+        TagStyle.CREDIT -> MaterialTheme.colorScheme.surfaceContainerLowest
     }
     HoverTooltip(tag.tooltip) { modifier ->
         ItemTag(tag.text, container, content, modifier, backgroundInset)
@@ -1282,24 +1306,14 @@ private fun HoverTooltip(tooltip: String?, content: @Composable (Modifier) -> Un
     }
 }
 
+/** The parent chip already announces the uncursed requirement. */
 @Composable
 private fun UncursedTag() {
     val labelHeight = with(LocalDensity.current) { chipLabelStyle.lineHeight.toDp() }
-    val verticalPadding = LocalChipMetrics.current.tagPadding - 4.dp
-    Surface(
-        shape = TagShape,
-        color = SpdGreen.copy(alpha = 0.14f),
-        // Match text tags at both chip sizes and follow the user's font scale.
-        modifier = Modifier.size(labelHeight + verticalPadding * 2),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                Icons.Filled.Check,
-                // The parent chip already announces "uncursed".
-                contentDescription = null,
-                tint = SpdGreen,
-                modifier = Modifier.size(labelHeight),
-            )
-        }
-    }
+    Icon(
+        painterResource(R.drawable.ic_uncursed),
+        contentDescription = null,
+        tint = Color.Unspecified,
+        modifier = Modifier.size(labelHeight + (itemTagPadding - 4.dp) * 2),
+    )
 }

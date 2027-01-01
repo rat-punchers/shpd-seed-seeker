@@ -3,11 +3,9 @@ package dev.seedseeker.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -61,15 +59,17 @@ internal fun availableScoutArtifacts(items: List<ScoutItem>, matched: Set<Int>):
 internal fun scoutGroupLetter(group: Int): Char = ('A'.code + group % 26).toChar()
 
 @Composable
-internal fun ChoiceGroupChip(choice: ScoutAccessibility.Choice) {
+internal fun ChoiceGroupLabel(choice: ScoutAccessibility.Choice) {
     val letter = scoutGroupLetter(choice.group)
     val color = MaterialTheme.colorScheme.onSurfaceVariant
-    Surface(shape = TagShape, color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "One reward of choice group $letter (option ${choice.option + 1})" }) {
-        Row(Modifier.padding(horizontal = 6.dp, vertical = 1.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(painterResource(R.drawable.ic_git_fork), null, Modifier.size(12.dp), tint = color)
-            Text(letter.toString(), style = MaterialTheme.typography.labelSmall, color = color)
-        }
+    Row(
+        Modifier.semantics(mergeDescendants = true) {
+            contentDescription = "One reward of choice group $letter (option ${choice.option + 1})"
+        },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Icon(painterResource(R.drawable.ic_git_fork), null, Modifier.size(13.dp), tint = color)
+        Text(letter.toString(), style = MaterialTheme.typography.labelMedium, color = color)
     }
 }

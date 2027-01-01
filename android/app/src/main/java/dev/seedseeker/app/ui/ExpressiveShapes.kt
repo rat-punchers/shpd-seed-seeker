@@ -39,7 +39,6 @@ internal fun groupedRowShape(first: Boolean = false, last: Boolean = false) = Ro
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 object SeekerShapes {
     val Seed: RoundedPolygon get() = MaterialShapes.Cookie9Sided
-    val Match: RoundedPolygon get() = MaterialShapes.SoftBurst
 
     /** A calm cycle for idle "waiting for you" illustrations. */
     val Idle: List<RoundedPolygon>

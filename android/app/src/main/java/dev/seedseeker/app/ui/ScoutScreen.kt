@@ -39,7 +39,6 @@ import androidx.compose.material3.rememberTopAppBarState
 import kotlin.math.roundToInt
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.Orientation
@@ -50,7 +49,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -65,14 +63,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.DateRange
@@ -90,8 +85,6 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.graphics.Shape
 import dev.seedseeker.app.ui.theme.RegionPrison
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -113,7 +106,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.Modifier
@@ -126,7 +118,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
@@ -137,27 +128,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import dev.seedseeker.app.model.ItemKind
 import dev.seedseeker.app.model.CatalogItem
-import dev.seedseeker.app.catalog.ItemCatalog
 import dev.seedseeker.app.engine.ScoutMatches
 import dev.seedseeker.app.engine.SeedCode
 import dev.seedseeker.app.engine.isMapDepthSupported
-import dev.seedseeker.app.model.RingGems
 import dev.seedseeker.app.model.ScoutAccessibility
 import dev.seedseeker.app.model.ScoutItem
 import dev.seedseeker.app.model.ScoutQuest
 import dev.seedseeker.app.model.ScoutWorld
-import dev.seedseeker.app.ui.theme.SpdCurse
-import dev.seedseeker.app.ui.theme.SpdDanger
 import dev.seedseeker.app.ui.theme.SpdGreen
-import dev.seedseeker.app.ui.theme.SpdResin
-import dev.seedseeker.app.ui.theme.SpdResinText
 import dev.seedseeker.app.ui.theme.SpdSecret
-import dev.seedseeker.app.ui.theme.SpdTeal
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -684,235 +667,6 @@ internal fun formatSeedFieldValue(input: TextFieldValue): TextFieldValue {
     )
 }
 
-/**
- * One row of a scouted world, drawn with the gems [ringGems] says that run holds.
- * A match the engine spends as an Arcane Resin donor ([resinDonor]) is marked in
- * the resin's violet instead of green.
- */
-@Composable
-internal fun ScoutItemCard(
-    scoutItem: ScoutItem,
-    ringGems: RingGems,
-    matches: Boolean,
-    resinDonor: Boolean = false,
-    dimmed: Boolean = false,
-    modifier: Modifier = Modifier,
-    shape: Shape = MaterialTheme.shapes.large,
-) {
-    val hasStatusBadges = scoutItem.cursed || scoutItem.secret
-    val matchEdge = if (resinDonor) SpdResin else SpdGreen
-    val accessibilityLabel = when (scoutItem.accessibility) {
-        ScoutAccessibility.Independent -> null
-        is ScoutAccessibility.Choice -> null
-        is ScoutAccessibility.Scenarios ->
-            "Route group ${scoutGroupLetter(scoutItem.accessibility.group)} · access changes with room choices"
-    }
-
-    Card(
-        modifier = modifier.fillMaxWidth().alpha(if (dimmed) 0.45f else 1f)
-            // A quiet green (or resin violet) edge marks a match; the chip says the rest.
-            .then(if (matches) Modifier.border(1.dp, matchEdge.copy(alpha = 0.45f), shape) else Modifier),
-        shape = shape,
-        colors = CardDefaults.cardColors(
-            containerColor = if (matches) {
-                MaterialTheme.colorScheme.surfaceContainerHighest
-            } else {
-                MaterialTheme.colorScheme.surfaceContainer
-            },
-        ),
-    ) {
-        BoxWithConstraints(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            val measurer = rememberTextMeasurer()
-            val typography = MaterialTheme.typography
-            val density = LocalDensity.current
-            val tagStyle = itemTagStyle
-            val tagPadding = itemTagPadding
-            fun textWidth(text: String, style: androidx.compose.ui.text.TextStyle) =
-                measurer.measure(text, style, softWrap = false).size.width
-            val stackedBadges = with(density) {
-                val titleWidth = textWidth(scoutItem.item.name, typography.titleMedium)
-                fun tagWidth(label: String) = textWidth(label, tagStyle) + 2 * tagPadding.roundToPx() + 8.dp.roundToPx()
-                val upgradeWidth = if (scoutItem.displayedUpgrade != 0) {
-                    tagWidth("+${scoutItem.displayedUpgrade}")
-                } else 0
-                val curseWidth = if (scoutItem.cursed) tagWidth("cursed") else 0
-                val secretWidth = if (scoutItem.secret) tagWidth("secret") else 0
-                val matchWidth = textWidth("match", typography.labelSmall) + 28.dp.roundToPx()
-                val choiceWidth = (scoutItem.accessibility as? ScoutAccessibility.Choice)?.let {
-                    textWidth(scoutGroupLetter(it.group).toString(), typography.labelSmall) + 28.dp.roundToPx()
-                } ?: 0
-                // Reserve the sprite, gaps, title badges, and the wider trailing chip.
-                val titleAndBadges = titleWidth + upgradeWidth + curseWidth + secretWidth + 64.dp.roundToPx()
-                val trailingWidth = maxOf(if (matches) matchWidth else 0, choiceWidth)
-                titleAndBadges + trailingWidth > constraints.maxWidth
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ItemSprite(
-                    item = scoutItem.item,
-                    spriteIndex = ringGems.spriteIndexFor(scoutItem.item),
-                    glows = listOfNotNull(ItemGlows.forItem(
-                        kind = scoutItem.item.kind, effect = scoutItem.effect, cursed = scoutItem.cursed,
-                    )),
-                    modifier = Modifier.size(40.dp),
-                )
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ScoutItemTitle(scoutItem.item.name, Modifier.weight(1f, fill = false))
-                        if (scoutItem.displayedUpgrade != 0) {
-                            Spacer(Modifier.width(8.dp))
-                            UpgradeTag("+${scoutItem.displayedUpgrade}")
-                        }
-                        if (!stackedBadges) {
-                            if (hasStatusBadges) {
-                                Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    ScoutItemBadges(scoutItem)
-                                }
-                            }
-                        }
-                    }
-                    if (stackedBadges) {
-                        Layout(
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
-                            content = {
-                                // Status badges, effect and source share one wrapped line beside the
-                                // chips, so a stacked card stays two rows whenever they fit.
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    itemVerticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    if (hasStatusBadges) ScoutItemBadges(scoutItem)
-                                    ScoutItemDetails(scoutItem)
-                                }
-                                FlowRow(
-                                    modifier = Modifier.testTag("scout-item-match-choices"),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    if (matches) ScoutItemMatchChip(resinDonor)
-                                    (scoutItem.accessibility as? ScoutAccessibility.Choice)?.let { ChoiceGroupChip(it) }
-                                }
-                            },
-                        ) { measurables, constraints ->
-                            val loose = constraints.copy(minWidth = 0, minHeight = 0)
-                            val leading = measurables[0].measure(loose)
-                            val trailing = measurables[1].measure(loose)
-                            val separateRows = leading.width > 0 && trailing.width > 0 &&
-                                leading.width + 8.dp.roundToPx() + trailing.width > constraints.maxWidth
-                            val height = if (separateRows) leading.height + 4.dp.roundToPx() + trailing.height
-                                else maxOf(leading.height, trailing.height)
-                            layout(constraints.maxWidth, height) {
-                                leading.placeRelative(0, if (separateRows) 0 else (height - leading.height) / 2)
-                                trailing.placeRelative(constraints.maxWidth - trailing.width,
-                                    if (separateRows) leading.height + 4.dp.roundToPx() else (height - trailing.height) / 2)
-                            }
-                        }
-                    }
-                    if (!stackedBadges) {
-                        ScoutItemDetails(scoutItem)
-                    }
-                    accessibilityLabel?.let {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                if (!stackedBadges) {
-                    Spacer(Modifier.width(10.dp))
-                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (matches) ScoutItemMatchChip(resinDonor)
-                        (scoutItem.accessibility as? ScoutAccessibility.Choice)?.let { ChoiceGroupChip(it) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScoutItemDetails(scoutItem: ScoutItem) {
-    val effectIsCurse = scoutItem.effect != null &&
-        ItemCatalog.cursesFor(scoutItem.item.kind).contains(scoutItem.effect)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        scoutItem.effect?.let { effect ->
-            Text(
-                effect,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (effectIsCurse) SpdCurse else SpdTeal,
-                modifier = Modifier.alignByBaseline(),
-            )
-        }
-        Text(
-            scoutItem.source.label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.alignByBaseline(),
-        )
-    }
-}
-
-
-/** Preserve the complete name even at narrow widths or enlarged system fonts. */
-@Composable
-private fun ScoutItemTitle(name: String, modifier: Modifier = Modifier) {
-    val style = MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.onSurface)
-    BasicText(
-        name,
-        modifier = modifier,
-        style = style,
-        maxLines = 1,
-        autoSize = TextAutoSize.StepBased(minFontSize = 1.sp, maxFontSize = style.fontSize, stepSize = 0.25.sp),
-    )
-}
-
-@Composable
-private fun ScoutItemBadges(scoutItem: ScoutItem) {
-    if (scoutItem.cursed) ItemTag("cursed", SpdDanger.copy(alpha = 0.16f), SpdCurse)
-    if (scoutItem.secret) ItemTag("secret", SpdSecret.copy(alpha = 0.16f), SpdSecret)
-}
-
-/**
- * The row's "this is what you asked for" flag. It lands with a springy pop
- * when the engine's match marks arrive, a check set in a little burst. A
- * [resinDonor] match wears the resin's violet with its sprite in place of the check.
- */
-@Composable
-private fun ScoutItemMatchChip(resinDonor: Boolean = false) {
-    Surface(
-        shape = CircleShape,
-        color = if (resinDonor) SpdResin.copy(alpha = 0.14f) else SpdGreen.copy(alpha = 0.16f),
-        border = if (resinDonor) androidx.compose.foundation.BorderStroke(1.dp, SpdResin.copy(alpha = 0.40f)) else null,
-        modifier = if (resinDonor) {
-            Modifier.semantics(mergeDescendants = true) { contentDescription = "Arcane Resin donor match" }
-        } else Modifier,
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 3.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (resinDonor) {
-                // The chip's own label names the resin; the sprite stays silent.
-                ItemSprite(arcaneResinItem, modifier = Modifier.size(16.dp).clearAndSetSemantics {})
-            } else {
-                ShapeBackdrop(SeekerShapes.Match, SpdGreen, Modifier.size(16.dp)) {
-                    Icon(Icons.Filled.Check, contentDescription = null,
-                        modifier = Modifier.size(10.dp), tint = MaterialTheme.colorScheme.surface)
-                }
-            }
-            Spacer(Modifier.width(4.dp))
-            Text("match", style = MaterialTheme.typography.labelSmall,
-                color = if (resinDonor) SpdResinText else SpdGreen, fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
 /** The catalyst keeps its placement; its deck retains the engine's order. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -949,7 +703,7 @@ private fun TrinketCatalystCard(
                         is ScoutAccessibility.Scenarios -> Text("Route group ${scoutGroupLetter(access.group)} · access changes with room choices", style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                (placement.accessibility as? ScoutAccessibility.Choice)?.let { ChoiceGroupChip(it) }
+                (placement.accessibility as? ScoutAccessibility.Choice)?.let { ChoiceGroupLabel(it) }
             }
             Row(Modifier.onGloballyPositioned { row ->
                 cardCoordinates?.takeIf { it.isAttached }?.let { card -> onOffersLayout(row.positionInWindow().y - card.positionInWindow().y, row.size.height.toFloat()) }

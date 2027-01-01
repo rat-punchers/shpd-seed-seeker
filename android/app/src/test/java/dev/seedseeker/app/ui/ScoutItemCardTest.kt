@@ -151,9 +151,9 @@ class ScoutItemCardTest {
                 }
             }
         }
-        // The donor chip keeps the "match" label but is announced as a resin donor,
-        // and its sprite adds no second "Arcane Resin" announcement.
-        compose.onNodeWithText("match").assertIsDisplayed()
+        // A spent wand must be distinguishable from a direct match even without color.
+        compose.onNodeWithText("resin").assertIsDisplayed()
+        compose.onNodeWithText("match").assertDoesNotExist()
         compose.onNodeWithContentDescription("Arcane Resin donor match").assertIsDisplayed()
         compose.onAllNodesWithContentDescription("Arcane Resin", useUnmergedTree = true).assertCountEquals(0)
         screenshot("item-resin-donor-match")
