@@ -14,8 +14,8 @@ use crate::flat_engine::floor_tier2::{
     FlatSpatialRules, create_items_tier2, paint_regular_floor_tier2, run_mobs_tier2,
 };
 use crate::flat_engine::mobs::run_mobs_flat_zero_alloc;
-use crate::flat_engine::painter::paint_regular_floor_flat;
-use crate::flat_engine::painter_doors::check_flat_bounds;
+use crate::flat_engine::painter::{paint_interiors, paint_regular_floor_flat};
+use crate::flat_engine::painter_doors::{MAX_DOOR_ROOMS, normalize_rooms_flat};
 use crate::flat_engine::placement::FlatRegularPlacement;
 use crate::flat_engine::{FlatFloorSummary, ImpCheck, Tier1Pool};
 use crate::flat_tables::REGION_CONFIGS;
@@ -39,6 +39,13 @@ use crate::special_equipment::PrizePool;
 
 pub use crate::flat_engine::FlatFloorError;
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) enum FloorGoal {
+    Complete,
+    /// Stop before mobs and ordinary items. Only direct room loot is valid.
+    RoomLoot,
+}
+
 /// Generates one regular floor, leaving its searchable items in
 /// `pool.floor_items`. Returns `Ok(None)` when `filter` or `imp_check` rejects
 /// the floor. Floors over `64×64` or `64` rooms take the cold Tier-2 path.
@@ -55,6 +62,7 @@ pub(crate) fn generate_regular_floor_gated(
     depth: u32,
     filter: Option<&CompiledFloorRequirement>,
     imp_check: Option<ImpCheck<'_>>,
+    goal: FloorGoal,
     pool: &mut Tier1Pool,
     rng: &mut RandomStack,
 ) -> Result<Option<FlatFloorSummary>, FlatFloorError> {
@@ -82,7 +90,7 @@ pub(crate) fn generate_regular_floor_gated(
         finish_quest(reg, quests, false);
         return Err(err);
     }
-    let flat_ok = check_flat_bounds(&pool.rooms, feeling).is_ok();
+    let flat_size = normalize_rooms_flat(&mut pool.rooms, feeling).ok();
 
     let traps = draw_regular_trap_count(depth, rng);
     pool.clear_events();
@@ -90,7 +98,8 @@ pub(crate) fn generate_regular_floor_gated(
     push_initial_prizes(&mut pool.special_prizes, torches, food0, mandatory, food1);
     let init_prizes = std::mem::take(&mut pool.special_prizes);
 
-    pool.level.reset_for_floor(depth, feeling, flat_ok);
+    pool.level
+        .reset_for_floor(depth, feeling, flat_size.is_some());
     pool.level.journal = run.journal;
     if reg == 0 {
         pool.level.guide_searching_found = !run.journal.is_fresh();
@@ -136,8 +145,15 @@ pub(crate) fn generate_regular_floor_gated(
             world_items: &mut pool.floor_items,
         };
         let (lv, rm, ts) = (&mut pool.level, &mut pool.rooms, &mut pool.trap_scratch);
-        let paint_res: Result<(), FlatFloorError> = if flat_ok {
-            paint_regular_floor_flat(reg, lv, rm, traps, &mut dispatch, ts, rng).map_err(Into::into)
+        let paint_res: Result<(), FlatFloorError> = if let Some((width, height)) = flat_size {
+            lv.set_size(width, height);
+            if goal == FloorGoal::RoomLoot {
+                paint_interiors(lv, rm, &mut dispatch, rng, &mut [0; MAX_DOOR_ROOMS])
+                    .map_err(Into::into)
+            } else {
+                paint_regular_floor_flat(reg, lv, rm, traps, &mut dispatch, ts, rng)
+                    .map_err(Into::into)
+            }
         } else {
             paint_regular_floor_tier2(reg, depth, lv, rm, traps, &mut dispatch, rng)
                 .map_err(Into::into)
@@ -160,6 +176,17 @@ pub(crate) fn generate_regular_floor_gated(
     finish_quest(reg, quests, true);
 
     let alchemy_available = reg == 0 && pool.level.map.cells.contains(&terrain::ALCHEMY);
+    if goal == FloorGoal::RoomLoot {
+        append_painted_room_items(&pool.level, depth, &mut pool.floor_items);
+        return Ok(Some(FlatFloorSummary {
+            depth: depth_u8,
+            feeling,
+            rooms: room_set,
+            alchemy_available,
+            regular_item_count: 0,
+            paint_next_choice_group: next_grp,
+        }));
+    }
     let (ec, xc) = (
         pool.level.entrance().expect("ent"),
         pool.level.exit().expect("exit"),
@@ -182,7 +209,7 @@ pub(crate) fn generate_regular_floor_gated(
         &mut run.generator,
         (er, xr, ec, xc),
     );
-    let (mut tier2_flags, wandmaker_spawned) = if flat_ok {
+    let (mut tier2_flags, wandmaker_spawned) = if flat_size.is_some() {
         (
             None,
             run_mobs_flat_zero_alloc(reg, lv, rm, anc, &rules, quests, g, rng)?,

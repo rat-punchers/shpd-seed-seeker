@@ -2038,75 +2038,9 @@ pub(crate) fn can_connect_point_for_kind(
     }
 }
 
-const STANDARD_ROOM_CLASSES: [StandardRoomKind; 35] = [
-    StandardRoomKind::SewerPipe,
-    StandardRoomKind::Ring,
-    StandardRoomKind::WaterBridge,
-    StandardRoomKind::RegionDecoPatch,
-    StandardRoomKind::CircleBasin,
-    StandardRoomKind::RegionDecoLine,
-    StandardRoomKind::Segmented,
-    StandardRoomKind::Pillars,
-    StandardRoomKind::ChasmBridge,
-    StandardRoomKind::CellBlock,
-    StandardRoomKind::Cave,
-    StandardRoomKind::RegionDecoBridge,
-    StandardRoomKind::CavesFissure,
-    StandardRoomKind::CirclePit,
-    StandardRoomKind::CircleWall,
-    StandardRoomKind::Hallway,
-    StandardRoomKind::LibraryHall,
-    StandardRoomKind::LibraryRing,
-    StandardRoomKind::Statues,
-    StandardRoomKind::SegmentedLibrary,
-    StandardRoomKind::Ruins,
-    StandardRoomKind::RegionDecoPatch,
-    StandardRoomKind::Chasm,
-    StandardRoomKind::Skulls,
-    StandardRoomKind::Ritual,
-    StandardRoomKind::Plants,
-    StandardRoomKind::Aquarium,
-    StandardRoomKind::Platform,
-    StandardRoomKind::Burned,
-    StandardRoomKind::Fissure,
-    StandardRoomKind::GrassyGrave,
-    StandardRoomKind::Striped,
-    StandardRoomKind::Study,
-    StandardRoomKind::SuspiciousChest,
-    StandardRoomKind::Minefield,
-];
-
-fn standard_room_probabilities(depth: u32) -> [f32; 35] {
-    assert!((1..=26).contains(&depth), "regular depth must be 1..=26");
-    let mut probabilities = [0.0; 35];
-    match depth {
-        1..=5 => probabilities[..5].copy_from_slice(&[16.0, 8.0, 8.0, 4.0, 4.0]),
-        6..=10 => probabilities[5..10].copy_from_slice(&[10.0, 10.0, 10.0, 5.0, 5.0]),
-        11..=15 => probabilities[10..15].copy_from_slice(&[16.0, 8.0, 8.0, 4.0, 4.0]),
-        16..=20 => probabilities[15..20].copy_from_slice(&[10.0, 10.0, 10.0, 5.0, 5.0]),
-        21..=26 => probabilities[20..25].copy_from_slice(&[10.0, 10.0, 10.0, 5.0, 5.0]),
-        _ => unreachable!(),
-    }
-    match depth {
-        1 => {
-            probabilities[25..]
-                .copy_from_slice(&[1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0]);
-        }
-        2..=4 | 6..=26 => probabilities[25..].fill(1.0),
-        5 => probabilities[4] = 0.0,
-        _ => unreachable!(),
-    }
-    probabilities
-}
-
-/// Selects a standard room class without constructing a full [`Room`].
-pub(crate) fn draw_standard_kind(depth: u32, rng: &mut RandomStack) -> StandardRoomKind {
-    let probabilities = standard_room_probabilities(depth);
-    let index = rng
-        .chances(&probabilities)
-        .expect("standard-room table has positive weight");
-    STANDARD_ROOM_CLASSES[index]
-}
+#[path = "room_standard.rs"]
+mod standard;
+pub(crate) use standard::{draw_standard_kind, draw_standard_size};
 
 /// Selects a `SizeCategory` for `kind` in `min_ordinal..=max_ordinal`.
 pub(crate) fn draw_size_category(
@@ -2130,7 +2064,7 @@ pub(crate) fn draw_size_category(
 }
 
 #[must_use]
-pub(crate) fn size_category_probabilities_for(kind: RoomKind) -> [f32; 3] {
+pub(crate) const fn size_category_probabilities_for(kind: RoomKind) -> [f32; 3] {
     let standard_kind = match kind {
         RoomKind::Entrance(k) | RoomKind::Exit(k) | RoomKind::Standard(k) => k,
         RoomKind::Quest(QuestRoomKind::RitualSite | QuestRoomKind::Blacksmith) => {

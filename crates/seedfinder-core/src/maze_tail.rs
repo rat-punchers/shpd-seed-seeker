@@ -1,18 +1,20 @@
 //! High-throughput 128-state block stepper for `maze::grow_maze`.
 //!
 //! Steps 8 parallel LCG lanes with `(M8, A8)`, guards block-wide rejections
-//! once (`< 4e-6`), fuses SIMD `FastRem31`/shift directly into `hit_bits`
-//! (and optional `valid_bits`) with zero stack coord buffers, and advances
-//! 12..=16 states per lookup via `STEP_LUT`. Used both for the saturated tail
+//! once, and packs wall hits and possible moves into bitmasks. Saturated
+//! blocks use fixed windows whose transitions can be loaded independently.
+//! Used both for the saturated tail
 //! (`skip_saturated_maze_tail`) and scarce-valid endgame stretches
 //! (`skip_active_maze_fails`).
 
-use crate::maze_tail_masks::BLOCK_STATES;
-#[cfg(target_arch = "aarch64")]
-use crate::maze_tail_masks::build_hit_masks;
-#[cfg(not(target_arch = "aarch64"))]
-use crate::maze_tail_masks::build_hit_masks_scalar;
+use crate::maze_tail_masks::{BLOCK_STATES, build_hit_masks_scalar};
 use crate::rng::{FastBound, JUMP_32, JavaRandom, LCG_MASK, SmallBound31, lcg_jump_params};
+
+#[path = "maze_tail_walk.rs"]
+mod walk;
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+pub(crate) use walk::SaturatedCursor;
+pub(crate) use walk::{STEP_LUT, walk_failures};
 
 pub(crate) const MAX_STEP_POS: usize = BLOCK_STATES - 5;
 const LUT_BITS: usize = 12;
@@ -29,26 +31,6 @@ pub(crate) static JUMP_128: [(u64, u64); BLOCK_STATES + 1] = {
     while i <= BLOCK_STATES {
         table[i] = lcg_jump_params(i as u64);
         i += 1;
-    }
-    table
-};
-
-/// Each entry encodes `(delta_pos << 3) | delta_hits` (`delta_pos in 12..=16`,
-/// `delta_hits in 0..=3`) for walking from local offset 0 until `p >= 12`.
-#[allow(clippy::cast_possible_truncation)]
-pub(crate) static STEP_LUT: [u8; LUT_SIZE] = {
-    let mut table = [0_u8; LUT_SIZE];
-    let mut mask = 0_usize;
-    while mask < LUT_SIZE {
-        let mut p = 0_usize;
-        let mut hits = 0_usize;
-        while p < LUT_BITS {
-            let hit = (mask >> p) & 1;
-            hits += hit;
-            p += 2 + hit * 3;
-        }
-        table[mask] = ((p as u8) << 3) | (hits as u8);
-        mask += 1;
     }
     table
 };
@@ -106,36 +88,11 @@ fn dispatch_step(
     }
 
     #[cfg(target_arch = "aarch64")]
-    {
-        match (xp, yp, check_valid) {
-            (true, true, false) => step_neon::<true, true, false>(
-                cols, valid_cols, x_bound, y_bound, remaining, generator,
-            ),
-            (true, false, false) => step_neon::<true, false, false>(
-                cols, valid_cols, x_bound, y_bound, remaining, generator,
-            ),
-            (false, true, false) => step_neon::<false, true, false>(
-                cols, valid_cols, x_bound, y_bound, remaining, generator,
-            ),
-            (false, false, false) => step_neon::<false, false, false>(
-                cols, valid_cols, x_bound, y_bound, remaining, generator,
-            ),
-            (true, true, true) => step_neon::<true, true, true>(
-                cols, valid_cols, x_bound, y_bound, remaining, generator,
-            ),
-            (true, false, true) => step_neon::<true, false, true>(
-                cols, valid_cols, x_bound, y_bound, remaining, generator,
-            ),
-            (false, true, true) => step_neon::<false, true, true>(
-                cols, valid_cols, x_bound, y_bound, remaining, generator,
-            ),
-            (false, false, true) => step_neon::<false, false, true>(
-                cols, valid_cols, x_bound, y_bound, remaining, generator,
-            ),
-        }
+    if !check_valid && w <= 21 && h <= 24 {
+        crate::maze_tail_masks::skip_saturated(cols, x_bound, y_bound, remaining, generator);
+        return None;
     }
 
-    #[cfg(not(target_arch = "aarch64"))]
     step_scalar(
         cols,
         valid_cols,
@@ -150,20 +107,25 @@ fn dispatch_step(
 }
 
 #[inline]
-#[allow(clippy::cast_possible_truncation)]
-fn fill_block_bits(state: u64, out: &mut [u32; BLOCK_STATES]) {
-    let mut lanes = [0_u64; 8];
-    for lane in 0..8 {
+pub(crate) fn initial_lanes(state: u64) -> [u64; 8] {
+    std::array::from_fn(|lane| {
         let (m, a) = JUMP_32[lane];
-        lanes[lane] = state.wrapping_mul(m).wrapping_add(a);
-    }
+        state.wrapping_mul(m).wrapping_add(a)
+    })
+}
+
+#[inline]
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) fn fill_block_bits(lanes: &mut [u64; 8], out: &mut [u32; BLOCK_STATES]) {
     let (m8, a8) = JUMP_8;
-    for chunk in out.as_chunks_mut::<8>().0 {
+    let (last, groups) = out.as_chunks_mut::<8>().0.split_last_mut().unwrap();
+    for chunk in groups {
         for lane in 0..8 {
             chunk[lane] = ((lanes[lane] >> 17) as u32) & 0x7FFF_FFFF;
             lanes[lane] = lanes[lane].wrapping_mul(m8).wrapping_add(a8);
         }
     }
+    *last = lanes.map(|lane| ((lane >> 17) as u32) & 0x7FFF_FFFF);
 }
 
 #[cold]
@@ -200,76 +162,6 @@ pub(crate) fn step_block_slow(
     (None, remaining, generator.state())
 }
 
-#[cfg(target_arch = "aarch64")]
-#[allow(
-    clippy::cast_sign_loss,
-    clippy::cast_possible_wrap,
-    clippy::many_single_char_names
-)]
-fn step_neon<const X_POW2: bool, const Y_POW2: bool, const CHECK_VALID: bool>(
-    cols: &[u64],
-    valid_cols: &[u64],
-    x_bound: &FastBound,
-    y_bound: &FastBound,
-    mut remaining: i32,
-    generator: &mut JavaRandom,
-) -> Option<(i32, i32, i32)> {
-    let xb31 = SmallBound31::new(x_bound.bound as u32);
-    let yb31 = SmallBound31::new(y_bound.bound as u32);
-    let min_limit = xb31.limit.min(yb31.limit).min(MAZE_DIR3_LIMIT);
-    let mut state = generator.state();
-    let mut bits = [0_u32; BLOCK_STATES];
-
-    while remaining > 0 {
-        fill_block_bits(state, &mut bits);
-        let (hit_bits, valid_bits, max_b) = build_hit_masks::<X_POW2, Y_POW2, CHECK_VALID>(
-            cols,
-            valid_cols,
-            &bits,
-            xb31.pow2_shift,
-            yb31.pow2_shift,
-            xb31.rem,
-            yb31.rem,
-        );
-        if max_b >= min_limit {
-            let (found, rem, next_state) = step_block_slow(
-                cols,
-                valid_cols,
-                x_bound,
-                y_bound,
-                remaining,
-                CHECK_VALID,
-                state,
-                generator,
-            );
-            remaining = rem;
-            state = next_state;
-            if let Some((x, y)) = found {
-                return Some((x, y, remaining));
-            }
-            continue;
-        }
-        if let Some(found) = advance_scalar_lut(
-            hit_bits,
-            valid_bits,
-            &bits,
-            &mut remaining,
-            &mut state,
-            X_POW2,
-            Y_POW2,
-            CHECK_VALID,
-            xb31,
-            yb31,
-            generator,
-        ) {
-            return Some(found);
-        }
-    }
-    generator.set_state(state);
-    None
-}
-
-#[cfg(not(target_arch = "aarch64"))]
 #[allow(
     clippy::cast_sign_loss,
     clippy::cast_possible_wrap,
@@ -294,7 +186,7 @@ fn step_scalar(
     let mut bits = [0_u32; BLOCK_STATES];
 
     while remaining > 0 {
-        fill_block_bits(state, &mut bits);
+        fill_block_bits(&mut initial_lanes(state), &mut bits);
         let (hit_bits, valid_bits, max_b) = build_hit_masks_scalar(
             cols,
             valid_cols,
@@ -366,16 +258,7 @@ fn advance_scalar_lut(
 ) -> Option<(i32, i32, i32)> {
     let mut pos = 0_usize;
     if !check_valid || valid_bits == 0 {
-        while *remaining >= LUT_MAX_HITS && pos <= LUT_MAX_POS {
-            let entry = STEP_LUT[((hit_bits >> pos) as usize) & LUT_MASK];
-            pos += usize::from(entry >> 3);
-            *remaining -= i32::from(entry & 7);
-        }
-        while *remaining > 0 && pos <= MAX_STEP_POS {
-            let hit = (hit_bits >> pos) & 1;
-            pos += 2 + (hit as usize) * 3;
-            *remaining -= hit as i32;
-        }
+        pos = walk_failures(hit_bits, remaining);
     } else {
         while *remaining > 0 && pos <= MAX_STEP_POS {
             if *remaining >= LUT_MAX_HITS

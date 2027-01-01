@@ -3,7 +3,7 @@
 //! Uses stack-allocated rotation queues, weighted standard-room lists, and spawn
 //! buffers while preserving 100% bit-exact RNG consumption and `Level` mutations.
 
-use crate::entrance_guard::EntranceExclusion;
+use crate::entrance_guard::FlatExclusion;
 use crate::flat_engine::FlatFloorError;
 use crate::flat_engine::floor_tier2::FlatSpatialRules;
 use crate::geometry::{Point, terrain};
@@ -24,7 +24,7 @@ struct PlaceCtx<'a> {
     rooms: &'a [Room],
     exit_cell: usize,
     rules: &'a FlatSpatialRules<'a>,
-    excl: EntranceExclusion,
+    excl: FlatExclusion,
 }
 
 /// Zero-alloc 5-region Tier-1 mob placement. Returns `true` when the Prison
@@ -92,13 +92,8 @@ pub(crate) fn run_mobs_flat_zero_alloc(
     let std_rooms = &mut std_buf[..std_len];
     rng.shuffle_list(std_rooms);
 
-    let excl = EntranceExclusion::from_flat_map(
-        &level.map,
-        ent_cell,
-        rooms[ent_room].bounds,
-        &mut level.bits,
-    );
-    let ctx = PlaceCtx {
+    let excl = FlatExclusion::new(&level.bits, ent_cell, rooms[ent_room].bounds);
+    let mut ctx = PlaceCtx {
         rooms,
         exit_cell,
         rules,
@@ -117,13 +112,13 @@ pub(crate) fn run_mobs_flat_zero_alloc(
         }
         let room = usize::from(std_rooms[room_idx]);
         room_idx += 1;
-        let Some(c) = try_place(level, &ctx, room, spawning_large[head], rng) else {
+        let Some(c) = try_place(level, &mut ctx, room, spawning_large[head], rng) else {
             continue;
         };
         head += 1;
         level.mark_mob(c);
         if depth > 1 && head < requested && rng.int_bound(4) == 0 {
-            if let Some(c2) = try_place(level, &ctx, room, spawning_large[head], rng) {
+            if let Some(c2) = try_place(level, &mut ctx, room, spawning_large[head], rng) {
                 head += 1;
                 level.mark_mob(c2);
             }
@@ -222,9 +217,10 @@ impl StackMobQueue {
             self.tags[len] = u8::from(depth == 4) * S;
             len += 1;
         }
-        for _ in 0..len {
-            let _ = rng.float();
-        }
+        // One variant roll per entry, independent of the mob tag.
+        let random = rng.current_generator();
+        let (m, a) = crate::rng::JUMP_32[len - 1];
+        random.set_state(random.state().wrapping_mul(m).wrapping_add(a));
         rng.shuffle_list(&mut self.tags[..len]);
         self.len = len;
     }
@@ -259,7 +255,7 @@ fn place_wandmaker(level: &Level, ent: &Room, ent_cell: usize, rng: &mut RandomS
 #[inline]
 fn try_place(
     level: &Level,
-    ctx: &PlaceCtx<'_>,
+    ctx: &mut PlaceCtx<'_>,
     room: RoomId,
     is_large: bool,
     rng: &mut RandomStack,
@@ -267,22 +263,30 @@ fn try_place(
     let (mut tries, sel) = (30_i32, &ctx.rooms[room]);
     loop {
         let pt = random_pt(sel, 1, rng);
-        let cell = level.point_to_cell(pt);
+        // Java samples one final point when the retry counter expires.
+        // Its validity cannot change the outcome.
         tries -= 1;
-        let invalid = level.has_mob(cell)
-            || ctx.excl.is_blocked(pt, cell)
-            || !level.bits.is_passable(cell)
-            || level.bits.is_solid(cell)
-            || !ctx.rules.can_place_character(level, ctx.rooms, room, pt)
-            || cell == ctx.exit_cell
-            || level.has_trap(cell)
-            || level.has_plant(cell)
-            || (is_large && !level.bits.is_open_space(cell));
-        if !invalid && tries >= 0 {
-            return Some(cell);
-        }
         if tries < 0 {
             return None;
+        }
+        let bits = &level.bits;
+        let x = pt.x.cast_unsigned() as usize;
+        let y = pt.y.cast_unsigned() as usize;
+        let occupied = bits.mob[y] | bits.trap[y] | bits.plant[y] | bits.solid[y];
+        let space = if is_large {
+            bits.open_space[y]
+        } else {
+            u64::MAX
+        };
+        if bits.passable[y] & space & !occupied & (1_u64 << x) == 0 {
+            continue;
+        }
+        let cell = y * bits.width + x;
+        if cell != ctx.exit_cell
+            && !ctx.excl.is_blocked(&level.map, bits, pt, cell)
+            && ctx.rules.can_place_character(level, ctx.rooms, room, pt)
+        {
+            return Some(cell);
         }
     }
 }

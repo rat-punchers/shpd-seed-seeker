@@ -9,7 +9,7 @@ use std::arch::x86_64::{
     _mm256_permute2x128_si256, _mm256_set1_epi64x, _mm256_slli_epi16, _mm256_slli_epi64,
     _mm256_srli_epi16, _mm256_srli_epi64, _mm256_storeu_si256, _mm256_xor_si256, _mm512_and_si512,
     _mm512_loadu_si512, _mm512_or_si512, _mm512_set1_epi64, _mm512_slli_epi64, _mm512_srli_epi64,
-    _mm512_storeu_si512, _mm512_xor_si512,
+    _mm512_storeu_si512, _mm512_ternarylogic_epi64,
 };
 
 #[inline]
@@ -133,95 +133,75 @@ pub(crate) fn clustering_interior_rows_x86(
         return 0;
     }
     let interior_count = height - 2;
-    let row_mask = if width == 64 {
-        u64::MAX
-    } else {
-        (1_u64 << width) - 1
-    };
-    let edge_mask = 1_u64 | (1_u64 << (width - 1));
-    let int_mask = row_mask & !edge_mask;
+    assert!(height <= rows.len() && height <= next_rows.len());
+    let right_edge = 1_i64 << (width - 1);
 
     if interior_count >= 8 && is_x86_feature_detected!("avx512f") {
-        // SAFETY: AVX-512F verified above; `rows` and `next_rows` have length `height`.
-        return unsafe {
-            clustering_interior_avx512(rows, next_rows, interior_count, int_mask, edge_mask)
-        };
+        // SAFETY: AVX-512F available and both slices cover at least one vector
+        // plus its two adjacent rows. The final vector may overlap the previous
+        // one. Recomputing those rows is safe because the input is immutable.
+        unsafe { clustering_interior_avx512(rows, next_rows, interior_count, right_edge) };
+        return interior_count;
     }
-    if interior_count >= 4 && is_x86_feature_detected!("avx2") {
-        // SAFETY: AVX2 verified above; `rows` and `next_rows` have length `height`.
-        return unsafe {
-            clustering_interior_avx2(rows, next_rows, interior_count, int_mask, edge_mask)
-        };
+    if is_x86_feature_detected!("avx2") {
+        // SAFETY: same bounds as above, with four rows per vector.
+        unsafe { clustering_interior_avx2(rows, next_rows, interior_count, right_edge) };
+        return interior_count;
     }
     0
 }
 
+// For both kernels, a missing column contributes two at the edge so the
+// threshold is five everywhere (three of six at either edge). Beyond the
+// width, at most one real column contributes, so all padding bits stay zero.
+// High planes contribute two per bit. Three highs always suffice, two need
+// any low bit, and one needs all three low bits.
 #[target_feature(enable = "avx512f")]
-#[allow(clippy::cast_possible_wrap)]
 unsafe fn clustering_interior_avx512(
     rows: &[u64],
     next_rows: &mut [u64],
     interior_count: usize,
-    int_mask: u64,
-    edge_mask: u64,
-) -> usize {
-    let v_int = _mm512_set1_epi64(int_mask as i64);
-    let v_edge = _mm512_set1_epi64(edge_mask as i64);
-    let mut done = 0_usize;
-    while done + 8 <= interior_count {
-        let y = 1 + done;
+    right_edge: i64,
+) {
+    let left = _mm512_set1_epi64(1);
+    let right = _mm512_set1_epi64(right_edge);
+    for start in (0..interior_count).step_by(8) {
+        let y = 1 + start.min(interior_count - 8);
         let above = unsafe { _mm512_loadu_si512(rows.as_ptr().add(y - 1).cast()) };
         let mid = unsafe { _mm512_loadu_si512(rows.as_ptr().add(y).cast()) };
         let below = unsafe { _mm512_loadu_si512(rows.as_ptr().add(y + 1).cast()) };
 
-        let axm = _mm512_xor_si512(above, mid);
-        let c0 = _mm512_xor_si512(axm, below);
-        let c1 = _mm512_or_si512(_mm512_and_si512(above, mid), _mm512_and_si512(below, axm));
-
+        // The ternary truth tables 0x96 and 0xe8 give parity and majority.
+        let c0 = _mm512_ternarylogic_epi64::<0x96>(above, mid, below);
+        let c1 = _mm512_ternarylogic_epi64::<0xe8>(above, mid, below);
         let l0 = _mm512_slli_epi64::<1>(c0);
         let r0 = _mm512_srli_epi64::<1>(c0);
-        let l1 = _mm512_slli_epi64::<1>(c1);
-        let r1 = _mm512_srli_epi64::<1>(c1);
+        let l1 = _mm512_or_si512(_mm512_slli_epi64::<1>(c1), left);
+        let r1 = _mm512_or_si512(_mm512_srli_epi64::<1>(c1), right);
 
-        let lxm0 = _mm512_xor_si512(l0, c0);
-        let s0 = _mm512_xor_si512(lxm0, r0);
-        let ca = _mm512_or_si512(_mm512_and_si512(l0, c0), _mm512_and_si512(r0, lxm0));
-
-        let lxm1 = _mm512_xor_si512(l1, c1);
-        let s1 = _mm512_xor_si512(lxm1, r1);
-        let maj = _mm512_or_si512(_mm512_and_si512(l1, c1), _mm512_and_si512(r1, lxm1));
-
-        let s1_or_ca = _mm512_or_si512(s1, ca);
-        let s1_and_ca = _mm512_and_si512(s1, ca);
-        let ge5 = _mm512_or_si512(
-            _mm512_and_si512(maj, _mm512_or_si512(s1_or_ca, s0)),
-            _mm512_and_si512(s1_and_ca, s0),
+        let any_low = _mm512_ternarylogic_epi64::<0xfe>(l0, c0, r0);
+        let all_low = _mm512_ternarylogic_epi64::<0x80>(l0, c0, r0);
+        let ones = _mm512_ternarylogic_epi64::<0x96>(l1, c1, r1);
+        let majority = _mm512_ternarylogic_epi64::<0xe8>(l1, c1, r1);
+        let out = _mm512_or_si512(
+            _mm512_and_si512(majority, _mm512_or_si512(ones, any_low)),
+            _mm512_and_si512(ones, all_low),
         );
-        let ge3 = _mm512_or_si512(
-            maj,
-            _mm512_or_si512(s1_and_ca, _mm512_and_si512(s1_or_ca, s0)),
-        );
-        let out = _mm512_or_si512(_mm512_and_si512(ge5, v_int), _mm512_and_si512(ge3, v_edge));
         unsafe { _mm512_storeu_si512(next_rows.as_mut_ptr().add(y).cast(), out) };
-        done += 8;
     }
-    done
 }
 
 #[target_feature(enable = "avx2")]
-#[allow(clippy::cast_possible_wrap)]
 unsafe fn clustering_interior_avx2(
     rows: &[u64],
     next_rows: &mut [u64],
     interior_count: usize,
-    int_mask: u64,
-    edge_mask: u64,
-) -> usize {
-    let v_int = _mm256_set1_epi64x(int_mask as i64);
-    let v_edge = _mm256_set1_epi64x(edge_mask as i64);
-    let mut done = 0_usize;
-    while done + 4 <= interior_count {
-        let y = 1 + done;
+    right_edge: i64,
+) {
+    let left = _mm256_set1_epi64x(1);
+    let right = _mm256_set1_epi64x(right_edge);
+    for start in (0..interior_count).step_by(4) {
+        let y = 1 + start.min(interior_count - 4);
         let above = unsafe { _mm256_loadu_si256(rows.as_ptr().add(y - 1).cast()) };
         let mid = unsafe { _mm256_loadu_si256(rows.as_ptr().add(y).cast()) };
         let below = unsafe { _mm256_loadu_si256(rows.as_ptr().add(y + 1).cast()) };
@@ -229,33 +209,20 @@ unsafe fn clustering_interior_avx2(
         let axm = _mm256_xor_si256(above, mid);
         let c0 = _mm256_xor_si256(axm, below);
         let c1 = _mm256_or_si256(_mm256_and_si256(above, mid), _mm256_and_si256(below, axm));
-
         let l0 = _mm256_slli_epi64::<1>(c0);
         let r0 = _mm256_srli_epi64::<1>(c0);
-        let l1 = _mm256_slli_epi64::<1>(c1);
-        let r1 = _mm256_srli_epi64::<1>(c1);
+        let l1 = _mm256_or_si256(_mm256_slli_epi64::<1>(c1), left);
+        let r1 = _mm256_or_si256(_mm256_srli_epi64::<1>(c1), right);
 
-        let lxm0 = _mm256_xor_si256(l0, c0);
-        let s0 = _mm256_xor_si256(lxm0, r0);
-        let ca = _mm256_or_si256(_mm256_and_si256(l0, c0), _mm256_and_si256(r0, lxm0));
-
+        let any_low = _mm256_or_si256(_mm256_or_si256(l0, c0), r0);
+        let all_low = _mm256_and_si256(_mm256_and_si256(l0, c0), r0);
         let lxm1 = _mm256_xor_si256(l1, c1);
-        let s1 = _mm256_xor_si256(lxm1, r1);
-        let maj = _mm256_or_si256(_mm256_and_si256(l1, c1), _mm256_and_si256(r1, lxm1));
-
-        let s1_or_ca = _mm256_or_si256(s1, ca);
-        let s1_and_ca = _mm256_and_si256(s1, ca);
-        let ge5 = _mm256_or_si256(
-            _mm256_and_si256(maj, _mm256_or_si256(s1_or_ca, s0)),
-            _mm256_and_si256(s1_and_ca, s0),
+        let ones = _mm256_xor_si256(lxm1, r1);
+        let majority = _mm256_or_si256(_mm256_and_si256(l1, c1), _mm256_and_si256(r1, lxm1));
+        let out = _mm256_or_si256(
+            _mm256_and_si256(majority, _mm256_or_si256(ones, any_low)),
+            _mm256_and_si256(ones, all_low),
         );
-        let ge3 = _mm256_or_si256(
-            maj,
-            _mm256_or_si256(s1_and_ca, _mm256_and_si256(s1_or_ca, s0)),
-        );
-        let out = _mm256_or_si256(_mm256_and_si256(ge5, v_int), _mm256_and_si256(ge3, v_edge));
         unsafe { _mm256_storeu_si256(next_rows.as_mut_ptr().add(y).cast(), out) };
-        done += 4;
     }
-    done
 }

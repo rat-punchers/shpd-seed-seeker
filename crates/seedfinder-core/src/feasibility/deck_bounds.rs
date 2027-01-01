@@ -1,4 +1,4 @@
-//! Exact upper bounds on Artifact, Wand, and Ring deck draws over a floor range.
+//! Bounds on Artifact, Wand, and Ring deck draws over a floor range.
 //!
 //! Uses live overall-deck counts (`GeneratorState`) plus the per-floor room
 //! budgets computed by [`super::seed_preview::SeedPreview`] to bound which
@@ -113,38 +113,55 @@ pub(crate) fn has_ring_wand_bypass(preview: &SeedPreview, from_depth: u8, to_dep
     false
 }
 
-/// Exact upper bound on Artifact deck draws over `from_depth..=to_depth`
-/// (including depth 20's Imp shop when `20` lies in the range).
+/// Bounds on Artifact draws. The Imp and shop contribute only to the upper
+/// bound. Even a Crystal Vault can choose Wand and Ring instead of Artifact.
 #[must_use]
-pub(crate) fn max_artifact_draws_range(
+pub(crate) fn artifact_draw_bounds(
     preview: &SeedPreview,
     generator: &GeneratorState,
     from_depth: u8,
     to_depth: u8,
     include_imp: bool,
-) -> usize {
+) -> (usize, usize) {
     if from_depth > to_depth {
-        return 0;
+        return (0, 0);
     }
     if !covers_regular_floors(preview, from_depth, to_depth) {
-        return usize::MAX;
+        return (0, usize::MAX);
     }
-    let overall_n = sum_overall_max(preview, from_depth, to_depth.min(preview.preview_depth));
-    let (using_first, rem_total, rem_art) =
-        live_overall_counts(generator, GeneratorCategory::Artifact);
-    let mut total = max_overall_category_draws(overall_n, using_first, rem_total, rem_art, 0, 1);
-
+    let mut minimum = 0;
+    let mut maximum = 0;
+    let mut direct = usize::from(include_imp && imp_overlaps(preview, from_depth, to_depth));
     for depth in from_depth..=to_depth {
         if depth == 20 {
-            total += 1;
+            direct += 1;
         } else if depth % 5 != 0 {
-            total += usize::from(preview.budgets[usize::from(depth)].direct_artifact_max);
+            let budget = &preview.budgets[usize::from(depth)];
+            minimum += usize::from(budget.overall_min);
+            maximum += usize::from(budget.overall_max);
+            direct += usize::from(budget.direct_artifact_max);
         }
     }
-    if include_imp && imp_overlaps(preview, from_depth, to_depth) {
-        total += 1;
+    let (first, remaining, artifacts) = live_overall_counts(generator, GeneratorCategory::Artifact);
+    let lower = forced_artifacts(minimum, first, remaining, artifacts);
+    let upper = max_overall_category_draws(maximum, first, remaining, artifacts, 0, 1);
+    (lower, upper + direct)
+}
+
+/// Put the single Artifact card last in every deck that has one. Finishing
+/// the live deck consumes any remaining card, then every complete second
+/// deck forces another draw. The first deck contains no Artifact.
+fn forced_artifacts(draws: usize, first: bool, remaining: usize, artifacts: usize) -> usize {
+    if draws < remaining {
+        return 0;
     }
-    total
+    let full_decks = (draws - remaining) / 35;
+    artifacts
+        + if first {
+            full_decks.div_ceil(2)
+        } else {
+            full_decks / 2
+        }
 }
 
 /// Exact upper bound on Wand deck draws over `from_depth..=to_depth`
@@ -181,14 +198,10 @@ pub(crate) fn max_wand_draws_range(
             .wandmaker
             .is_some_and(|(_, wm_depth)| (from_depth..=to_depth).contains(&wm_depth))
     {
-        // Wandmaker draws 2 distinct wands (at most 3 only if the 13-card deck
-        // can reset between wand1 and wand2).
+        // Repeated copies can be discarded before the second distinct wand.
         let dropped = dropped_usize(generator, GeneratorCategory::Wand);
-        total += if dropped.saturating_add(total) < 12 {
-            2
-        } else {
-            3
-        };
+        let cards = preview.wand_order.iter().skip(dropped);
+        total += 2 + usize::from(super::quest_duplicates::max_retries(cards, total));
     }
     if include_imp && imp_overlaps(preview, from_depth, to_depth) {
         total += 1;
@@ -196,8 +209,9 @@ pub(crate) fn max_wand_draws_range(
     total
 }
 
-/// Exact upper bound on Ring deck draws over `from_depth..=to_depth`
-/// (valid when `!has_ring_wand_bypass` and Artifact deck cannot exhaust).
+/// Upper bound on seeded Ring deck draws. Default rolls, including exhausted
+/// Artifact drops, bypass that deck. When counting the Imp here, the caller
+/// has already ruled out its special two-ring fallback.
 #[must_use]
 pub(crate) fn max_ring_draws_range(
     preview: &SeedPreview,
@@ -253,4 +267,21 @@ pub(crate) fn item_in_deck_window(
 #[must_use]
 pub(crate) fn dropped_usize(generator: &GeneratorState, category: GeneratorCategory) -> usize {
     usize::try_from(generator.category(category).dropped.max(0)).unwrap_or(usize::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::forced_artifacts;
+
+    #[test]
+    fn forced_artifacts_respect_live_deck_and_next_toggle() {
+        assert_eq!(forced_artifacts(6, false, 7, 1), 0);
+        assert_eq!(forced_artifacts(7, false, 7, 1), 1);
+        assert_eq!(forced_artifacts(7, false, 7, 0), 0);
+        assert_eq!(forced_artifacts(34, true, 0, 0), 0);
+        assert_eq!(forced_artifacts(35, true, 0, 0), 1);
+        assert_eq!(forced_artifacts(39, false, 35, 1), 1);
+        assert_eq!(forced_artifacts(39, true, 35, 0), 0);
+        assert_eq!(forced_artifacts(77, false, 7, 1), 2);
+    }
 }

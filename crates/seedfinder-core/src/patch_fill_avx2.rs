@@ -1,201 +1,105 @@
-//! Multi-Flip Lane Reuse AVX2 (4-try) fill-rate correction with branchless
-//! `tzcnt` candidate bitmask extraction for `patch_fill::correct_fill_bits`.
+//! Draw four coordinate pairs together, then visit them in order. Applying
+//! each flip before the next center test handles overlapping 3×3 windows
+//! without a gather or a second pass over the remaining candidates.
 
-#![allow(unsafe_code)]
-#![allow(clippy::similar_names)]
+#![allow(unsafe_code, clippy::similar_names)]
 
 use std::arch::x86_64::{
-    __m128i, __m256i, _mm_cvtsi32_si128, _mm256_add_epi64, _mm256_loadu_si256, _mm256_mul_epu32,
-    _mm256_set1_epi64x, _mm256_srl_epi32, _mm256_srl_epi64, _mm256_storeu_si256, _mm256_sub_epi32,
+    _mm_cvtsi32_si128, _mm256_cmpgt_epi32, _mm256_movemask_epi8, _mm256_mul_epu32, _mm256_or_si256,
+    _mm256_set1_epi32, _mm256_set1_epi64x, _mm256_slli_epi64, _mm256_srl_epi64, _mm256_srli_epi32,
+    _mm256_srli_epi64, _mm256_srlv_epi32, _mm256_storeu_si256, _mm256_sub_epi32,
 };
 
-use crate::patch_fill::{apply_flip_3x3, pick_cell_slow_bounds};
-use crate::patch_fill_x86::PatchFillParams;
-use crate::rng::{JUMP_32, JavaRandom, LCG_MASK};
+use crate::patch_fill::{flip, pick_cell_slow_bounds};
+use crate::rng::lanes::{advance_lanes, initial_lanes};
+use crate::rng::{JUMP_32, JavaRandom, SmallBound31};
 
-#[inline]
-#[target_feature(enable = "avx2")]
-unsafe fn avx2_rem_4(
-    b: __m256i,
-    pow2: bool,
-    v_p2: __m128i,
-    v_recip: __m256i,
-    v_bshift: __m128i,
-    v_div: __m256i,
-) -> __m256i {
-    if pow2 {
-        _mm256_srl_epi32(b, v_p2)
-    } else {
-        let q = _mm256_srl_epi64(_mm256_mul_epu32(b, v_recip), v_bshift);
-        _mm256_sub_epi32(b, _mm256_mul_epu32(q, v_div))
-    }
-}
-
-#[inline]
-#[allow(clippy::cast_possible_truncation)]
-unsafe fn build_match_mask_4(rows: &[u64], xs: &[u64; 4], ys: &[u64; 4], xor_mask: u32) -> u32 {
-    // SAFETY: caller guarantees every `ys[k] in 1..=height-2` and `rows.len() == height`.
-    let raw = unsafe {
-        (((*rows.get_unchecked(ys[0] as usize) >> xs[0]) & 1) as u32)
-            | ((((*rows.get_unchecked(ys[1] as usize) >> xs[1]) & 1) as u32) << 1)
-            | ((((*rows.get_unchecked(ys[2] as usize) >> xs[2]) & 1) as u32) << 2)
-            | ((((*rows.get_unchecked(ys[3] as usize) >> xs[3]) & 1) as u32) << 3)
-    };
-    raw ^ xor_mask
-}
-
-#[target_feature(enable = "avx2")]
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    clippy::manual_div_ceil,
-    clippy::too_many_lines
-)]
-pub(crate) unsafe fn correct_fill_avx2(
+#[target_feature(enable = "avx2,popcnt,bmi2")]
+#[allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation)]
+pub(crate) fn correct_fill_avx2(
     rows: &mut [u64],
-    p: PatchFillParams,
-    mut fill_difference: i32,
+    width: i32,
+    height: i32,
+    diff: i32,
     generator: &mut JavaRandom,
 ) {
-    let max_tries = (p.width.wrapping_mul(p.height) + 9) / 10;
-    let growing = fill_difference < 0;
-    let target_bit = u64::from(growing);
-    let xor_mask = if growing { 0_u32 } else { 0xF_u32 };
-
-    let v_one64 = _mm256_set1_epi64x(1);
-    let v_x_p2 = _mm_cvtsi32_si128(p.x_shift as i32);
-    let v_x_recip = _mm256_set1_epi64x(i64::from(p.x_rem.recip));
-    let v_x_bshift = _mm_cvtsi32_si128(p.x_rem.shift as i32);
-    let v_x_div = _mm256_set1_epi64x(i64::from(p.x_rem.divisor));
-
-    let v_y_p2 = _mm_cvtsi32_si128(p.y_shift as i32);
-    let v_y_recip = _mm256_set1_epi64x(i64::from(p.y_rem.recip));
-    let v_y_bshift = _mm_cvtsi32_si128(p.y_rem.shift as i32);
-    let v_y_div = _mm256_set1_epi64x(i64::from(p.y_rem.divisor));
-
-    let ((m1, a1), (m2, a2), (m3, a3), (m4, a4)) = (JUMP_32[0], JUMP_32[1], JUMP_32[2], JUMP_32[3]);
+    let xb = SmallBound31::new((width - 2).unsigned_abs());
+    let yb = SmallBound31::new((height - 2).unsigned_abs());
+    // Any possible rejection restarts this block on the scalar path. An
+    // overly tight common limit only makes that very rare path more likely.
+    let limit = _mm256_set1_epi32((xb.limit.min(yb.limit).min(1 << 31) - 1) as i32);
+    let xr = _mm256_set1_epi64x(i64::from(xb.rem.recip));
+    let yr = _mm256_set1_epi64x(i64::from(yb.rem.recip));
+    let xd = _mm256_set1_epi64x(i64::from(xb.rem.divisor));
+    let yd = _mm256_set1_epi64x(i64::from(yb.rem.divisor));
+    let sx = _mm_cvtsi32_si128(xb.rem.shift as i32);
+    let sy = _mm_cvtsi32_si128(yb.rem.shift as i32);
+    // A power-of-two axis has a zero reciprocal, so its quotient is
+    // zero and only the Java high-bit shift contributes to the result.
+    let shift = |axis: SmallBound31| {
+        if axis.rem.divisor.is_power_of_two() {
+            i64::from(axis.pow2_shift)
+        } else {
+            0
+        }
+    };
+    let shifts = _mm256_set1_epi64x(shift(xb) | (shift(yb) << 32));
+    let max_tries = (width * height + 9) / 10;
+    let mut tries = 0;
+    let growing = diff < 0;
+    let mut remaining = diff.unsigned_abs();
     let mut state = generator.state();
-    let mut tries = 0_i32;
-
-    while fill_difference != 0 {
-        let s1 = state.wrapping_mul(m1).wrapping_add(a1);
-        let s2 = state.wrapping_mul(m2).wrapping_add(a2);
-        let s3 = state.wrapping_mul(m3).wrapping_add(a3);
-        let s4 = state.wrapping_mul(m4).wrapping_add(a4);
-        let s5 = s4.wrapping_mul(m1).wrapping_add(a1);
-        let s6 = s4.wrapping_mul(m2).wrapping_add(a2);
-        let s7 = s4.wrapping_mul(m3).wrapping_add(a3);
-        let s8 = s4.wrapping_mul(m4).wrapping_add(a4);
-
-        let bxs = [
-            u64::from(((s1 >> 17) as u32) & 0x7FFF_FFFF),
-            u64::from(((s3 >> 17) as u32) & 0x7FFF_FFFF),
-            u64::from(((s5 >> 17) as u32) & 0x7FFF_FFFF),
-            u64::from(((s7 >> 17) as u32) & 0x7FFF_FFFF),
-        ];
-        let bys = [
-            u64::from(((s2 >> 17) as u32) & 0x7FFF_FFFF),
-            u64::from(((s4 >> 17) as u32) & 0x7FFF_FFFF),
-            u64::from(((s6 >> 17) as u32) & 0x7FFF_FFFF),
-            u64::from(((s8 >> 17) as u32) & 0x7FFF_FFFF),
-        ];
-
-        let mut limit_lanes = 4_usize;
-        for k in 0..4 {
-            if (bxs[k] as u32) >= p.x_limit || (bys[k] as u32) >= p.y_limit {
-                limit_lanes = k;
-                break;
-            }
-        }
-
-        let v_bx = unsafe { _mm256_loadu_si256(bxs.as_ptr().cast()) };
-        let v_by = unsafe { _mm256_loadu_si256(bys.as_ptr().cast()) };
-        let v_rx = _mm256_add_epi64(
-            unsafe { avx2_rem_4(v_bx, p.x_pow2, v_x_p2, v_x_recip, v_x_bshift, v_x_div) },
-            v_one64,
-        );
-        let v_ry = _mm256_add_epi64(
-            unsafe { avx2_rem_4(v_by, p.y_pow2, v_y_p2, v_y_recip, v_y_bshift, v_y_div) },
-            v_one64,
-        );
-        let mut xs = [0_u64; 4];
-        let mut ys = [0_u64; 4];
-        unsafe {
-            _mm256_storeu_si256(xs.as_mut_ptr().cast(), v_rx);
-            _mm256_storeu_si256(ys.as_mut_ptr().cast(), v_ry);
-        }
-
-        let end_states = [s2, s4, s6, s8];
-        let valid_all = (1_u32 << limit_lanes) - 1;
-        let mut lane = 0_usize;
-
-        if limit_lanes > 0 {
-            let mut match_mask = unsafe { build_match_mask_4(rows, &xs, &ys, xor_mask) };
-            loop {
-                let valid_window = valid_all & !((1_u32 << lane) - 1);
-                let rem_before_force = max_tries - tries - 1;
-                let forced_bit = if rem_before_force <= 0 {
-                    1_u32 << lane
-                } else {
-                    let forced = lane + rem_before_force as usize;
-                    if forced < limit_lanes {
-                        1_u32 << forced
-                    } else {
-                        0
-                    }
-                };
-                let next_mask = (match_mask & valid_window) | forced_bit;
-                if next_mask == 0 {
-                    tries = tries.wrapping_add((limit_lanes - lane) as i32);
-                    lane = limit_lanes;
-                    break;
-                }
-                let hit_lane = next_mask.trailing_zeros() as usize;
-                let x = xs[hit_lane] as usize;
-                let y = ys[hit_lane] as usize;
-                fill_difference = apply_flip_3x3(rows, x, y, fill_difference, growing);
-                tries = 0;
-                lane = hit_lane + 1;
-                if fill_difference == 0 {
-                    generator.set_state(end_states[hit_lane] & LCG_MASK);
-                    return;
-                }
-                if lane >= limit_lanes {
-                    break;
-                }
-                // `fill_difference != 0` guarantees all 9 cells in [x-1..=x+1]x[y-1..=y+1]
-                // now equal `target_bit`, so every remaining lane in that 3x3 box matches.
-                let (x64, y64) = (x as u64, y as u64);
-                match_mask |= u32::from(xs[0].abs_diff(x64) <= 1 && ys[0].abs_diff(y64) <= 1)
-                    | (u32::from(xs[1].abs_diff(x64) <= 1 && ys[1].abs_diff(y64) <= 1) << 1)
-                    | (u32::from(xs[2].abs_diff(x64) <= 1 && ys[2].abs_diff(y64) <= 1) << 2)
-                    | (u32::from(xs[3].abs_diff(x64) <= 1 && ys[3].abs_diff(y64) <= 1) << 3);
-            }
-        }
-
-        if limit_lanes < 4 {
-            let cur_state = if lane > 0 {
-                end_states[lane - 1] & LCG_MASK
-            } else {
-                state
-            };
-            let (x, y, next_state) = pick_cell_slow_bounds(
+    let (mut low, mut high) = initial_lanes(state);
+    let (mul8, add8) = JUMP_32[7];
+    while remaining != 0 {
+        let bits = _mm256_srli_epi32::<1>(high);
+        if _mm256_movemask_epi8(_mm256_cmpgt_epi32(bits, limit)) != 0 {
+            let (x, y, next) = pick_cell_slow_bounds(
                 rows,
-                p.width - 2,
-                p.height - 2,
-                target_bit,
+                width - 2,
+                height - 2,
+                u64::from(growing),
                 tries,
                 max_tries,
-                cur_state,
+                state,
                 generator,
             );
-            fill_difference = apply_flip_3x3(rows, x, y, fill_difference, growing);
+            state = next;
             tries = 0;
-            state = next_state;
-        } else {
-            state = s8 & LCG_MASK;
+            remaining = flip(rows, x, y, remaining, growing);
+            (low, high) = initial_lanes(state);
+            continue;
         }
+        // Even 32-bit lanes hold X and odd lanes hold Y. Both products
+        // fit in 31 bits, so they can share a packed subtraction.
+        let qx = _mm256_srl_epi64(_mm256_mul_epu32(bits, xr), sx);
+        let qy = _mm256_srl_epi64(_mm256_mul_epu32(_mm256_srli_epi64::<32>(bits), yr), sy);
+        let products = _mm256_or_si256(
+            _mm256_mul_epu32(qx, xd),
+            _mm256_slli_epi64::<32>(_mm256_mul_epu32(qy, yd)),
+        );
+        let pairs = _mm256_sub_epi32(_mm256_srlv_epi32(bits, shifts), products);
+        advance_lanes(&mut low, &mut high);
+        let mut picks = [0_u64; 4];
+        // SAFETY: the four pairs occupy exactly 32 bytes.
+        unsafe { _mm256_storeu_si256(picks.as_mut_ptr().cast(), pairs) };
+        for (i, pair) in picks.into_iter().enumerate() {
+            let x = 1 + pair as u32 as usize;
+            let y = 1 + (pair >> 32) as usize;
+            tries += 1;
+            if (rows[y] >> x) & 1 != u64::from(growing) && tries < max_tries {
+                continue;
+            }
+            tries = 0;
+            remaining = flip(rows, x, y, remaining, growing);
+            if remaining == 0 {
+                // Commit only the draws through the selected pair.
+                let (mul, add) = JUMP_32[2 * i + 1];
+                generator.set_state(state.wrapping_mul(mul).wrapping_add(add));
+                return;
+            }
+        }
+        state = state.wrapping_mul(mul8).wrapping_add(add8);
     }
     generator.set_state(state);
 }

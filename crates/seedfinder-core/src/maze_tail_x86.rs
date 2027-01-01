@@ -5,6 +5,7 @@
 
 use crate::maze_tail::{
     JUMP_128, LUT_MASK, LUT_MAX_HITS, LUT_MAX_POS, MAX_STEP_POS, MAZE_DIR3_LIMIT, STEP_LUT,
+    walk_failures,
 };
 use crate::rng::{FastBound, FastRem31, JavaRandom, LCG_MASK, SmallBound31, lcg_jump_params};
 
@@ -33,7 +34,6 @@ pub(crate) static INIT_A1: Align64<[u64; 8]> = Align64(J1.1);
 pub(crate) static PACK_EVEN_IDX: Align64<[i32; 16]> =
     Align64([0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30]);
 
-pub(crate) const JUMP_8: (u64, u64) = lcg_jump_params(8);
 pub(crate) const JUMP_16: (u64, u64) = lcg_jump_params(16);
 
 #[derive(Clone, Copy)]
@@ -95,7 +95,7 @@ pub(crate) fn try_step_x86(
             None => X86StepResult::Exhausted,
         };
     }
-    if cols.len() <= 16 && is_x86_feature_detected!("avx2") {
+    if is_x86_feature_detected!("avx2") {
         let res = unsafe {
             crate::maze_tail_avx2::step_avx2(
                 cols, valid_cols, x_bound, y_bound, remaining, p, generator,
@@ -136,16 +136,7 @@ pub(crate) fn advance_block_lut(
 ) -> Option<(i32, i32, i32)> {
     let mut pos = 0_usize;
     if !p.check_valid || valid_bits == 0 {
-        while *remaining >= LUT_MAX_HITS && pos <= LUT_MAX_POS {
-            let entry = STEP_LUT[((hit_bits >> pos) as usize) & LUT_MASK];
-            pos += usize::from(entry >> 3);
-            *remaining -= i32::from(entry & 7);
-        }
-        while *remaining > 0 && pos <= MAX_STEP_POS {
-            let hit = (hit_bits >> pos) & 1;
-            pos += 2 + (hit as usize) * 3;
-            *remaining -= hit as i32;
-        }
+        pos = walk_failures(hit_bits, remaining);
     } else {
         while *remaining > 0 && pos <= MAX_STEP_POS {
             if *remaining >= LUT_MAX_HITS

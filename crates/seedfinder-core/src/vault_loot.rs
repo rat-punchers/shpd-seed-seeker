@@ -18,8 +18,11 @@
 // `setupEquipmentAtTier` is deliberately one long method mirroring upstream.
 #![allow(clippy::missing_panics_doc, clippy::too_many_lines)]
 
-use crate::catalog::{ArmorEffect, Effect, ItemId, ItemKind, WeaponEffect, item as catalog_item};
-use crate::equipment::{EquipmentRoll, roll_wand};
+use crate::catalog::{Effect, ITEMS, ItemId, ItemKind, item as catalog_item};
+use crate::equipment::{
+    random_armor_glyph, random_weapon_enchantment_ignoring, roll_wand,
+    weapon_effect as initial_weapon_effect, weapon_outer,
+};
 use crate::generator::{
     FoodKind, MISSILE_TIER_2_ITEMS, MISSILE_TIER_3_ITEMS, MISSILE_TIER_4_ITEMS,
     MISSILE_TIER_5_ITEMS, RING_ITEMS, SeedKind, StoneKind, WAND_ITEMS, WEAPON_TIER_2_ITEMS,
@@ -29,7 +32,6 @@ use crate::model::ItemSource;
 use crate::query::{EffectRequirement, Requirement};
 use crate::rng::RandomStack;
 use crate::run::{GeneratorCategory, PotionKind, ScrollKind};
-use crate::vault_rooms::SmallList;
 
 pub(crate) const EXCLUDED_WANDS: [ItemId; 3] = [
     ItemId::WandRegrowth,
@@ -123,192 +125,27 @@ impl VaultItem {
     }
 }
 
-// Private copies of the v4.0.0 rarity tables so this module can implement
-// `Weapon.random()` and `Enchantment.random(toIgnore)` against the 4.0.0
-// class lists without touching `equipment.rs`, whose tables are still the
-// v3.3.8 ones used by the main dungeon ports.
-const WEAPON_COMMON: [WeaponEffect; 5] = [
-    WeaponEffect::Blazing,
-    WeaponEffect::Chilling,
-    WeaponEffect::Kinetic,
-    WeaponEffect::Shocking,
-    WeaponEffect::Venomous,
-];
-const WEAPON_UNCOMMON: [WeaponEffect; 8] = [
-    WeaponEffect::Blocking,
-    WeaponEffect::Blooming,
-    WeaponEffect::Eldritch,
-    WeaponEffect::Elastic,
-    WeaponEffect::Lucky,
-    WeaponEffect::Projecting,
-    WeaponEffect::Unstable,
-    WeaponEffect::Vorpal,
-];
-const WEAPON_RARE: [WeaponEffect; 4] = [
-    WeaponEffect::Corrupting,
-    WeaponEffect::Crystal,
-    WeaponEffect::Grim,
-    WeaponEffect::Vampiric,
-];
-const WEAPON_CURSES: [WeaponEffect; 10] = [
-    WeaponEffect::Annoying,
-    WeaponEffect::Displacing,
-    WeaponEffect::Dazzling,
-    WeaponEffect::Explosive,
-    WeaponEffect::Friendly,
-    WeaponEffect::Polarized,
-    WeaponEffect::Pressurized,
-    WeaponEffect::Sacrificial,
-    WeaponEffect::Wayward,
-    WeaponEffect::Wondrous,
-];
-
-/// v4.0.0 `Weapon.random()` / `MissileWeapon.random()` for the no-trinket
-/// profile: the upgrade rolls stay on the outer stream, then a child
-/// generator seeded with `Random.Long()` decides between a curse (30%), an
-/// enchantment (10%, drawn with the four-entry rare list), or nothing.
-fn roll_weapon_v4(random: &mut RandomStack) -> EquipmentRoll {
-    let mut upgrade = 0;
-    if random.int_bound(4) == 0 {
-        upgrade += 1;
-        if random.int_bound(5) == 0 {
-            upgrade += 1;
-        }
-    }
-    let child_seed = random.long();
-    random.push(child_seed);
-    let effect_roll = random.float();
-    let result = if effect_roll < 0.3 * random.trinket.curse_multiplier() {
-        EquipmentRoll {
-            upgrade,
-            effect: Some(Effect::Weapon(select_ignoring(
-                random,
-                &WEAPON_CURSES,
-                None,
-            ))),
-            cursed: true,
-        }
-    } else if effect_roll >= 1.0 - 0.1 * random.trinket.enchant_multiplier() {
-        EquipmentRoll {
-            upgrade,
-            effect: Some(Effect::Weapon(random_weapon_enchantment_ignoring(
-                random, None,
-            ))),
-            cursed: false,
-        }
-    } else {
-        EquipmentRoll {
-            upgrade,
-            effect: None,
-            cursed: false,
-        }
-    };
-    random.pop();
-    result
-}
-const ARMOR_COMMON: [ArmorEffect; 4] = [
-    ArmorEffect::Obfuscation,
-    ArmorEffect::Swiftness,
-    ArmorEffect::Viscosity,
-    ArmorEffect::Potential,
-];
-const ARMOR_UNCOMMON: [ArmorEffect; 6] = [
-    ArmorEffect::Brimstone,
-    ArmorEffect::Stone,
-    ArmorEffect::Entanglement,
-    ArmorEffect::Repulsion,
-    ArmorEffect::Camouflage,
-    ArmorEffect::Flow,
-];
-const ARMOR_RARE: [ArmorEffect; 3] = [
-    ArmorEffect::Affection,
-    ArmorEffect::AntiMagic,
-    ArmorEffect::Thorns,
-];
-const RARITY_CHANCES: [f32; 3] = [50.0, 40.0, 10.0];
-
-/// `Weapon.Enchantment.random(toIgnore)`: the current class is removed from
-/// its rarity list before `Random.element`. Curses never appear in those
-/// lists, so ignoring a curse changes nothing. An emptied list would recurse
-/// into the no-argument overload, which cannot happen with a single ignore.
-fn random_weapon_enchantment_ignoring(
-    random: &mut RandomStack,
-    ignore: Option<WeaponEffect>,
-) -> WeaponEffect {
-    let rarity = random.chances(&RARITY_CHANCES).unwrap_or_default();
-    let table: &[WeaponEffect] = match rarity {
-        1 => &WEAPON_UNCOMMON,
-        2 => &WEAPON_RARE,
-        _ => &WEAPON_COMMON,
-    };
-    select_ignoring(random, table, ignore)
-}
-
-/// `Armor.Glyph.random(toIgnore)`.
-fn random_armor_glyph_ignoring(
-    random: &mut RandomStack,
-    ignore: Option<ArmorEffect>,
-) -> ArmorEffect {
-    let rarity = random.chances(&RARITY_CHANCES).unwrap_or_default();
-    let table: &[ArmorEffect] = match rarity {
-        1 => &ARMOR_UNCOMMON,
-        2 => &ARMOR_RARE,
-        _ => &ARMOR_COMMON,
-    };
-    select_ignoring(random, table, ignore)
-}
-
-fn select_ignoring<T: Copy + PartialEq>(
-    random: &mut RandomStack,
-    table: &[T],
-    ignore: Option<T>,
-) -> T {
-    let count = table
-        .iter()
-        .filter(|&&candidate| Some(candidate) != ignore)
-        .count();
-    let bound = i32::try_from(count).expect("rarity table fits Java int");
-    let pick = usize::try_from(random.int_bound(bound)).expect("Random.Int is non-negative");
-    table
-        .iter()
-        .copied()
-        .filter(|&candidate| Some(candidate) != ignore)
-        .nth(pick)
-        .expect("pick is within candidate count")
-}
-
-/// `Generator.randomUsingDefaults(cat)` for a fixed-table category:
-/// `Random.chances(defaultProbs)` selects the class, then `Item.random()`
-/// rolls it on the same outer stream.
-fn random_using_defaults(
-    random: &mut RandomStack,
-    category: GeneratorCategory,
-) -> (ItemId, EquipmentRoll) {
-    let probabilities = category
-        .primary_probabilities()
-        .expect("vault categories have default tables");
-    let index = random
-        .chances(probabilities)
-        .expect("vault category tables have positive weight");
-    let item = match category {
-        GeneratorCategory::WeaponTier2 => WEAPON_TIER_2_ITEMS[index],
-        GeneratorCategory::WeaponTier3 => WEAPON_TIER_3_ITEMS[index],
-        GeneratorCategory::WeaponTier4 => WEAPON_TIER_4_ITEMS[index],
-        GeneratorCategory::WeaponTier5 => WEAPON_TIER_5_ITEMS[index],
-        GeneratorCategory::MissileTier2 => MISSILE_TIER_2_ITEMS[index].item_id(),
-        GeneratorCategory::MissileTier3 => MISSILE_TIER_3_ITEMS[index].item_id(),
-        GeneratorCategory::MissileTier4 => MISSILE_TIER_4_ITEMS[index].item_id(),
-        GeneratorCategory::MissileTier5 => MISSILE_TIER_5_ITEMS[index].item_id(),
-        GeneratorCategory::Wand => Some(WAND_ITEMS[index]),
-        GeneratorCategory::Ring => Some(RING_ITEMS[index].item_id()),
+/// All vault class tables have equal positive weights followed by at most
+/// one zero-weight slot. Preserve Java's rounded float product *before*
+/// dividing by the slot weight (multiplying by the class count can differ).
+#[inline]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn default_class(random: &mut RandomStack, category: GeneratorCategory) -> ItemId {
+    use GeneratorCategory as C;
+    match category {
+        C::WeaponTier2 => WEAPON_TIER_2_ITEMS[random.float_bound(12.0) as usize / 2],
+        C::WeaponTier3 => WEAPON_TIER_3_ITEMS[random.float_bound(12.0) as usize / 2],
+        C::WeaponTier4 => WEAPON_TIER_4_ITEMS[random.float_bound(14.0) as usize / 2],
+        C::WeaponTier5 => WEAPON_TIER_5_ITEMS[random.float_bound(14.0) as usize / 2],
+        C::MissileTier2 => MISSILE_TIER_2_ITEMS[random.float_bound(9.0) as usize / 3].item_id(),
+        C::MissileTier3 => MISSILE_TIER_3_ITEMS[random.float_bound(9.0) as usize / 3].item_id(),
+        C::MissileTier4 => MISSILE_TIER_4_ITEMS[random.float_bound(9.0) as usize / 3].item_id(),
+        C::MissileTier5 => MISSILE_TIER_5_ITEMS[random.float_bound(9.0) as usize / 3].item_id(),
+        C::Wand => Some(WAND_ITEMS[random.float_bound(39.0) as usize / 3]),
+        C::Ring => Some(RING_ITEMS[random.float_bound(36.0) as usize / 3].item_id()),
         _ => unreachable!("vault equipment uses fixed-table categories only"),
     }
-    .expect("zero-weight classes are never selected");
-    let roll = match category {
-        GeneratorCategory::Wand | GeneratorCategory::Ring => roll_wand(random),
-        _ => roll_weapon_v4(random),
-    };
-    (item, roll)
+    .expect("zero-weight classes are never selected")
 }
 
 /// `Generator.randomUsingDefaults(Category.FOOD)`: `Random.chances({4,1,0})`
@@ -354,26 +191,39 @@ const ARMOR_CLASSES: [ItemId; 4] = [
 
 /// `VaultLevel.equipmentLoot`, `lowerTierIdx`, `higherTierIdx`, and the
 /// `generatedClasses` duplicate-rejection set.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct VaultEquipmentLoot {
     tiers: [Option<[Option<VaultEquipment>; 6]>; 4],
     lower_tier_index: usize,
     higher_tier_index: usize,
-    generated_classes: SmallList<ItemId, 32>,
-}
-
-impl Default for VaultEquipmentLoot {
-    fn default() -> Self {
-        Self {
-            tiers: [None; 4],
-            lower_tier_index: 0,
-            higher_tier_index: 0,
-            generated_classes: SmallList::new_with_fill(ItemId::LeatherArmor),
-        }
-    }
+    generated_classes: [u64; ITEMS.len().div_ceil(64)],
 }
 
 impl VaultEquipmentLoot {
+    /// Returns true on the first occurrence. Classes remain seen across refills.
+    fn record_class(&mut self, item: ItemId) -> bool {
+        let word = &mut self.generated_classes[item as usize / 64];
+        let bit = 1_u64 << (item as usize % 64);
+        let fresh = *word & bit == 0;
+        *word |= bit;
+        fresh
+    }
+
+    fn draw_weapon(
+        &mut self,
+        random: &mut RandomStack,
+        category: GeneratorCategory,
+        allow_duplicate: bool,
+    ) -> (ItemId, i64) {
+        loop {
+            let item = default_class(random, category);
+            let (_, seed) = weapon_outer(random);
+            if self.record_class(item) || allow_duplicate {
+                return (item, seed);
+            }
+        }
+    }
+
     /// Items still held by one tier, in slot order.
     #[must_use]
     pub fn tier(&self, tier: usize) -> Option<&[Option<VaultEquipment>; 6]> {
@@ -399,15 +249,9 @@ impl VaultEquipmentLoot {
         let tier_i32 = i32::try_from(tier).expect("tier is 0..=3");
         let tier_u8 = tier as u8;
 
-        let (item, roll) = loop {
-            let candidate = random_using_defaults(random, FIRST_WEAPON_CATEGORIES[tier]);
-            if !(tier > 1 && self.generated_classes.contains(&candidate.0)) {
-                break candidate;
-            }
-        };
-        self.generated_classes.push(item);
+        let (item, seed) = self.draw_weapon(random, FIRST_WEAPON_CATEGORIES[tier], tier <= 1);
         let upgrade = if tier == 0 { 0 } else { tier_u8 + 1 };
-        let effect = Self::weapon_effect(roll, tier_i32, random);
+        let effect = Self::weapon_effect(seed, tier_i32, random);
         let first_weapon = VaultEquipment {
             kind: VaultEquipmentKind::MeleeWeapon,
             item,
@@ -416,14 +260,8 @@ impl VaultEquipmentLoot {
             quantity: 1,
         };
 
-        let (item, roll) = loop {
-            let candidate = random_using_defaults(random, SECOND_WEAPON_CATEGORIES[tier]);
-            if !(tier > 0 && self.generated_classes.contains(&candidate.0)) {
-                break candidate;
-            }
-        };
-        self.generated_classes.push(item);
-        let effect = Self::weapon_effect(roll, tier_i32, random);
+        let (item, seed) = self.draw_weapon(random, SECOND_WEAPON_CATEGORIES[tier], tier == 0);
+        let effect = Self::weapon_effect(seed, tier_i32, random);
         let second_weapon = VaultEquipment {
             kind: VaultEquipmentKind::MeleeWeapon,
             item,
@@ -432,14 +270,8 @@ impl VaultEquipmentLoot {
             quantity: 1,
         };
 
-        let (item, roll) = loop {
-            let candidate = random_using_defaults(random, MISSILE_CATEGORIES[tier]);
-            if !self.generated_classes.contains(&candidate.0) {
-                break candidate;
-            }
-        };
-        self.generated_classes.push(item);
-        let effect = Self::weapon_effect(roll, tier_i32, random);
+        let (item, seed) = self.draw_weapon(random, MISSILE_CATEGORIES[tier], false);
+        let effect = Self::weapon_effect(seed, tier_i32, random);
         let missile = VaultEquipment {
             kind: VaultEquipmentKind::ThrownWeapon,
             item,
@@ -449,13 +281,13 @@ impl VaultEquipmentLoot {
         };
 
         let armor_item = ARMOR_CLASSES[tier];
-        self.generated_classes.push(armor_item);
+        self.record_class(armor_item);
         // A freshly constructed armor carries no glyph, so `inscribe()`
         // ignores nothing.
         let glyph = if random.int_bound(3) >= tier_i32 {
             None
         } else {
-            Some(Effect::Armor(random_armor_glyph_ignoring(random, None)))
+            Some(Effect::Armor(random_armor_glyph(random)))
         };
         let armor = VaultEquipment {
             kind: VaultEquipmentKind::Armor,
@@ -465,15 +297,13 @@ impl VaultEquipmentLoot {
             quantity: 1,
         };
 
-        let (item, _roll) = loop {
-            let candidate = random_using_defaults(random, GeneratorCategory::Wand);
-            if !(self.generated_classes.contains(&candidate.0)
-                || EXCLUDED_WANDS.contains(&candidate.0))
-            {
+        let item = loop {
+            let candidate = default_class(random, GeneratorCategory::Wand);
+            let _ = roll_wand(random);
+            if !EXCLUDED_WANDS.contains(&candidate) && self.record_class(candidate) {
                 break candidate;
             }
         };
-        self.generated_classes.push(item);
         let wand = VaultEquipment {
             kind: VaultEquipmentKind::Wand,
             item,
@@ -482,15 +312,13 @@ impl VaultEquipmentLoot {
             quantity: 1,
         };
 
-        let (item, _roll) = loop {
-            let candidate = random_using_defaults(random, GeneratorCategory::Ring);
-            if !(self.generated_classes.contains(&candidate.0)
-                || EXCLUDED_RINGS.contains(&candidate.0))
-            {
+        let item = loop {
+            let candidate = default_class(random, GeneratorCategory::Ring);
+            let _ = roll_wand(random);
+            if !EXCLUDED_RINGS.contains(&candidate) && self.record_class(candidate) {
                 break candidate;
             }
         };
-        self.generated_classes.push(item);
         let ring = VaultEquipment {
             kind: VaultEquipmentKind::Ring,
             item,
@@ -511,14 +339,12 @@ impl VaultEquipmentLoot {
 
     /// `Random.Int(3) >= lootTier ? enchant(null) : enchant()`, where
     /// `enchant()` ignores whatever `Weapon.random()` already attached.
-    fn weapon_effect(roll: EquipmentRoll, tier: i32, random: &mut RandomStack) -> Option<Effect> {
+    fn weapon_effect(seed: i64, tier: i32, random: &mut RandomStack) -> Option<Effect> {
         if random.int_bound(3) >= tier {
             None
         } else {
-            let current = match roll.effect {
-                Some(Effect::Weapon(effect)) => Some(effect),
-                _ => None,
-            };
+            // Only retained weapons with a reroll need their isolated effect.
+            let current = initial_weapon_effect(seed, &random.trinket);
             Some(Effect::Weapon(random_weapon_enchantment_ignoring(
                 random, current,
             )))
@@ -870,9 +696,8 @@ fn candidate_matches_req(
 /// ever produce an item satisfying `req`, given that all 24 items in
 /// `initial_24` are permanently recorded in `generated_classes`.
 ///
-/// Guarantees **zero false negatives**: returns `false` only when it is
-/// mathematically impossible for `setup_tier(tier)` to emit a match under any
-/// RNG state.
+/// Returns `false` only if the refilled tier cannot hand out a match within
+/// the available room and cursor budget.
 pub(crate) fn tier_refill_could_match(
     tier: u8,
     req: &Requirement,
@@ -900,24 +725,34 @@ fn tier_refill_could_match_with(
     {
         return false;
     }
+    // The two high tiers share a cursor. Seven treasure rooms supply two
+    // T2 and two T3 draws, Tokens and SimpleEnemy one more apiece, and at
+    // most four Quadrants/EnemyCenter rooms can add one each. The cursor
+    // starts at 0,1,2,3,4,5,0,0,1,2. A seventh or eighth draw from one tier
+    // can therefore only take a weapon (including skipping a used slot 0).
+    // Low tiers share another cursor. After four T0 queue draws and at most
+    // one AlternatingFire, a seventh T1 draw starts at 3 or 4. T0 never refills.
+    if !matches!(
+        (tier, req.kind),
+        (1, ItemKind::Armor | ItemKind::Wand) | (2 | 3, ItemKind::Weapon)
+    ) {
+        return false;
+    }
     let t = usize::from(tier);
     let enchant_possible = match req.effect {
         EffectRequirement::Any => true,
-        EffectRequirement::OneOf(set) => {
-            tier > 0 && set.family() == req.kind && set.without_curses().is_some()
-        }
+        EffectRequirement::OneOf(set) => set.family() == req.kind && set.without_curses().is_some(),
     };
 
     match req.kind {
         ItemKind::Weapon => {
-            let first_upg = if tier == 0 { 0 } else { tier + 1 };
+            let first_upg = tier + 1;
             let first_ok = weapon_items_for_category(FIRST_WEAPON_CATEGORIES[t])
                 .iter()
                 .flatten()
                 .copied()
                 .any(|id| {
-                    !(tier > 1 && in_initial(id))
-                        && candidate_matches_req(req, id, first_upg, enchant_possible)
+                    !in_initial(id) && candidate_matches_req(req, id, first_upg, enchant_possible)
                 });
             if first_ok {
                 return true;
@@ -927,8 +762,7 @@ fn tier_refill_could_match_with(
                 .flatten()
                 .copied()
                 .any(|id| {
-                    !(tier > 0 && in_initial(id))
-                        && candidate_matches_req(req, id, tier, enchant_possible)
+                    !in_initial(id) && candidate_matches_req(req, id, tier, enchant_possible)
                 });
             if second_ok {
                 return true;
@@ -947,21 +781,83 @@ fn tier_refill_could_match_with(
                     && candidate_matches_req(req, id, tier, eff_ok)
             })
         }
-        ItemKind::Ring => {
-            let eff_ok = req.effect.matches(None);
-            RING_ITEMS.iter().map(|r| r.item_id()).any(|id| {
-                !EXCLUDED_RINGS.contains(&id)
-                    && !in_initial(id)
-                    && candidate_matches_req(req, id, tier, eff_ok)
-            })
-        }
-        ItemKind::Artifact | ItemKind::Trinket => false,
+        ItemKind::Ring | ItemKind::Artifact | ItemKind::Trinket => false,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixed_class_draws_match_vault_probability_tables() {
+        let mut expected = RandomStack::with_base_seed(234);
+        let mut actual = expected.clone();
+        for category in SECOND_WEAPON_CATEGORIES
+            .into_iter()
+            .chain(MISSILE_CATEGORIES)
+            .chain([GeneratorCategory::Wand, GeneratorCategory::Ring])
+        {
+            let probabilities = category.primary_probabilities().unwrap();
+            for _ in 0..32 {
+                let index = expected.chances(probabilities).unwrap();
+                let item = match category {
+                    GeneratorCategory::Wand => WAND_ITEMS[index],
+                    GeneratorCategory::Ring => RING_ITEMS[index].item_id(),
+                    _ if !weapon_items_for_category(category).is_empty() => {
+                        weapon_items_for_category(category)[index].unwrap()
+                    }
+                    _ => missile_items_for_category(category)[index]
+                        .item_id()
+                        .unwrap(),
+                };
+                assert_eq!(default_class(&mut actual, category), item);
+            }
+        }
+        assert_eq!(actual.int(), expected.int());
+    }
+
+    #[test]
+    fn vault_cursors_limit_equipment_reachable_from_refills() {
+        use VaultEquipmentKind::{Armor, MeleeWeapon, ThrownWeapon, Wand};
+
+        for (tiers, expected) in [
+            (&[0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1][..], Armor),
+            (&[0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 1][..], Wand),
+            (&[2, 2, 2, 2, 2, 2, 2][..], MeleeWeapon),
+            (&[2, 2, 2, 2, 2, 2, 3, 3, 3, 2][..], ThrownWeapon),
+            (&[3, 3, 3, 3, 3, 3, 3, 3][..], MeleeWeapon),
+            (&[3, 3, 3, 3, 3, 3, 3, 2, 2, 3][..], ThrownWeapon),
+        ] {
+            let mut random = RandomStack::with_base_seed(123);
+            let mut loot = VaultEquipmentLoot::default();
+            let mut last = None;
+            for &tier in tiers {
+                last = Some(loot.create_equipment(tier, &mut random));
+            }
+            let item = last.unwrap();
+            assert_eq!(item.kind, expected, "{tiers:?}");
+            let tier = u8::try_from(*tiers.last().unwrap()).unwrap();
+            let req = Requirement::any(catalog_item(item.item).kind);
+            assert!(tier_refill_could_match_any(tier, &req));
+            assert!(!tier_refill_could_match_any(
+                tier,
+                &Requirement::any(ItemKind::Ring)
+            ));
+        }
+        assert!(!tier_refill_could_match_any(
+            3,
+            &Requirement::any(ItemKind::Armor)
+        ));
+        assert!(!tier_refill_could_match_any(
+            2,
+            &Requirement::any(ItemKind::Wand)
+        ));
+        assert!(!tier_refill_could_match_any(
+            1,
+            &Requirement::any(ItemKind::Weapon)
+        ));
+    }
 
     #[test]
     fn create_equipment_cycles_shared_indices_and_skips_taken_slots() {

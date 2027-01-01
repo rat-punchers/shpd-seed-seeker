@@ -7,8 +7,8 @@
 //! - Natural equipment rolls never exceed +2 ([`crate::equipment`]), so +3
 //!   weapons come only from the Sacrificial-fire room, the Ghost quest, the
 //!   Blacksmith, a special-room chest prize (the flooded-vault and sentry
-//!   rooms bump a weapon, missile, or armor roll by one, and the secret maze
-//!   bumps a melee weapon or armor roll — all dropped as chests), or the Imp;
+//!   rooms bump a weapon, missile, or armor roll by one, and the trap room and
+//!   secret maze bump a melee weapon or armor roll — all dropped as chests), or the Imp;
 //!   +3 armor only from the Crypt, the Ghost, the Blacksmith, those same
 //!   chest prizes, or the Imp; +3 wands only from the Wandmaker or the Imp;
 //!   and +3 rings only from the Imp.
@@ -50,12 +50,16 @@ use crate::query::{
 use crate::quests::{QuestSummary, WandmakerQuestType};
 use crate::search::FloorGate;
 
+mod artifact_probe;
 mod deck_bounds;
 mod deck_reachability;
+mod future_feelings;
 mod future_rooms;
 mod imp_matching;
 #[cfg(test)]
 mod preflight_tests;
+mod prize_rooms;
+mod quest_duplicates;
 mod quest_preflight;
 mod quest_preview;
 mod reasons;
@@ -180,12 +184,13 @@ const fn source_profile(
     Some(match (source, kind) {
         // Rare +3 rolls outside the quests: the Crypt bumps non-cursed
         // armor, the Sacrificial fire bumps its melee prize, and plain
-        // chests front the flooded-vault, sentry, and secret-maze prizes,
+        // chests front the pool, sentry, trap, and secret-maze prizes,
         // each bumping one natural weapon/missile/armor roll.
         (S::Chest, Weapon | Armor) | (S::Tomb, Armor) | (S::SacrificialFire, Weapon) => (0, 3, Any),
-        // Plain drops and chest variants use the natural rolls, capped at +2,
-        // as do crystal chests/mimics (which stock only wands and rings).
+        // Grassy Grave draws an ordinary item into one tomb. Only Crypt
+        // armor gets the bonus above. Crystal chests stock wands and rings.
         (S::Heap | S::Chest | S::LockedChest | S::Skeleton | S::Mimic, _)
+        | (S::Tomb, Weapon | Wand | Ring)
         | (S::CrystalChest | S::CrystalMimic, Wand | Ring) => (0, 2, Any),
         // Golden mimics strip curse effects; statues force a good effect.
         // Neither exceeds the natural +2 cap.
@@ -521,6 +526,8 @@ impl ClosedResinSupply {
 #[derive(Clone, Debug)]
 pub struct QueryPlan {
     pub(crate) floor_requirements: [Option<crate::floor_filters::CompiledFloorRequirement>; 25],
+    /// First floor needed to reconstruct the mandatory drops before a feeling.
+    feeling_start: u8,
     /// Deepest required regular-floor feeling, or zero for no preflight.
     last_feeling_depth: u8,
     /// Deepest room constraint that can reject before spatial generation.
@@ -532,6 +539,7 @@ pub struct QueryPlan {
     /// Other predicates remain for the final matcher; absence alone is enough
     /// to prove that no floor can satisfy one of these slots.
     pub(crate) required_trinket_slots: Vec<Vec<Requirement>>,
+    offer_filter: crate::trinkets::OfferFilter,
     /// One entry per query slot: a plain requirement alone, or every member
     /// of an alternative group, any one of which satisfies the slot.
     pub(crate) slots: Vec<Vec<RequirementPlan>>,
@@ -1051,22 +1059,7 @@ impl QueryPlan {
                 generation_depth = generation_depth.max(floor.depth);
             }
         }
-        let last_feeling_depth = floor_requirements
-            .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(depth, requirement)| {
-                // Preserve validation and conservatively ignore malformed raw
-                // boss/zero-depth filters in this additional optimization.
-                if depth % 5 == 0 {
-                    return None;
-                }
-                requirement
-                    .as_ref()
-                    .and_then(|requirement| requirement.feeling)
-                    .and_then(|_| u8::try_from(depth).ok())
-            })
-            .unwrap_or_default();
+        let (feeling_start, last_feeling_depth) = future_feelings::bounds(&floor_requirements);
         let last_room_depth = future_rooms::last_depth(&floor_requirements);
         // Deferred vault items may be missing even at ordinary callbacks with
         // no pending depth. Exclude every vault-capable donor envelope. Auto
@@ -1111,10 +1104,12 @@ impl QueryPlan {
         );
         let mut plan = Self {
             floor_requirements,
+            feeling_start,
             last_feeling_depth,
             last_room_depth,
             auto_trinket: None,
             selected_slots: crate::trinkets::selection_slots(query),
+            offer_filter: crate::trinkets::OfferFilter::compile(&required_trinket_slots),
             required_trinket_slots,
             closed_multiplicities,
             closed_resin_supply,
@@ -1129,54 +1124,6 @@ impl QueryPlan {
         };
         plan.unsatisfiable_reason = plan.impossibility_reason(query, &profile, &deadline);
         plan
-    }
-
-    /// Mandatory-drop counters and floor roots determine the ordinary feeling
-    /// before any room generation. Trinket activation is unknown here, so keep
-    /// every override outcome possible when the ordinary roll is None.
-    fn feelings_possible(&self, dungeon_seed: i64) -> bool {
-        use crate::level_prelude::{Feeling, LimitedDrops, roll_feeling};
-        use crate::rng::{DepthSeedStream, RandomStack};
-
-        if self.last_feeling_depth == 0 {
-            return true;
-        }
-        let mut limited = LimitedDrops::default();
-        let mut random = RandomStack::with_base_seed(0);
-        let mut depth_seeds = DepthSeedStream::new(dungeon_seed);
-        for depth in 1..=self.last_feeling_depth {
-            // Depth 20 generates a shop but has no ordinary prelude/feeling.
-            if depth % 5 == 0 {
-                continue;
-            }
-            random.push(depth_seeds.next_for_depth(u32::from(depth)));
-            // Mandatory food uses its private category stream and leaves this
-            // floor RNG unchanged. Only these counters precede the feeling.
-            limited.roll_for_floor(i32::from(depth), &mut random);
-            let feeling = roll_feeling(i32::from(depth), &mut random);
-            random.pop();
-            let wanted = self
-                .floor_requirements
-                .get(usize::from(depth))
-                .and_then(Option::as_ref)
-                .and_then(|requirement| requirement.feeling);
-            if wanted.is_some_and(|wanted| {
-                wanted != feeling
-                    && !(depth > 1
-                        && feeling == Feeling::None
-                        && matches!(
-                            wanted,
-                            Feeling::None
-                                | Feeling::Grass
-                                | Feeling::Water
-                                | Feeling::Traps
-                                | Feeling::Chasm
-                        ))
-            }) {
-                return false;
-            }
-        }
-        true
     }
 
     /// Whether pruning must skip this slot (conditional or over budget).
@@ -1320,11 +1267,18 @@ impl QueryPlan {
         // cover at most one slot; Hall's condition over the sixteen quest
         // subsets then decides whether an assignment exists.
         let mut quest_only = [0_u16; 16];
+        let mut quest_count = 0;
         for (index, slot) in self.slots.iter().enumerate() {
             if self.waivable(index) {
                 continue;
             }
             let open = slot.iter().any(|plan| {
+                if plan
+                    .open_deadline
+                    .is_some_and(|deadline| completed_depth < deadline)
+                {
+                    return true;
+                }
                 // Deck identity was checked at run init. Here any catalyst offer
                 // is an optimistic witness for its placement; the final matcher
                 // checks distinct transmutations and full acquisition constraints.
@@ -1340,15 +1294,11 @@ impl QueryPlan {
                 } else {
                     plan.requirement
                 };
-                let satisfied_by_open_item = items.iter().any(|item| {
+                items.iter().any(|item| {
                     item.depth <= plan.max_depth
                         && quest_for_source(item.source).is_none()
                         && predicate.matches(item)
-                });
-                satisfied_by_open_item
-                    || plan
-                        .open_deadline
-                        .is_some_and(|deadline| completed_depth < deadline)
+                })
             });
             if open {
                 continue;
@@ -1373,17 +1323,21 @@ impl QueryPlan {
             // reuse a prize already counted by another slot.
             if slot[0].distinct_reward {
                 quest_only[usize::from(live)] += 1;
+                quest_count += 1;
             }
         }
-        for subset in 1_u8..16 {
-            let mut needed = 0_u32;
-            for mask in 1_u8..16 {
-                if mask & !subset == 0 {
-                    needed += u32::from(quest_only[usize::from(mask)]);
+        // A single nonempty set always admits a choice.
+        if quest_count >= 2 {
+            for subset in 1_u8..16 {
+                let mut needed = 0_u32;
+                for mask in 1_u8..16 {
+                    if mask & !subset == 0 {
+                        needed += u32::from(quest_only[usize::from(mask)]);
+                    }
                 }
-            }
-            if needed > subset.count_ones() {
-                return false;
+                if needed > subset.count_ones() {
+                    return false;
+                }
             }
         }
 
@@ -1471,7 +1425,9 @@ impl FloorGate for QueryPlan {
     }
 
     fn continue_before_run_init(&self, dungeon_seed: i64) -> bool {
-        !self.is_unsatisfiable() && self.feelings_possible(dungeon_seed)
+        !self.is_unsatisfiable()
+            && self.offer_filter.possible(dungeon_seed)
+            && self.feelings_possible(dungeon_seed)
     }
 
     fn continue_after_run_init(&self, run: &crate::run::RunState) -> bool {

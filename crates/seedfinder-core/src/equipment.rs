@@ -1,7 +1,8 @@
 //! Exact v4.0.0 randomization of generated weapons, armor, and wands.
 
 use crate::catalog::{ArmorEffect, Effect, WeaponEffect};
-use crate::rng::RandomStack;
+use crate::rng::{JavaRandom, RandomStack, scramble_seed};
+use crate::trinkets::TrinketEffects;
 
 pub(crate) const WEAPON_COMMON: [WeaponEffect; 5] = [
     WeaponEffect::Blazing,
@@ -77,65 +78,54 @@ pub struct EquipmentRoll {
     pub cursed: bool,
 }
 
-/// Mirrors `Weapon.random()` for the canonical profile (no Parchment Scrap).
-pub fn roll_weapon(random: &mut RandomStack) -> EquipmentRoll {
-    let upgrade = nested_upgrade_roll(random, 4);
-
-    // Upstream deliberately isolates effect variance in a child RNG.
-    let effect_seed = random.long();
-    random.push(effect_seed);
-    let effect_roll = random.float();
-    let result = if effect_roll < 0.3 * random.trinket.curse_multiplier() {
-        EquipmentRoll {
-            upgrade,
-            effect: Some(Effect::Weapon(select(random, &WEAPON_CURSES))),
-            cursed: true,
-        }
-    } else if effect_roll >= 1.0 - 0.1 * random.trinket.enchant_multiplier() {
-        EquipmentRoll {
-            upgrade,
-            effect: Some(Effect::Weapon(random_weapon_enchantment(random))),
-            cursed: false,
-        }
-    } else {
-        EquipmentRoll {
-            upgrade,
-            effect: None,
-            cursed: false,
-        }
-    };
-    random.pop();
-    result
+/// Draws the outer part of `Weapon.random()`. Vault loot overwrites the
+/// upgrade and only needs the isolated effect when it re-enchants the item.
+pub(crate) fn weapon_outer(random: &mut RandomStack) -> (u8, i64) {
+    (nested_upgrade_roll(random, 4), random.long())
 }
 
-/// Mirrors `Armor.random()` for the canonical profile (no Parchment Scrap).
+/// A pushed effect generator is independent of the caller. Keep it local
+/// instead of saving the parent and restoring it for every piece of equipment.
+pub(crate) fn weapon_effect(seed: i64, trinket: &TrinketEffects) -> Option<WeaponEffect> {
+    let mut child = JavaRandom::new(scramble_seed(seed));
+    let roll = child.next_f32();
+    if roll < 0.3 * trinket.curse_multiplier() {
+        Some(select_ignoring(&mut child, &WEAPON_CURSES, None))
+    } else if roll >= 1.0 - 0.1 * trinket.enchant_multiplier() {
+        Some(weapon_enchantment(&mut child, None))
+    } else {
+        None
+    }
+}
+
+/// Mirrors `Weapon.random()`.
+pub fn roll_weapon(random: &mut RandomStack) -> EquipmentRoll {
+    let (upgrade, seed) = weapon_outer(random);
+    let effect = weapon_effect(seed, &random.trinket);
+    EquipmentRoll {
+        upgrade,
+        effect: effect.map(Effect::Weapon),
+        cursed: effect.is_some_and(WeaponEffect::is_curse),
+    }
+}
+
+/// Mirrors `Armor.random()`.
 pub fn roll_armor(random: &mut RandomStack) -> EquipmentRoll {
     let upgrade = nested_upgrade_roll(random, 4);
-
-    let effect_seed = random.long();
-    random.push(effect_seed);
-    let effect_roll = random.float();
-    let result = if effect_roll < 0.3 * random.trinket.curse_multiplier() {
-        EquipmentRoll {
-            upgrade,
-            effect: Some(Effect::Armor(select(random, &ARMOR_CURSES))),
-            cursed: true,
-        }
-    } else if effect_roll >= 1.0 - 0.15 * random.trinket.enchant_multiplier() {
-        EquipmentRoll {
-            upgrade,
-            effect: Some(Effect::Armor(random_armor_glyph(random))),
-            cursed: false,
-        }
+    let mut child = JavaRandom::new(scramble_seed(random.long()));
+    let roll = child.next_f32();
+    let effect = if roll < 0.3 * random.trinket.curse_multiplier() {
+        Some(select_ignoring(&mut child, &ARMOR_CURSES, None))
+    } else if roll >= 1.0 - 0.15 * random.trinket.enchant_multiplier() {
+        Some(armor_glyph(&mut child, None))
     } else {
-        EquipmentRoll {
-            upgrade,
-            effect: None,
-            cursed: false,
-        }
+        None
     };
-    random.pop();
-    result
+    EquipmentRoll {
+        upgrade,
+        effect: effect.map(Effect::Armor),
+        cursed: effect.is_some_and(ArmorEffect::is_curse),
+    }
 }
 
 /// Mirrors `Wand.random()`. Wands have a cursed flag but no enchantment type.
@@ -156,29 +146,34 @@ fn nested_upgrade_roll(random: &mut RandomStack, first_bound: i32) -> u8 {
 
 /// Mirrors `Weapon.Enchantment.random()` with no ignored class.
 pub fn random_weapon_enchantment(random: &mut RandomStack) -> WeaponEffect {
-    random_weapon_enchantment_ignoring(random, None)
+    weapon_enchantment(random.current_generator(), None)
 }
 
 /// Mirrors `Weapon.Enchantment.random(toIgnore)`, which `Weapon.enchant()`
 /// calls with the weapon's current enchantment class (possibly a curse). The
 /// rarity is drawn first; the ignored class is then removed from that rarity's
-/// list before `Random.element`. An emptied list falls back to `random()`
-/// without ignores.
+/// list before `Random.element`.
 pub fn random_weapon_enchantment_ignoring(
     random: &mut RandomStack,
     to_ignore: Option<WeaponEffect>,
 ) -> WeaponEffect {
-    let selected = match random.chances(&[50.0, 40.0, 10.0]).unwrap_or_default() {
-        0 => select_ignoring(random, &WEAPON_COMMON, to_ignore),
-        1 => select_ignoring(random, &WEAPON_UNCOMMON, to_ignore),
-        _ => select_ignoring(random, &WEAPON_RARE, to_ignore),
-    };
-    selected.unwrap_or_else(|| random_weapon_enchantment_ignoring(random, None))
+    weapon_enchantment(random.current_generator(), to_ignore)
+}
+
+fn weapon_enchantment(random: &mut JavaRandom, to_ignore: Option<WeaponEffect>) -> WeaponEffect {
+    let rarity = random.next_f32() * 100.0;
+    if rarity < 50.0 {
+        select_ignoring(random, &WEAPON_COMMON, to_ignore)
+    } else if rarity < 90.0 {
+        select_ignoring(random, &WEAPON_UNCOMMON, to_ignore)
+    } else {
+        select_ignoring(random, &WEAPON_RARE, to_ignore)
+    }
 }
 
 /// Mirrors `Armor.Glyph.random()` with no ignored class.
 pub fn random_armor_glyph(random: &mut RandomStack) -> ArmorEffect {
-    random_armor_glyph_ignoring(random, None)
+    armor_glyph(random.current_generator(), None)
 }
 
 /// Mirrors `Armor.Glyph.random(toIgnore)`; see
@@ -187,154 +182,33 @@ pub fn random_armor_glyph_ignoring(
     random: &mut RandomStack,
     to_ignore: Option<ArmorEffect>,
 ) -> ArmorEffect {
-    let selected = match random.chances(&[50.0, 40.0, 10.0]).unwrap_or_default() {
-        0 => select_ignoring(random, &ARMOR_COMMON, to_ignore),
-        1 => select_ignoring(random, &ARMOR_UNCOMMON, to_ignore),
-        _ => select_ignoring(random, &ARMOR_RARE, to_ignore),
-    };
-    selected.unwrap_or_else(|| random_armor_glyph_ignoring(random, None))
+    armor_glyph(random.current_generator(), to_ignore)
 }
 
-/// `Random.element` over `values` minus `to_ignore`; `None` when nothing is
-/// left to draw from (Java then falls back to `random()` with no ignores).
+fn armor_glyph(random: &mut JavaRandom, to_ignore: Option<ArmorEffect>) -> ArmorEffect {
+    let rarity = random.next_f32() * 100.0;
+    if rarity < 50.0 {
+        select_ignoring(random, &ARMOR_COMMON, to_ignore)
+    } else if rarity < 90.0 {
+        select_ignoring(random, &ARMOR_UNCOMMON, to_ignore)
+    } else {
+        select_ignoring(random, &ARMOR_RARE, to_ignore)
+    }
+}
+
+/// The rarity tables contain distinct entries and at least three choices.
+/// Skip the ignored slot in-place, preserving the order of the remaining list.
 fn select_ignoring<T: Copy + PartialEq>(
-    random: &mut RandomStack,
+    random: &mut JavaRandom,
     values: &[T],
     to_ignore: Option<T>,
-) -> Option<T> {
-    let mut remaining = [None; 10];
-    let mut count = 0_usize;
-    for &value in values {
-        if Some(value) != to_ignore {
-            remaining[count] = Some(value);
-            count += 1;
-        }
-    }
-    if count == 0 {
-        return None;
-    }
+) -> T {
+    let skip = to_ignore.and_then(|effect| values.iter().position(|&v| v == effect));
+    let count = values.len() - usize::from(skip.is_some());
     let bound = i32::try_from(count).expect("effect tables are tiny");
-    let index = usize::try_from(random.int_bound(bound)).unwrap_or_default();
-    remaining[index]
-}
-
-fn select<T: Copy>(random: &mut RandomStack, values: &[T]) -> T {
-    let bound = i32::try_from(values.len()).unwrap_or(1);
-    let index = usize::try_from(random.int_bound(bound)).unwrap_or_default();
-    values[index]
+    let pick = usize::try_from(random.next_i32_bound(bound)).unwrap_or_default();
+    values[pick + usize::from(skip.is_some_and(|i| pick >= i))]
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::catalog::{
-        ALL_ARMOR_EFFECTS, ALL_WEAPON_EFFECTS, ArmorEffect, Effect, WeaponEffect,
-    };
-    use crate::rng::RandomStack;
-
-    use super::{
-        ARMOR_COMMON, ARMOR_CURSES, ARMOR_RARE, ARMOR_UNCOMMON, EquipmentRoll, WEAPON_COMMON,
-        WEAPON_CURSES, WEAPON_RARE, WEAPON_UNCOMMON, roll_armor, roll_wand, roll_weapon,
-    };
-
-    fn stack(seed: i64) -> RandomStack {
-        let mut random = RandomStack::with_base_seed(0);
-        random.push(seed);
-        random
-    }
-
-    /// The catalog enums (and so the effect wire codes) follow the game
-    /// journal: enchantments by rarity, then the curses. The rarity lists
-    /// here are the source of that order.
-    #[test]
-    fn catalog_order_is_the_journal_order() {
-        let weapon: Vec<WeaponEffect> = WEAPON_COMMON
-            .into_iter()
-            .chain(WEAPON_UNCOMMON)
-            .chain(WEAPON_RARE)
-            .chain(WEAPON_CURSES)
-            .collect();
-        assert_eq!(weapon, ALL_WEAPON_EFFECTS);
-        assert!(
-            weapon
-                .windows(2)
-                .all(|pair| (pair[0] as u8) < (pair[1] as u8))
-        );
-
-        let armor: Vec<ArmorEffect> = ARMOR_COMMON
-            .into_iter()
-            .chain(ARMOR_UNCOMMON)
-            .chain(ARMOR_RARE)
-            .chain(ARMOR_CURSES)
-            .collect();
-        assert_eq!(armor, ALL_ARMOR_EFFECTS);
-        assert!(
-            armor
-                .windows(2)
-                .all(|pair| (pair[0] as u8) < (pair[1] as u8))
-        );
-    }
-
-    #[test]
-    fn actual_java_game_sequence_matches_for_abc_numeric_seed() {
-        let mut random = stack(8_687_205_886);
-        assert_eq!(
-            roll_weapon(&mut random),
-            EquipmentRoll {
-                upgrade: 2,
-                effect: None,
-                cursed: false
-            }
-        );
-        assert_eq!(
-            roll_armor(&mut random),
-            EquipmentRoll {
-                upgrade: 0,
-                effect: None,
-                cursed: false
-            }
-        );
-        assert_eq!(
-            roll_wand(&mut random),
-            EquipmentRoll {
-                upgrade: 0,
-                effect: None,
-                cursed: false
-            }
-        );
-        assert_eq!(roll_weapon(&mut random).upgrade, 0);
-        assert_eq!(roll_armor(&mut random).upgrade, 0);
-        assert_eq!(roll_wand(&mut random).upgrade, 0);
-    }
-
-    #[test]
-    fn actual_java_game_curse_and_enchantment_fixtures_match() {
-        let weapon_zero = roll_weapon(&mut stack(0));
-        assert_eq!(weapon_zero.upgrade, 0);
-        assert_eq!(
-            weapon_zero.effect,
-            Some(Effect::Weapon(WeaponEffect::Polarized))
-        );
-        assert!(weapon_zero.cursed);
-
-        let armor_zero = roll_armor(&mut stack(0));
-        assert_eq!(
-            armor_zero.effect,
-            Some(Effect::Armor(ArmorEffect::Overgrowth))
-        );
-        assert!(armor_zero.cursed);
-
-        let weapon_nine = roll_weapon(&mut stack(9));
-        assert_eq!(
-            weapon_nine.effect,
-            Some(Effect::Weapon(WeaponEffect::Blazing))
-        );
-        assert!(!weapon_nine.cursed);
-
-        let armor_nine = roll_armor(&mut stack(9));
-        assert_eq!(
-            armor_nine.effect,
-            Some(Effect::Armor(ArmorEffect::Potential))
-        );
-        assert!(!armor_nine.cursed);
-    }
-}
+mod tests;

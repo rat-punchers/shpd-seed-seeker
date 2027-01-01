@@ -1,11 +1,15 @@
 //! Inline 64×64 floor bitboards for Tier-1 (`flat_mode`) generation.
 //!
 //! Holds nine separate `[u64; 64]` bitboards (`empty`, `passable`, `solid`,
-//! `open_space`, `heap`, `mob`, `trap`, `destructive_trap`, `plant`) plus
-//! 17×17 entrance LOS/exclusion masks. `heap` and `mob` stay strictly separate because SHPD permits mobs to
+//! `open_space`, `heap`, `mob`, `trap`, `destructive_trap`, `plant`).
+//! `heap` and `mob` stay strictly separate because SHPD permits mobs to
 //! spawn on heap cells while `randomDropCell` rejects both.
 
-use crate::geometry::{GridMap, terrain};
+#[path = "level_flat_terrain.rs"]
+mod terrain;
+
+#[path = "level_terrain_rows.rs"]
+pub(crate) mod terrain_rows;
 
 pub(crate) const MAX_DIM: usize = 64;
 const RECIP_SHIFT: u32 = 19;
@@ -38,8 +42,6 @@ pub(crate) struct FloorBitboards {
     pub(crate) trap: [u64; MAX_DIM],
     pub(crate) destructive_trap: [u64; MAX_DIM],
     pub(crate) plant: [u64; MAX_DIM],
-    pub(crate) entrance_los_17x17: [u32; 17],
-    pub(crate) entrance_excl_17x17: [u32; 17],
 }
 
 impl PartialEq for FloorBitboards {
@@ -91,8 +93,6 @@ impl FloorBitboards {
             trap: [0; MAX_DIM],
             destructive_trap: [0; MAX_DIM],
             plant: [0; MAX_DIM],
-            entrance_los_17x17: [0; 17],
-            entrance_excl_17x17: [0; 17],
         }
     }
 
@@ -105,9 +105,8 @@ impl FloorBitboards {
 
     /// Resets dimensions and clears only active occupancy bitboard rows
     /// (`heap`/`mob`/`trap`/`destructive_trap`/`plant`); terrain bitboards
-    /// (`empty`/`passable`/`solid`/`open_space`) and 17×17 masks are fully
-    /// overwritten before read by `build_empty_rows`/`build_terrain_flags`/
-    /// `EntranceExclusion::from_flat_map`.
+    /// (`empty`/`passable`/`solid`/`open_space`) are fully
+    /// overwritten before read by `begin_terrain` and `finish_terrain`.
     pub(crate) fn reset(&mut self, width: usize, height: usize) {
         self.width = width;
         self.height = height;
@@ -187,86 +186,6 @@ impl FloorBitboards {
                 f(row_base + x);
                 bits &= bits - 1;
             }
-        }
-    }
-
-    /// Builds `empty`, `passable`, `solid`, and bit-parallel `open_space` rows
-    /// in one tight pass over the `<= 4 KiB` `u8` map, matching
-    /// [`crate::level_flags::LevelFlags::build_for_generation`] bit for bit
-    /// without touching occupancy bitboards.
-    pub(crate) fn build_terrain_flags(&mut self, map: &GridMap) {
-        assert!(map.width >= 3 && map.height >= 3, "level map is too small");
-        let width = usize::try_from(map.width).expect("positive map width");
-        let height = usize::try_from(map.height).expect("positive map height");
-        assert!(width <= MAX_DIM && height <= MAX_DIM, "map exceeds 64x64");
-        self.width = width;
-        self.height = height;
-        self.width_recip = RECIP_TABLE[width];
-        self.active = true;
-        self.terrain_built = true;
-
-        let row_mask = if width == MAX_DIM {
-            u64::MAX
-        } else {
-            (1_u64 << width) - 1
-        };
-        let border_cols = 1_u64 | (1_u64 << (width - 1));
-        let mut clear = [0_u64; MAX_DIM];
-
-        let last = height - 1;
-        for (y, base) in [(0, 0), (last, last * width)] {
-            let mut emp = 0_u64;
-            for (x, &tile) in map.cells[base..base + width].iter().enumerate() {
-                emp |= u64::from(tile == terrain::EMPTY) << x;
-            }
-            self.empty[y] = emp;
-            self.passable[y] = 0;
-            self.solid[y] = row_mask;
-            self.open_space[y] = 0;
-        }
-
-        for (offset_y, row_tiles) in map.cells[width..last * width]
-            .chunks_exact(width)
-            .enumerate()
-        {
-            let y = offset_y + 1;
-            let mut emp = u64::from(row_tiles[0] == terrain::EMPTY)
-                | (u64::from(row_tiles[width - 1] == terrain::EMPTY) << (width - 1));
-            let mut pass = 0_u64;
-            let mut sol = border_cols;
-
-            for (offset, &tile) in row_tiles[1..width - 1].iter().enumerate() {
-                let x = offset + 1;
-                let tf = terrain::flags(tile);
-                emp |= u64::from(tile == terrain::EMPTY) << x;
-                pass |= u64::from(tf & terrain::PASSABLE) << x;
-                sol |= u64::from((tf >> 4) & 1) << x;
-            }
-
-            self.empty[y] = emp;
-            self.passable[y] = pass;
-            self.solid[y] = sol;
-            clear[y] = (!sol | pass) & row_mask;
-        }
-
-        let mut prev_pair = 0_u64;
-        let mut cur_pair = clear[1] & (clear[1] >> 1);
-        for (slot, &below) in self.open_space[1..height - 1]
-            .iter_mut()
-            .zip(&clear[2..height])
-        {
-            let next_pair = below & (below >> 1);
-            let quad = cur_pair & (prev_pair | next_pair);
-            *slot = quad | (quad << 1);
-            prev_pair = cur_pair;
-            cur_pair = next_pair;
-        }
-
-        if height < MAX_DIM {
-            self.empty[height..].fill(0);
-            self.passable[height..].fill(0);
-            self.solid[height..].fill(0);
-            self.open_space[height..].fill(0);
         }
     }
 }

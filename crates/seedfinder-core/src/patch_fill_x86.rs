@@ -19,45 +19,11 @@ use std::arch::x86_64::{
     _mm512_sub_epi64, _mm512_test_epi64_mask,
 };
 
-use crate::patch_fill::{apply_flip_3x3, pick_cell_slow_bounds};
-use crate::rng::{FastRem31, JavaRandom, LCG_MASK, SmallBound31, lcg_jump_params};
+use crate::patch_fill::{flip, pick_cell_slow_bounds};
+use crate::rng::{JavaRandom, LCG_MASK, SmallBound31, lcg_jump_params};
 
 #[repr(C, align(64))]
 struct Align64<T>(T);
-
-#[derive(Clone, Copy)]
-pub(crate) struct PatchFillParams {
-    pub(crate) width: i32,
-    pub(crate) height: i32,
-    pub(crate) x_pow2: bool,
-    pub(crate) y_pow2: bool,
-    pub(crate) x_shift: u32,
-    pub(crate) y_shift: u32,
-    pub(crate) x_limit: u32,
-    pub(crate) y_limit: u32,
-    pub(crate) x_rem: FastRem31,
-    pub(crate) y_rem: FastRem31,
-}
-
-impl PatchFillParams {
-    #[inline]
-    pub(crate) fn new(width: i32, height: i32) -> Self {
-        let (w, h) = ((width - 2) as u32, (height - 2) as u32);
-        let (xb, yb) = (SmallBound31::new(w), SmallBound31::new(h));
-        Self {
-            width,
-            height,
-            x_pow2: w.is_power_of_two(),
-            y_pow2: h.is_power_of_two(),
-            x_shift: xb.pow2_shift,
-            y_shift: yb.pow2_shift,
-            x_limit: xb.limit,
-            y_limit: yb.limit,
-            x_rem: xb.rem,
-            y_rem: yb.rem,
-        }
-    }
-}
 
 static JUMP_TABS: Align64<[[u64; 8]; 4]> = Align64({
     let (mut t, mut i) = ([[0_u64; 8]; 4], 0);
@@ -73,19 +39,26 @@ const JUMP_16: (u64, u64) = lcg_jump_params(16);
 
 pub(crate) fn try_correct_fill_x86(
     rows: &mut [u64],
-    p: PatchFillParams,
+    width: i32,
+    height: i32,
     diff: i32,
     rng: &mut JavaRandom,
 ) -> bool {
-    if p.width > 64 || p.height > 255 {
+    if width > 64 || height > 255 {
         return false;
     }
     if is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512dq") {
-        unsafe { correct_fill_avx512(rows, p, diff, rng) };
+        // SAFETY: Both extensions are available and the dimensions fit
+        // one u64 per row and one byte per coordinate.
+        unsafe { correct_fill_avx512(rows, width, height, diff, rng) };
         return true;
     }
-    if is_x86_feature_detected!("avx2") {
-        unsafe { crate::patch_fill_avx2::correct_fill_avx2(rows, p, diff, rng) };
+    if is_x86_feature_detected!("avx2")
+        && is_x86_feature_detected!("popcnt")
+        && is_x86_feature_detected!("bmi2")
+    {
+        // SAFETY: all three target features were checked above.
+        unsafe { crate::patch_fill_avx2::correct_fill_avx2(rows, width, height, diff, rng) };
         return true;
     }
     false
@@ -96,10 +69,15 @@ struct Axis(bool, __m128i, __m512i, __m128i, __m512i, __m512i);
 impl Axis {
     #[inline]
     #[target_feature(enable = "avx512f,avx512dq")]
-    unsafe fn new(pow2: bool, shift: u32, rem: FastRem31, limit: u32) -> Self {
+    unsafe fn new(span: u32) -> Self {
+        let SmallBound31 {
+            rem,
+            limit,
+            pow2_shift,
+        } = SmallBound31::new(span);
         Self(
-            pow2,
-            _mm_cvtsi32_si128(shift as i32),
+            span.is_power_of_two(),
+            _mm_cvtsi32_si128(pow2_shift as i32),
             _mm512_set1_epi64(i64::from(rem.recip)),
             _mm_cvtsi32_si128(rem.shift as i32),
             _mm512_set1_epi64(i64::from(rem.divisor)),
@@ -145,38 +123,6 @@ unsafe fn gather_rows_8(rows: &[u64], ry: __m512i) -> __m512i {
 }
 
 #[inline]
-unsafe fn flip_3x3(rows: &mut [u64], x: usize, y: usize, diff: i32, growing: bool) -> i32 {
-    let (sh, inv) = (x - 1, 0_u64.wrapping_sub(u64::from(growing)));
-    // SAFETY: caller asserts `1 <= y <= rows.len() - 2` and `1 <= x <= 62`.
-    let read = |i: usize| unsafe { *rows.get_unchecked(i) };
-    let [r0, r1, r2] = [read(y - 1), read(y), read(y + 1)];
-    let [m0, m1, m2] = [r0, r1, r2].map(|v| ((v ^ inv) >> sh) & 7);
-    let packed = (m0 | (m1 << 3) | (m2 << 6)) as u32;
-    let (total, rem) = (packed.count_ones(), diff.unsigned_abs());
-    let (keep, out) = if total <= rem {
-        let step = total as i32;
-        (
-            packed,
-            diff.wrapping_add(if growing { step } else { -step }),
-        )
-    } else {
-        let (mut keep, mut bits) = (0_u32, packed);
-        for _ in 0..rem {
-            let lsb = bits & bits.wrapping_neg();
-            keep |= lsb;
-            bits ^= lsb;
-        }
-        (keep, 0)
-    };
-    unsafe {
-        *rows.get_unchecked_mut(y - 1) = r0 ^ (u64::from(keep & 7) << sh);
-        *rows.get_unchecked_mut(y) = r1 ^ (u64::from((keep >> 3) & 7) << sh);
-        *rows.get_unchecked_mut(y + 1) = r2 ^ (u64::from((keep >> 6) & 7) << sh);
-    }
-    out
-}
-
-#[inline]
 #[target_feature(enable = "avx512f")]
 unsafe fn lane_state_512(v: __m512i, lane: usize) -> u64 {
     let s = _mm512_permutexvar_epi64(_mm512_set1_epi64(lane as i64), v);
@@ -187,14 +133,17 @@ unsafe fn lane_state_512(v: __m512i, lane: usize) -> u64 {
 #[allow(clippy::manual_div_ceil, clippy::too_many_lines)]
 pub(crate) unsafe fn correct_fill_avx512(
     rows: &mut [u64],
-    p: PatchFillParams,
-    mut diff: i32,
+    width: i32,
+    height: i32,
+    diff: i32,
     generator: &mut JavaRandom,
 ) {
-    let height = p.height as usize;
-    assert!(p.width > 2 && p.width <= 64 && p.height > 2 && height <= 255 && rows.len() == height);
-    let max_tries = (p.width.wrapping_mul(p.height) + 9) / 10;
+    assert!(
+        width > 2 && width <= 64 && height > 2 && height <= 255 && rows.len() == height as usize
+    );
+    let max_tries = (width.wrapping_mul(height) + 9) / 10;
     let growing = diff < 0;
+    let mut remaining = diff.unsigned_abs();
     let xor_mask = if growing { 0_u32 } else { 0xFF_u32 };
 
     let v_m16 = _mm512_set1_epi64(JUMP_16.0 as i64);
@@ -202,14 +151,14 @@ pub(crate) unsafe fn correct_fill_avx512(
     let v_mask31 = _mm512_set1_epi64(0x7FFF_FFFF);
     let v_one64 = _mm512_set1_epi64(1);
     let v_two64 = _mm512_set1_epi64(2);
-    let ax = unsafe { Axis::new(p.x_pow2, p.x_shift, p.x_rem, p.x_limit) };
-    let ay = unsafe { Axis::new(p.y_pow2, p.y_shift, p.y_rem, p.y_limit) };
+    let ax = unsafe { Axis::new((width - 2) as u32) };
+    let ay = unsafe { Axis::new((height - 2) as u32) };
 
     let (mut init_st, mut tries, mut need_seed, mut batch) = (generator.state(), 0_i32, true, 0);
     let zero = _mm512_setzero_si512();
     let (mut prev_sy, mut sx, mut sy) = (zero, zero, zero);
 
-    while diff != 0 {
+    while remaining != 0 {
         if need_seed {
             let v_s = _mm512_set1_epi64(init_st as i64);
             // SAFETY: `JUMP_TABS` is 64-byte aligned with four `[u64; 8]` rows.
@@ -251,9 +200,9 @@ pub(crate) unsafe fn correct_fill_avx512(
                 let hit = next_mask.trailing_zeros() as usize;
                 let hx = ((rx_p >> (hit * 8)) & 0xFF) as usize;
                 let hy = ((ry_p >> (hit * 8)) & 0xFF) as usize;
-                diff = unsafe { flip_3x3(rows, hx, hy, diff, growing) };
+                remaining = flip(rows, hx, hy, remaining, growing);
                 (tries, lane) = (0, hit + 1);
-                if diff == 0 {
+                if remaining == 0 {
                     generator.set_state(unsafe { lane_state_512(sy, hit) });
                     return;
                 }
@@ -272,12 +221,12 @@ pub(crate) unsafe fn correct_fill_avx512(
                 (_, 0) => init_st,
                 _ => unsafe { lane_state_512(prev_sy, 7) },
             };
-            let (xw, yw, tb) = (p.width - 2, p.height - 2, u64::from(growing));
+            let (xw, yw, tb) = (width - 2, height - 2, u64::from(growing));
             let (x, y, next) =
                 pick_cell_slow_bounds(rows, xw, yw, tb, tries, max_tries, cur, generator);
-            diff = apply_flip_3x3(rows, x, y, diff, growing);
+            remaining = flip(rows, x, y, remaining, growing);
             tries = 0;
-            if diff == 0 {
+            if remaining == 0 {
                 generator.set_state(next);
                 return;
             }

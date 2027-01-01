@@ -1,0 +1,41 @@
+{
+  "cpu": "Apple M4 Pro",
+  "affinity": null,
+  "workers": 1,
+  "gpu": false,
+  "queries": {
+    "Runic Blade + Ring of Might": {
+      "seeds": 20000,
+      "matches": 2,
+      "before": {
+        "seconds": [
+          14.864,
+          14.811,
+          14.719
+        ],
+        "seeds_per_second": 1350.3477145364932,
+        "matches_per_second": 0.1350347714536493
+      },
+      "after": {
+        "seconds": [
+          11.061,
+          13.378,
+          10.86
+        ],
+        "seeds_per_second": 1808.154778049001,
+        "matches_per_second": 0.1808154778049001
+      },
+      "pgo": {
+        "seconds": [
+          31.765,
+          11.491,
+          10.819
+        ],
+        "seeds_per_second": 1740.4925593943085,
+        "matches_per_second": 0.17404925593943085
+      },
+      "gain": 0.3390290208841875,
+      "pgo_gain": 0.2889217648594551
+    }
+  }
+}

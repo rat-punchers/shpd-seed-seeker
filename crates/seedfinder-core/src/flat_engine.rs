@@ -42,6 +42,7 @@ use std::fmt;
 
 use crate::builder_simd::CollisionSoa;
 use crate::flat_engine::dispatch_scratch::FlatDispatcherScratch;
+use crate::flat_engine::painter_traps::TrapScratch;
 use crate::flat_engine::placement::FlatPlacementHeap;
 use crate::flat_scratch::{BuilderGraphScratch, FlatFallback};
 use crate::floor_filters::{FloorRooms, RoomSet};
@@ -62,7 +63,6 @@ use crate::shop::ShopError;
 use crate::special_consumable::ConsumablePaintEvent;
 use crate::special_equipment::{SpecialItem, SpecialPaintEvent};
 use crate::special_forced::ForcedPaintEvent;
-use crate::trap_pool::TrapScratch;
 use crate::vault_floor::{VaultError, VaultHeap};
 use crate::vault_loot::VaultItem;
 use crate::vault_mobs::VaultMob;
@@ -252,4 +252,14 @@ pub struct FlatFloorSummary {
     pub alchemy_available: bool,
     pub regular_item_count: usize,
     pub paint_next_choice_group: u16,
+}
+
+#[inline]
+pub(crate) const fn col_mask(x0: usize, x1: usize) -> u64 {
+    let span = x1 - x0 + 1;
+    if span >= 64 {
+        u64::MAX
+    } else {
+        ((1_u64 << span) - 1) << x0
+    }
 }

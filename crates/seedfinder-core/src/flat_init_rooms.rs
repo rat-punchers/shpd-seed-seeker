@@ -12,13 +12,13 @@ use crate::regular_level::{graph_secret_kind, graph_special_kind};
 use crate::rng::RandomStack;
 use crate::room::{
     QuestRoomKind, RoomKind, SizeCategory, SpecialRoomKind, draw_entrance_kind, draw_exit_kind,
-    draw_size_category, draw_standard_kind,
+    draw_size_category, draw_standard_kind, draw_standard_size,
 };
 use crate::room_decks::{
     SelectedSpecialRoom, begin_special_floor, secrets_for_floor, select_secret_room,
     select_special_room,
 };
-use crate::run::RunState;
+use crate::run::{RunState, SecretRoomState, SpecialRoomState};
 
 const MAX_STD_ROOMS: [i32; 5] = [6, 6, 7, 8, 9];
 const MAX_SPEC_ROOMS: [i32; 5] = [2, 3, 3, 3, 3];
@@ -39,33 +39,20 @@ const SPEC_WEIGHTS: [&[f32]; 5] = [
     &[1.0, 1.0],
 ];
 
-/// Initializes and shuffles a regular floor's rooms directly into `scratch`
-/// as 32-byte `FlatRoomMeta` entries (100% RNG-exact with `init_regular_rooms`).
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_precision_loss,
-    clippy::too_many_arguments,
-    clippy::too_many_lines
-)]
-pub(crate) fn init_regular_rooms_into_scratch(
-    scratch: &mut BuilderGraphScratch,
-    region: usize,
-    run: &mut RunState,
+/// Draws the base rooms in game order, immediately before quest scheduling.
+/// The flat builder stores the metadata. Preflight only counts room types.
+#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+pub(crate) fn visit_base_rooms(
+    special_rooms: &mut SpecialRoomState,
+    secret_rooms: &mut SecretRoomState,
     limited_drops: &mut LimitedDrops,
-    quests: &mut QuestState,
     depth: u32,
     feeling: Feeling,
     rng: &mut RandomStack,
-) -> Result<(), QuestError> {
+    mut push: impl FnMut(RoomKind, Option<SizeCategory>),
+) {
     let depth_i32 = i32::try_from(depth).expect("main-path depth fits i32");
-    let depth_u8 = u8::try_from(depth).expect("main-path depth fits u8");
-    let mut len = 0_usize;
-    let mut push = |kind: RoomKind, cat: Option<SizeCategory>| {
-        assert!(len < MAX_FLAT_ROOMS, "initial rooms exceed MAX_FLAT_ROOMS");
-        scratch.rooms[len] = FlatRoomMeta::from_kind_and_cat(kind, cat, 0);
-        len += 1;
-    };
-
+    let region = depth as usize / 5;
     let ent_kind = RoomKind::Entrance(draw_entrance_kind(depth, rng));
     let ent_cat = draw_size_category(ent_kind, 0, 2, rng).expect("entrance size category");
     push(ent_kind, Some(ent_cat));
@@ -92,10 +79,9 @@ pub(crate) fn init_regular_rooms_into_scratch(
         let remaining = standards.wrapping_sub(consumed);
         let max_ord = usize::try_from(remaining - 1).expect("positive remaining value");
         let (kind, cat) = loop {
-            let k = RoomKind::Standard(draw_standard_kind(depth, rng));
-            let _ = draw_size_category(k, 0, 2, rng).expect("standard init category");
-            if let Some(c) = draw_size_category(k, 0, max_ord, rng) {
-                break (k, c);
+            let kind = draw_standard_kind(depth, rng);
+            if let Some(cat) = draw_standard_size(kind, max_ord, rng) {
+                break (RoomKind::Standard(kind), cat);
             }
         };
         consumed = consumed.wrapping_add(cat.room_value());
@@ -114,11 +100,10 @@ pub(crate) fn init_regular_rooms_into_scratch(
                 .expect("chance fits i32"),
         )
     };
-    let mut floor_specials = begin_special_floor(&run.special_rooms, limited_drops, depth_i32, rng);
+    let mut floor_specials = begin_special_floor(special_rooms, limited_drops, depth_i32, rng);
     let mut selected_specials = 0_i32;
     while selected_specials < special_count {
-        let selected =
-            select_special_room(&mut run.special_rooms, &mut floor_specials, depth_i32, rng);
+        let selected = select_special_room(special_rooms, &mut floor_specials, depth_i32, rng);
         if selected == SelectedSpecialRoom::Pit {
             special_count = special_count.wrapping_add(1);
         }
@@ -126,14 +111,46 @@ pub(crate) fn init_regular_rooms_into_scratch(
         selected_specials = selected_specials.wrapping_add(1);
     }
 
-    let mut secret_count = secrets_for_floor(&mut run.secret_rooms.region_secrets, depth_i32, rng);
+    let mut secret_count = secrets_for_floor(&mut secret_rooms.region_secrets, depth_i32, rng);
     if feeling == Feeling::Secrets {
         secret_count = secret_count.wrapping_add(1);
     }
     for _ in 0..secret_count {
-        let selected = select_secret_room(&mut run.secret_rooms.run_secrets, rng);
+        let selected = select_secret_room(&mut secret_rooms.run_secrets, rng);
         push(RoomKind::Secret(graph_secret_kind(selected)), None);
     }
+}
+
+/// Initializes and shuffles a regular floor's rooms directly into `scratch`
+/// as 32-byte `FlatRoomMeta` entries (100% RNG-exact with `init_regular_rooms`).
+#[allow(clippy::cast_possible_truncation, clippy::too_many_arguments)]
+pub(crate) fn init_regular_rooms_into_scratch(
+    scratch: &mut BuilderGraphScratch,
+    region: usize,
+    run: &mut RunState,
+    limited_drops: &mut LimitedDrops,
+    quests: &mut QuestState,
+    depth: u32,
+    feeling: Feeling,
+    rng: &mut RandomStack,
+) -> Result<(), QuestError> {
+    let depth_u8 = u8::try_from(depth).expect("main-path depth fits u8");
+    let mut len = 0_usize;
+    let mut push = |kind: RoomKind, cat: Option<SizeCategory>| {
+        assert!(len < MAX_FLAT_ROOMS, "initial rooms exceed MAX_FLAT_ROOMS");
+        scratch.rooms[len] = FlatRoomMeta::from_kind_and_cat(kind, cat, 0);
+        len += 1;
+    };
+
+    visit_base_rooms(
+        &mut run.special_rooms,
+        &mut run.secret_rooms,
+        limited_drops,
+        depth,
+        feeling,
+        rng,
+        &mut push,
+    );
 
     match region {
         0 => {}
@@ -176,4 +193,63 @@ pub(crate) fn init_regular_rooms_into_scratch(
     scratch.base_room_count = len as u8;
     scratch.reset_for_retry();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::builder::RegularLevelBuilder;
+    use crate::level_prelude::roll_feeling;
+    use crate::regular_level::init_base_rooms;
+    use crate::rng::DepthSeedStream;
+    use crate::run::initialize_run;
+
+    #[test]
+    fn visitor_preserves_base_room_order_queues_and_quest_rng() {
+        for seed in 0..16 {
+            let mut run = initialize_run(seed);
+            let mut depths = DepthSeedStream::new(seed);
+            let mut limited = LimitedDrops::default();
+            let mut rng = RandomStack::with_base_seed(0);
+            for depth in (1..=24).filter(|d| d % 5 != 0) {
+                rng.push(depths.next_for_depth(depth));
+                let depth_i32 = i32::try_from(depth).unwrap();
+                limited.roll_for_floor(depth_i32, &mut rng);
+                let feeling = roll_feeling(depth_i32, &mut rng);
+                RegularLevelBuilder::skip_for_regular_level(&mut rng);
+
+                let mut reference = rng.clone();
+                let mut special = run.special_rooms.clone();
+                let mut secret = run.secret_rooms.clone();
+                let mut drops = limited;
+                let (rooms, _) = init_base_rooms(
+                    &mut special,
+                    &mut secret,
+                    &mut drops,
+                    depth,
+                    feeling,
+                    &mut reference,
+                );
+                let mut expected = rooms.iter();
+                visit_base_rooms(
+                    &mut run.special_rooms,
+                    &mut run.secret_rooms,
+                    &mut limited,
+                    depth,
+                    feeling,
+                    &mut rng,
+                    |kind, size| {
+                        let room = expected.next().unwrap();
+                        assert_eq!((kind, size), (room.kind, room.size_category));
+                    },
+                );
+                assert!(expected.next().is_none());
+                assert_eq!(run.special_rooms, special);
+                assert_eq!(run.secret_rooms, secret);
+                assert_eq!(limited, drops);
+                assert_eq!(rng.top_raw_state(), reference.top_raw_state());
+                rng.pop();
+            }
+        }
+    }
 }

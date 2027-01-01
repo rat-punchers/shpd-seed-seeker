@@ -1355,14 +1355,14 @@ fn paint_flame_path(
     };
     let pos = loop {
         let pos = state.point_to_cell(random_rect_point(treasure, random));
-        if state.heap_at(pos).is_none() {
+        if !state.level.has_heap(pos) {
             break pos;
         }
     };
     state.drop(item, pos);
     let pos = loop {
         let pos = state.point_to_cell(random_rect_point(treasure, random));
-        if state.heap_at(pos).is_none() {
+        if !state.level.has_heap(pos) {
             break pos;
         }
     };
@@ -1533,14 +1533,14 @@ fn paint_laser_treasure_common(
     };
     let pos = loop {
         let pos = state.point_to_cell(random_rect_point(item_place, random));
-        if state.heap_at(pos).is_none() {
+        if !state.level.has_heap(pos) {
             break pos;
         }
     };
     state.drop(item, pos);
     let pos = loop {
         let pos = state.point_to_cell(random_rect_point(item_place, random));
-        if state.heap_at(pos).is_none() {
+        if !state.level.has_heap(pos) {
             break pos;
         }
     };
@@ -1702,14 +1702,14 @@ fn paint_circle_scan_treasure(
     };
     let pos = loop {
         let pos = state.point_to_cell(random_rect_point(treasure, random));
-        if state.heap_at(pos).is_none() {
+        if !state.level.has_heap(pos) {
             break pos;
         }
     };
     state.drop(item, pos);
     let pos = loop {
         let pos = state.point_to_cell(random_rect_point(treasure, random));
-        if state.heap_at(pos).is_none() {
+        if !state.level.has_heap(pos) {
             break pos;
         }
     };

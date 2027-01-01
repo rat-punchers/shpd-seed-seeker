@@ -36,6 +36,7 @@ fn blacksmith_and_imp_previews_match_generated_worlds() {
     let mut saw_parchment_diff = false;
     let config = PreflightConfig {
         preview_depth: 19,
+        check_prize_rooms: false,
         predict_blacksmith: true,
         predict_imp: true,
         need_artifact_deck: true,
@@ -144,13 +145,13 @@ fn blacksmith_and_imp_previews_match_generated_worlds() {
                         }
                     }
                 } else {
-                    let k1 = simulate_imp_ring_fallback(imp, 0, false);
-                    let k2 = simulate_imp_ring_fallback(imp, 0, true);
                     let armor = imp_items
                         .iter()
                         .find(|i| i.item == ItemId::PlateArmor)
                         .unwrap();
-                    assert!(armor.upgrade == k1.armor_upgrade || armor.upgrade == k2.armor_upgrade);
+                    assert!((0..=super::quest_duplicates::MAX_RETRIES).any(|retries| {
+                        armor.upgrade == simulate_imp_ring_fallback(imp, 0, retries).armor_upgrade
+                    }));
                 }
             }
         }
@@ -300,7 +301,7 @@ fn vault_superset_preflight_has_zero_false_negatives_across_1024_seeds() {
             source: Some(ItemSource::VaultTreasure),
             ..Requirement::any(ItemKind::Wand)
         },
-        // Plate Armor +3 with specific glyph (can refill on T3).
+        // Plate Armor +3 with specific glyph (initial T3 armor only).
         Requirement {
             item: Some(ItemId::PlateArmor),
             upgrade: UpgradeRequirement::Exact(3),
@@ -308,7 +309,7 @@ fn vault_superset_preflight_has_zero_false_negatives_across_1024_seeds() {
             source: Some(ItemSource::VaultTreasure),
             ..Requirement::any(ItemKind::Armor)
         },
-        // Scale Armor +2 (cannot refill unless T2 refills).
+        // Scale Armor +2 (initial T2 armor only).
         Requirement {
             item: Some(ItemId::ScaleArmor),
             upgrade: UpgradeRequirement::Exact(2),

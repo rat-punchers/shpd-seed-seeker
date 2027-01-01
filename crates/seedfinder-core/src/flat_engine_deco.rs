@@ -1,10 +1,10 @@
 //! Non-cosmetic Tier-1 region decorators reading `level.bits.empty` so
 //! zero-map-write water and grass remain 100% bit-exact.
 
+use crate::flat_engine::col_mask;
 use crate::flat_engine::deco_halls::{MAX_VALID_6, decorate_halls_flat, skip_bound_n};
 use crate::flat_engine::dispatch::FlatPaintDispatch;
 use crate::flat_engine::painter_doors::merge_rooms_flat;
-use crate::flat_engine::painter_traps::clear_empty_rect;
 use crate::geometry::{Point, Rect, painter as draw, terrain};
 use crate::level::Level;
 use crate::painter::standard_can_merge;
@@ -18,9 +18,10 @@ fn is_empty_bit(lv: &Level, cell: usize) -> bool {
 }
 
 #[inline]
-fn clear_empty_bit(lv: &mut Level, cell: usize) {
+fn paint_tile(lv: &mut Level, cell: usize, tile: u8) {
+    lv.map.cells[cell] = tile;
     let (x, y) = lv.bits.cell_xy(cell);
-    lv.bits.empty[y] &= !(1_u64 << x);
+    lv.bits.paint_terrain(y, 1_u64 << x, tile);
 }
 
 const fn is_java_special_room(kind: RoomKind) -> bool {
@@ -111,7 +112,7 @@ fn decorate_prison_flat(lv: &mut Level, rooms: &[Room], order: &[RoomId], rng: &
             _ => 15,
         };
         if rng.int_bound(chance) == 0 {
-            lv.map.cells[cell] = terrain::REGION_DECO_ALT;
+            paint_tile(lv, cell, terrain::REGION_DECO_ALT);
         }
         false
     });
@@ -151,7 +152,12 @@ impl FlatPaintDispatch for DecoMergeDispatch {
 
     fn merge(&mut self, lv: &mut Level, _: &[Room], _: RoomId, _: RoomId, o: Rect, t: u8) {
         draw::fill_rect(&mut lv.map, o, t);
-        clear_empty_rect(&mut lv.bits.empty, o);
+        let x0 = usize::try_from(o.left).unwrap();
+        let x1 = usize::try_from(o.right - 1).unwrap();
+        let mask = col_mask(x0, x1);
+        for y in o.top..o.bottom {
+            lv.bits.paint_terrain(usize::try_from(y).unwrap(), mask, t);
+        }
     }
 }
 
@@ -211,8 +217,7 @@ fn decorate_caves_flat(lv: &mut Level, rooms: &[Room], order: &[RoomId], rng: &m
                 && lv.map.cells[fo] != terrain::TRAP
                 && lv.map.cells[so] != terrain::TRAP
             {
-                lv.map.cells[cell] = terrain::WALL;
-                clear_empty_bit(lv, cell);
+                paint_tile(lv, cell, terrain::WALL);
                 lv.remove_trap(cell);
             }
         }
@@ -259,7 +264,7 @@ fn decorate_caves_flat(lv: &mut Level, rooms: &[Room], order: &[RoomId], rng: &m
                 + i32::from(lv.map.cells[cell + w] == terrain::WALL)
                 + i32::from(lv.map.cells[cell - w] == terrain::WALL);
             if g.next_i32_bound(6) <= wc {
-                lv.map.cells[cell] = terrain::EMPTY_DECO;
+                paint_tile(lv, cell, terrain::EMPTY_DECO);
             }
         }
         if y < bottom {

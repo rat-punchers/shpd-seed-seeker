@@ -1,4 +1,4 @@
-use super::EntranceExclusion;
+use super::{EntranceExclusion, FlatExclusion};
 use crate::geometry::{GridMap, PathFinder, Point, Rect, cast_shadow, terrain};
 use crate::level::bitboards::FloorBitboards;
 use crate::level_flags::LevelFlags;
@@ -121,12 +121,12 @@ fn entrance_exclusion_from_flat_map_matches_build_on_edges_and_64x64() {
             (ey + 3).min(height - 1),
         );
         let legacy = EntranceExclusion::build(width, height, entrance_cell, ent_bounds, &flags);
-        let flat = EntranceExclusion::from_flat_map(&map, entrance_cell, ent_bounds, &mut bits);
+        let mut flat = FlatExclusion::new(&bits, entrance_cell, ent_bounds);
         for y in 0..height {
             for x in 0..width {
                 let cell = (y * width + x) as usize;
                 assert_eq!(
-                    flat.is_blocked(Point::new(x, y), cell),
+                    flat.is_blocked(&map, &bits, Point::new(x, y), cell),
                     legacy.is_blocked(Point::new(x, y), cell),
                     "case={case} {width}x{height} ent=({ex},{ey}) pt=({x},{y})"
                 );
