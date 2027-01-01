@@ -27,7 +27,7 @@ extension RequirementEditor {
                              _ change: @escaping @Sendable (Int) -> SheetChange) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             LabeledContent(control.modeLabel) {
-                Text(control.valueLabel).monospacedDigit().foregroundStyle(.secondary)
+                Text(control.valueLabel).fontWeight(.semibold).monospacedDigit().foregroundStyle(Color.iris)
             }
             if control.isAdjustable {
                 Slider(value: slider(control.value, change),
@@ -39,7 +39,7 @@ extension RequirementEditor {
     /// How much resin, and whether the Mage's wand counts. The donors'
     /// filter is the placement section's while the resin is picked.
     var resinSection: some View {
-        Section {
+        Section("Arcane Resin") {
             // The section's label names both the Amount/Auto choice and the
             // amount itself.
             Picker(form.resin.label, selection: flag(form.resin.auto) { .resinAuto($0) }) {
@@ -104,7 +104,7 @@ extension RequirementEditor {
                 if form.stack.countLevels.captionVisible { caption(form.stack.countLevels.caption) }
                 if form.stack.countLevels.enabled {
                     // The value in words is the whole reading (`≥ 5 across up to 2`).
-                    Text(form.stack.countLevels.valueLabel).monospacedDigit().foregroundStyle(.secondary)
+                    Text(form.stack.countLevels.valueLabel).fontWeight(.semibold).monospacedDigit().foregroundStyle(Color.iris)
                     if form.stack.countLevels.isAdjustable {
                         Slider(value: slider(form.stack.countLevels.value) { .total($0) },
                                in: Double(form.stack.countLevels.min)...Double(form.stack.countLevels.max),
@@ -133,8 +133,12 @@ extension RequirementEditor {
     }
 
     func effectGrid(_ title: String, choices: [SheetEffectChoice]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(title).font(.callout.weight(.medium))
+                Spacer()
+                Text("\(choices.filter(\.selected).count) selected").font(.caption).foregroundStyle(.secondary)
+            }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3),
                       alignment: .leading, spacing: 4) {
                 ForEach(choices) { effect in
@@ -147,7 +151,7 @@ extension RequirementEditor {
 
     /// Where the item lies — or, while the resin is picked, the donor wands.
     var placementSection: some View {
-        Section {
+        Section(form.resin.visible ? "Donor wands" : "Source and placement") {
             if form.allowExtraCopies.visible {
                 Toggle(form.allowExtraCopies.label, isOn: flag(form.allowExtraCopies.value) { .allowExtraCopies($0) })
                     .toggleStyle(.checkbox)
@@ -185,7 +189,7 @@ extension RequirementEditor {
                               move: @escaping @Sendable (Int) -> SheetChange) -> some View {
         Toggle(control.label, isOn: flag(control.enabled, enable))
         if control.enabled {
-            Text(control.valueLabel).monospacedDigit().foregroundStyle(.secondary)
+            Text(control.valueLabel).fontWeight(.semibold).monospacedDigit().foregroundStyle(Color.iris)
             Slider(value: Binding(get: { Double(control.index) }, set: { position in
                 guard let floor = control.floor(at: Int(position.rounded())),
                       floor != control.value else { return }

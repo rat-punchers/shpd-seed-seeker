@@ -30,8 +30,8 @@ struct ArcaneResinChip: View {
         }
         .padding(.horizontal, 7)
         .frame(height: 30)
-        .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
-        .overlay(Capsule().strokeBorder(focused ? Color.accentColor : .secondary.opacity(0.35),
+        .background(Color.resinDonor.opacity(0.08), in: Capsule())
+        .overlay(Capsule().strokeBorder(focused ? Color.iris : Color.resinDonor.opacity(0.45),
                                       lineWidth: focused ? 2 : 1))
         .opacity(dragging == .resin ? 0.35 : 1)
         .contentShape(Capsule())

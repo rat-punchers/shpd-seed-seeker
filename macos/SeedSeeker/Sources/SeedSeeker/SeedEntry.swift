@@ -116,14 +116,21 @@ struct SeedEntry: View {
         }
         .accessibilityLabel("Choose daily run date").help("Choose date")
         .popover(isPresented: $calendarVisible) {
-            DatePicker("Daily date (UTC)", selection: Binding(
-                get: { DailyRunDate.date(model.input) ?? Date() },
-                set: { calendarVisible = false; submit(DailyRunDate.code($0)) }
-            ), in: DailyRunDate.date("1970-01-01")!...DailyRunDate.date("9999-12-31")!, displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .environment(\.calendar, DailyRunDate.calendar)
-                .environment(\.timeZone, DailyRunDate.calendar.timeZone)
-                .padding()
+            VStack(alignment: .leading, spacing: 12) {
+                Label("Daily run", systemImage: "calendar").font(.headline)
+                DatePicker("Daily date (UTC)", selection: Binding(
+                    get: { DailyRunDate.date(model.input) ?? Date() },
+                    set: { calendarVisible = false; submit(DailyRunDate.code($0)) }
+                ), in: DailyRunDate.date("1970-01-01")!...DailyRunDate.date("9999-12-31")!, displayedComponents: .date)
+                    .datePickerStyle(.graphical).labelsHidden()
+                    .environment(\.calendar, DailyRunDate.calendar)
+                    .environment(\.timeZone, DailyRunDate.calendar.timeZone)
+                Divider()
+                Button("Today · " + DailyRunDate.code() + " UTC") {
+                    calendarVisible = false
+                    submit(DailyRunDate.code())
+                }.buttonStyle(.link)
+            }.fixedSize().padding(16)
         }
     }
 

@@ -25,6 +25,9 @@ struct ContentView: View {
     @State private var hostWindow: NSWindow?
     @State var exportDocument: ResultsFileDocument?
     @State var showingImporter = false
+    @State var showingShortcuts = false
+    @State var showingShare = false
+    @State var confirmClear = false
     @State var transferError: String?
     @State private var pendingLink: URL?
     @State var copied: CopiedQuery?
@@ -36,13 +39,15 @@ struct ContentView: View {
         _scout = State(initialValue: scout)
     }
 
+    func openEnvironments() { openWindow(id: "environments") }
+
     private var hasResultsPane: Bool { controller.isRunning || controller.canClearResults }
     private var hasSession: Bool { hasResultsPane || scout.world != nil || scout.loading }
 
     var body: some View {
         VStack(spacing: 0) {
             if workspaceTab == .community {
-                CommunityView(cluster: cluster, onOpenEnvironments: { openWindow(id: "environments") })
+                CommunityView(cluster: cluster, onOpenEnvironments: openEnvironments)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 HSplitView {
@@ -62,6 +67,19 @@ struct ContentView: View {
         }
         .tint(Color.iris)
         .toolbar { toolbarItems }
+        .focusedSceneValue(\.searchWorkspace, menuActions)
+        .sheet(isPresented: $showingShortcuts) { WorkspaceGuide() }
+        .sheet(isPresented: $showingShare) {
+            ShareQuerySheet(query: draft, resultsQuery: controller.exportQuery, count: controller.results.count)
+        }
+        .confirmationDialog("Clear this search and its retained seeds?", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("Clear Results", role: .destructive) {
+                controller.clearResults()
+                pins = ResultPins()
+            }.disabled(!controller.canClearResults)
+        } message: {
+            Text("The next search starts from scratch. Your builder settings and saved presets stay here.")
+        }
         .sheet(isPresented: $showingAbout) { AboutView() }
         .fileExporter(
             isPresented: Binding(
@@ -76,7 +94,10 @@ struct ContentView: View {
             }
         }
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.json]) { result in
-            if case .success(let url) = result { importResults(from: url) }
+            switch result {
+            case .success(let url): importResults(from: url)
+            case .failure(let error): transferError = "Couldn’t open the file. " + error.localizedDescription
+            }
         }
         .onOpenURL { url in
             // On a cold launch the URL can arrive before .onAppear has
@@ -125,7 +146,7 @@ struct ContentView: View {
     @ViewBuilder private var workspace: some View {
         if showLibrary || !hasSession {
             PresetLibrary(model: scout, presets: userPresets, draft: draft, onApply: load,
-                          onScout: scoutResult, canReturn: hasSession, onReturn: { showLibrary = false })
+                          onScout: scoutResult, canReturn: hasSession, onReturn: { showLibrary = false }, onDelete: deletePreset)
         } else if hasResultsPane {
             HSplitView {
                 ResultsView(controller: controller, pins: $pins, scout: scoutResult)
@@ -151,7 +172,7 @@ struct ContentView: View {
             .buttonStyle(.plain)
             .help("Item artwork attribution and license")
             Spacer(minLength: 8)
-            if let text = statusBarText { Text(text).lineLimit(1) }
+            if workspaceTab == .finder, let text = statusBarText { Text(text).lineLimit(1) }
             Spacer(minLength: 8)
             Button(cluster.finderTitle ?? "Environments", systemImage: "network") {
                 openWindow(id: "environments")

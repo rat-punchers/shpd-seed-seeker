@@ -6,56 +6,102 @@ struct SeedInfoView: View {
     let seed: String
     let mappings: ScoutItemMappings
     @Environment(\.dismiss) private var dismiss
-    @State private var selected: String?
+    @State private var filter = ""
+    @State private var category = "All"
+    @FocusState private var searching: Bool
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Seed information").font(.headline)
-                Spacer()
-                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
-            }
-            Text(seed).font(.system(.title3, design: .monospaced))
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if let selected { Text(selected).font(.caption).textSelection(.enabled) }
-                    group("Potions", category: "potions", entries: mappings.potions)
-                    group("Scrolls", category: "scrolls", entries: mappings.scrolls)
-                    group("Rings", category: "rings", entries: mappings.rings)
-                }
-            }
-        }
-        .padding(24)
-        .frame(width: 369, height: 560)
+    struct Entry: Identifiable {
+        let category: String
+        let index: Int
+        let item: ScoutItemMapping
+        var id: String { "\(category)-\(index)" }
     }
 
-    private func group(_ title: String, category: String, entries: [ScoutItemMapping]) -> some View {
+    static func entries(_ mappings: ScoutItemMappings, category: String, filter: String) -> [Entry] {
+        let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sections = [("Potions", mappings.potions), ("Scrolls", mappings.scrolls), ("Rings", mappings.rings)]
+        return sections.filter { category == "All" || category == $0.0 }.flatMap { kind, entries in
+            // Class index selects the glyph, so enumerate before filtering.
+            entries.enumerated().compactMap { index, item -> Entry? in
+                guard query.isEmpty || item.label.localizedStandardContains(query) else { return nil }
+                return Entry(category: kind, index: index, item: item)
+            }
+        }
+    }
+
+    var body: some View {
+        let entries = Self.entries(mappings, category: category, filter: filter)
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 15) {
+                HStack {
+                    Label("Item identities", systemImage: "eye").font(.title2.bold())
+                    Text(seed).monospaced().foregroundStyle(Color.iris).textSelection(.enabled)
+                    Spacer()
+                    Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                }
+                HStack(spacing: 16) {
+                    Picker("Category", selection: $category) {
+                        ForEach(["All", "Potions", "Scrolls", "Rings"], id: \.self) { Text($0) }
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                    HStack {
+                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                        TextField("Name or appearance", text: $filter).textFieldStyle(.plain).focused($searching)
+                        if !filter.isEmpty {
+                            Button("Clear", systemImage: "xmark.circle.fill") { filter = "" }
+                                .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        }
+                    }.padding(8).insetPanel(radius: 8)
+                }
+            }
+            .padding(20)
+            Divider()
+            if entries.isEmpty {
+                ContentUnavailableView.search(text: filter).frame(maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 9) {
+                        ForEach(entries) { entry in
+                            row(entry)
+                        }
+                    }.padding(18)
+                }.id(category + filter)
+            }
+            Divider()
+            HStack {
+                Text("\(entries.count) identities").monospacedDigit()
+                Spacer()
+                Text("Control-click an item to copy its identity.")
+            }.font(.callout).foregroundStyle(.secondary).padding(14)
+        }
+        .frame(width: 636, height: 580).background(Color.inspector).tint(Color.iris)
+        .onAppear { searching = true }
+    }
+
+    private func row(_ entry: Entry) -> some View {
         let artwork = ItemMappingArtwork.shared
         let size = artwork.slotSize * 3
-        let gap = CGFloat(artwork.slotGap * 3)
-        return VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.headline)
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(CGFloat(size)), spacing: gap), count: 6), spacing: gap) {
-                ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
-                    Button {
-                        selected = selected == entry.label ? nil : entry.label
-                    } label: {
-                        Group {
-                            if let art = artwork.categories[category],
-                               let image = GameArtwork.atlas?.mappingSprite(entry: entry, art: art, classIndex: index, pointSize: size) {
-                                Image(decorative: image, scale: CGFloat(SpriteAtlas.pixelScale))
-                                    .resizable().interpolation(.none)
-                            } else {
-                                Image(systemName: "questionmark").foregroundStyle(.secondary)
-                            }
-                        }
-                        .frame(width: CGFloat(size), height: CGFloat(size))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(entry.label)
-                    .accessibilityLabel(entry.label)
-                }
+        let entryArt = artwork.categories[entry.category.lowercased()]
+        return HStack(spacing: 10) {
+            if let entryArt, let image = GameArtwork.atlas?.mappingSprite(
+                entry: entry.item, art: entryArt, classIndex: entry.index, pointSize: size
+            ) {
+                Image(decorative: image, scale: CGFloat(SpriteAtlas.pixelScale)).resizable().interpolation(.none)
+                    .frame(width: 44, height: 44)
+            } else {
+                Image(systemName: "questionmark").frame(width: 44)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(entry.item.name).font(.headline)
+                Text(entry.item.appearance).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(9).insetPanel(radius: 10)
+        .accessibilityElement(children: .ignore).accessibilityLabel(entry.item.label)
+        .contextMenu {
+            Button("Copy Identity", systemImage: "doc.on.doc") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(entry.item.label, forType: .string)
             }
         }
     }

@@ -38,6 +38,10 @@ struct RequirementEditor: View {
                     Divider()
                 }
                 Form {
+                    if form.blanket {
+                        Label("Match these filters on one item already required by the search.", systemImage: "square.stack.3d.up")
+                            .font(.callout).foregroundStyle(Color.iris)
+                    }
                     if form.transmutations.visible || form.selectTrinket.visible || form.tier.visible { itemOptions }
                     if form.resin.visible { resinSection }
                     if form.upgrade.visible { upgradeSection }
@@ -60,6 +64,7 @@ struct RequirementEditor: View {
 
     private var header: some View {
         HStack(spacing: 18) {
+            if form.origin == .resin { ItemSpriteView(item: arcaneResinItem, pointSize: 28) }
             Text(title).font(.system(size: 17, weight: .semibold))
             Spacer(minLength: 0)
             if form.origin != .resin {
@@ -93,6 +98,7 @@ struct RequirementEditor: View {
     }
 
     private var title: String {
+        if form.origin == .resin { return "Arcane Resin" }
         let noun = form.blanket ? "Blanket Requirement" : "Requirement"
         return form.mode == .new ? "New \(noun)" : "Edit \(noun)"
     }

@@ -10,7 +10,11 @@ struct PresetLibrary: View {
     let onScout: (String) -> Void
     let canReturn: Bool
     let onReturn: () -> Void
+    let onDelete: (QueryPreset) -> Void
     @State private var savedOnly = false
+    @State private var filter = ""
+    @State private var deleting: QueryPreset?
+    @State private var sharing: QueryPreset?
 
     var body: some View {
         ScrollView {
@@ -38,10 +42,20 @@ struct PresetLibrary: View {
             }.padding(25).frame(maxWidth: 1_120).frame(maxWidth: .infinity)
         }
         .onChange(of: presets.isEmpty) { if presets.isEmpty { savedOnly = false } }
+        .onChange(of: savedOnly) { filter = "" }
+        .sheet(item: $sharing) { ShareQuerySheet(query: $0.query, resultsQuery: nil, count: 0) }
+        .confirmationDialog("Delete this saved preset?", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting
+        ) { preset in
+            Button("Delete Preset", role: .destructive) { onDelete(preset) }
+        } message: { Text($0.name) }
     }
 
     private var library: some View {
-        let visible = savedOnly ? presets : BuiltInPresets.all
+        let visible = savedOnly ? presets.filter {
+            filter.isEmpty || $0.name.localizedStandardContains(filter) ||
+                $0.query.requirements.contains { row in row.item?.name.localizedStandardContains(filter) == true }
+        } : BuiltInPresets.all
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -57,9 +71,22 @@ struct PresetLibrary: View {
                     }.labelsHidden().pickerStyle(.segmented).fixedSize()
                 }
             }
+            if savedOnly {
+                TextField("Find a saved preset by name or item", text: $filter)
+                    .textFieldStyle(.roundedBorder).controlSize(.large)
+                if visible.isEmpty { ContentUnavailableView.search(text: filter) }
+            }
             LazyVStack(spacing: 0) {
                 ForEach(visible) { preset in
                     PresetRow(preset: preset, selected: preset.query == draft) { onApply(preset) }
+                        .contextMenu {
+                            Button("Load Preset", systemImage: "arrow.down.circle") { onApply(preset) }
+                            Button("Review & Share…", systemImage: "square.and.arrow.up") { sharing = preset }
+                            if savedOnly {
+                                Divider()
+                                Button("Delete Preset…", role: .destructive) { deleting = preset }
+                            }
+                        }
                     if preset.id != visible.last?.id {
                         Divider().padding(.leading, 73)
                     }

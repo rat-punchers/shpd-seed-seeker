@@ -55,14 +55,8 @@ struct StackBadgesView: View {
                     .buttonStyle(.plain)
                     .help(badge.tooltip)
                     .popover(isPresented: $editingCount, arrowEdge: .bottom) {
-                        // A hand-written stack on a chip that cannot grow
-                        // may only be shrunk.
-                        Stepper(value: countBinding, in: chip.stack.countRange) {
-                            LabeledContent("How many") {
-                                Text(chip.stack.countText).monospacedDigit().foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(14).frame(width: 200)
+                        StackEditor(title: "Item count", detail: badge.tooltip, value: countBinding,
+                                    bounds: chip.stack.countRange, display: chip.stack.countText)
                     }
             }
             if let badge = badges.total {
@@ -70,12 +64,8 @@ struct StackBadgesView: View {
                     .buttonStyle(.plain)
                     .help(badge.tooltip)
                     .popover(isPresented: $editingTotal, arrowEdge: .bottom) {
-                        Stepper(value: totalBinding, in: chip.stack.totalRange) {
-                            LabeledContent("Combined level") {
-                                Text(chip.stack.totalText).monospacedDigit().foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(14).frame(width: 210)
+                        StackEditor(title: "Combined level", detail: badge.tooltip, value: totalBinding,
+                                    bounds: chip.stack.totalRange, display: chip.stack.totalText)
                     }
             }
         }
@@ -103,5 +93,32 @@ struct StackBadgesView: View {
         Binding(get: { chip.stack.total ?? 1 }, set: { value in
             _ = perform([.setTotal(chip.key, value)])
         })
+    }
+}
+
+private struct StackEditor: View {
+    let title: String
+    let detail: String
+    @Binding var value: Int
+    let bounds: ClosedRange<Int>
+    let display: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Stepper(value: $value, in: bounds) {
+                HStack {
+                    Text(title).font(.headline)
+                    Spacer()
+                    Text(display).font(.headline.monospacedDigit()).foregroundStyle(Color.iris)
+                }
+            }
+            if bounds.lowerBound < bounds.upperBound {
+                Slider(value: Binding(get: { Double(value) }, set: { value = Int($0.rounded()) }),
+                       in: Double(bounds.lowerBound)...Double(bounds.upperBound), step: 1)
+                    .accessibilityLabel(title).accessibilityValue(display)
+            }
+            Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16).frame(width: 254).tint(Color.iris)
     }
 }

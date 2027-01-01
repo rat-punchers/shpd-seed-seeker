@@ -180,30 +180,14 @@ struct SearchOptions: View {
         }
         Toggle("Require accessible Blacksmith", isOn: $query.requireBlacksmith)
             .disabled(query.maximumDepth >= ScoutQuestKind.blacksmith.depthRange.upperBound)
+        if query.maximumDepth >= ScoutQuestKind.blacksmith.depthRange.upperBound {
+            SettingsCaption("The floor limit already covers the Blacksmith’s quest.")
+        }
         Toggle("Exclude Smith rewards", isOn: $query.excludeBlacksmithRewards)
         SettingsCaption("Exclude the 2,000-favor item reward to save favor for reforging.")
     }
 
-    @ViewBuilder private var floorSettings: some View {
-        Text("Ring of Wealth farming floors").font(.headline)
-        SettingsCaption("Require a dark floor with a garden or secret garden.")
-        HStack {
-            ForEach(FloorRequirement.farmingFloors, id: \.self) { depth in
-                Toggle("Floor \(depth)", isOn: Binding(
-                    get: { query.floorRequirements.contains { $0.depth == depth && $0.isFarming } },
-                    set: { _ in query.toggleFarmingFloor(depth) }))
-                    .toggleStyle(.button)
-            }
-        }
-        ForEach(query.floorRequirements.filter { !$0.isFarming }, id: \.depth) { floor in
-            HStack {
-                SettingsCaption(floor.summary)
-                Spacer()
-                Button("Remove") { query.floorRequirements.removeAll { $0.depth == floor.depth } }
-                    .accessibilityLabel("Remove floor \(floor.depth) requirement")
-            }
-        }
-    }
+    private var floorSettings: some View { FloorOptions(query: $query) }
 
     @ViewBuilder private var performanceSettings: some View {
         if workerCeiling > 1 {
@@ -213,6 +197,15 @@ struct SearchOptions: View {
             }), in: 1...Double(workerCeiling), step: 1)
             .accessibilityLabel("CPU workers")
             .accessibilityValue(Text("\(workers) of \(workerCeiling) cores"))
+            HStack {
+                Button("One") { workerCount = 1 }
+                Spacer()
+                Button("Half") { workerCount = max(1, workerCeiling / 2) }
+                Spacer()
+                Button("All cores") { workerCount = workerCeiling }
+            }.buttonStyle(.link).font(.callout)
+            SettingsCaption("Changes to CPU workers apply to the next search.")
+            Divider()
         }
         if gpu.isVisible { GpuSettingRow(setting: gpu, controller: controller) }
     }

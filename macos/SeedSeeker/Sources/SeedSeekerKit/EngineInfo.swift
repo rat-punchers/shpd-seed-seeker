@@ -16,6 +16,7 @@ public struct EngineInfo: Sendable {
 
     /// Map coverage belongs to the linked engine, including supported boss floors.
     public let levelMapDepths: Set<Int>
+    public let roomTypes: [String]
     public let challengeNames: [Int: String]
     /// Largest portable results document the engine accepts, in bytes.
     public let resultsFileMaxBytes: Int
@@ -49,7 +50,8 @@ public struct EngineInfo: Sendable {
             return (mask, name)
         })
         return EngineInfo(shpdVersion: shpdVersion, shpdCommit: shpdCommit,
-                          levelMapDepths: Set(maps?["supportedDepths"] as? [Int] ?? []), challengeNames: challengeNames,
+                          levelMapDepths: Set(maps?["supportedDepths"] as? [Int] ?? []),
+                          roomTypes: document["roomTypes"] as? [String] ?? [], challengeNames: challengeNames,
                           resultsFileMaxBytes: resultsFileMaxBytes)
     }
 }

@@ -14,66 +14,77 @@ extension ContentView {
             .labelsHidden()
             .frame(width: 200)
         }
-        ToolbarActionBubble {
-            Menu {
-                Button("From File…", systemImage: "doc") { showingImporter = true }
-                Button("From Clipboard", systemImage: "doc.on.clipboard") { importClipboard() }
-            } label: {
-                Label("Import", systemImage: "square.and.arrow.down")
-            }
-            // Toolbar labels default to icon-only, which left the
-            // glyphs looking uncentred inside their glass capsules.
-            .labelStyle(ToolbarActionLabelStyle(trailingEllipsis: false))
-            .help("Import results and their query, or a copied search, from a file or clipboard")
-            .disabled(controller.isRunning)
-            Button {
-                beginExport()
-            } label: {
-                Label("Export…", systemImage: "square.and.arrow.up")
-            }
-            .labelStyle(ToolbarActionLabelStyle())
-            .help("Export the results and the query that produced them to a file")
-            .disabled(controller.isRunning || controller.results.isEmpty
-                || controller.exportQuery == nil)
-        }
-        ToolbarActionBubble {
-            Button {
-                controller.clearResults()
-                pins = ResultPins()
-            } label: {
-                Label("Clear", systemImage: "trash")
-            }
-            .labelStyle(ToolbarActionLabelStyle(trailingEllipsis: false))
-            .help("Clear the results, so the next search starts from scratch")
-            .disabled(!controller.canClearResults)
-            // Clicking copies the link; the chevron's menu adds the query as
-            // JSON, which the CLI reads and Import › From Clipboard accepts
-            // back. A split `Menu(primaryAction:)` draws a taller native
-            // control that stretched this bubble past its neighbours, so the
-            // button and its menu are kept as two plain controls instead.
-            HStack(spacing: 0) {
-                Button {
-                    copyQueryLink()
+        if workspaceTab == .finder {
+            ToolbarActionBubble {
+                Menu {
+                    Button("From File…", systemImage: "doc") { showingImporter = true }
+                    Button("From Clipboard", systemImage: "doc.on.clipboard") { importClipboard() }
                 } label: {
-                    Label(copied == .search ? "Copied" : "Copy Link",
-                          systemImage: copied == nil ? "link" : "checkmark")
+                    Label("Import", systemImage: "square.and.arrow.down")
+                }
+                // Toolbar labels default to icon-only, which left the
+                // glyphs looking uncentred inside their glass capsules.
+                .labelStyle(ToolbarActionLabelStyle(trailingEllipsis: false))
+                .help("Import results and their query, or a copied search, from a file or clipboard")
+                .disabled(controller.isRunning)
+                Button {
+                    beginExport()
+                } label: {
+                    Label("Export…", systemImage: "square.and.arrow.up")
                 }
                 .labelStyle(ToolbarActionLabelStyle())
-                .help("Copy a shareable link to the current query")
-                Menu {
-                    Button("Copy Link", systemImage: "link") { copyQueryLink() }
-                    Button("Copy Search as JSON", systemImage: "curlybraces") { copySearch() }
-                } label: {
-                    Label("More Copy Options", systemImage: "chevron.down")
-                        .labelStyle(.iconOnly)
-                        .padding(.horizontal, 4)
-                }
-                .menuIndicator(.hidden)
-                // Sized like the indicator Import's menu draws beside its title.
-                .controlSize(.small)
-                .help("Copy the current query as a link or as JSON")
+                .help("Export the results and the query that produced them to a file")
+                .disabled(controller.isRunning || controller.results.isEmpty
+                    || controller.exportQuery == nil)
             }
-            .disabled(controller.isRunning)
+            ToolbarActionBubble {
+                Button {
+                    confirmClear = true
+                } label: {
+                    Label("Clear", systemImage: "trash")
+                }
+                .labelStyle(ToolbarActionLabelStyle(trailingEllipsis: false))
+                .help("Clear the results, so the next search starts from scratch")
+                .disabled(!controller.canClearResults)
+                // Clicking copies the link; the chevron's menu adds the query as
+                // JSON, which the CLI reads and Import › From Clipboard accepts
+                // back. A split `Menu(primaryAction:)` draws a taller native
+                // control that stretched this bubble past its neighbours, so the
+                // button and its menu are kept as two plain controls instead.
+                HStack(spacing: 0) {
+                    Button {
+                        copyQueryLink()
+                    } label: {
+                        Label(copied != nil ? "Copied" : "Copy Link",
+                              systemImage: copied == nil ? "link" : "checkmark")
+                    }
+                    .labelStyle(ToolbarActionLabelStyle())
+                    .help("Copy a shareable link to the current query")
+                    Menu {
+                        Button("Review & Share…", systemImage: "square.and.arrow.up") { showingShare = true }
+                        Divider()
+                        Button("Copy Link", systemImage: "link") { copyQueryLink() }
+                        Button("Copy Search as JSON", systemImage: "curlybraces") { copySearch() }
+                    } label: {
+                        Label("More Copy Options", systemImage: "chevron.down")
+                            .labelStyle(.iconOnly)
+                            .padding(.horizontal, 4)
+                    }
+                    .menuIndicator(.hidden)
+                    // Sized like the indicator Import's menu draws beside its title.
+                    .controlSize(.small)
+                    .help("Copy the current query as a link or as JSON")
+                }
+                .disabled(controller.isRunning)
+            }
+        } else {
+            ToolbarActionBubble {
+                Button("Environments", systemImage: "network", action: openEnvironments)
+                    .labelStyle(ToolbarActionLabelStyle(trailingEllipsis: false))
+                    .help("Control a private search or help another device")
+                Button("Keyboard Shortcuts", systemImage: "keyboard") { showingShortcuts = true }
+                    .labelStyle(.iconOnly).help("Keyboard shortcuts  ⌘/")
+            }
         }
     }
 
@@ -84,9 +95,13 @@ extension ContentView {
               !controller.results.isEmpty else { return }
         let appVersion = Bundle.main
             .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
-        exportDocument = ResultsFileDocument(
-            text: ResultsExport.encode(query, seeds: controller.results.map(\.seed),
-                                       appVersion: appVersion, trinkets: controller.results.map(\.selectedTrinket)))
+        let text = ResultsExport.encode(query, seeds: controller.results.map(\.seed),
+                                        appVersion: appVersion, trinkets: controller.results.map(\.selectedTrinket))
+        guard !text.isEmpty else {
+            transferError = "Couldn’t export these results. Check the original search and try again."
+            return
+        }
+        exportDocument = ResultsFileDocument(text: text)
     }
 
     /// Applies the query carried by a `seedseeker://` link (URL-scheme
@@ -143,7 +158,11 @@ extension ContentView {
         importResults {
             let accessing = url.startAccessingSecurityScopedResource()
             defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-            let data = try Data(contentsOf: url)
+            let limit = EngineInfo.shared.resultsFileMaxBytes
+            let file = try FileHandle(forReadingFrom: url)
+            defer { try? file.close() }
+            let data = try file.read(upToCount: limit + 1) ?? Data()
+            guard data.count <= limit else { throw ResultsExportError("This file exceeds the engine’s import size limit.") }
             guard let text = String(data: data, encoding: .utf8) else {
                 throw ResultsExportError("This is not a Seed Seeker results file (not UTF-8 text).")
             }
@@ -155,7 +174,13 @@ extension ContentView {
         guard !controller.isRunning else { return }
         guard let text = NSPasteboard.general.string(forType: .string),
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            transferError = "The clipboard has no text. Copy results JSON and try again."
+            transferError = "The clipboard has no text. Copy a search link, search JSON or results JSON and try again."
+            return
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.contains("#q=") || trimmed.hasPrefix("seedseeker://") {
+            do { apply(try DeepLink.decode(trimmed)) }
+            catch { transferError = error.localizedDescription }
             return
         }
         importResults { text }

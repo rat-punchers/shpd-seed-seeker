@@ -25,7 +25,7 @@ struct ChipView: View {
         }
         .padding(.leading, 7).padding(.trailing, 7)
         .frame(height: 30)
-        .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
+        .background(Color.panel, in: Capsule())
         .overlay(Capsule().strokeBorder(borderColour, lineWidth: focused ? 2 : 1))
         .opacity(dragging == .item(chip.key) ? 0.35 : 1)
         .contentShape(Capsule())
@@ -45,7 +45,7 @@ struct ChipView: View {
             faceView(chip.movingFace)
                 .padding(.horizontal, 7)
                 .frame(height: 30)
-                .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
+                .background(Color.panel, in: Capsule())
                 .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.35), lineWidth: 1))
         }
         .dropDestination(for: String.self) { payload, _ in

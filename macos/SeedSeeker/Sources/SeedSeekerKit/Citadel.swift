@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#if os(macOS)
 import Foundation
 
 extension NightLandscape {
@@ -65,7 +66,7 @@ extension NightLandscape {
         }
     }
 
-    private func pine(_ x: Int, _ y: Int, _ h: Int, _ ink: Int) {
+    func pine(_ x: Int, _ y: Int, _ h: Int, _ ink: Int) {
         rect(x, y - h, 1, h, ink)
         for j in 3..<(h * 9 / 10) {
             let branch = (j / 4) * (j % 5 + 4) / 10
@@ -131,3 +132,4 @@ extension NightLandscape {
         }
     }
 }
+#endif

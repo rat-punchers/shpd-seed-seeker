@@ -139,28 +139,64 @@ public struct CameraQrScannerSheet: View {
 
     public init(onScan: @escaping (String) -> Void) { self.onScan = onScan }
 
+    @State private var reading = false
+    @State private var highlighted = false
+    @State private var task: Task<Void, Never>?
+
     public var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "qrcode.viewfinder").font(.system(size: 40)).foregroundStyle(Color.accentColor)
-            Text("Scan QR Code").font(.headline)
-            Text("Choose an image or screenshot containing a Seed Seeker share QR code, or scan an image from your clipboard.")
-                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            if let decodeError {
-                Label(decodeError, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+        VStack(alignment: .leading, spacing: 16) {
+            NetworkHeading("Open a helper QR code", "qrcode.viewfinder")
+            VStack(spacing: 11) {
+                if reading {
+                    ProgressView()
+                    Text("Reading image…")
+                } else {
+                    Image(systemName: "photo.on.rectangle.angled").font(.system(size: 36))
+                        .foregroundStyle(Color.iris)
+                    Text("Drop an image or screenshot here").font(.headline)
+                    Text("Up to 20 MB").foregroundStyle(.secondary)
+                    HStack {
+                        Button("Choose Image…") { showingImporter = true }
+                            .buttonStyle(.borderedProminent).tint(Color.action).keyboardShortcut("o")
+                        Button("Paste Image") { read(nil) }.keyboardShortcut("v")
+                    }
+                }
             }
-            HStack(spacing: 10) {
-                Button("Choose Image…") { showingImporter = true }.buttonStyle(.borderedProminent)
-                Button("Paste Image") { Task { await scanClipboardImage() } }.buttonStyle(.bordered)
-                Button("Cancel", role: .cancel) { dismiss() }
+            .frame(maxWidth: .infinity, minHeight: 181)
+            .background(Color.iris.opacity(highlighted ? 0.16 : 0.05), in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(Color.iris.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [5, 5])))
+            .dropDestination(for: URL.self) { urls, _ in
+                guard !reading, urls.count == 1, let url = urls.first, url.isFileURL else { return false }
+                read(url)
+                return true
+            } isTargeted: { highlighted = $0 }
+            if let decodeError { NetworkNotice(decodeError) }
+            HStack(spacing: 18) {
+                Label("Scanned locally. Review the host before connecting.", systemImage: "lock")
+                    .font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                Button("Cancel", role: .cancel) { task?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .padding(24)
-        .frame(width: 400)
+        .padding(22).frame(width: 464)
+        .background(Color.workspace).tint(Color.iris)
+        .onDisappear { task?.cancel() }
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.image]) { result in
             switch result {
-            case .success(let url): Task { await decodeImageFile(url) }
-            case .failure(let error): decodeError = error.localizedDescription
+            case .success(let url): read(url)
+            case .failure: decodeError = "Couldn’t open the image. Choose another file."
             }
+        }
+    }
+
+    private func read(_ url: URL?) {
+        guard !reading else { return }
+        reading = true
+        task = Task {
+            defer { reading = false }
+            if let url { await decodeImageFile(url) }
+            else { await scanClipboardImage() }
         }
     }
 
@@ -169,7 +205,9 @@ public struct CameraQrScannerSheet: View {
         let outcome: FileReadOutcome = await Task.detached {
             let accessing = url.startAccessingSecurityScopedResource()
             defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-            if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > qrMaxImageBytes {
+            guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+                  values.isRegularFile == true else { return .decoded(nil) }
+            if let size = values.fileSize, size > qrMaxImageBytes {
                 return .tooLarge
             }
             guard let handle = try? FileHandle(forReadingFrom: url) else { return .decoded(nil) }
@@ -178,6 +216,7 @@ public struct CameraQrScannerSheet: View {
             if data.count > qrMaxImageBytes { return .tooLarge }
             return .decoded(QrDecoder.decode(imageData: data))
         }.value
+        guard !Task.isCancelled else { return }
         switch outcome {
         case .tooLarge: decodeError = "That image file is too large to scan (max 20 MB)."
         case .decoded(let payload): finish(payload, fallback: "No QR code found in that image.")
@@ -198,6 +237,7 @@ public struct CameraQrScannerSheet: View {
     }
 
     private func finish(_ payload: String?, fallback: String) {
+        guard !Task.isCancelled else { return }
         guard let payload else { decodeError = fallback; return }
         guard let parsed = ClusterLink.parseJoin(payload) else {
             decodeError = "That QR code isn’t a valid Seed Seeker helper link."; return

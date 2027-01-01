@@ -44,12 +44,16 @@ struct ResultsView: View {
                 VStack(spacing: 10) {
                     if controller.isRunning {
                         ProgressView().controlSize(.small)
-                        Text("Waiting for a match…")
+                        Text("Waiting for a match…").font(.headline)
+                        Text("New seeds will appear here as the search runs.").font(.callout)
                     } else {
-                        Image(systemName: "magnifyingglass").font(.title)
-                        Text("No results")
+                        Image(systemName: "magnifyingglass").font(.title).foregroundStyle(Color.iris)
+                        Text("No results").font(.headline)
+                        Text(controller.isImpossibleQuery ? "Review the conditions in the builder." :
+                             "Try a higher floor limit or fewer requirements.").font(.callout)
                     }
                 }
+                .multilineTextAlignment(.center).padding(.horizontal, 18)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {

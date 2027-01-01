@@ -42,8 +42,8 @@ struct TrinketScoutRow: View {
                             VStack(spacing: 4) {
                                 Spacer(minLength: 0)
                                 ItemSpriteView(item: item, pointSize: max(1, min(44, Int(edge * 0.5))))
-                                Text(item.name).font(.system(size: 11))
-                                    .lineLimit(1).minimumScaleFactor(0.3)
+                                Text(item.name).font(.system(size: 11, weight: .medium))
+                                    .lineLimit(2).minimumScaleFactor(0.84).multilineTextAlignment(.center)
                                     .frame(maxWidth: .infinity)
                                 Spacer(minLength: 0)
                             }
@@ -60,7 +60,8 @@ struct TrinketScoutRow: View {
                                 }
                             }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(Rollover())
+                        .help(selectedTrinket == item.id ? "Remove \(item.name)" : "Apply \(item.name) at +3")
                         .disabled(loading)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(item.name + (selectedTrinket == item.id ? ", applied at +3" : "") + (matchedIDs.contains(item.id) ? ", matches requirement" : ""))

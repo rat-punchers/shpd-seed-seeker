@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
 
-/// Folding@home-style public community helping view shared by iOS and macOS.
+#if !os(macOS)
 public struct CommunityView: View {
     private let cluster: ClusterSession
     private let onOpenEnvironments: (() -> Void)?
@@ -291,3 +291,4 @@ public struct CommunityView: View {
         }
     }
 }
+#endif

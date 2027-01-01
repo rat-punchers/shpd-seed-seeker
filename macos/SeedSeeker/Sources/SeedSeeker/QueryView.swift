@@ -20,7 +20,6 @@ struct QueryView: View {
     @AppStorage(WorkerPersistence.defaultsKey) private var workerCount = WorkerPersistence.unset
     @State private var editor: EditorSession?
     @State private var showingSavePreset = false
-    @State private var presetName = ""
     @State private var blanketsExpanded = false
     @State private var showingBlanketHelp = false
     @State private var analyzedDocument: Data?
@@ -51,13 +50,8 @@ struct QueryView: View {
         .sheet(item: $editor) { session in
             RequirementEditor(sheet: session.sheet, onCancel: { editor = nil }, onSave: save)
         }
-        .alert("Save Preset", isPresented: $showingSavePreset) {
-            TextField("Preset name", text: $presetName)
-            Button("Cancel", role: .cancel) {}
-            Button("Save") { onSavePreset(presetName) }
-                .disabled(presetName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        } message: {
-            Text("Save the current requirements and search settings. An existing preset with this name will be replaced.")
+        .sheet(isPresented: $showingSavePreset) {
+            SavePresetSheet(query: query, presets: userPresets, save: onSavePreset)
         }
         .alert("Delete preset?", isPresented: Binding(get: { pendingDeletion != nil },
             set: { if !$0 { pendingDeletion = nil } }), presenting: pendingDeletion) { preset in
@@ -78,7 +72,6 @@ struct QueryView: View {
             }
             Menu {
                 Button("Save Current Query…", systemImage: "bookmark.badge.plus") {
-                    presetName = ""
                     showingSavePreset = true
                 }.keyboardShortcut("s")
                 if !userPresets.isEmpty {
@@ -140,7 +133,11 @@ struct QueryView: View {
 
     private var blanketBoard: some View {
         DisclosureGroup(isExpanded: $blanketsExpanded) {
-            chips(blanket: true).padding(.top, 8)
+            VStack(alignment: .leading, spacing: 9) {
+                Text("Apply extra filters to items already required by this search.")
+                    .font(.callout).foregroundStyle(.secondary)
+                chips(blanket: true)
+            }.padding(.top, 8)
         } label: {
             HStack(spacing: 7) {
                 Text("Blanket requirements").font(.body.weight(.medium))
@@ -150,8 +147,7 @@ struct QueryView: View {
                     .help("About blanket requirements")
                     .accessibilityLabel("About blanket requirements")
                     .popover(isPresented: $showingBlanketHelp) {
-                        Text("Each blanket must match one item already fulfilling a requirement or contributing Arcane Resin. All filters in a blanket apply to the same item. Separate blankets can match the same or different items.\n\nFor example, require Lightning, Disintegration and Frost at +2 or higher, then add an Any wand blanket at exactly +3 from the Wandmaker.")
-                            .frame(width: 320).padding()
+                        BlanketHelp()
                     }
             }
         }

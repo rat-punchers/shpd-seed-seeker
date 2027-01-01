@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#if os(macOS)
 import SwiftUI
 
 /// Original pixel landscape. Draw it once at logical resolution, independently
 /// of screen scale. Anchor the skyline to the right edge as the window grows.
-struct Moonrise: View {
+package struct Moonrise: View {
+    package init() {}
     private static let art = NightLandscape().image()
 
-    var body: some View {
+    package var body: some View {
         GeometryReader { frame in
             let artWidth = frame.size.height * 4
             ZStack(alignment: .trailing) {
@@ -35,12 +37,20 @@ final class NightLandscape {
     private var pixels = Array(repeating: UInt32(0), count: 512 * 128)
     private var state: UInt32 = 4919
 
-    func image() -> CGImage {
+    func image(beacons: Bool = false) -> CGImage {
+        if beacons { signalValley() } else { sunset() }
+        return bitmap()
+    }
+
+    private func sunset() {
         sky()
         peaks()
         citadel()
         water()
         shore()
+    }
+
+    func bitmap() -> CGImage {
         let data = pixels.withUnsafeBytes { Data($0) }
         let format = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
@@ -158,3 +168,4 @@ final class NightLandscape {
         }
     }
 }
+#endif

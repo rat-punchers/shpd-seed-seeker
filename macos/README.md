@@ -38,7 +38,17 @@ The app is written to `dist/Seed Seeker.app`. Local builds are ad-hoc signed. Se
   The Explore button returns to the library while keeping the session available.
 - Pin results to the top of the window. J and K navigate in the displayed order.
   Pins stay in this window until Clear or close. They never reorder exported data.
-  Use Jump to floor in Scout to find floors with matched items.
+  Use Jump to floor in Scout to find floors with matched items. In an expanded
+  map, use J and K to change floors. Focus the map to use + and − for zoom,
+  0 to fit the map and I to inspect items. Identities lets you look up potions,
+  scrolls and rings by their appearance or name.
+- Under Rooms and feelings, use Add a floor filter to combine an exact floor
+  feeling with required rooms and a group of alternatives. The floor limit
+  rises automatically when needed. Reopen any filter to edit it.
+- Press ⌘/ for the keyboard shortcut guide. The Copy Link menu includes
+  Review & Share for a preview of a search link or JSON. Export includes the
+  original query that found the results, even after the builder changes.
+  Import from Clipboard accepts a search link, query JSON or exported results.
 
 ## Distributed searches
 
@@ -48,7 +58,7 @@ See [the cluster guide](../docs/cluster.md) for network details.
 - **Control** — Finish or cancel local searches in all windows first.
   For native helpers (macOS, Linux, Windows, Android, iOS, or CLI
   `seed-seeker --cluster-worker`), click **Start hosting** under **Host on this
-  device** (defaults to `0.0.0.0:46003`, broadcasting on LAN and Tailnet while
+  Mac** (defaults to `0.0.0.0:46003`, broadcasting on LAN and Tailnet while
   accepting private IPv4 peers only) — no Bun, WASM build, or link copy-paste
   is needed. Alternatively, to coordinate browser helpers or a mixed cluster,
   paste the private controller link from the optional Bun web host and click
@@ -56,7 +66,7 @@ See [the cluster guide](../docs/cluster.md) for network details.
   Environments and start searches in the main window; all search windows share
   the connection, with one active search at a time. Local scanning preserves
   local GPU Stage-A screening alongside this Mac’s CPU workers (using the
-  **GPU acceleration** setting); turning off **Scan on this device** leaves
+  **GPU acceleration** setting); turning off **Scan locally** leaves
   the local GPU idle while helpers run CPU workers. Click the Environments
   status in the bottom bar to view live rates, tested seeds and matches,
   toggle local scans, or edit and forget helpers (including offline ones).
@@ -64,8 +74,13 @@ See [the cluster guide](../docs/cluster.md) for network details.
 - **Help** — Nearby LAN and Tailnet controllers appear automatically under
   **Nearby controllers** (click **Join**), or enter a host address (such as
   `192.168.1.20:46003`), choose a device name and CPU worker limit (one by
-  default), and click **Join as a helper**. Keep the window open while helping.
-  **Stop helping** or closing the window stops the helper.
+  default), then **Review** and **Connect**. Closing the window leaves the
+  session running. Use **Stop helping** or quit Seed Seeker to disconnect.
+
+Use ⌘1 for Control, ⌘2 for Help, and ⌘R to refresh nearby controllers.
+In Community, filter public searches by title or activity, or use a helper
+link or QR image. Review the host before connecting. A host sees the
+device name and IP address. More CPU workers use more power.
 
 ## Test
 

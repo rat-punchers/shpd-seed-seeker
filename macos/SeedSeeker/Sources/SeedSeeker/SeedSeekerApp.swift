@@ -30,6 +30,7 @@ struct SeedSeekerApp: App {
         WindowGroup("Seed Seeker") { ContentView(cluster: delegate.cluster) }
             .defaultSize(width: 1_320, height: 810)
             .commands {
+                WorkspaceCommands()
                 CommandGroup(after: .appInfo) {
                     CheckForUpdatesView(updater: updaterController.updater)
                 }
@@ -39,7 +40,7 @@ struct SeedSeekerApp: App {
             EnvironmentsView(session: delegate.cluster)
                 .frame(minWidth: 400, minHeight: 440)
         }
-        .defaultSize(width: 480, height: 640)
+        .defaultSize(width: 838, height: 624)
         Settings { ChallengesSettingsView() }
     }
 }
@@ -70,28 +71,56 @@ private final class CheckForUpdatesViewModel: ObservableObject {
     }
 }
 
-private struct ChallengesSettingsView: View {
+struct ChallengesSettingsView: View {
     @AppStorage("challenges") private var challenges = 0
 
     var body: some View {
-        Form {
-            Section {
-                Text("Searches simulate runs with the selected challenges enabled.")
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Label("Challenges", systemImage: "flag.fill").font(.title.bold())
+                CountBadge(challenges.nonzeroBitCount).accessibilityLabel("\(challenges.nonzeroBitCount) active challenges")
+                Spacer()
+                Button("Reset") { challenges = 0 }.disabled(challenges == 0)
             }
-            Section("Challenges") {
-                ForEach(Challenge.allCases, id: \.rawValue) { challenge in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Toggle(challenge.label, isOn: binding(for: challenge))
-                        Text(challenge.changesLevelGeneration
-                             ? "changes level generation" : "no effect on seed content")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
+            Text("Applies to searches in all windows. Match these settings to your run.")
+                .foregroundStyle(.secondary)
+            group("Changes level generation", changes: true)
+            group("No effect on seed content", changes: false)
         }
-        .formStyle(.grouped)
-        .frame(width: 460, height: 570)
+        .padding(22).frame(width: 484).background(Color.inspector).tint(Color.iris)
+    }
+
+    private func group(_ title: String, changes: Bool) -> some View {
+        let rows = Challenge.allCases.filter { $0.changesLevelGeneration == changes }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.headline)
+            VStack(spacing: 0) {
+                ForEach(rows, id: \.rawValue) { challenge in
+                    if challenge != rows.first { Divider() }
+                    Toggle(isOn: binding(for: challenge)) {
+                        HStack(spacing: 10) {
+                            Image(systemName: symbol(challenge)).foregroundStyle(Color.iris).frame(width: 21)
+                            Text(challenge.label)
+                            Spacer()
+                        }
+                    }.toggleStyle(.switch).controlSize(.small).frame(height: 38)
+                }
+            }.padding(.horizontal, 14).insetPanel()
+        }
+    }
+
+    private func symbol(_ challenge: Challenge) -> String {
+        switch challenge {
+        case .noFood: "fork.knife"
+        case .noArmor: "shield.slash"
+        case .noHealing: "cross.vial"
+        case .noHerbalism: "leaf"
+        case .swarmIntelligence: "ant"
+        case .darkness: "moon.stars"
+        case .noScrolls: "scroll"
+        case .championEnemies: "bolt.shield"
+        case .strongerBosses: "crown"
+        }
     }
 
     private func binding(for challenge: Challenge) -> Binding<Bool> {

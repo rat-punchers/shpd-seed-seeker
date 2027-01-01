@@ -65,7 +65,7 @@ struct SeedDetailView: View {
                 Spacer()
                 if let world = model.world {
                     if world.itemMappings != nil {
-                        Button("Info", systemImage: "info.circle") { showSeedInfo = true }
+                        Button("Identities", systemImage: "eye") { showSeedInfo = true }
                             .help("Potion colors, scroll runes and ring gems")
                     }
                     Button(copied ? "Copied" : "Copy seed", systemImage: copied ? "checkmark" : "doc.on.doc") {

@@ -115,7 +115,11 @@ final class WorkspaceTests: XCTestCase {
         try await render(root, "07-compact", dark: false, query: draft, size: .init(width: 1100, height: 620))
     }
 
-    private func render(_ view: some View, _ name: String, dark: Bool, query: SavedQuery = .init(),
+}
+
+@MainActor
+extension XCTestCase {
+    func render(_ view: some View, _ name: String, dark: Bool, query: SavedQuery = .init(),
                         size: CGSize = .init(width: 1320, height: 790)) async throws {
         _ = NSApplication.shared
         let suite = "WorkspaceTests.\(UUID().uuidString)"
