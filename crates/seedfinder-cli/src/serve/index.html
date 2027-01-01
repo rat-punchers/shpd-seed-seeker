@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Seed Seeker · Native host</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+  <script defer src="/community.js"></script>
+</head>
+<body>
+  <header><h1>Seed Seeker</h1><span id="host">Connecting…</span></header>
+  <p id="connection" role="status"></p>
+  <p role="alert" id="error"></p>
+  <section id="community">
+    <div class="line"><h2>Environments</h2><span id="mode">Local</span></div>
+    <p id="activity" role="status"></p>
+    <div id="connected" hidden>
+      <label id="share" hidden>Helper link <input readonly id="invitation"></label>
+      <label id="localToggle" hidden><input type="checkbox" id="local"> Search on this device too</label>
+      <div id="peers"></div>
+      <button id="leave">Leave</button>
+    </div>
+    <details id="options">
+      <summary>Help others or open a room · LAN, Tailnet &amp; Community</summary>
+      <fieldset id="actions" disabled>
+        <div id="tabs">
+          <button id="cloudTab" aria-pressed="true">Community</button>
+          <button id="controlTab" aria-pressed="false">Control</button>
+          <button id="helpTab" aria-pressed="false">Help</button>
+        </div>
+        <div id="controlPanel" hidden>
+          <h3>Host on this device</h3>
+          <p>Let apps and CLI workers discover this host. Use 0.0.0.0 for all LAN and Tailnet interfaces, or a specific private IPv4. Only private-network helpers can connect.</p>
+          <label>Bind IPv4 <input id="bind" value="0.0.0.0"></label>
+          <label>Port <input id="port" type="number" value="46003" min="0" max="65535"></label>
+          <button id="hostCluster">Start hosting</button>
+          <hr>
+          <h3>Connect to an external host</h3>
+          <label>Private controller link <input id="controller" type="password" autocomplete="off"></label>
+          <p>Check the host first. This replaces any other controller. Keep the link private.</p>
+          <button id="control">Connect as controller</button>
+        </div>
+        <div id="helpPanel" hidden>
+          <h3>Help a LAN or Tailnet search</h3>
+          <p>Discover hosts on this machine’s network or enter an address or invite link.</p>
+          <button id="discover">Find hosts</button>
+          <div id="nearby"></div>
+          <label>Host address or invitation <input id="address" placeholder="192.168.1.20:46003" autocomplete="off"></label>
+          <label>Device name <input id="name" value="Seed Seeker" maxlength="40"></label>
+          <label>CPU workers <input id="workers" type="number" min="1" value="1"></label>
+          <button id="assist">Start helping</button>
+        </div>
+        <div id="cloudPanel">
+        <h3>Help with searches</h3>
+        <p>Use this host’s CPU until you stop, even after closing the page. Volunteer as a guest or choose a public search.</p>
+        <button id="guild">Volunteer for Seed Guild</button>
+        <button id="browse">Browse public rooms</button>
+        <div id="rooms"></div>
+        <hr>
+        <h3>Host a search</h3>
+        <label>Room title <input id="title" value="Community seed hunt" maxlength="40"></label>
+        <p>Helpers receive your query. Public rooms also list your title, target, progress and latest three seeds. Published codes can remain visible after the room closes.</p>
+        <button id="private">Create invite link</button>
+        <button id="public">Open public room</button>
+        </div>
+      </fieldset>
+    </details>
+  </section>
+  <main>
+    <section>
+      <h2>Find seeds</h2>
+      <form id="search">
+        <fieldset id="editor" disabled>
+          <div id="simple">
+            <div id="rows"></div>
+            <button type="button" id="add">+ Add item</button>
+            <label>Search through floor <input id="depth" type="number" min="1" max="24" value="4" required></label>
+          </div>
+          <label><input type="checkbox" id="advanced"> Edit query JSON</label>
+          <div hidden id="custom">
+            <textarea id="query" aria-label="Query JSON" spellcheck="false" rows="10"></textarea>
+            <label>Load query <input type="file" id="file" accept=".json"></label>
+          </div>
+          <button class="primary" id="start">Start search</button>
+        </fieldset>
+      </form>
+      <button hidden id="stop">Stop search</button>
+      <p>One shared search runs on this host. You can close this page and reconnect. Starting another search replaces the results.</p>
+      <hr>
+      <h2>Scout a seed</h2>
+      <form id="scout">
+        <input id="code" aria-label="Seed code" placeholder="AAA-AAA-AAA" required maxlength="11">
+        <button>Scout</button>
+      </form>
+      <p>Uses the last search’s challenges and trinket settings.</p>
+    </section>
+    <section>
+      <div class="line"><h2 id="state">Idle</h2><button id="export" disabled>Save results</button></div>
+      <div class="stats">
+        <div><strong id="tested">0</strong> scanned</div>
+        <div><strong id="rate">0</strong> seeds/sec</div>
+        <div><strong id="count">0</strong> matches</div>
+      </div>
+      <p id="gpu">GPU screening depends on the query and host.</p>
+      <details hidden id="current"><summary>Search query</summary><pre id="active"></pre></details>
+      <h3>Matching seeds</h3>
+      <p id="hint">Matches will appear here. Select one to scout its floors.</p>
+      <div id="matches"></div>
+    </section>
+  </main>
+  <dialog><div class="line"><h2>Seed report</h2><form method="dialog"><button>Close</button></form></div><pre id="report"></pre></dialog>
+  <template id="row">
+    <div class="row">
+      <select aria-label="Item"></select>
+      <select aria-label="Minimum upgrade">
+        <option value="">Any level</option><option>+1</option><option>+2</option>
+        <option>+3</option><option>+4</option><option>+5</option>
+      </select>
+      <button type="button" aria-label="Remove item">×</button>
+    </div>
+  </template>
+</body>
+</html>

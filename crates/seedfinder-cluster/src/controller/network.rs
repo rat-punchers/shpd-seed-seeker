@@ -21,8 +21,22 @@ const CLOUD_PING_INTERVAL: Duration = Duration::from_secs(12);
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 enum Event {
-    Roster { peers: Vec<Peer> },
-    Report { id: String, report: Value },
+    Roster {
+        peers: Vec<Peer>,
+    },
+    Community {
+        invite: Option<Invite>,
+        listed: bool,
+    },
+    Report {
+        id: String,
+        report: Value,
+    },
+}
+
+#[derive(Deserialize)]
+struct Invite {
+    token: String,
 }
 
 impl App {
@@ -47,6 +61,15 @@ impl App {
                 view.state = "online";
             }
             _ if view.state != "online" => return Err(Fault::End(INVALID)),
+            Event::Community { invite, listed } => {
+                if invite
+                    .as_ref()
+                    .is_some_and(|i| !wire::valid_token(&i.token))
+                {
+                    return Err(Fault::End(INVALID));
+                }
+                view.invite = invite.map(|i| (i.token, listed));
+            }
             Event::Report { id, report } => {
                 if view
                     .peers

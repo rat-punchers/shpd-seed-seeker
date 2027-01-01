@@ -1,4 +1,9 @@
-import { CloudIcon, PlusIcon, QrCodeIcon } from '@phosphor-icons/react'
+import {
+  CloudIcon,
+  NetworkIcon,
+  PlusIcon,
+  QrCodeIcon,
+} from '@phosphor-icons/react'
 import { Button } from '@seed-seeker/design/ui/button'
 import { Dialog, DialogContent } from '@seed-seeker/design/ui/dialog'
 import { useStore } from '@tanstack/react-store'
@@ -16,7 +21,9 @@ import type { PublicSearchListing } from './protocol'
 import { useCommunity } from './use-community'
 
 export function CommunityWorkspace() {
-  const [dialog, setDialog] = useState<'host' | 'join' | PublicSearchListing>()
+  const [dialog, setDialog] = useState<
+    'host' | 'join' | 'network' | PublicSearchListing
+  >()
   const state = useCommunity(!dialog)
   const { rate, helpers, running, reporting } = totals(state.data)
   const { room, status } = useStore(controller)
@@ -68,6 +75,11 @@ export function CommunityWorkspace() {
             </Button>
           </div>
         </header>
+        <div className="flex justify-center px-4 pt-3">
+          <Button variant="outline" onClick={() => setDialog('network')}>
+            <NetworkIcon aria-hidden /> LAN &amp; Tailnet
+          </Button>
+        </div>
         <PoolVolunteerCard />
         <LobbyPanel
           {...state}
@@ -88,7 +100,8 @@ export function CommunityWorkspace() {
       </Dialog>
       {dialog && dialog !== 'host' && (
         <JoinDialog
-          room={dialog === 'join' ? undefined : dialog}
+          room={typeof dialog === 'string' ? undefined : dialog}
+          privateNetwork={dialog === 'network'}
           onClose={close}
         />
       )}

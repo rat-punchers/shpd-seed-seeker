@@ -213,8 +213,9 @@ fn poll_clients(clients: &mut HashMap<ConnId, Client>, state: &mut HubState) -> 
         }
         let (did_read, batch) = read_frames(client, now);
         active |= did_read;
+        let helper_only = client.ws.get_ref().helper_only;
         for text in batch.messages {
-            let (ok, actions) = state.receive(id, &text);
+            let (ok, actions) = state.receive(id, &text, helper_only);
             if let Some(c) = clients.get_mut(&id) {
                 let was_auth = c.authenticated;
                 c.authenticated = state.authenticated(id);

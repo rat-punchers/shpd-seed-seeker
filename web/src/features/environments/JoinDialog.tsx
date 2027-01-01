@@ -12,6 +12,8 @@ import { useState } from 'react'
 import clusterEngine from '../../generated/cluster-engine.json'
 import type { Enrollment } from './entry'
 import { JoinPage } from './JoinPage'
+import { PrivateNetwork } from './PrivateNetwork'
+import { privateTarget } from './private-host'
 import {
   JOIN_PATH,
   type PublicSearchListing,
@@ -49,10 +51,15 @@ function parseJoinLink(
 export function JoinDialog({
   room,
   onClose,
+  privateNetwork = false,
 }: {
+  privateNetwork?: boolean
   room?: PublicSearchListing
   onClose: () => void
 }) {
+  const [network, setNetwork] = useState<string | undefined>(
+    privateNetwork ? '' : undefined
+  )
   const [scanning, setScanning] = useState(false)
   const [paste, setPaste] = useState('')
   const [error, setError] = useState('')
@@ -75,6 +82,12 @@ export function JoinDialog({
 
   function openLink(value: string) {
     setScanning(false)
+    const target = privateTarget(value)
+    if (typeof target !== 'string' && target.url.origin !== origin) {
+      setPaste('')
+      setNetwork(value)
+      return
+    }
     const result = parseJoinLink(value, origin, engine)
     setPaste('')
     if (typeof result === 'string') setError(result)
@@ -92,68 +105,83 @@ export function JoinDialog({
       }}
     >
       <DialogContent className="max-h-[90dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto overscroll-contain sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="wrap-anywhere">
-            {room?.title ?? (selected ? 'Join as a helper' : 'Join by link')}
-          </DialogTitle>
-          <DialogDescription className="wrap-anywhere">
-            {selected
-              ? room && !room.searching
-                ? 'This room is idle. Your device will wait for the host to start a search.'
-                : (room?.summary?.target ??
-                  'Choose how much CPU this device can share.')
-              : 'Paste an invitation or scan a Seed Seeker QR code.'}
-          </DialogDescription>
-        </DialogHeader>
-        {selected ? (
-          <JoinPage {...selected} embedded onBack={closeDialog} />
+        {network !== undefined ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>Connect to a private host</DialogTitle>
+              <DialogDescription>
+                Keep controller links private. They give access to your search.
+              </DialogDescription>
+            </DialogHeader>
+            <PrivateNetwork initial={network} />
+          </>
         ) : (
-          <form
-            className="grid min-w-0 gap-3"
-            onSubmit={(event) => {
-              event.preventDefault()
-              openLink(paste)
-            }}
-          >
-            <label htmlFor="paste-link" className="font-semibold">
-              Invitation link
-            </label>
-            <Input
-              id="paste-link"
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              className="min-w-0 text-base"
-              placeholder="https://…/join?room=…"
-              value={paste}
-              onChange={(event) => {
-                setPaste(event.target.value)
-                setError('')
-              }}
-            />
-            {error && (
-              <p role="alert" className="text-warning">
-                {error}
-              </p>
-            )}
-            <div className="grid grid-cols-2 gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setScanning(true)}
+          <>
+            <DialogHeader>
+              <DialogTitle className="wrap-anywhere">
+                {room?.title ??
+                  (selected ? 'Join as a helper' : 'Join by link')}
+              </DialogTitle>
+              <DialogDescription className="wrap-anywhere">
+                {selected
+                  ? room && !room.searching
+                    ? 'This room is idle. Your device will wait for the host to start a search.'
+                    : (room?.summary?.target ??
+                      'Choose how much CPU this device can share.')
+                  : 'Paste an invitation or scan a Seed Seeker QR code.'}
+              </DialogDescription>
+            </DialogHeader>
+            {selected ? (
+              <JoinPage {...selected} embedded onBack={closeDialog} />
+            ) : (
+              <form
+                className="grid min-w-0 gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  openLink(paste)
+                }}
               >
-                <QrCodeIcon aria-hidden /> Scan QR
-              </Button>
-              <Button type="submit" disabled={!paste.trim()}>
-                Open link
-              </Button>
-            </div>
-            <QrScannerDialog
-              open={scanning}
-              onOpenChange={setScanning}
-              onScan={openLink}
-            />
-          </form>
+                <label htmlFor="paste-link" className="font-semibold">
+                  Invitation link
+                </label>
+                <Input
+                  id="paste-link"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="min-w-0 text-base"
+                  placeholder="https://…/join?room=…"
+                  value={paste}
+                  onChange={(event) => {
+                    setPaste(event.target.value)
+                    setError('')
+                  }}
+                />
+                {error && (
+                  <p role="alert" className="text-warning">
+                    {error}
+                  </p>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setScanning(true)}
+                  >
+                    <QrCodeIcon aria-hidden /> Scan QR
+                  </Button>
+                  <Button type="submit" disabled={!paste.trim()}>
+                    Open link
+                  </Button>
+                </div>
+                <QrScannerDialog
+                  open={scanning}
+                  onOpenChange={setScanning}
+                  onScan={openLink}
+                />
+              </form>
+            )}
+          </>
         )}
       </DialogContent>
     </Dialog>

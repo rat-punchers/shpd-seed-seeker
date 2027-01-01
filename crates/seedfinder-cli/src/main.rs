@@ -15,6 +15,7 @@ mod gpu_window;
 mod json_output;
 mod pool_volunteer;
 mod scout;
+mod serve;
 
 use std::collections::hash_map::RandomState;
 use std::env;
@@ -60,6 +61,7 @@ enum Command {
     Benchmark(BenchmarkOptions),
     ClusterController(cluster_controller::Options),
     ClusterWorker(cluster_worker::Options),
+    Serve(serve::Options),
     Volunteer(pool_volunteer::Options),
     Search {
         items: PathBuf,
@@ -211,6 +213,13 @@ fn main() -> ExitCode {
             cluster_exit("controller", cluster_controller::run(&options))
         }
         Command::ClusterWorker(options) => cluster_exit("worker", cluster_worker::run(&options)),
+        Command::Serve(options) => match serve::run(options) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("seed-seeker: serve: {error}");
+                ExitCode::FAILURE
+            }
+        },
         Command::Volunteer(options) => cluster_exit("volunteer", pool_volunteer::run(&options)),
         Command::Search {
             items,
@@ -297,6 +306,12 @@ fn parse_args(arguments: impl IntoIterator<Item = String>) -> Result<Command, St
         .any(|arg| arg.starts_with("--cluster-worker="))
     {
         return Err("use --cluster-worker [--host ADDRESS]".to_owned());
+    }
+    if arguments.first().is_some_and(|arg| arg == "serve") {
+        if arguments[1..] == ["--help"] {
+            return Ok(Command::Help);
+        }
+        return serve::parse(&arguments[1..]).map(Command::Serve);
     }
     if arguments
         .first()
@@ -533,6 +548,9 @@ fn help() -> &'static str {
         "  seed-seeker --cluster-controller --items FILE [--workers WORKERS] [--seeds N] [--remote-only]\n",
         "  seed-seeker --cluster-controller --host <IPv4> [--port <PORT>] --items <FILE> [--workers WORKERS] [--seeds N] [--remote-only]\n",
         "  seed-seeker --cluster-worker [--host ADDRESS] [--name LABEL] [--workers WORKERS]\n",
+        "  seed-seeker serve [--cluster [PORT]] [--lan | --host IP] [--port PORT] [--workers N] [--no-gpu]\n",
+        "      Native web UI on 127.0.0.1:46004. Use --lan only on a trusted LAN.\n",
+        "      --cluster also starts a LAN and Tailnet helper hub (default 46003).\n",
         "  seed-seeker volunteer [--workers WORKERS] [--url URL]\n",
         "  seed-seeker --gpu-info\n\n",
         "Options:\n",

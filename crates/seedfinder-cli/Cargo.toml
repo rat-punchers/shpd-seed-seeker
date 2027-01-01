@@ -12,17 +12,22 @@ path = "src/main.rs"
 
 [features]
 default = ["gpu"]
-gpu = ["dep:shpd-seedfinder-gpu"]
+gpu = ["dep:shpd-seedfinder-gpu", "shpd-seedfinder-session/gpu"]
 
 [dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
 ctrlc = { version = "3.5", features = ["termination"] }
+getrandom = "0.4"
 mimalloc = "0.1.52"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 shpd-seedfinder-cluster = { path = "../seedfinder-cluster" }
 shpd-seedfinder-core = { path = "../seedfinder-core", features = ["json-query"] }
 shpd-seedfinder-gpu = { path = "../seedfinder-gpu", optional = true }
+shpd-seedfinder-session = { path = "../seedfinder-session", default-features = false }
 tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 tungstenite = "0.30"

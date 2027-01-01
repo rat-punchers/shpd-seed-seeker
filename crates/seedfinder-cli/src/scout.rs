@@ -35,10 +35,23 @@ pub fn run(seed: DungeonSeed, items: Option<&Path>, output: Option<&Path>) -> Re
             return Err("--output must be different from the --items file".to_owned());
         }
     }
-    let challenges = query.as_ref().map_or(Challenges::NONE, |q| q.challenges);
-    let selected = query
-        .as_ref()
-        .and_then(|q| shpd_seedfinder_core::trinkets::selected_for_query(seed, q));
+    let text = report(seed, query.as_ref())?;
+    if let Some(output) = output {
+        std::fs::write(output, text).map_err(|error| error.to_string())
+    } else {
+        std::io::stdout()
+            .lock()
+            .write_all(text.as_bytes())
+            .map_err(|error| error.to_string())
+    }
+}
+
+pub(super) fn report(
+    seed: DungeonSeed,
+    query: Option<&super::SearchQuery>,
+) -> Result<String, String> {
+    let challenges = query.map_or(Challenges::NONE, |q| q.challenges);
+    let selected = query.and_then(|q| shpd_seedfinder_core::trinkets::selected_for_query(seed, q));
     let world = generate_main_world_with_trinket(seed, 24, challenges, selected)
         .map_err(|error| error.to_string())?;
     let mut text = format!(
@@ -56,7 +69,7 @@ pub fn run(seed: DungeonSeed, items: Option<&Path>, output: Option<&Path>) -> Re
         selected.map_or("None", |id| item(id).name)
     )
     .unwrap();
-    if let Some(query) = &query {
+    if let Some(query) = query {
         let matches = shpd_seedfinder_core::query::scout_matches(&world, query);
         writeln!(
             text,
@@ -102,12 +115,5 @@ pub fn run(seed: DungeonSeed, items: Option<&Path>, output: Option<&Path>) -> Re
     let deck = shpd_seedfinder_core::artifacts::deck_at(&world, 0);
     let entries = deck.iter().map(|&id| item(id).name).collect::<Vec<_>>();
     writeln!(text, "\n  {}", entries.join(" · ")).unwrap();
-    if let Some(output) = output {
-        std::fs::write(output, text).map_err(|error| error.to_string())
-    } else {
-        std::io::stdout()
-            .lock()
-            .write_all(text.as_bytes())
-            .map_err(|error| error.to_string())
-    }
+    Ok(text)
 }

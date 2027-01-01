@@ -5,6 +5,7 @@ mod handshake;
 mod io;
 mod server;
 mod state;
+mod upgrade;
 mod validate;
 
 pub(crate) use server::EmbeddedHub;

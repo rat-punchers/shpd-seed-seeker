@@ -1,7 +1,7 @@
 //! HTTP `/cluster/info` and WebSocket upgrade handling for the embedded hub.
 
 use super::is_private_ipv4;
-use super::validate::{MAX_FRAME_BYTES, matches_host, matches_origin};
+use super::validate::{MAX_FRAME_BYTES, matches_host};
 use crate::discovery::HubInfo;
 use std::{
     io::{self, ErrorKind, Read, Write},
@@ -17,7 +17,7 @@ use std::{
 use tungstenite::{
     WebSocket, accept_hdr_with_config,
     handshake::server::{ErrorResponse, Request, Response},
-    http::{Method, StatusCode},
+    http::StatusCode,
     protocol::WebSocketConfig,
 };
 
@@ -32,6 +32,7 @@ pub(super) struct DeadlineStream {
     inner: TcpStream,
     deadline: Option<Instant>,
     stop: Arc<AtomicBool>,
+    pub helper_only: bool,
 }
 
 impl DeadlineStream {
@@ -39,6 +40,7 @@ impl DeadlineStream {
         Self {
             inner,
             deadline: Some(deadline),
+            helper_only: false,
             stop,
         }
     }
@@ -223,34 +225,21 @@ fn spawn_upgrade(
                 .max_message_size(Some(MAX_FRAME_BYTES))
                 .max_frame_size(Some(MAX_FRAME_BYTES))
                 .max_write_buffer_size(MAX_WRITE_BUFFER);
+            let loopback = bounded
+                .inner
+                .peer_addr()
+                .is_ok_and(|peer| peer.ip().is_loopback());
+            let mut helper_only = false;
             let callback = |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
-                let mut hosts = req.headers().get_all("host").iter();
-                let host = match (hosts.next(), hosts.next()) {
-                    (Some(h), None) => h.to_str().ok(),
-                    _ => return Err(reject_http(StatusCode::FORBIDDEN, "Forbidden")),
-                };
-                if req.method() != Method::GET
-                    || !matches_host(host, policy.expected_host.as_deref(), policy.bound_port)
-                {
-                    return Err(reject_http(StatusCode::FORBIDDEN, "Forbidden"));
-                }
-                if req.uri().path() != "/cluster/socket" {
-                    return Err(reject_http(StatusCode::NOT_FOUND, "Not found"));
-                }
-                let host_header = host.unwrap_or_default();
-                let mut origins = req.headers().get_all("origin").iter();
-                let origin = match (origins.next(), origins.next()) {
-                    (None, _) => None,
-                    (Some(o), None) => Some(o.to_str().unwrap_or("")),
-                    _ => return Err(reject_http(StatusCode::FORBIDDEN, "Forbidden")),
-                };
-                if !matches_origin(origin, host_header, policy.origin.as_deref()) {
-                    return Err(reject_http(StatusCode::FORBIDDEN, "Forbidden"));
-                }
+                helper_only = super::upgrade::check(req, &policy, loopback)
+                    .map_err(|status| reject_http(status, "Rejected cluster upgrade"))?;
                 Ok(resp)
             };
-            if let Ok(mut ws) = accept_hdr_with_config(bounded, callback, Some(config))
-                && !ws.get_ref().is_stopped()
+            let Ok(mut ws) = accept_hdr_with_config(bounded, callback, Some(config)) else {
+                return;
+            };
+            ws.get_mut().helper_only = helper_only;
+            if !ws.get_ref().is_stopped()
                 && ws.get_mut().set_nonblocking().is_ok()
                 && tx.send(ws).is_ok()
             {
