@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Text;
@@ -11,13 +12,39 @@ internal static class SeedInfoDialog
 {
     public static async Task ShowAsync(XamlRoot root, string seed, ScoutItemMappings mappings)
     {
-        var content = new StackPanel { Spacing = 14, Width = 321 };
+        var content = new StackPanel { Spacing = 10, Width = 321 };
+        var search = new TextBox { PlaceholderText = "Find by item or appearance" };
+        AutomationProperties.SetName(search, search.PlaceholderText);
+        var detail = new TextBlock { TextWrapping = TextWrapping.Wrap, MinHeight = 38, FontWeight = FontWeights.SemiBold };
+        AutomationProperties.SetLiveSetting(detail, AutomationLiveSetting.Polite);
         content.Children.Add(new TextBlock { Text = seed, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 18 });
-        var detail = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, FontWeight = FontWeights.SemiBold };
+        content.Children.Add(search);
         content.Children.Add(detail);
         var artwork = ItemMappingArtwork.Shared;
-        // The tile whose name the detail line shows, tinted while it does.
+        var tiles = new List<(Button Button, string Label)>();
         Button? selected = null;
+        void Update()
+        {
+            var query = search.Text.Trim();
+            var matches = new List<string>();
+            foreach (var (tile, label) in tiles)
+            {
+                var match = label.Contains(query, StringComparison.OrdinalIgnoreCase);
+                tile.Opacity = match ? 1 : .25;
+                tile.IsHitTestVisible = tile.IsTabStop = match;
+                tile.Background = tile == selected ? Palette.AmberFill : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+                if (match) matches.Add(label);
+            }
+            detail.Text = selected is not null ? AutomationProperties.GetName(selected)
+                : query.Length == 0 ? "Select an icon to identify it."
+                : matches.Count switch
+                {
+                    0 => "No matching items",
+                    1 => matches[0],
+                    _ => $"{matches.Count} matches · Select an icon for details",
+                };
+        }
+        search.TextChanged += (_, _) => { selected = null; Update(); };
         foreach (var (category, title, entries) in new[] {
             ("potions", "Potions", mappings.Potions), ("scrolls", "Scrolls", mappings.Scrolls), ("rings", "Rings", mappings.Rings),
         })
@@ -42,19 +69,14 @@ internal static class SeedInfoDialog
                 button.Resources["ButtonBackgroundPressed"] = Application.Current.Resources["SubtleFillColorTertiaryBrush"];
                 AutomationProperties.SetName(button, entry.Label);
                 ToolTipService.SetToolTip(button, entry.Label);
-                button.Click += (_, _) => {
-                    var show = detail.Visibility != Visibility.Visible || detail.Text != entry.Label;
-                    detail.Text = entry.Label;
-                    detail.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-                    if (selected is not null) selected.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-                    selected = show ? button : null;
-                    if (selected is not null) selected.Background = Palette.AmberFill;
-                };
+                tiles.Add((button, entry.Label));
+                button.Click += (_, _) => { selected = selected == button ? null : button; Update(); };
                 Grid.SetColumn(button, index % 6); Grid.SetRow(button, index / 6);
                 grid.Children.Add(button);
             }
             group.Children.Add(grid); content.Children.Add(group);
         }
+        Update();
         var dialog = new ContentDialog {
             XamlRoot = root, Title = "Seed information", CloseButtonText = "Close",
             Content = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,

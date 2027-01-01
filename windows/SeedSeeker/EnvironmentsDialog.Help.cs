@@ -16,11 +16,14 @@ internal static partial class EnvironmentsDialog
         private readonly TextBox name;
         private readonly ComboBox limit;
         private readonly Button refresh = new() { Content = "Refresh" };
+        private readonly ProgressBar scan = new() { Visibility = Visibility.Collapsed };
+        private readonly TextBlock nameWarning = Caption("Enter a device name of 1 to 40 characters.");
+        private readonly TextBlock blocked = Caption("Finish or cancel the current search before helping.");
         private readonly TextBlock nearbyStatus = Caption("");
         private readonly StackPanel hostsList = new() { Spacing = 8 };
         private readonly TextBox address = new()
         {
-            Header = "Host address",
+            Header = "Join by address",
             PlaceholderText = "192.168.1.20:46003",
         };
         private readonly TextBlock destination = Caption("");
@@ -28,6 +31,7 @@ internal static partial class EnvironmentsDialog
         {
             Content = "Join as helper",
             HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Bottom,
         };
         private readonly List<Button> joinButtons = [];
         private IReadOnlyList<DiscoveredHost>? renderedHosts;
@@ -66,6 +70,7 @@ internal static partial class EnvironmentsDialog
                 Children =
                 {
                     Row(Heading("Nearby controllers"), refresh),
+                    scan,
                     nearbyStatus,
                     hostsList,
                 },
@@ -76,29 +81,41 @@ internal static partial class EnvironmentsDialog
                 Spacing = 10,
                 Children =
                 {
-                    Heading("Or join by address"),
-                    address,
+                    Row(address, joinManual),
                     destination,
-                    joinManual,
                 },
             });
 
-            var warning = Caption("Only join a host you trust on a private network. It can use this PC’s CPU up to your limit and receive matches. HTTP is unencrypted.");
+            var warning = Caption("Only join trusted private hosts. They receive matches and can use up to your CPU limit. HTTP is unencrypted.");
+            nameWarning.Foreground = Palette.Danger;
+            Root.Children.Add(blocked);
             Root.Children.Add(options);
+            Root.Children.Add(nameWarning);
+            Root.Children.Add(warning);
             Root.Children.Add(nearbySection);
             Root.Children.Add(manualCard);
-            Root.Children.Add(warning);
 
             refresh.Click += (_, _) => onRefresh();
             name.TextChanged += (_, _) => { helper.DeviceName = name.Text; Validate(); };
             limit.SelectionChanged += (_, _) => helper.Capacity = limit.SelectedIndex + 1;
             address.TextChanged += (_, _) => { helper.Address = address.Text; Validate(); };
+            address.KeyDown += (_, e) =>
+            {
+                if (e.Key == Windows.System.VirtualKey.Enter && joinManual.IsEnabled)
+                {
+                    e.Handled = true;
+                    JoinWith(null);
+                }
+            };
             joinManual.Click += (_, _) => JoinWith(null);
         }
 
         public void Render(bool allowJoin)
         {
             enabled = allowJoin;
+            blocked.Visibility = Shown(!allowJoin);
+            scan.IsIndeterminate = helper.Discovering;
+            scan.Visibility = Shown(helper.Discovering);
             name.IsEnabled = limit.IsEnabled = address.IsEnabled = allowJoin;
             refresh.IsEnabled = allowJoin && !helper.Discovering;
 
@@ -185,6 +202,7 @@ internal static partial class EnvironmentsDialog
         private void Validate()
         {
             var validName = ClusterHelper.ValidName(name.Text);
+            nameWarning.Visibility = Shown(!validName);
             foreach (var button in joinButtons) button.IsEnabled = enabled && validName;
 
             var text = address.Text.Trim();

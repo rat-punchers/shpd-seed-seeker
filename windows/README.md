@@ -14,9 +14,52 @@ The app is unpackaged and framework-dependent. The Windows App SDK 1.8 runtime m
 
 On first launch the app registers the `seedseeker://` link scheme for the current user (per-user `HKCU` entries, refreshed on every launch), so shared query links open in the app — in the already-running instance when there is one.
 
+## Finder
+
+Snap the window next to the game. At full width, Query, Results and Scout
+are side by side. Smaller windows show the results beside the query or the
+scouted seed. In a narrow window, use the pane tabs. Starting a search
+opens Results and a cancel button stays available while viewing Scout.
+
+Pick a starter card to load a preset and review its requirements before
+starting a search. Once matches arrive, press **Ctrl+F** and type part of a
+seed (with or without hyphens), a trinket name or a result number like
+**#12**. **Enter** scouts the first match. **Esc** clears the filter.
+J/K and the arrow buttons step through the filtered list. Export and
+refinement still use the whole result set.
+
+Press **Ctrl+L** to enter a seed or daily date. Scout’s clock menu keeps the
+last ten successfully scouted codes and dates until you clear the menu or
+close the app. Reopening a code scouts it again.
+
+The **Shortcuts** button in the status bar lists Finder commands, including
+**Ctrl+1/2/3** for pane focus, **Ctrl+N** to add a requirement, **Ctrl+O**
+to open a file and **Ctrl+Enter** to start or cancel a search.
+
+Type an item name in the requirement editor to search across categories.
+Use Down and Enter to choose a suggestion, then review the live preview
+before adding it. Under **Search scope**, open the floor range to choose
+an exact limit by region. **Performance** includes **Half** and **All**
+presets for local workers.
+
+After scouting, press **Ctrl+G** or choose **Floors** to jump to a floor.
+Search by floor number, region, quest, source or item. For example,
+**Caves ring** lists floors in the Caves with rings. Enable **Matched items**
+to restrict the results to item rows marked by the search. Enter jumps to
+the first visible floor.
+
+## Community
+
+Use **F5** to refresh the public lobby. When searches are available, press
+**Ctrl+F** to filter by title or use **Searching now** to hide idle searches.
+Set the worker limit before joining. For a private search, press **Ctrl+L**
+to focus the masked link field. Enter submits a valid link. While helping,
+the status card shows worker activity and progress. **Stop helping** frees
+the local workers.
+
 ## Environments
 
-Open **Environments** beside **Query** and choose **Control** or **Help**.
+Open **Environments** beside **Query** and choose **Host**, **Connect** or **Help**.
 Host directly on a trusted LAN or tailnet, or connect to an optional
 [Bun web host](../docs/cluster.md) for browser helpers. HTTP is unencrypted.
 The app masks pasted links, shows the destination and never saves credentials.
@@ -29,9 +72,10 @@ Disconnect or stop helping before switching roles.
    (or blank) and port `46003` and click **Start hosting** — no Bun, WASM build,
    or `#host=` link copy-paste is needed. The embedded Rust hub broadcasts on
    your LAN and Tailnet, accepts only private IPv4 peers, and keeps the
-   controller credential in memory. Alternatively, paste the private controller
+   controller credential in memory. Binding to 127.0.0.1 restricts connections
+   to this PC. Alternatively, use **Connect** to paste the private controller
    link (`/#host=`) printed by an external Bun web host, check the origin and
-   choose **Connect** (taking control from any previous controller).
+   choose **Connect as controller** (taking control from any previous controller).
 2. Helpers on your LAN or Tailnet can discover this PC automatically under
    **Nearby controllers**, or join directly with the displayed address
    (**Copy address**).
@@ -57,13 +101,14 @@ during preparation. Start again to resume from confirmed progress.
 
 Open **Help** in **Environments**, set a device name and CPU limit (one worker
 by default), then pick a controller from **Nearby controllers** (use
-**Refresh** to scan LAN & Tailnet again) or enter a **Host address**
-(`192.168.1.20:46003` or `https://...`) and choose **Join as helper**. Helpers
-run CPU workers independently of local searches.
+**Refresh** to scan LAN & Tailnet again) or use **Join by address**
+(`192.168.1.20:46003` or `https://...`) and choose **Join as helper**. Stop
+helping before you start a local search.
 
 Keep the panel open to see active workers, seeds tested, matches sent and
-seeds per second. **Stop helping**, closing the panel or quitting the app
-disconnects this PC. See the [cluster protocol](../docs/cluster-protocol.md).
+seeds per second. Closing the panel leaves the helper running. Use
+**Stop helping** in Environments or Community, or quit the app to disconnect.
+See the [cluster protocol](../docs/cluster-protocol.md).
 
 ## GPU acceleration
 
@@ -79,7 +124,10 @@ Scouted items and requirements render the real Shattered Pixel Dungeon sprites, 
 
 ## Colours
 
-The app keeps Fluent's controls and materials but takes its colours from the original web app. `App.xaml` sets the accent to its green and defines the Shattered palette it used for tags and highlights: the game's yellow for qualifiers, counts and either/or capsules, its upgrade green for every "+N", a softer green for matches and applied trinkets, red for curses and Cancel Search, and violet for secrets and Arcane Resin. The dark theme uses its values; the light theme darkens each ink so it reads on a light background. Chip qualifiers, stack badges, Scout badges and the map's item card all draw the same monospace tag (`Palette.Tag`).
+Fluent controls use dark green (`#125331`) on light surfaces and light green
+(`#98EDA2`) on dark surfaces. High contrast uses Windows system colours.
+Item qualifiers stay yellow, upgrades green, curses red, and secrets and
+Arcane Resin violet. The board, Scout and map tooltips share `Palette.Tag`.
 
 Requirements with several selected effects show their count inside a stationary ring, with the effect colours evenly spaced and smoothly blended around its circumference.
 
@@ -95,9 +143,13 @@ The Artifact category requires a named artifact and supports floor limits, sourc
 
 ## Floor maps
 
-Each supported Scout floor heading is a native map disclosure, retaining its feeling, region and quest labels. Floors without notable loot, including supported boss floors 5 and 15, remain available within the scouted prefix. Opening a map loads the engine's v3 scene and embedded PNGs on demand. Main/Mine/Vault area buttons follow the generated parent map's branches. Secrets start concealed and the toggle reveals rooms, doors and traps without regeneration.
+Each supported Scout floor opens from a native disclosure. The heading shows
+the region, feeling and quest as text. With the map open, **Imp Vault** appears
+once in the area picker. **Ctrl+G** still finds the quest by name.
 
-Use the mouse wheel or pinch to zoom, drag to pan, and **Fit** to reset. The expanded Fluent dialog includes floor and trinket selectors, Previous/Next buttons, J/K floor navigation, and swipe navigation while fitted. Arrow keys pan, +/− zoom and 0 fits the map. Changing trinkets preserves the expanded dialog, floor, available quest area, zoom and pan while regenerating the map and Scout manifest together. Choice-group letter chips include the complete choice explanation as an accessible tooltip; alternatives conflicting with a matched choice dim to 45% opacity.
+Floors without notable loot, including supported boss floors 5 and 15, remain available within the scouted prefix. Opening a map loads the engine's v3 scene and embedded PNGs on demand. Main/Mine/Vault area buttons follow the generated parent map's branches. Secrets start concealed and the toggle reveals rooms, doors and traps without regeneration.
+
+Use the wheel, pinch, or the zoom menu to zoom, drag to pan, and choose **Fit map** to reset. With the map focused, press **I** to inspect the next visible item. The expanded Fluent dialog includes floor and trinket selectors, Previous/Next buttons, J/K floor navigation, and swipe navigation while fitted. Arrow keys pan, +/− zoom and 0 fits the map. Changing trinkets preserves the expanded dialog, floor, available quest area, zoom and pan while regenerating the map and Scout manifest together. Choice-group letter chips include the complete choice explanation as an accessible tooltip; alternatives conflicting with a matched choice dim to 45% opacity.
 
 `LevelMapRenderer.cs` draws every engine layer in order, including initial contents, actor animation, tint, opacity, item glow and additive layers. Continuous particles use the engine's curves, acceleration, delayed hazard schedules, rotation, vertical scale, wall masks and chasm clipping. Geometric darkness applies last. Scenery redraws only changed cells, textures and a bounded set of documents are cached, and collapsed/offscreen/hidden views stop rendering. Windows' animation preference selects time zero. Native PNG decoding and viewport rasterization retain nearest-neighbour sampling at the display scale; no browser or asset network request is involved. See [the shared map contract](../docs/level-map-format.md) and the shipped `Assets/LEVEL-MAP-ATTRIBUTION.md` notice.
 
@@ -107,7 +159,8 @@ The host-compatible tests include the shipping C ABI, schema rejection, native b
 
 The info button beside the scouted seed opens all potion colors, scroll runes,
 and ring gems in six-column grids. Sprites use the shared journal frame metadata,
-with each identity glyph flush at the top right. Click a sprite for its name and
+with each identity glyph flush at the top right. Search by name or appearance
+to highlight matching icons. Click a sprite for its name and
 appearance, also available through tooltips and accessible labels. Older scout
 packets omit the control. The packaged `item-mapping-art.json` is shared with
 Android, web, Linux, and macOS.

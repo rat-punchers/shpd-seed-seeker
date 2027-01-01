@@ -11,10 +11,10 @@ internal static partial class EnvironmentsDialog
 {
     private sealed class ControllerPanel
     {
-        public StackPanel Root { get; } = new() { Spacing = 12 };
+        public StackPanel Root { get; } = new() { Spacing = 8 };
         private readonly TextBlock state = Heading("");
-        private readonly TextBlock origin = Caption("");
-        private readonly TextBlock total = Caption("");
+        private readonly TextBlock peerHeading = Heading("");
+        private readonly TextBlock tested, rate, matches;
         private readonly TextBlock hint = Caption("");
         private readonly Border broadcastCard;
         private readonly TextBlock broadcastHeading = Heading("");
@@ -58,14 +58,15 @@ internal static partial class EnvironmentsDialog
                     broadcastNote,
                 },
             });
-            Root.Children.Add(Row(new StackPanel { Spacing = 2, Children = { state, origin } }, disconnect));
-            Root.Children.Add(total);
+            Root.Children.Add(Row(state, disconnect));
+            Root.Children.Add(Totals(out rate, out tested, out matches));
             Root.Children.Add(hint);
             Root.Children.Add(broadcastCard);
             Root.Children.Add(Card(new StackPanel
             {
                 Spacing = 6, Children = { Row(Heading("Scan on this PC"), local), localStats },
             }));
+            Root.Children.Add(peerHeading);
             Root.Children.Add(helpers);
             local.Toggled += (_, _) => { if (!rendering) controller.SetLocal(local.IsOn); };
             copyAddress.Click += (_, _) => CopyAddress();
@@ -80,17 +81,20 @@ internal static partial class EnvironmentsDialog
         public void Render(ControllerSnapshot status)
         {
             state.Text = status.Description;
-            origin.Text = status.Origin ?? "";
+            peerHeading.Text = NetworkPresentation.Helpers(status.Peers);
             var leaveLabel = status.Hosting ? "Stop hosting" : "Disconnect";
             disconnect.Content = disconnectConfirm.Content = leaveLabel;
             disconnectPrompt.Text = status.Hosting
                 ? "Stop hosting the cluster? This disconnects helpers and cancels any distributed search."
                 : "Disconnect from the host? This cancels any distributed search.";
-            total.Text = $"All devices · {Stats(status.Rate, status.Tested, status.Matches)}";
+            rate.Text = status.Rate.ToString("N1");
+            tested.Text = status.Tested.ToString("N0");
+            matches.Text = status.Matches.ToString("N0");
             hint.Text = status.Waiting
                 ? "Enable this PC or a connected helper to continue."
                 : status.Searching ? "Close this panel to see results or cancel the search."
-                : "Close this panel and start a search as usual. Local scans use this PC’s worker count and GPU setting.";
+                : status.Local ? "Start in Finder. This PC uses your query’s worker and GPU settings."
+                : "Only helpers scan seeds. Start a search in Finder.";
             rendering = true;
             try { local.IsOn = status.Local; }
             finally { rendering = false; }
@@ -132,13 +136,11 @@ internal static partial class EnvironmentsDialog
                 copyFailed = false;
             }
             broadcastCard.Visibility = Visibility.Visible;
-            broadcastHeading.Text = status.Hosting ? "Broadcasting on LAN & Tailnet" : "Cluster host";
+            var address = NetworkPresentation.Address(status.Origin, status.Hosting);
+            broadcastHeading.Text = address.Heading;
             broadcastOrigin.Text = status.Origin;
             var feedback = copyFailed ? "Couldn’t copy. Try again. " : copiedOrigin == status.Origin ? "Address copied. " : "";
-            var guidance = status.Hosting
-                ? "Helpers on your LAN or Tailnet can discover this PC automatically or join using this address."
-                : "Helpers on your private network can join using this address.";
-            broadcastNote.Text = $"{feedback}{guidance}";
+            broadcastNote.Text = $"{feedback}{address.Note}";
         }
 
         private void CopyAddress()
