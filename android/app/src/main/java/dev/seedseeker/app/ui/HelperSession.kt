@@ -9,6 +9,9 @@ import dev.seedseeker.app.engine.JniBindings
 import dev.seedseeker.app.engine.SearchWorkers
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -45,13 +48,14 @@ internal data class HelperStatus(
 }
 
 /**
- * One instance per open panel. Join, status, and teardown commands return immediately on
+ * Application-owned helper session. Join, status, and teardown commands return immediately on
  * the UI thread, while host discovery probes run on [ioDispatcher] (`Dispatchers.IO`).
  */
 internal class HelperSession(
     availableWorkers: Int = SearchWorkers.ceiling,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     initialName: String = defaultDeviceName(),
+    private val startService: () -> Unit = {},
     private val command: (ByteArray) -> ByteArray = { JniBindings.cluster(it) },
 ) {
     val ceiling = availableWorkers.coerceIn(1, 1024)
@@ -65,10 +69,32 @@ internal class HelperSession(
         private set
     var discovering by mutableStateOf(false)
         private set
-    var status by mutableStateOf(HelperStatus())
-        private set
+    private val _helpingFlow = MutableStateFlow(false)
+    val helpingFlow: StateFlow<Boolean> = _helpingFlow.asStateFlow()
+    private var _status by mutableStateOf(HelperStatus())
+    var status: HelperStatus
+        get() = _status
+        private set(value) {
+            _status = value
+            _helpingFlow.value = value.helping
+        }
     var origin by mutableStateOf<String?>(null)
         private set
+    var joinGeneration: Long = 0L
+        private set
+    private var activeServiceGeneration by mutableStateOf(0L)
+    internal val serviceActive: Boolean
+        get() = activeServiceGeneration != 0L && activeServiceGeneration == joinGeneration
+
+    internal fun claimService(generation: Long): Boolean {
+        if (closed || !status.helping || generation != joinGeneration) return false
+        activeServiceGeneration = generation
+        return true
+    }
+
+    internal fun releaseService(generation: Long) {
+        if (activeServiceGeneration == generation) activeServiceGeneration = 0L
+    }
 
     private var closed = false
     private var stopping = false
@@ -141,6 +167,34 @@ internal class HelperSession(
                 .put("capacity", capacity)
                 .toString(),
         )
+        if (status.helping) {
+            val generation = ++joinGeneration
+            try {
+                startService()
+            } catch (failure: Exception) {
+                serviceUnavailable(failure, generation)
+            }
+        }
+    }
+
+    /** Called when background foreground-service promotion fails or cannot be started. */
+    fun serviceUnavailable(failure: Exception, expectedGeneration: Long? = null) {
+        interrupt(
+            "Background helping is unavailable: ${failure.message ?: "could not start foreground service"}.",
+            expectedGeneration,
+        )
+    }
+
+    /** Called when Android stops or times out the foreground service while helping. */
+    fun interrupt(reason: String, expectedGeneration: Long? = null) {
+        if (closed || (expectedGeneration != null && expectedGeneration != joinGeneration)) return
+        if (status.helping && !leave()) leave()
+        activeServiceGeneration = 0L
+        stopping = false
+        discoveryGeneration++
+        discovering = false
+        origin = null
+        status = HelperStatus(HelperState.ERROR, error = reason)
     }
 
     /** Clears unsubmitted draft state without closing a shared session. */
@@ -164,6 +218,7 @@ internal class HelperSession(
         if (!status.helping) {
             // A malformed response can follow a successful native join.
             leave()
+            activeServiceGeneration = 0L
             origin = null
         }
     }
@@ -177,6 +232,7 @@ internal class HelperSession(
             status = status.copy(error = "Could not confirm that helping stopped. Retrying…")
             return
         }
+        activeServiceGeneration = 0L
         discoveryGeneration++
         discovering = false
         origin = null
