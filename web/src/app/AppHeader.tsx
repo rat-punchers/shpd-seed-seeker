@@ -52,15 +52,22 @@ export function AppHeader() {
             <div>
               <h1 className="font-pixel text-px-1">{CONFIG.appName}</h1>
               <p className="whitespace-nowrap text-xs leading-4 text-muted-foreground">
-                <span className="max-[410px]:sr-only lg:max-[1120px]:sr-only">
-                  Shattered Pixel Dungeon{' '}
-                </span>
-                <span
-                  aria-hidden
-                  data-abbreviation="SPD "
-                  className="hidden before:content-[attr(data-abbreviation)] max-[410px]:inline lg:max-[1120px]:inline"
-                />
-                v{SHPD_VERSION}
+                <a
+                  href={CONFIG.links.shpd}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline-offset-2 hover:text-foreground hover:underline"
+                >
+                  <span className="max-[410px]:sr-only lg:max-[1120px]:sr-only">
+                    Shattered Pixel Dungeon{' '}
+                  </span>
+                  <span
+                    aria-hidden
+                    data-abbreviation="SPD "
+                    className="hidden before:content-[attr(data-abbreviation)] max-[410px]:inline lg:max-[1120px]:inline"
+                  />
+                  v{SHPD_VERSION}
+                </a>
               </p>
             </div>
           </div>

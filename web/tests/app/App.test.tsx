@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { App } from '../../src/app/App'
 import { resetGitHubStarsCache } from '../../src/app/github-stars'
+import { APP_VERSION } from '../../src/app/SiteFooter'
 import { setMode } from '../../src/app/store/mode'
 import { preloadWorkspace } from '../../src/app/workspaces'
 
@@ -48,10 +49,12 @@ function heading(level: number): string | undefined {
   )
 }
 
-it('shows the app name and the supported game version', () => {
+it('shows the app name and links the supported game version', () => {
   expect(container.querySelector('h1')?.textContent).toBe('Seed Seeker')
-  expect(container.querySelector('h1 + p')?.textContent).toBe(
-    'Shattered Pixel Dungeon v4.0.4'
+  const subtitle = container.querySelector('h1 + p')
+  expect(subtitle?.textContent).toBe('Shattered Pixel Dungeon v4.0.4')
+  expect(subtitle?.querySelector('a')?.getAttribute('href')).toBe(
+    'https://github.com/00-Evan/shattered-pixel-dungeon'
   )
 })
 
@@ -66,15 +69,18 @@ it('shows the workspace for the stored mode', async () => {
   expect(selected?.textContent).toBe('Find')
 })
 
-it('links the license and attribution and names the engine version', () => {
+it('links the license, attribution and app version', () => {
   const footer = container.querySelector('footer')
-  expect(footer?.textContent).toContain('Shattered Pixel Dungeon v4.0.4')
+  expect(footer?.textContent).toContain(`Seed Seeker v${APP_VERSION}`)
   expect(footer?.textContent).toContain('GPL-3.0-or-later')
   const links = Object.fromEntries(
     [...(footer?.querySelectorAll('a') ?? [])].map((a) => [
       a.textContent,
       a.getAttribute('href'),
     ])
+  )
+  expect(links[`Seed Seeker v${APP_VERSION}`]).toBe(
+    'https://github.com/rat-punchers/shpd-seed-seeker/releases'
   )
   expect(links.License).toBe('/licenses/COPYING.txt')
   expect(links['Asset attribution']).toBe(
