@@ -149,6 +149,27 @@ impl WorldGenerator for ConfiguredMainWorldGenerator {
     ) -> Vec<Option<GeneratedWorld>> {
         generate_batch_gated_with_challenges(seeds, max_depth, self.challenges, gate)
     }
+
+    fn for_each_gated<F>(
+        &self,
+        start: u64,
+        end_exclusive: u64,
+        max_depth: u8,
+        gate: &dyn FloorGate,
+        on_seed: F,
+    ) where
+        Self: Sized,
+        F: FnMut(Option<GeneratedWorld>) -> bool,
+    {
+        for_each_gated_with_challenges(
+            start,
+            end_exclusive,
+            max_depth,
+            self.challenges,
+            gate,
+            on_seed,
+        );
+    }
 }
 
 impl WorldGenerator for CanonicalMainWorldGenerator {
@@ -164,6 +185,55 @@ impl WorldGenerator for CanonicalMainWorldGenerator {
         gate: &dyn FloorGate,
     ) -> Vec<Option<GeneratedWorld>> {
         generate_batch_gated_with_challenges(seeds, max_depth, Challenges::NONE, gate)
+    }
+
+    fn for_each_gated<F>(
+        &self,
+        start: u64,
+        end_exclusive: u64,
+        max_depth: u8,
+        gate: &dyn FloorGate,
+        on_seed: F,
+    ) where
+        Self: Sized,
+        F: FnMut(Option<GeneratedWorld>) -> bool,
+    {
+        for_each_gated_with_challenges(
+            start,
+            end_exclusive,
+            max_depth,
+            Challenges::NONE,
+            gate,
+            on_seed,
+        );
+    }
+}
+
+fn for_each_gated_with_challenges<F>(
+    start: u64,
+    end_exclusive: u64,
+    max_depth: u8,
+    challenges: Challenges,
+    gate: &dyn FloorGate,
+    mut on_seed: F,
+) where
+    F: FnMut(Option<GeneratedWorld>) -> bool,
+{
+    assert!(
+        (1..=24).contains(&max_depth),
+        "CanonicalMainWorldGenerator accepts depths 1..=24"
+    );
+    let target = effective_regular_depth(max_depth);
+    let mut pool_guard = Tier1PoolGuard::acquire();
+    let pool = pool_guard.get_mut();
+    for value in start..end_exclusive {
+        let seed = DungeonSeed::new(value)
+            .expect("a validated search interval contains only representable seeds");
+        let world = generate_gated_world_with_pool(seed, target, challenges, gate, pool)
+            .expect("validated gated batch satisfies canonical invariants");
+        if !on_seed(world) {
+            break;
+        }
     }
 }
 

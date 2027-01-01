@@ -136,6 +136,39 @@ pub trait WorldGenerator: Sync {
             .map(Some)
             .collect()
     }
+
+    /// Streams gated generation over `start..end_exclusive` without allocating
+    /// per-seed vectors for pruned seeds. Stops early when `on_seed` returns
+    /// `false`.
+    fn for_each_gated<F>(
+        &self,
+        start: u64,
+        end_exclusive: u64,
+        max_depth: u8,
+        gate: &dyn FloorGate,
+        mut on_seed: F,
+    ) where
+        Self: Sized,
+        F: FnMut(Option<GeneratedWorld>) -> bool,
+    {
+        let seeds: Vec<_> = (start..end_exclusive)
+            .map(|value| {
+                DungeonSeed::new(value)
+                    .expect("a validated search interval contains only representable seeds")
+            })
+            .collect();
+        let worlds = self.generate_batch_gated(&seeds, max_depth, gate);
+        assert_eq!(
+            worlds.len(),
+            seeds.len(),
+            "WorldGenerator::generate_batch_gated must return one entry per seed"
+        );
+        for world in worlds {
+            if !on_seed(world) {
+                break;
+            }
+        }
+    }
 }
 
 /// Bounds and resource limits for one search.
@@ -239,57 +272,68 @@ pub fn search_parallel<G: WorldGenerator>(
     let result_count = AtomicU64::new(0);
     let chunk_size = u64::try_from(options.chunk_size.get()).unwrap_or(1);
     let max_results = u64::try_from(options.max_results.get()).unwrap_or(u64::MAX);
+    let unbounded = options.max_results == NonZeroUsize::MAX;
+    let total_seeds = options.end_seed_exclusive - options.start_seed;
+    let workers_u64 = u64::try_from(options.workers.get()).unwrap_or(1).max(1);
+    let max_adaptive_chunk = adaptive_chunk_limit(total_seeds, workers_u64, chunk_size, unbounded);
 
     std::thread::scope(|scope| {
         for _ in 0..options.workers.get() {
             scope.spawn(|| {
-                while !progress.is_cancelled() && result_count.load(Ordering::Acquire) < max_results
+                let mut local_chunk = chunk_size;
+                let mut local_results = Vec::new();
+                while !progress.is_cancelled()
+                    && (unbounded || result_count.load(Ordering::Acquire) < max_results)
                 {
-                    let chunk_start = cursor.fetch_add(chunk_size, Ordering::Relaxed);
+                    let chunk_start = cursor.fetch_add(local_chunk, Ordering::Relaxed);
                     if chunk_start >= options.end_seed_exclusive {
                         break;
                     }
                     let chunk_end = chunk_start
-                        .saturating_add(chunk_size)
+                        .saturating_add(local_chunk)
                         .min(options.end_seed_exclusive);
-                    let seeds = (chunk_start..chunk_end)
-                        .map(|value| {
-                            DungeonSeed::new(value).expect(
-                                "a validated search interval contains only representable seeds",
-                            )
-                        })
-                        .collect::<Vec<_>>();
-                    let worlds = generator.generate_batch_gated(&seeds, generation_depth, &plan);
-                    assert_eq!(
-                        worlds.len(),
-                        seeds.len(),
-                        "WorldGenerator::generate_batch_gated must return one entry per seed"
-                    );
-                    let mut local_results = Vec::new();
+                    let chunk_started = unbounded.then(Instant::now);
+                    local_results.clear();
                     let mut local_tested = 0_u64;
-                    for world in worlds {
-                        if progress.is_cancelled()
-                            || result_count.load(Ordering::Acquire) >= max_results
-                        {
-                            break;
-                        }
-                        local_tested += 1;
-                        let Some(world) = world else {
-                            continue;
-                        };
-                        if query.matches_with_gate(&world, Some(&plan)) {
-                            let prior = result_count.fetch_add(1, Ordering::AcqRel);
-                            if prior < max_results {
+                    generator.for_each_gated(
+                        chunk_start,
+                        chunk_end,
+                        generation_depth,
+                        &plan,
+                        |world| {
+                            if progress.is_cancelled()
+                                || (!unbounded
+                                    && result_count.load(Ordering::Acquire) >= max_results)
+                            {
+                                return false;
+                            }
+                            local_tested += 1;
+                            let Some(world) = world else {
+                                return true;
+                            };
+                            if query.matches_with_gate(&world, Some(&plan))
+                                && (unbounded
+                                    || result_count.fetch_add(1, Ordering::AcqRel) < max_results)
+                            {
                                 local_results.push(world);
                             }
-                        }
-                    }
+                            true
+                        },
+                    );
                     progress.tested.fetch_add(local_tested, Ordering::Relaxed);
                     if !local_results.is_empty() {
                         results
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .extend(local_results);
+                            .append(&mut local_results);
+                    }
+                    if let Some(started_chunk) = chunk_started {
+                        local_chunk = next_adaptive_chunk(
+                            local_chunk,
+                            chunk_size,
+                            max_adaptive_chunk,
+                            started_chunk.elapsed(),
+                        );
                     }
                 }
             });
@@ -306,6 +350,27 @@ pub fn search_parallel<G: WorldGenerator>(
         tested: progress.tested(),
         elapsed: started.elapsed(),
     })
+}
+
+/// For unbounded searches (e.g. CLI benchmarks and full scans), allow each
+/// worker to scale its claim size up to keep fast preflights off shared
+/// atomics while keeping the end-of-range tail balanced.
+fn adaptive_chunk_limit(total_seeds: u64, workers: u64, chunk_size: u64, unbounded: bool) -> u64 {
+    if !unbounded {
+        return chunk_size;
+    }
+    let cap = 16_384_u64.max(chunk_size);
+    (total_seeds / workers.saturating_mul(8)).clamp(chunk_size, cap)
+}
+
+fn next_adaptive_chunk(current: u64, min: u64, max: u64, elapsed: Duration) -> u64 {
+    if elapsed < Duration::from_millis(1) {
+        current.saturating_mul(2).min(max)
+    } else if elapsed > Duration::from_millis(16) {
+        (current / 2).max(min)
+    } else {
+        current
+    }
 }
 
 /// Starts a search on a coordinator thread and returns a cancellable handle.
@@ -963,38 +1028,26 @@ fn streaming_seed_range<G: WorldGenerator>(
     end: u64,
 ) -> u64 {
     active_chunk.set(Some((start, end)));
-    let seeds: Vec<_> = (start..end)
-        .map(|value| {
-            DungeonSeed::new(value)
-                .expect("a validated search interval only contains representable seeds")
-        })
-        .collect();
-    let worlds = generator.generate_batch_gated(&seeds, generation_depth, plan);
-    assert_eq!(
-        worlds.len(),
-        seeds.len(),
-        "WorldGenerator::generate_batch_gated must return one entry per seed"
-    );
-
     let mut local_results = Vec::new();
     let mut local_tested = 0_u64;
     let mut consumed = 0_u64;
     let mut saturated = false;
-    for world in worlds {
+    generator.for_each_gated(start, end, generation_depth, plan, |world| {
         if shared.cancelled.load(Ordering::Acquire) {
-            break;
+            return false;
         }
         local_tested += 1;
-        if let Some(world) = world {
-            if query.matches_with_gate(&world, Some(plan)) {
-                if shared.accepted.fetch_add(1, Ordering::AcqRel) + 1 >= shared.max_results {
-                    saturated = true;
-                }
-                local_results.push(world);
+        if let Some(world) = world
+            && query.matches_with_gate(&world, Some(plan))
+        {
+            if shared.accepted.fetch_add(1, Ordering::AcqRel) + 1 >= shared.max_results {
+                saturated = true;
             }
+            local_results.push(world);
         }
         consumed += 1;
-    }
+        true
+    });
     shared.tested.fetch_add(local_tested, Ordering::Relaxed);
     if !local_results.is_empty() {
         shared
@@ -2139,5 +2192,71 @@ mod tests {
         }
         assert!(passes > 1, "exercise result-cap interruption");
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn canonical_for_each_gated_matches_batch_and_stops_early() {
+        let generator = crate::main_world::CanonicalMainWorldGenerator;
+        let query = crate::json_query::decode(
+            r#"{"auto_apply_trinket":false,"max_depth":1,"requirements":[{"kind":"ring"}]}"#,
+        )
+        .unwrap();
+        let plan = super::QueryPlan::analyze(&query);
+        let seeds: Vec<_> = (0..32)
+            .map(|v| crate::seed::DungeonSeed::new(v).unwrap())
+            .collect();
+        let batch = generator.generate_batch_gated(&seeds, plan.generation_depth(), &plan);
+        let mut streamed = Vec::new();
+        generator.for_each_gated(0, 32, plan.generation_depth(), &plan, |world| {
+            streamed.push(world);
+            true
+        });
+        assert_eq!(streamed, batch);
+
+        let mut stopped = Vec::new();
+        generator.for_each_gated(0, 32, plan.generation_depth(), &plan, |world| {
+            stopped.push(world);
+            stopped.len() < 7
+        });
+        assert_eq!(stopped.len(), 7);
+        assert_eq!(&stopped[..], &batch[..7]);
+    }
+
+    #[test]
+    fn unbounded_adaptive_chunking_matches_single_worker() {
+        let generator = crate::main_world::CanonicalMainWorldGenerator;
+        let query = crate::json_query::decode(
+            r#"{"auto_apply_trinket":false,"max_depth":1,"requirements":[{"item":"parchment_scrap","kind":"trinket"},{"item":"rat_skull","kind":"trinket"},{"item":"mimic_tooth","kind":"trinket"}]}"#,
+        )
+        .unwrap();
+        let single = search_parallel(
+            &generator,
+            &query,
+            SearchOptions {
+                start_seed: 0,
+                end_seed_exclusive: 50_000,
+                workers: NonZeroUsize::new(1).unwrap(),
+                chunk_size: NonZeroUsize::new(4).unwrap(),
+                max_results: NonZeroUsize::MAX,
+            },
+            &SearchProgress::default(),
+        )
+        .unwrap();
+        let multi = search_parallel(
+            &generator,
+            &query,
+            SearchOptions {
+                start_seed: 0,
+                end_seed_exclusive: 50_000,
+                workers: NonZeroUsize::new(4).unwrap(),
+                chunk_size: NonZeroUsize::new(4).unwrap(),
+                max_results: NonZeroUsize::MAX,
+            },
+            &SearchProgress::default(),
+        )
+        .unwrap();
+        assert_eq!(single.tested, 50_000);
+        assert_eq!(multi.tested, 50_000);
+        assert_eq!(multi.worlds, single.worlds);
     }
 }
