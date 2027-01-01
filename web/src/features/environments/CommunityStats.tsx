@@ -135,7 +135,11 @@ export function CommunityStats({ data }: { data: CommunitySnapshot }) {
             {reporting} of {running} searches reporting speed
           </p>
         )}
-        <SpeedGraph history={data.history} now={data.now} />
+        <SpeedGraph
+          history={data.history}
+          now={data.now}
+          active={running > 0}
+        />
         <div className="mt-3 flex justify-between gap-2 border-t pt-3">
           <span className="flex items-center gap-2">
             <span
