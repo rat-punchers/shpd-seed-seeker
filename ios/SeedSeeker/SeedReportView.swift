@@ -8,6 +8,7 @@ struct SeedReportView: View {
     var onScrollMetrics: ((_ jump: @escaping (Int) -> Void, _ bannerTops: [Int: CGFloat], _ contentTops: [Int: CGFloat]) -> Void)? = nil
     var onHeaderHiddenChange: ((Bool) -> Void)? = nil
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var activeMap: AnalyzeReportHelpers.MapTarget?
     @State private var detailTarget: AnalyzeDetailTarget?
     @State private var visibleDepth: Int?
@@ -99,6 +100,7 @@ struct SeedReportView: View {
             activeMap = nil
             detailTarget = nil
             visibleDepth = nil
+            contentTops = [:]
             bannerTops = [:]
             jumpTargetDepth = nil
             needsSettleCorrection = false
@@ -116,7 +118,14 @@ struct SeedReportView: View {
             VStack(spacing: 0) {
                 AnalyzeDescentRail(
                     report: report,
-                    activeDepth: visibleDepth
+                    activeDepth: visibleDepth,
+                    onOverview: {
+                        jumpTargetDepth = nil
+                        needsSettleCorrection = false
+                        withAnimation(reduceMotion ? nil : .snappy) {
+                            proxy.scrollTo("overview", anchor: .top)
+                        }
+                    }
                 ) { depth in
                     jumpToFloor(depth, proxy: proxy)
                 }
@@ -129,8 +138,10 @@ struct SeedReportView: View {
                             session: session,
                             report: report,
                             onPersist: onPersist,
-                            onInspect: { detailTarget = $0 }
+                            onInspect: { detailTarget = $0 },
+                            onJump: { jumpToFloor($0, proxy: proxy) }
                         )
+                        .id("overview")
                         .padding(.bottom, 14)
                         if showTopTrinkets, let trinkets = report.trinkets {
                             trinketBand(trinkets, hasTiming: hasTiming)
@@ -222,7 +233,7 @@ struct SeedReportView: View {
         jumpTargetDepth = depth
         visibleDepth = depth
         needsSettleCorrection = true
-        withAnimation(.easeInOut(duration: 0.25)) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
             proxy.scrollTo("floor-\(depth)", anchor: .top)
         }
     }
@@ -233,7 +244,7 @@ struct SeedReportView: View {
         } else {
             jumpTargetDepth = nil
             needsSettleCorrection = false
-            withAnimation(.easeInOut(duration: 0.25)) {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
                 proxy.scrollTo("trinket-choice", anchor: .top)
             }
         }

@@ -7,6 +7,8 @@ import SwiftUI
 struct AnalyzeDescentRail: View {
     let report: SeedReportDocument
     let activeDepth: Int?
+    let onOverview: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let onJump: (Int) -> Void
 
     private static let bossDepths: Set<Int> = [5, 10, 15, 20, 25]
@@ -17,28 +19,34 @@ struct AnalyzeDescentRail: View {
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(report.floors) { floor in
-                        floorCell(floor)
-                            .id("rail-\(floor.depth)")
+        HStack(spacing: 0) {
+            Button(action: onOverview) {
+                Image(systemName: "arrow.up.to.line")
+                    .font(.body.bold())
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Back to seed overview")
+            .padding(.leading, 6)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        ForEach(report.floors) { floor in
+                            floorCell(floor).id(floor.depth)
+                        }
                     }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-            }
-            .background(.ultraThinMaterial)
-            .overlay(alignment: .bottom) {
-                Divider().overlay(Color.white.opacity(0.08))
-            }
-            .onChange(of: activeDepth) { _, depth in
-                guard let depth else { return }
-                withAnimation(.easeOut(duration: 0.2)) {
-                    proxy.scrollTo("rail-\(depth)", anchor: .center)
+                .onChange(of: activeDepth) { _, depth in
+                    guard let target = depth ?? report.floors.first?.depth else { return }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                        proxy.scrollTo(target, anchor: .center)
+                    }
                 }
             }
         }
+        .background(AppTheme.surface)
+        .overlay(alignment: .bottom) { Divider() }
     }
 
     private func floorCell(_ floor: SeedReportDocument.Floor) -> some View {
@@ -71,7 +79,7 @@ struct AnalyzeDescentRail: View {
                 .frame(height: 9)
 
                 Text("\(floor.depth)")
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .font(.system(.subheadline, design: .rounded, weight: .bold))
                     .foregroundStyle(.primary)
 
                 HStack(spacing: 2) {
@@ -81,14 +89,15 @@ struct AnalyzeDescentRail: View {
                 }
                 .frame(height: 5)
             }
-            .frame(width: 30, height: 42)
-            .background(color.opacity(isActive ? 0.34 : 0.16), in: RoundedRectangle(cornerRadius: 7))
+            .frame(minWidth: 44, minHeight: 46)
+            .background(color.opacity(isActive ? 0.34 : 0.16), in: RoundedRectangle(cornerRadius: 12))
             .overlay {
-                RoundedRectangle(cornerRadius: 7)
+                RoundedRectangle(cornerRadius: 12)
                     .strokeBorder(isActive ? color : color.opacity(0.3), lineWidth: isActive ? 1.5 : 0.75)
             }
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
         .accessibilityLabel(accessibilityLabel(for: floor, isBoss: isBoss, hasQuest: hasQuest, notable: notableCount))
     }
 

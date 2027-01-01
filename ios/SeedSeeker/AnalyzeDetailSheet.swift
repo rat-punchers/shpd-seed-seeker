@@ -70,14 +70,14 @@ struct AnalyzeDetailSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 styledTitle(parts: parts, effectColor: effectColor, level: item.displayedUpgrade)
                 Text(AnalyzeReportHelpers.humanize(item.category))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(Color.white.opacity(0.76))
             }
         }
         itemBadges(item)
         if let description = item.description, !description.isEmpty {
             Text(description)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.white.opacity(0.76))
                 .fixedSize(horizontal: false, vertical: true)
         }
         sectionBox("Where to find") {
@@ -86,13 +86,13 @@ struct AnalyzeDetailSheet: View {
             if case .scenarios = item.accessibility {
                 Text("Reachable only in some of the run’s choice scenarios.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.white.opacity(0.76))
             }
         }
         if let lines = rangeNotes(item.ranges), !lines.isEmpty {
             sectionBox("Not fixed by the seed") {
                 ForEach(lines, id: \.self) { line in
-                    Text(line).font(.caption).foregroundStyle(.secondary)
+                    Text(line).font(.caption).foregroundStyle(Color.white.opacity(0.76))
                 }
             }
         }
@@ -175,7 +175,7 @@ struct AnalyzeDetailSheet: View {
         if let description = entry.description, !description.isEmpty {
             Text(description)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.white.opacity(0.76))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -195,7 +195,7 @@ struct AnalyzeDetailSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(ref.name).font(.headline)
                 if let stepNote {
-                    Text(stepNote).font(.caption).foregroundStyle(.secondary)
+                    Text(stepNote).font(.caption).foregroundStyle(Color.white.opacity(0.76))
                 }
                 if ref.matched {
                     Text("Used by the query")
@@ -210,7 +210,7 @@ struct AnalyzeDetailSheet: View {
         if let description = ref.description, !description.isEmpty {
             Text(description)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.white.opacity(0.76))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -225,14 +225,14 @@ struct AnalyzeDetailSheet: View {
             }
             Text("A small jet-black statue carved out of obsidian. It resembles the Imp who sent you down here, it even has their glowing green eyes. There is an inscription on the base of the statue in a language you've never seen before.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.white.opacity(0.76))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func sectionBox<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Color.white.opacity(0.76))
             content()
         }
         .padding(12)

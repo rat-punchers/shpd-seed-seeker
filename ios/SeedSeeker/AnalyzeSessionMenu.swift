@@ -36,3 +36,15 @@ struct AnalyzeSessionMenu: View {
         )
     }
 }
+
+struct AnalyzeSessionTitle: ViewModifier {
+    let model: AnalyzeModel
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if model.active == nil {
+            content
+        } else {
+            content.toolbarTitleMenu { AnalyzeSessionMenu(model: model) }
+        }
+    }
+}

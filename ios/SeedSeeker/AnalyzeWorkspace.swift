@@ -9,6 +9,9 @@ struct AnalyzeWorkspace: View {
     var results: [SeedResult] = []
     var onSelectResult: ((String) -> Void)?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var showingCalendar = false
     @State private var photoItem: PhotosPickerItem?
     @State private var showingImporter = false
     @State private var showingPhotoPicker = false
@@ -29,7 +32,7 @@ struct AnalyzeWorkspace: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !headerHidden {
+            if !headerHidden, model.active != nil {
                 VStack(spacing: 0) {
                     inputBar
                     if let position = resultPosition {
@@ -38,7 +41,6 @@ struct AnalyzeWorkspace: View {
                 }
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
-            Divider().overlay(Color.white.opacity(0.08))
             if let session = model.active {
                 SeedReportView(session: session, onPersist: model.persist, onHeaderHiddenChange: setHeaderHidden)
                     .simultaneousGesture(resultSwipeGesture)
@@ -49,7 +51,17 @@ struct AnalyzeWorkspace: View {
         .background(AppTheme.background)
         .toolbarVisibility(headerHidden ? .hidden : .visible, for: .navigationBar)
         .navigationTitle(model.active?.title ?? "Analyze")
-        .toolbarTitleMenu { AnalyzeSessionMenu(model: model) }
+        .modifier(AnalyzeSessionTitle(model: model))
+        .toolbar {
+            if model.active != nil {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Daily run", systemImage: "calendar") { showingCalendar = true }
+                }
+            }
+        }
+        .sheet(isPresented: $showingCalendar) {
+            DailyRunPicker { model.open(seeds: [$0]) }
+        }
         .onChange(of: model.activeID) { _, _ in setHeaderHidden(false) }
         .onChange(of: seedFocused) { _, focused in if focused { setHeaderHidden(false) } }
         .dropDestination(for: Data.self) { items, _ in
@@ -121,7 +133,9 @@ struct AnalyzeWorkspace: View {
     }
 
     private var inputBar: some View {
-        HStack(spacing: 8) {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
             HStack(spacing: 4) {
                 TextField("Seed or date", text: $model.seedDraft)
                     .textInputAutocapitalization(.characters)
@@ -132,32 +146,40 @@ struct AnalyzeWorkspace: View {
                         model.seedDraft = SeedCode.formatInput(value)
                     }
                     .onSubmit {
-                        if canSubmitDraft { model.openDraft() }
+                        submit()
                     }
                 screenshotMenu
             }
             .padding(.leading, 14)
             .padding(.trailing, 4)
-            .frame(height: Self.inputHeight)
+            .frame(minHeight: Self.inputHeight)
             .glassEffect(.regular, in: .capsule)
             Button {
-                model.openDraft()
+                submit()
             } label: {
                 Text("Analyze")
+                    .foregroundStyle(canSubmitDraft ? AppTheme.background : Color.white.opacity(0.72))
                     .font(.body.weight(.semibold))
                     .padding(.horizontal, 6)
-                    .frame(height: Self.inputHeight - 14)
+                    .frame(minHeight: Self.inputHeight - 14)
             }
             .buttonStyle(.glassProminent)
             .tint(AppTheme.accent)
             .disabled(!canSubmitDraft)
         }
+        .frame(maxWidth: 740)
         .padding(.horizontal, 16)
         .padding(.top, 2)
         .padding(.bottom, 10)
     }
 
-    private static let inputHeight: CGFloat = 44
+    private static let inputHeight: CGFloat = 50
+
+    private func submit() {
+        guard canSubmitDraft else { return }
+        seedFocused = false
+        model.openDraft()
+    }
 
     /// One menu for reading a seed from a hero-stats screenshot.
     private var screenshotMenu: some View {
@@ -183,7 +205,7 @@ struct AnalyzeWorkspace: View {
             Image(systemName: "text.viewfinder")
                 .font(.body.weight(.medium))
                 .foregroundStyle(AppTheme.accent)
-                .frame(width: 36, height: 36)
+                .frame(width: 44, height: 44)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
@@ -195,11 +217,11 @@ struct AnalyzeWorkspace: View {
     private func setHeaderHidden(_ hidden: Bool) {
         let hidden = hidden && model.active != nil
         guard hidden != headerHidden else { return }
-        withAnimation(.snappy(duration: 0.25)) { headerHidden = hidden }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { headerHidden = hidden }
     }
 
     private func resultsBar(index: Int, total: Int) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 16) {
             Button {
                 stepResult(-1)
             } label: {
@@ -227,20 +249,28 @@ struct AnalyzeWorkspace: View {
             .buttonBorderShape(.circle)
             .disabled(index >= total - 1)
             .accessibilityLabel("Next result")
-
-            Spacer()
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
     }
 
     private var emptyState: some View {
-        ContentUnavailableView {
-            Label("Analyze a seed", systemImage: "square.stack.3d.up")
-        } description: {
-            Text("Enter a seed code or open a game screenshot of the hero stats window.")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                KeepTitle(title: "Explore", subtitle: "Loot, quests and floor maps", artwork: "Stargate")
+                inputBar
+                AnalyzeShortcuts(
+                    openToday: { model.open(seeds: [DailyRunDate.code()]) },
+                    chooseDate: { showingCalendar = true },
+                    openPhoto: { showingPhotoPicker = true },
+                    firstResult: results.first,
+                    selectResult: onSelectResult
+                )
+            }
+            .frame(maxWidth: 740)
+            .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private func openImageFile(_ url: URL) {

@@ -8,20 +8,31 @@ struct AnalyzeIdentitiesPanel: View {
     let onInspect: (AnalyzeDetailTarget) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                AnalyzeDungeonIcon(kind: .catalog, pointSize: 20)
-                Text("Identities").font(.headline)
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 12) {
+                identityRow("Potions", identities.potions, uppercase: false)
+                identityRow("Scrolls", identities.scrolls, uppercase: true)
+                identityRow("Rings", identities.rings, uppercase: false)
             }
-            Text("Unidentified appearances for this seed")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            identityRow("Potions", identities.potions, uppercase: false)
-            identityRow("Scrolls", identities.scrolls, uppercase: true)
-            identityRow("Rings", identities.rings, uppercase: false)
+            .padding(.vertical, 8)
+        } label: {
+            HStack(spacing: 10) {
+                AnalyzeDungeonIcon(kind: .catalog, pointSize: 24)
+                Text("Identities").font(.headline)
+                Spacer()
+                HStack(spacing: 0) {
+                    ForEach([identities.potions.first, identities.scrolls.first, identities.rings.first]
+                        .compactMap { $0 }.enumerated(), id: \.offset) { _, item in
+                        ReportSpriteView(spriteIndex: item.spriteIndex, icon: item.icon, pointSize: 24)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+            .frame(minHeight: 36)
         }
-        .padding(12)
-        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityHint("Show unidentified potions, scrolls and rings")
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(AppTheme.surface, in: .rect(cornerRadius: 18))
     }
 
     private func identityRow(
