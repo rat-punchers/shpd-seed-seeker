@@ -79,6 +79,23 @@ final class ClusterHostingTests: XCTestCase {
         session.shutdown()
     }
 
+    #if os(macOS)
+    func testHelperGuidanceUsesReportedAddressForExplicitAndWildcardBinds() throws {
+        let session = ClusterSession(deviceName: "Mac", command: commands.send)
+        defer { session.shutdown() }
+        commands.suggestedHost = "127.0.0.1"
+        for (address, loopback) in [("127.42.0.9", true), ("0.0.0.0", true), ("", true),
+                                    ("192.168.1.20", false), ("100.64.12.34", false)] {
+            session.hostAddress = address
+            session.startHosting()
+            let guidance = try XCTUnwrap(session.status).helperGuidance
+            XCTAssertEqual(guidance.contains("only on this Mac"), loopback, address)
+            XCTAssertEqual(guidance.contains("Environments → Help"), !loopback, address)
+            session.disconnect()
+        }
+    }
+    #endif
+
     func testStartHostingSendsHostCommandAndPollsToOnlineHosting() async throws {
         let session = ClusterSession(deviceName: "Mac", command: commands.send)
         session.openPanel()

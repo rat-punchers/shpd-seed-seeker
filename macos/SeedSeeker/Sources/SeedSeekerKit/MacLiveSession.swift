@@ -2,6 +2,22 @@
 #if os(macOS)
 import SwiftUI
 
+extension ClusterControllerStatus {
+    var helperGuidance: String {
+        // An all-interfaces bind can still report a loopback origin when offline.
+        guard let origin = ClusterLink.sanitizedOrigin(origin),
+              let host = URLComponents(string: origin)?.host, ClusterLink.isLocalHttpIPv4(host) else {
+            return "Keep your controller link private."
+        }
+        if host.hasPrefix("127.") {
+            return "This address works only on this Mac. Other devices need a LAN or tailnet address."
+        }
+        return hosting
+            ? "Trusted helpers can find this Mac under Environments → Help."
+            : "Share only the host address with trusted helpers. Keep your controller link private."
+    }
+}
+
 struct MacController: View {
     let session: ClusterSession
     let status: ClusterControllerStatus
@@ -69,9 +85,7 @@ struct MacController: View {
                     .foregroundStyle(.secondary).monospacedDigit()
             }
             if status.peers.isEmpty {
-                Text(status.hosting
-                     ? "Trusted helpers can find this Mac under Environments → Help."
-                     : "Share only the host address with trusted helpers. Keep your controller link private.")
+                Text(status.helperGuidance)
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
                 ForEach(status.peers) { peer in
