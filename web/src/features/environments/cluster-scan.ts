@@ -13,13 +13,7 @@ import { $contributions, controller, LOCAL } from './controller'
 import { MAX_POOL_QUERY_BYTES } from './pool-protocol'
 import type { Report } from './protocol'
 import { PublicRun } from './public-run'
-import {
-  implausibleRemoteSpeed,
-  type Lease,
-  MAX_REMOTE_CHUNK,
-  nextSize,
-  Ranges,
-} from './ranges'
+import * as r from './ranges'
 import { remoteMatchesValid, validRemoteProgress } from './verify-remote'
 
 const MAX_PUBLIC_SLOTS = 64
@@ -30,7 +24,7 @@ type LocalMessage = Extract<ScanMessage, { sessionId: number }>
 /** Find owns both scheduling and the committed checkpoint. The hub only
  * routes commands and reports; it never has to replay an event log. */
 export class ClusterScan {
-  private readonly ranges: Ranges
+  private readonly ranges: r.Ranges
   private readonly sizes = new Map<string, number>()
   private readonly meters = new Map<string, Meter>()
   private readonly errors = new Map<string, string>()
@@ -55,7 +49,7 @@ export class ClusterScan {
     this.publicRun = new PublicRun(queryJson, probability)
     this.queryTooLarge =
       utf8.encode(queryJson).byteLength > MAX_POOL_QUERY_BYTES
-    this.ranges = new Ranges(remainder)
+    this.ranges = new r.Ranges(remainder)
     this.subscription = controller.subscribe(({ status }) => {
       if (status !== 'closed') return this.refresh()
       this.finish()
@@ -104,7 +98,7 @@ export class ClusterScan {
       if (!remoteMatchesValid(this.queryJson, report.matches))
         return this.rejectPeer(id, 'Unverified match')
       const matched = this.matchedJobs.has(report.job)
-      if (implausibleRemoteSpeed(active, report, matched, now))
+      if (r.implausibleRemoteSpeed(active, report, matched, now))
         return this.rejectPeer(id, 'Implausible speed')
     }
     const lease = this.ranges.commit(id, report, now)
@@ -133,8 +127,10 @@ export class ClusterScan {
       this.finish('completed')
     else if (lease.cursor === lease.range.endSeedExclusive) {
       this.matchedJobs.delete(lease.job)
-      const cap = id === LOCAL ? undefined : MAX_REMOTE_CHUNK
-      this.sizes.set(`${id}/${lease.slot}`, nextSize(lease, now, cap))
+      const cap = id === LOCAL ? undefined : r.MAX_REMOTE_CHUNK
+      const ms =
+        id !== LOCAL && controller.state.cloud ? r.CLOUD_CHUNK_MS : undefined
+      this.sizes.set(`${id}/${lease.slot}`, r.nextSize(lease, now, cap, ms))
       this.assign(id, lease.slot)
     }
   }
@@ -145,7 +141,11 @@ export class ClusterScan {
     const lease = this.ranges.take(id, slot, size, performance.now())
     if (!lease) return
     const { job, range } = lease
-    if (!this.meters.has(id)) this.meters.set(id, new Meter())
+    if (!this.meters.has(id))
+      this.meters.set(
+        id,
+        new Meter(id !== LOCAL && controller.state.cloud ? 15_000 : undefined)
+      )
     if (id === LOCAL) {
       beginGpuSession(this.sessionId, this.queryJson)
       const msg: SearchWorkerRequest = {
@@ -165,7 +165,7 @@ export class ClusterScan {
     })
   }
 
-  private withdraw(lease: Lease) {
+  private withdraw(lease: r.Lease) {
     this.matchedJobs.delete(lease.job)
     this.ranges.release(lease)
     const stop: SearchWorkerRequest = {

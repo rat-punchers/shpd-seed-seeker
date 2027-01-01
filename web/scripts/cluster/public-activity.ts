@@ -20,7 +20,8 @@ import {
 export type { ActivitySnapshot } from './activity-snapshot'
 export { isRateSpoofed, readSummary } from './public-summary'
 
-export const MAX_CREDIT_PER_DRAIN = 15_000_000
+export const MAX_CREDIT_PER_DRAIN = 75_000_000
+const MAX_CONTRIBUTOR_BURST = 15_000_000
 export const MAX_HELPER_SEEDS_PER_SEC = 250_000
 export const MAX_TRACKED_SLOTS_PER_MEMBER = 64
 export const MAX_TRACKED_LEASES = 512
@@ -49,6 +50,10 @@ export class PublicActivity {
     const changed = this.dirty
     this.dirty = false
     return changed
+  }
+
+  markDirty() {
+    this.dirty = true
   }
 
   command(id: string, command: Command, now = Date.now()) {
@@ -110,7 +115,7 @@ export class PublicActivity {
     }
     const dtSec = Math.max(0, (now - bucket.lastAt) / 1000)
     bucket.tokens = Math.min(
-      MAX_CREDIT_PER_DRAIN,
+      MAX_CONTRIBUTOR_BURST,
       bucket.tokens + dtSec * MAX_HELPER_SEEDS_PER_SEC
     )
     bucket.lastAt = Math.max(bucket.lastAt, now)
@@ -264,7 +269,7 @@ export class PublicActivity {
       )
         this.contributors.set(id, {
           lastAt: b.lastAt,
-          tokens: Math.max(0, Math.min(MAX_CREDIT_PER_DRAIN, b.tokens)),
+          tokens: Math.max(0, Math.min(MAX_CONTRIBUTOR_BURST, b.tokens)),
         })
     }
   }

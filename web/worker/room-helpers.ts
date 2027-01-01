@@ -20,7 +20,7 @@ export { pushLobbyUpdate } from './room-sync'
 
 export const HANDSHAKE_MS = 5_000
 export const CLOSE_GRACE_MS = 250
-export const LOBBY_REFRESH_MS = 2 * 60_000
+export const LOBBY_REFRESH_MS = 3 * 60_000
 export const IDLE_PROBE_MS = 5 * 60_000
 export const PROBE_GRACE_MS = 30_000
 export const LAST_SEEN_SYNC_MS = 60_000

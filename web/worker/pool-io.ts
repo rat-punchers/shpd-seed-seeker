@@ -198,7 +198,11 @@ export async function syncPoolAlarm(
     if (existing !== null) await ctx.storage.deleteAlarm()
     return
   }
-  if (existing === null || Math.abs(existing - earliest) > 1_000)
+  if (
+    existing === null ||
+    earliest < existing - 1_000 ||
+    earliest - existing > 15_000
+  )
     await ctx.storage.setAlarm(earliest)
 }
 

@@ -25,6 +25,8 @@ export interface StoredRoom {
   traffic?: ReturnType<RoomTraffic['snapshot']>
   idleExpiresAt: number
   wasListed: boolean
+  lastCreditFlush?: number
+  savedAt?: number
 }
 
 export function readClientHash(request: Request): string | undefined {
@@ -195,6 +197,13 @@ export function restoreRoomFromStorage(
   traffic.restore(stored.traffic)
   const sockets = new Map<CfWebSocket, h.LiveSocket>()
   h.restoreSockets(ctx, hub, sockets, Date.now(), onClose)
+  const validStoredTime = (t: unknown) =>
+    typeof t === 'number' &&
+    Number.isSafeInteger(t) &&
+    t > 0 &&
+    t <= now + 60_000
+      ? t
+      : 0
   return {
     roomId: stored.room,
     traffic,
@@ -203,6 +212,8 @@ export function restoreRoomFromStorage(
     sockets,
     idleExpiresAt: stored.idleExpiresAt,
     wasListed: stored.wasListed,
+    lastCreditFlush: validStoredTime(stored.lastCreditFlush),
+    lastActivityPersist: validStoredTime(stored.savedAt),
     loaded: true,
   }
 }
