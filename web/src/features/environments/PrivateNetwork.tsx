@@ -69,16 +69,19 @@ export function PrivateNetwork({ initial = '' }: { initial?: string }) {
         </summary>
         <div className="mt-2 grid min-w-0 gap-2">
           <p>
-            For native control, run this from your computer and paste the
-            private link above.
+            On the machine doing the work, run <code>seed-seeker serve</code>.
+            Choose Host searches here and paste its private LAN or Tailnet link
+            above. Only use direct HTTP on a trusted network.
           </p>
-          <code className="wrap-anywhere text-foreground">
-            ssh -t -L 46004:127.0.0.1:46004 user@box seed-seeker serve
-          </code>
           <p>
-            To help a native host, start hosting in Environments → Control. Use
-            its Tailscale Serve HTTPS address or forward the cluster port, then
-            enter <code>127.0.0.1:46003</code>. Allow local network access if
+            To have that machine help your phone or computer, choose Start
+            hosting in the app on that device. Select it in the terminal with
+            the arrow keys and press Enter. Start the search in the app.
+          </p>
+          <p>
+            To contribute this browser’s CPU, enter the cluster’s Tailscale
+            Serve HTTPS address or forward the helper port over SSH and enter{' '}
+            <code>127.0.0.1:46003</code>. Allow local network access if
             prompted.
           </p>
           <code className="wrap-anywhere text-foreground">

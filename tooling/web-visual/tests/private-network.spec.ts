@@ -54,6 +54,7 @@ test('the public HTTPS interface helps a real native cluster over loopback', asy
   test.skip(!cli, 'Requires the native CLI')
   const server = spawn(cli ?? '', [
     'serve',
+    '--local',
     '--workers',
     '1',
     '--port',

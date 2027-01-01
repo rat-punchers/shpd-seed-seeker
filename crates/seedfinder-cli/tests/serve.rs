@@ -39,7 +39,15 @@ fn request(address: &str, token: &str, path: &str, body: &str, status: u16) -> S
 fn serves_a_private_native_search_and_keeps_stopped_results() {
     let mut server = Server(
         Command::new(env!("CARGO_BIN_EXE_seed-seeker"))
-            .args(["serve", "--port", "0", "--workers", "1", "--no-gpu"])
+            .args([
+                "serve",
+                "--local",
+                "--port",
+                "0",
+                "--workers",
+                "1",
+                "--no-gpu",
+            ])
             .stderr(Stdio::piped())
             .spawn()
             .unwrap(),
@@ -83,4 +91,50 @@ fn serves_a_private_native_search_and_keeps_stopped_results() {
     let export = post("/api/export", "");
     let saved: Value = serde_json::from_str(export.as_str().unwrap()).unwrap();
     assert_eq!(saved["query"]["max_depth"], 4);
+}
+
+#[test]
+fn unattended_start_uses_one_private_token_and_port_across_interfaces() {
+    let mut server = Server(
+        Command::new(env!("CARGO_BIN_EXE_seed-seeker"))
+            .args(["serve", "--no-cluster", "--port", "0", "--no-gpu"])
+            .stdin(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let stderr = BufReader::new(server.0.stderr.take().unwrap());
+    let links: Vec<_> = stderr
+        .lines()
+        .map(Result::unwrap)
+        .take_while(|line| !line.contains("Ctrl+C"))
+        .filter_map(|line| line.split_once("http://").map(|(_, url)| url.to_owned()))
+        .collect();
+    let (local, token) = links.first().unwrap().split_once("/#").unwrap();
+    assert!(local.starts_with("127.0.0.1:"));
+    let port = local.parse::<std::net::SocketAddr>().unwrap().port();
+    assert_ne!(port, 0);
+    for link in &links {
+        let (address, key) = link.split_once("/#").unwrap();
+        let socket: std::net::SocketAddr = address.parse().unwrap();
+        assert_eq!(socket.port(), port);
+        assert!(!socket.ip().is_unspecified());
+        assert_eq!(key, token);
+        request(address, "invalid", "/api/info", "", 401);
+        let state = request(address, token, "/api/community", "", 200);
+        assert_eq!(
+            serde_json::from_str::<Value>(&state).unwrap()["role"],
+            "local"
+        );
+    }
+}
+
+#[test]
+fn forced_picker_explains_how_to_allocate_an_ssh_terminal() {
+    let result = Command::new(env!("CARGO_BIN_EXE_seed-seeker"))
+        .args(["serve", "--interactive"])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8(result.stderr).unwrap().contains("ssh -t"));
 }

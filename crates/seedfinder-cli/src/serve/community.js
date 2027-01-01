@@ -29,6 +29,9 @@ function showCommunity(next) {
   const cluster = role === "cluster";
   const hosting = role === "host" || cluster;
   $("connected").hidden = local;
+  $("nextStep").textContent = cluster
+    ? "Start your search here. To help another device instead, stop hosting and choose Help under Environments."
+    : role === "helper" ? "Start the search on the device you joined. Results will appear there." : "";
   $("options").hidden = !local;
   $("mode").textContent = cluster ? "LAN / Tailnet" : hosting ? (listed ? "Public room" : "Invite only") :
     { local: "Local", helper: "Helping a room", guild: "Seed Guild" }[role];

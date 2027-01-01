@@ -82,7 +82,9 @@ Binaries are published on the [GitHub Releases page](https://github.com/rat-punc
 - The Windows app requires the [Windows App SDK 1.8 runtime](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/downloads).
 
 ### CLI
-**[Host the native web UI](docs/native-host.md)** with `seed-seeker serve` locally or over SSH.
+Run **`seed-seeker serve`** locally or over SSH. Use the arrow keys to
+[host the native web UI or help a phone or computer](docs/native-host.md)
+on your LAN or Tailnet. Press Enter to select.
 
 Build and run benchmark:
 

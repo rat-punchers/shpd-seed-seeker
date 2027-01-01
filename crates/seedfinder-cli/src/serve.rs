@@ -2,10 +2,12 @@
 mod banner;
 mod community;
 mod job;
+mod network;
 mod options;
 pub(super) use options::{Options, parse};
 mod relay;
 
+use crate::picker::{self, Choice};
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -30,6 +32,7 @@ impl Host {
     fn dispatch(&self, action: &str, input: &str) -> Result<Value, String> {
         if action == "info" {
             return Ok(json!({
+                "name": shpd_seedfinder_cluster::hub::default_host_name(),
                 "workers": self.workers, "arch": std::env::consts::ARCH,
                 "os": std::env::consts::OS, "game": super::SHPD_VERSION,
                 "items": ITEMS.iter().map(|i| (i.stable_id, i.display_name)).collect::<Vec<_>>(),
@@ -166,20 +169,31 @@ fn routes(host: Arc<Host>) -> Router {
         .with_state(host)
 }
 
-pub(super) fn run(options: Options) -> Result<(), String> {
+pub(super) fn run(mut options: Options) -> Result<(), String> {
+    let guided = options.interactive.unwrap_or_else(picker::terminal);
+    let choice = if guided {
+        picker::pick(true, options.cluster != options::Cluster::Off)?
+    } else {
+        Choice::Serve
+    };
+    if choice == Choice::Cancel {
+        return Ok(());
+    }
+    if choice == Choice::Solo {
+        options.cluster = options::Cluster::Off;
+    }
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .max_blocking_threads(4)
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?
-        .block_on(listen(options))
+        .block_on(listen(options, choice, guided))
         .map_err(|e| e.to_string())
 }
 
-async fn listen(options: Options) -> std::io::Result<()> {
-    let listener = tokio::net::TcpListener::bind((options.host, options.port)).await?;
-    let address = listener.local_addr()?;
+async fn listen(options: Options, choice: Choice, guided: bool) -> std::io::Result<()> {
+    let (listeners, endpoints) = network::bind(options.host, options.port, guided).await?;
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(|e| std::io::Error::other(e.to_string()))?;
     let token = u128::from_le_bytes(bytes);
@@ -191,23 +205,36 @@ async fn listen(options: Options) -> std::io::Result<()> {
         role: Mutex::default(),
     });
     gpu::configure(None, options.gpu);
-    let helpers = if let Some(port) = options.cluster {
-        let address = json!({"host":"0.0.0.0","port":port});
-        let view = host.dispatch("host", &address.to_string()).map_err(|e| {
-            std::io::Error::other(format!(
-                "{e} Cluster port {port}. Try --cluster 0 to pick a free port."
-            ))
-        })?;
-        view["stats"]["origin"].as_str().map(str::to_owned)
-    } else {
+    let helpers = if let Choice::Help(address) = choice {
+        let name = shpd_seedfinder_cluster::hub::default_host_name();
+        let data = json!({"address":address, "name":name, "workers":host.workers});
+        host.dispatch("assist", &data.to_string())
+            .map_err(std::io::Error::other)?;
+        eprintln!("Connecting as {name}…");
+        tokio::spawn(banner::helper_status());
         None
+    } else {
+        match options.cluster {
+            options::Cluster::Auto if endpoints.len() > 1 => {
+                let port = shpd_seedfinder_cluster::hub::DEFAULT_PORT;
+                match start_cluster(&host, port) {
+                    Ok(origin) => origin,
+                    Err(error) => {
+                        eprintln!("Starting without helpers. {error}");
+                        None
+                    }
+                }
+            }
+            options::Cluster::Port(port) => start_cluster(&host, port)?,
+            options::Cluster::Auto | options::Cluster::Off => None,
+        }
     };
-    let link = format!("http://{}/#{token:032x}", display_address(address));
     let banner = banner::render(
         &options,
         host.workers,
         helpers.as_deref(),
-        &link,
+        &endpoints,
+        token,
         super::stderr_supports_color(),
     );
     eprintln!("{banner}");
@@ -234,25 +261,20 @@ async fn listen(options: Options) -> std::io::Result<()> {
             .await;
         }
     });
-    axum::serve(listener, app).await
+    let mut servers = tokio::task::JoinSet::new();
+    for listener in listeners {
+        let app = app.clone();
+        servers.spawn(async move { axum::serve(listener, app).await });
+    }
+    servers.join_next().await.expect("at least one listener")?
 }
 
-// UDP connect asks the OS for the default route without sending a packet.
-fn display_address(mut address: std::net::SocketAddr) -> String {
-    if address.ip().is_unspecified() {
-        let route = if address.is_ipv4() {
-            "192.0.2.1:80"
-        } else {
-            "[2001:db8::1]:80"
-        };
-        let local = std::net::UdpSocket::bind((address.ip(), 0)).and_then(|socket| {
-            socket.connect(route)?;
-            socket.local_addr()
-        });
-        let Ok(local) = local else {
-            return format!("HOST-IP:{}", address.port());
-        };
-        address.set_ip(local.ip());
-    }
-    address.to_string()
+fn start_cluster(host: &Host, port: u16) -> std::io::Result<Option<String>> {
+    let address = json!({"host":"0.0.0.0","port":port});
+    let view = host.dispatch("host", &address.to_string()).map_err(|e| {
+        std::io::Error::other(format!(
+            "{e} Cluster port {port}. Try --cluster 0 to pick a free port."
+        ))
+    })?;
+    Ok(view["stats"]["origin"].as_str().map(str::to_owned))
 }

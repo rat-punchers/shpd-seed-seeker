@@ -138,6 +138,7 @@ async function connect() {
     if (!items) {
       const info = await api("info");
       items = info.items.sort((a, b) => a[1].localeCompare(b[1]));
+      $("name").value = info.name;
       $("workers").max = $("workers").value = info.workers;
       addItem();
       $("host").textContent = [info.os, info.arch, info.workers + " workers", "SHPD " + info.game].join(" · ");

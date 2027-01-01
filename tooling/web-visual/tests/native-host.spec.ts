@@ -12,6 +12,7 @@ test('the CLI hosts a native search across reloads without WebAssembly', async (
   test.skip(!cli, 'Requires a native CLI build')
   const host = spawn(cli ?? '', [
     'serve',
+    '--local',
     '--port',
     '0',
     '--workers',
@@ -82,7 +83,7 @@ test('two native hosts share work through a public room and volunteer for the gu
   const launch = async () => {
     const server = spawn(
       cli ?? '',
-      ['serve', '--port', '0', '--workers', '1', '--no-gpu'],
+      ['serve', '--local', '--port', '0', '--workers', '1', '--no-gpu'],
       { env: { ...process.env, SEED_SEEKER_CLOUD_ORIGIN: origin } }
     )
     children.push(server)
@@ -123,14 +124,14 @@ test('two native hosts share work through a public room and volunteer for the gu
       .toBe('Wand of Fireblast')
     await host.getByText('Stop search').click()
     await host.getByText('Close room').click()
-    await helper.getByText('Stop helping').click()
+    await helper.getByRole('button', { name: 'Stop helping' }).click()
     await helper.getByText('Volunteer for Seed Guild').click()
     await expect(helper.locator('#activity')).toContainText('16 tested')
-    await helper.getByText('Stop helping').click()
+    await helper.getByRole('button', { name: 'Stop helping' }).click()
     await host.getByRole('button', { name: 'Control', exact: true }).click()
     await host.getByLabel('Bind IPv4').fill('127.0.0.1')
     await host.getByLabel('Port', { exact: true }).fill('0')
-    await host.getByText('Start hosting').click()
+    await host.getByRole('button', { name: 'Start hosting' }).click()
     await expect(host.locator('#activity')).toContainText('online')
     const address = (await host.locator('#activity').textContent())?.match(
       /http:\/\/127\.0\.0\.1:\d+/
@@ -138,7 +139,7 @@ test('two native hosts share work through a public room and volunteer for the gu
     if (!address) throw new Error('Missing LAN address')
     await helper.getByRole('button', { name: 'Help', exact: true }).click()
     await helper.getByLabel('Host address or invitation').fill(address)
-    await helper.getByText('Start helping').click()
+    await helper.getByRole('button', { name: 'Start helping' }).click()
     await expect(host.locator('#activity')).toContainText('1 helper online')
     await host.getByLabel('Search on this device too').uncheck()
     await expect(host.getByLabel('Search on this device too')).not.toBeChecked()
@@ -147,8 +148,8 @@ test('two native hosts share work through a public room and volunteer for the gu
       /[1-9][\d,]* tested/
     )
     await host.getByText('Stop search').click()
-    await helper.getByText('Stop helping').click()
-    await host.getByText('Stop hosting').click()
+    await helper.getByRole('button', { name: 'Stop helping' }).click()
+    await host.getByRole('button', { name: 'Stop hosting' }).click()
     await host.close()
     await helper.close()
   } finally {

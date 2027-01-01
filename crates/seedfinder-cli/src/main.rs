@@ -13,6 +13,7 @@ mod gpu_search;
 #[cfg(feature = "gpu")]
 mod gpu_window;
 mod json_output;
+mod picker;
 mod pool_volunteer;
 mod scout;
 mod serve;
@@ -542,10 +543,13 @@ fn help() -> &'static str {
         "  seed-seeker --scout CODE [--items FILE] [--output FILE]\n",
         "  seed-seeker --cluster-controller --items FILE [--workers WORKERS] [--seeds N] [--remote-only]\n",
         "  seed-seeker --cluster-controller --host <IPv4> [--port <PORT>] --items <FILE> [--workers WORKERS] [--seeds N] [--remote-only]\n",
-        "  seed-seeker --cluster-worker [--host ADDRESS] [--name LABEL] [--workers WORKERS]\n",
-        "  seed-seeker serve [--cluster [PORT]] [--lan | --host IP] [--port PORT] [--workers N] [--no-gpu]\n",
-        "      Native web UI on 127.0.0.1:46004. Use --lan only on a trusted LAN.\n",
-        "      --cluster also starts a LAN and Tailnet helper hub (default 46003).\n",
+        "  seed-seeker --cluster-worker [--host ADDRESS] [--name LABEL] [--workers WORKERS] [--interactive]\n",
+        "  seed-seeker serve [--non-interactive | -i] [--cluster [PORT] | --no-cluster] [--local | --lan | --host IP] [--port PORT] [--workers N] [--no-gpu]\n",
+        "      Guided setup in a terminal. --non-interactive starts immediately.\n",
+        "      -i, --interactive  Force the device picker (also available for --cluster-worker).\n",
+        "      Native web UI on localhost, LAN and Tailnet (46004). Use --local for SSH only.\n",
+        "      Trusted networks only. Helpers can join on 46003 and receive cluster queries.\n",
+        "      --no-cluster skips hosting. --host IP or --lan (all IPv4) requires --cluster for helpers.\n",
         "  seed-seeker volunteer [--workers WORKERS] [--url URL]\n",
         "  seed-seeker --gpu-info\n\n",
         "Options:\n",

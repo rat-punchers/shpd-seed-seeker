@@ -11,6 +11,7 @@ use super::cluster_input::{self, Event, Input};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct Options {
     host: Option<String>,
+    interactive: bool,
     name: String,
     capacity: usize,
 }
@@ -27,13 +28,15 @@ pub(super) fn parse(arguments: &[String]) -> Result<Options, String> {
     let mut args = arguments.iter().map(String::as_str);
     let mut worker = false;
     let mut host = None;
+    let mut interactive = false;
     let mut name = None;
     let mut workers = None;
     let max = cluster::MAX_WORKERS;
     while let Some(arg) = args.next() {
         match arg {
             "--cluster-worker" => super::parse_flag(&mut worker, arg)?,
-            "--host" if host.is_none() => {
+            "--interactive" | "-i" if host.is_none() => super::parse_flag(&mut interactive, arg)?,
+            "--host" if host.is_none() && !interactive => {
                 let value = args
                     .next()
                     .map(str::trim)
@@ -58,7 +61,7 @@ pub(super) fn parse(arguments: &[String]) -> Result<Options, String> {
             }
             _ => {
                 return Err(
-                    "--cluster-worker accepts only --host, --name and --workers once each"
+                    "--cluster-worker accepts --host or --interactive, --name and --workers once each"
                         .to_owned(),
                 );
             }
@@ -66,12 +69,19 @@ pub(super) fn parse(arguments: &[String]) -> Result<Options, String> {
     }
     Ok(Options {
         host,
+        interactive,
         name: name.unwrap_or_else(default_name),
         capacity: workers.unwrap_or(1),
     })
 }
 
 fn resolve_target(options: &Options) -> Result<Option<(String, Input)>, String> {
+    if options.interactive {
+        let crate::picker::Choice::Help(address) = crate::picker::pick(false, false)? else {
+            return Ok(None);
+        };
+        return Ok(Some((address, Input::for_hosted()?)));
+    }
     if let Some(host) = &options.host {
         let input = Input::for_hosted()?;
         return Ok(Some((host.clone(), input)));

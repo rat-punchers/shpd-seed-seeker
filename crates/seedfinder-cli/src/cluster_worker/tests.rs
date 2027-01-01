@@ -54,6 +54,7 @@ fn defaults_to_one_worker_and_accepts_options_in_any_order() {
         ]),
         Ok(Command::ClusterWorker(Options {
             host: Some("192.168.1.20:46003".to_owned()),
+            interactive: false,
             name: label,
             capacity
         }))
@@ -69,6 +70,8 @@ fn rejects_invalid_labels_counts_and_conflicting_modes() {
     for args in [
         &["--cluster-worker"][..],
         &["--host"],
+        &["--interactive", "--host", "127.0.0.1"],
+        &["--host", "127.0.0.1", "-i"],
         &["--host", ""],
         &["--host", "127.0.0.1", "--host", "127.0.0.2"],
         &["--name"],

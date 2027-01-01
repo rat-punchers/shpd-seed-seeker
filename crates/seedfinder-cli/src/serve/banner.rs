@@ -1,14 +1,18 @@
 use std::fmt::Write as _;
 use std::num::NonZeroUsize;
 
-use super::{Options, gpu};
+use super::{
+    Options, gpu,
+    network::{Endpoint, display_address},
+};
 use crate::Palette;
 
 pub(super) fn render(
     options: &Options,
     workers: NonZeroUsize,
     helpers: Option<&str>,
-    link: &str,
+    endpoints: &[Endpoint],
+    token: u128,
     color: bool,
 ) -> String {
     let Palette {
@@ -40,19 +44,37 @@ pub(super) fn render(
     );
     if let Some(origin) = helpers {
         let address = origin.strip_prefix("http://").unwrap_or(origin);
+        let port = address.split_once(':').map_or("80", |(_, port)| port);
+        let addresses = if options.host.is_none() && endpoints.len() > 1 {
+            endpoints
+                .iter()
+                .filter(|e| !e.address.ip().is_loopback())
+                .map(|e| format!("{} {}:{port}", e.label, e.address.ip()))
+                .collect::<Vec<_>>()
+                .join(" · ")
+        } else {
+            address.to_owned()
+        };
+        writeln!(text, "  {label}Helpers{reset}   {value}{addresses}{reset}").unwrap();
+    }
+    writeln!(text, "\n  {title}Private control center{reset}").unwrap();
+    for endpoint in endpoints {
+        let name = endpoint.label;
+        let address = display_address(endpoint.address);
         writeln!(
             text,
-            "  {label}Helpers{reset}   {value}{address}{reset} · LAN + Tailnet"
+            "  {label}{name:<10}{reset}{shattered}http://{address}/#{token:032x}{reset}"
         )
         .unwrap();
     }
-    // Keep the URL intact for terminal link detection and plain-text consumers.
-    write!(
-        text,
-        "\n  {title}Private control center{reset}\n  {shattered}{link}{reset}\n"
-    )
-    .unwrap();
-    if !options.host.is_loopback() {
+    if endpoints.iter().any(|e| !e.address.ip().is_loopback()) {
+        if options.host.is_none() {
+            writeln!(
+                text,
+                "  Open LAN on the same network or Tailnet over Tailscale."
+            )
+            .unwrap();
+        }
         writeln!(
             text,
             "  {label}Plain HTTP. Use only on a trusted network.{reset}"
@@ -61,10 +83,46 @@ pub(super) fn render(
     }
     write!(
         text,
-        "  Anyone with this link can control the host.\n\n  {label}Ctrl+C{reset} to stop"
+        "  Anyone with a private link can control the host.\n\n  {label}Ctrl+C{reset} to stop"
     )
     .unwrap();
     text
+}
+
+// Only the initial terminal-selected helper reports transitions here.
+// Subsequent role changes are managed in the browser.
+pub(super) async fn helper_status() {
+    let Palette {
+        shattered, reset, ..
+    } = Palette::new(crate::stderr_supports_color());
+    let mut previous = "connecting";
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let snapshot = shpd_seedfinder_cluster::status();
+        if snapshot.state == previous {
+            continue;
+        }
+        previous = snapshot.state;
+        match snapshot.state {
+            "idle" => return,
+            "ready" => {
+                eprintln!(
+                    "{shattered}● Ready to help{reset} · Start a search on the other device."
+                );
+            }
+            "searching" => {
+                eprintln!("{shattered}● Helping{reset} · Watch results on the other device.");
+            }
+            "error" => {
+                eprintln!(
+                    "Could not help. {} Open the private link to try again.",
+                    snapshot.error.as_deref().unwrap_or_default()
+                );
+                return;
+            }
+            state => eprintln!("Helper · {state}"),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -74,13 +132,17 @@ mod tests {
     #[test]
     fn terminal_and_log_output_have_the_same_copyable_link() {
         let options = super::super::parse(&["--lan".into(), "--no-gpu".into()]).unwrap();
-        let link = "http://192.168.1.2:46004/#example";
+        let link = "http://192.168.1.2:46004/#00000000000000000000000000000001";
         let render = |color| {
             super::render(
                 &options,
                 NonZeroUsize::MIN,
                 Some("http://192.168.1.2:46003"),
-                link,
+                &[Endpoint {
+                    label: "LAN",
+                    address: "192.168.1.2:46004".parse().unwrap(),
+                }],
+                1,
                 color,
             )
         };
@@ -88,13 +150,15 @@ mod tests {
         assert!(!plain.contains('\x1b'));
         assert!(plain.contains("1 native worker\n"));
         assert!(plain.contains("Plain HTTP"));
-        assert!(plain.contains("192.168.1.2:46003 · LAN + Tailnet"));
+        assert!(plain.contains("192.168.1.2:46003"));
         assert_eq!(
             plain
                 .lines()
                 .find(|s| s.contains("http://"))
                 .unwrap()
-                .trim(),
+                .split_whitespace()
+                .last()
+                .unwrap(),
             link
         );
         let styled = render(true);
