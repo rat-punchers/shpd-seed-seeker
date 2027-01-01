@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use shpd_seedfinder_cluster::VolunteerSchedule;
 use shpd_seedfinder_core::json_query;
 use shpd_seedfinder_core::main_world::normalize_floor_limit;
 use shpd_seedfinder_core::query::{MAX_SEARCH_DEPTH, SearchQuery};
@@ -57,6 +58,12 @@ struct SavedPreferences {
     /// made pointless by using the switch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     gpu_intro_seen: Option<bool>,
+    /// Recurring local-time window for Seed Guild volunteering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    volunteer_schedule: Option<VolunteerSchedule>,
+    /// Worker limit remembered for Seed Guild volunteering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    guild_workers: Option<usize>,
     #[serde(flatten)]
     other: Map<String, Value>,
 }
@@ -93,6 +100,18 @@ impl SavedPreferences {
 
     fn gpu_intro_seen(&self) -> bool {
         self.gpu_intro_seen.unwrap_or(false)
+    }
+
+    fn volunteer_schedule(&self) -> VolunteerSchedule {
+        self.volunteer_schedule
+            .clone()
+            .and_then(|s| s.validated().ok())
+            .unwrap_or_default()
+    }
+
+    fn guild_workers(&self, ceiling: usize) -> usize {
+        let default = (ceiling / 2).max(1);
+        clamp_workers(self.guild_workers.unwrap_or(default), ceiling)
     }
 }
 
@@ -174,6 +193,34 @@ pub fn load_gpu_intro_seen() -> bool {
 pub fn save_gpu_intro_seen() {
     SavedPreferences::update(&preferences_path(), |preferences| {
         preferences.gpu_intro_seen = Some(true);
+    });
+}
+
+/// Loads the saved Seed Guild volunteer schedule, falling back to always-on defaults.
+#[must_use]
+pub fn load_volunteer_schedule() -> VolunteerSchedule {
+    SavedPreferences::read(&preferences_path()).volunteer_schedule()
+}
+
+/// Saves the Seed Guild volunteer schedule, quietly giving up on filesystem errors.
+pub fn save_volunteer_schedule(schedule: &VolunteerSchedule) {
+    if let Ok(clean) = schedule.clone().validated() {
+        SavedPreferences::update(&preferences_path(), |preferences| {
+            preferences.volunteer_schedule = Some(clean);
+        });
+    }
+}
+
+/// Loads the saved Seed Guild worker limit, defaulting to half the machine's cores.
+#[must_use]
+pub fn load_guild_workers() -> usize {
+    SavedPreferences::read(&preferences_path()).guild_workers(available_workers())
+}
+
+/// Saves the Seed Guild worker limit, quietly giving up on filesystem errors.
+pub fn save_guild_workers(workers: usize) {
+    SavedPreferences::update(&preferences_path(), |preferences| {
+        preferences.guild_workers = Some(clamp_workers(workers, available_workers()));
     });
 }
 
@@ -852,6 +899,22 @@ mod tests {
         assert_eq!(presets[0].name, "My preset");
         assert_eq!(predicates(&presets[0].state), predicates(&state));
     }
+    #[test]
+    fn volunteer_schedule_and_guild_workers_round_trip_in_preferences() {
+        let saved = SavedPreferences::decode(
+            r#"{"volunteer_schedule":{"enabled":true,"days":["fri","mon"],"start":"22:00","end":"06:00"},"guild_workers":3}"#,
+        );
+        let schedule = saved.volunteer_schedule();
+        assert!(schedule.enabled);
+        assert_eq!(schedule.start, "22:00");
+        assert_eq!(schedule.end, "06:00");
+        assert_eq!(saved.guild_workers(8), 3);
+        assert_eq!(saved.guild_workers(2), 2);
+        let defaults = SavedPreferences::decode("{}");
+        assert!(!defaults.volunteer_schedule().enabled);
+        assert_eq!(defaults.guild_workers(8), 4);
+    }
+
     #[test]
     fn blanket_predicates_survive_saved_drafts() {
         let state = decode_state(
