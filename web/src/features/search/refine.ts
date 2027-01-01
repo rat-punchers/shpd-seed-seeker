@@ -118,6 +118,7 @@ export function resumedRunState(
     tested,
     testedBeforeResume: tested,
     poolTested: 0,
+    poolRate: 0,
     total: tested + segmentsLength(remainder),
     probability,
     rate: 0,
