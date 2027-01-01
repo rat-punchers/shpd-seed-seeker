@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import dev.seedseeker.app.model.SheetOption
 import dev.seedseeker.app.model.SheetRange
 import dev.seedseeker.app.ui.theme.SpdGreen
-import dev.seedseeker.app.ui.theme.SpdUpgradeControl
+import dev.seedseeker.app.ui.theme.SpdUpgrade
 import kotlin.math.roundToInt
 
 /** Connected Material buttons. Reserve space for the labels before expanding the selected choice. */
@@ -105,14 +105,14 @@ internal fun <T> ModeButtons(
 @Composable
 internal fun UpgradeSlider(upgrade: SheetRange, change: (Int) -> Unit) {
     if (upgrade.min == upgrade.max) {
-        Text(upgrade.valueLabel, style = MaterialTheme.typography.labelLarge, color = SpdUpgradeControl)
+        Text(upgrade.valueLabel, style = MaterialTheme.typography.labelLarge, color = SpdUpgrade)
         return
     }
     val interactions = remember { MutableInteractionSource() }
     val haptics = LocalHapticFeedback.current
     val colors = SliderDefaults.colors(
-        thumbColor = SpdUpgradeControl,
-        activeTrackColor = SpdUpgradeControl,
+        thumbColor = SpdUpgrade,
+        activeTrackColor = SpdUpgrade,
         activeTickColor = MaterialTheme.colorScheme.onPrimary,
         inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
         inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -151,7 +151,7 @@ internal fun UpgradeSlider(upgrade: SheetRange, change: (Int) -> Unit) {
             Box(
                 Modifier.clearAndSetSemantics {}.sizeIn(minWidth = 56.dp, minHeight = 48.dp)
                     .padding(vertical = 3.dp)
-                    .background(SpdUpgradeControl, RoundedCornerShape(roundness.roundToInt().coerceIn(0, 50)))
+                    .background(SpdUpgrade, RoundedCornerShape(roundness.roundToInt().coerceIn(0, 50)))
                     .padding(horizontal = 10.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {

@@ -348,14 +348,14 @@ private fun MapCanvas(bundle: LevelMapBundle?, request: LevelMapRequest, secrets
 }
 
 /** An inline chip participates in TextView's native word wrapping. */
-private class TooltipUpgradeSpan(context: Context, tint: Color) : ReplacementSpan() {
+private class TooltipUpgradeSpan(context: Context, ink: Color) : ReplacementSpan() {
     private val density = context.resources.displayMetrics.density
     private val foreground = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = tint.toArgb()
+        color = ink.toArgb()
         textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 11f, context.resources.displayMetrics)
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     }
-    private val background = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tint.copy(alpha = 0.12f).toArgb() }
+    private val background = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SpdUpgrade.toArgb() }
 
     override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int =
         kotlin.math.ceil(foreground.measureText(text, start, end) + 8 * density).toInt()
@@ -484,7 +484,7 @@ internal class NativeLevelMapView(context: Context) : FrameLayout(context) {
                         append('\u00a0')
                         val start = length
                         append("+$upgrade")
-                        setSpan(TooltipUpgradeSpan(context, SpdUpgrade), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        setSpan(TooltipUpgradeSpan(context, tooltipColors.onPrimary), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     }
                     if (item.quantity > 1) append("\u00a0×${item.quantity}")
                 }

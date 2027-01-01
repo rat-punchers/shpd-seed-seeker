@@ -1267,7 +1267,7 @@ private fun ChipTags(tags: List<TagView>) {
 @Composable
 internal fun ChipTag(tag: TagView, backgroundInset: Dp = 0.dp) {
     val container = when (tag.style) {
-        TagStyle.UPGRADE -> SpdUpgrade.copy(alpha = 0.85f).compositeOver(MaterialTheme.colorScheme.surface)
+        TagStyle.UPGRADE -> SpdUpgrade
         TagStyle.PLAIN -> MaterialTheme.colorScheme.tertiaryContainer
         TagStyle.CREDIT -> SpdResinPill
     }

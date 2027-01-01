@@ -193,7 +193,10 @@ class ScoutItemCardTest {
         }
         val secret = edges("secret")
         val inset = with(compose.density) { 0.75.dp.roundToPx() }
-        assertEquals(secret.first + inset..secret.last - inset, edges("+2"))
+        val upgrade = edges("+2")
+        assertEquals(secret.first + inset..secret.last - inset, upgrade)
+        val center = compose.onNodeWithText("+2").fetchSemanticsNode().boundsInWindow.center
+        assertEquals(0xFF44FF44.toInt(), image.getPixel(center.x.toInt(), upgrade.first + 3))
     }
 
     @Test fun longNamesStayCompleteWithBadgesAndLargeFonts() {

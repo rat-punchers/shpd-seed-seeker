@@ -47,7 +47,7 @@ import dev.seedseeker.app.ui.theme.RegionCity
 import dev.seedseeker.app.ui.theme.RegionHalls
 import dev.seedseeker.app.ui.theme.RegionPrison
 import dev.seedseeker.app.ui.theme.RegionSewers
-import dev.seedseeker.app.ui.theme.SpdUpgrade
+import dev.seedseeker.app.ui.theme.SpdLime
 import java.util.Locale
 import kotlin.math.floor
 import kotlin.math.log10
@@ -274,7 +274,7 @@ fun SpriteTile(
     }
 }
 
-/** Mirrors the web chip: faint grayscale art, a soft shadow, and an upgrade-green mark. */
+/** Mirrors the web chip: faint grayscale art, a soft shadow, and an lime mark. */
 @Composable
 internal fun WildcardSprite(kind: ItemKind?, spriteSize: Int) {
     val spriteIndex = when (kind) {
@@ -319,7 +319,7 @@ internal fun WildcardSprite(kind: ItemKind?, spriteSize: Int) {
                     ),
                     shadow = shadow,
                 ),
-                color = SpdUpgrade,
+                color = SpdLime,
             )
         }
     }

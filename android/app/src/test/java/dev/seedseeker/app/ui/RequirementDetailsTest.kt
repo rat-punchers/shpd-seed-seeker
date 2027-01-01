@@ -59,7 +59,7 @@ class RequirementDetailsTest {
     private fun choose(level: Int) = slider().performScrollTo()
         .performSemanticsAction(SemanticsActions.SetProgress) { it(level.toFloat()) }
 
-    @Test fun selectedModeTrackAndHandleUseTheGamesUpgradeGreen() {
+    @Test fun previewModeTrackAndHandleUseTheGamesUpgradeGreen() {
         showWand()
         text("At least").performClick()
         choose(2).assert(hasStateDescription("+2 or higher"))
@@ -67,6 +67,11 @@ class RequirementDetailsTest {
         val bar = slider().fetchSemanticsNode().boundsInWindow
         val image = compose.captureWindow(requireNotNull(ShadowDialog.getLatestDialog().window))
         val upgraded = 0xFF44FF44.toInt() // Shattered Pixel Dungeon's ItemSlot.UPGRADED
+        val preview = compose.onNodeWithContentDescription("Wand of Lightning, +2 or higher")
+            .fetchSemanticsNode().boundsInWindow
+        assertTrue("Preview pill", (preview.top.toInt() until preview.bottom.toInt()).any { y ->
+            (preview.left.toInt() until preview.right.toInt()).count { x -> image.getPixel(x, y) == upgraded } >= 10
+        })
         // +2 is the middle stop. Sample above the labels and between the track ticks.
         assertEquals("Mode", upgraded, image.getPixel(mode.center.x.toInt(), (mode.top + mode.height / 5).toInt()))
         assertEquals("Track", upgraded, image.getPixel((bar.left + bar.width / 4).toInt(), bar.center.y.toInt()))
