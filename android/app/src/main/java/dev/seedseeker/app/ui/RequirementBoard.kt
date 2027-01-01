@@ -87,6 +87,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
@@ -495,6 +496,44 @@ private sealed interface DropTarget {
 
     /** Leave the board. */
     data object Remove : DropTarget
+}
+
+/** A read-only preview of the same entries, without the editor's Add button or drag targets. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun RequirementPills(items: List<BoardItemView>, resin: ResinChipView? = null) {
+    if (items.isEmpty() && resin == null) return
+    val metrics = ChipMetrics.Compact
+    CompositionLocalProvider(LocalChipMetrics provides metrics) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(metrics.spacing),
+            verticalArrangement = Arrangement.spacedBy(metrics.spacing),
+        ) {
+            // Read each requirement once, including effects and alternatives, without disabled actions.
+            items.forEach { item ->
+                Box(Modifier.clearAndSetSemantics {
+                    contentDescription = item.chips.joinToString(" or ") { chip ->
+                        listOfNotNull(chip.description, chip.countBadge?.tooltip, chip.totalBadge?.tooltip)
+                            .joinToString(", ")
+                    }
+                }) {
+                    BoardEntry(
+                        item = item, enabled = false, dragging = null, hovered = null,
+                        onPlaced = { _, _ -> }, onCapsulePlaced = {}, onEdit = {},
+                        onDragStart = { _, _ -> }, onDrag = {}, onDragEnd = {}, onDragCancel = {},
+                    )
+                }
+            }
+            if (resin != null) {
+                Box(Modifier.clearAndSetSemantics { contentDescription = resin.description }) {
+                    ArcaneResinChip(
+                        resin = resin, enabled = false, dimmed = false, onPlaced = {}, onClick = {},
+                        onDragStart = {}, onDrag = {}, onDragEnd = {}, onDragCancel = {},
+                    )
+                }
+            }
+        }
+    }
 }
 
 /** A chip, or the capsule holding an either/or cluster's chips. */
@@ -1159,11 +1198,18 @@ internal val itemTagStyle: TextStyle
 internal val itemTagPadding: Dp
     @Composable get() = LocalChipMetrics.current.tagPadding
 
-/** Finder qualifiers and Scout statuses share a pill, including the text metrics. */
+/** Size the row from the label, independently of the painted pill. */
 @Composable
-internal fun ItemTag(text: String, container: Color, content: Color, modifier: Modifier = Modifier) {
+internal fun ItemTag(
+    text: String,
+    container: Color,
+    content: Color,
+    modifier: Modifier = Modifier,
+    backgroundInset: Dp = 0.dp,
+) {
     val padding = itemTagPadding
-    Surface(shape = CircleShape, color = container, modifier = modifier) {
+    Box(modifier) {
+        Spacer(Modifier.matchParentSize().padding(vertical = backgroundInset).background(container, CircleShape))
         Text(
             text, modifier = Modifier.padding(horizontal = padding, vertical = padding - 4.dp),
             style = itemTagStyle, color = content,
@@ -1171,9 +1217,9 @@ internal fun ItemTag(text: String, container: Color, content: Color, modifier: M
     }
 }
 
-/** An upgrade tag, as a chip wears it beside its name; Scout's item cards wear it too. */
+/** The bright green fill looks taller beside Scout's muted status pills. Keep the baseline fixed. */
 @Composable
-internal fun UpgradeTag(text: String) = ChipTag(TagView(text, TagStyle.UPGRADE))
+internal fun UpgradeTag(text: String) = ChipTag(TagView(text, TagStyle.UPGRADE), backgroundInset = 0.75.dp)
 
 /** The qualifier badges beside a chip's name, in the order given. */
 @Composable
@@ -1192,7 +1238,7 @@ private fun ChipTags(tags: List<TagView>) {
  * touch keeps the long press for picking the chip up.
  */
 @Composable
-private fun ChipTag(tag: TagView) {
+private fun ChipTag(tag: TagView, backgroundInset: Dp = 0.dp) {
     val container = when (tag.style) {
         TagStyle.UPGRADE -> SpdUpgrade.copy(alpha = 0.85f).compositeOver(MaterialTheme.colorScheme.surface)
         TagStyle.PLAIN, TagStyle.CREDIT -> MaterialTheme.colorScheme.tertiaryContainer
@@ -1202,7 +1248,7 @@ private fun ChipTag(tag: TagView) {
         TagStyle.PLAIN, TagStyle.CREDIT -> MaterialTheme.colorScheme.onTertiaryContainer
     }
     HoverTooltip(tag.tooltip) { modifier ->
-        ItemTag(tag.text, container, content, modifier)
+        ItemTag(tag.text, container, content, modifier, backgroundInset)
     }
 }
 

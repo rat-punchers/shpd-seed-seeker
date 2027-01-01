@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.seedseeker.app.ui
 
-import android.graphics.Rect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -11,9 +10,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import kotlin.math.ceil
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.os.Handler
-import android.os.Looper
-import android.view.PixelCopy
 import java.io.File
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.activity.ComponentActivity
@@ -130,9 +126,7 @@ class ScoutItemCardTest {
             }
         }
         compose.onNodeWithText("match").assertIsDisplayed()
-        val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(item.item.name).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        assertEquals(1, layouts.single().lineCount)
+        assertEquals(1, textLayout(item.item.name).lineCount)
         compose.runOnIdle { width.value = 560.dp }
         compose.onNodeWithText("match").assertIsDisplayed()
         compose.runOnIdle { width.value = 360.dp }
@@ -187,7 +181,7 @@ class ScoutItemCardTest {
                 }
             }
         }
-        val style = tagLayout("+3").layoutInput.style
+        val style = textLayout("+3").layoutInput.style
         assertEquals(FontFamily.Monospace, style.fontFamily)
         assertEquals(FontWeight.SemiBold, style.fontWeight)
         for (scale in listOf(1f, 1.5f, 2f)) {
@@ -202,10 +196,31 @@ class ScoutItemCardTest {
         }
     }
 
-    private fun tagLayout(label: String): TextLayoutResult {
+    private fun textLayout(label: String): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(label).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         return layouts.single()
+    }
+
+    @Test fun brightUpgradeFillIsInsetEquallyAboveAndBelowTheSecretPill() {
+        val item = ScoutItem(
+            requireNotNull(ItemCatalog.findById("katana")), depth = 19, upgrade = 2, effect = null,
+            cursed = false, secret = true, source = ScoutItemSource.SKELETON, accessibility = ScoutAccessibility.Independent,
+        )
+        compose.setContent { SeedSeekerTheme { ScoutItemCard(item, RingGems.CATALOG, matches = false) } }
+        val image = compose.captureWindow(compose.activity.window)
+        // The text boxes stay equal. Scan through the middle of each fill to find its painted edges.
+        fun edges(label: String): IntRange {
+            val bounds = compose.onNodeWithText(label).fetchSemanticsNode().boundsInWindow
+            val x = bounds.center.x.toInt()
+            val rows = bounds.top.toInt() - 6..bounds.bottom.toInt() + 6
+            val card = image.getPixel(x, rows.first)
+            val painted = rows.filter { image.getPixel(x, it) != card }
+            return painted.first()..painted.last()
+        }
+        val secret = edges("secret")
+        val inset = with(compose.density) { 0.75.dp.roundToPx() }
+        assertEquals(secret.first + inset..secret.last - inset, edges("+2"))
     }
 
     @Test fun longNamesStayCompleteWithBadgesAndLargeFonts() {
@@ -236,21 +251,19 @@ class ScoutItemCardTest {
                         matched.value = isMatch
                     }
                     val title = compose.onNodeWithText(item.item.name)
-                    val layouts = mutableListOf<TextLayoutResult>()
-                    title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-                    val layout = layouts.single()
+                    val layout = textLayout(item.item.name)
                     assertEquals(1, layout.lineCount)
                     assertFalse("Title overflow at $cardWidth / $scale", layout.hasVisualOverflow)
                     assertFalse(layout.isLineEllipsized(0))
                     assertEquals(item.item.name.length, layout.getLineEnd(0))
                     val titleBounds = title.fetchSemanticsNode().boundsInRoot
                     val upgrade = compose.onNodeWithText("+1").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-                    val style = tagLayout("+1").layoutInput.style
+                    val style = textLayout("+1").layoutInput.style
                     assertTrue("Upgrade must follow the title", upgrade.left >= titleBounds.right)
                     assertTrue("Upgrade must remain on the title row", upgrade.top < titleBounds.bottom && upgrade.bottom > titleBounds.top)
                     for (label in listOf("cursed", "secret")) {
                         val badge = compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-                        val statusStyle = tagLayout(label).layoutInput.style
+                        val statusStyle = textLayout(label).layoutInput.style
                         assertEquals(style.fontFamily, statusStyle.fontFamily)
                         assertEquals(style.fontWeight, statusStyle.fontWeight)
                         assertEquals(style.fontSize, statusStyle.fontSize)
@@ -274,18 +287,10 @@ class ScoutItemCardTest {
     }
 
     private fun screenshot(name: String) {
-        compose.waitForIdle()
-        System.setProperty("robolectric.pixelCopyRenderMode", "hardware")
-        val window = compose.activity.window
-        val bounds = compose.onNodeWithTag("item-card").fetchSemanticsNode().boundsInRoot
-        val rect = Rect(bounds.left.toInt(), bounds.top.toInt(), ceil(bounds.right).toInt(), ceil(bounds.bottom).toInt())
-        val bitmap = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
-        var copyResult: Int? = null
-        compose.runOnIdle {
-            PixelCopy.request(window, rect, bitmap, { copyResult = it }, Handler(Looper.getMainLooper()))
-        }
-        compose.waitUntil { copyResult != null }
-        assertEquals(PixelCopy.SUCCESS, copyResult)
+        val window = compose.captureWindow(compose.activity.window)
+        val bounds = compose.onNodeWithTag("item-card").fetchSemanticsNode().boundsInWindow
+        val bitmap = Bitmap.createBitmap(window, bounds.left.toInt(), bounds.top.toInt(),
+            ceil(bounds.width).toInt(), ceil(bounds.height).toInt())
         val output = File("build/outputs/scout-ui/$name.png")
         output.parentFile?.mkdirs()
         output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }

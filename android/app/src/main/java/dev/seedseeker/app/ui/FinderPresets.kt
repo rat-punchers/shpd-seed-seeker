@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Star
@@ -59,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import dev.seedseeker.app.model.QueryPreset
 import dev.seedseeker.app.model.RequirementEditor
@@ -254,6 +256,8 @@ private fun PresetPreview(preset: QueryPreset, onApply: () -> Unit, onDismiss: (
     }
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.padding(horizontal = 16.dp).widthIn(max = 458.dp).fillMaxWidth(),
         icon = { PresetSprites(preset) },
         title = { Text(preset.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
@@ -263,11 +267,11 @@ private fun PresetPreview(preset: QueryPreset, onApply: () -> Unit, onDismiss: (
                         query.wandmakerQuest, query.challenges),
                     style = MaterialTheme.typography.titleSmall, color = floorRegionColor(query.maximumDepth),
                 )
-                board.items.forEach { item ->
-                    val label = if (item.blanket) "Blanket · " else ""
-                    Text(label + item.chips.joinToString(" or ") { it.description })
+                RequirementPills(board.items.filterNot { it.blanket }, board.resin)
+                if (board.blanketCount > 0) {
+                    Text("Blanket requirements", style = MaterialTheme.typography.labelLarge)
+                    RequirementPills(board.items.filter { it.blanket })
                 }
-                board.resin?.let { Text(it.description) }
                 query.floorRequirements.forEach { Text(it.description) }
                 if (!query.autoApplyTrinket) Text("AutoTrinket off")
                 HorizontalDivider()
