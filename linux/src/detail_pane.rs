@@ -715,7 +715,13 @@ impl DetailPane {
                 .borrow()
                 .as_ref()
                 .is_some_and(|(d, _)| d == depth);
-            let mut details = vec![region(*depth)];
+            labels.append(
+                &gtk::Label::builder()
+                    .label(region(*depth))
+                    .css_classes([region_class(*depth)])
+                    .build(),
+            );
+            let mut details = Vec::new();
             if let Some(floor) = world.feelings.iter().find(|floor| floor.depth == *depth)
                 && let Some(feeling) = feeling_label(floor.feeling)
             {
@@ -727,13 +733,15 @@ impl DetailPane {
             {
                 details.push(quest.variant);
             }
-            labels.append(
-                &gtk::Label::builder()
-                    .label(details.join(" · "))
-                    .css_classes(["dim-label"])
-                    .wrap(true)
-                    .build(),
-            );
+            if !details.is_empty() {
+                labels.append(
+                    &gtk::Label::builder()
+                        .label(format!("· {}", details.join(" · ")))
+                        .css_classes(["dim-label"])
+                        .wrap(true)
+                        .build(),
+                );
+            }
             if shpd_seedfinder_core::floor_filters::is_farming_floor(world, *depth) {
                 labels.append(
                     &gtk::Label::builder()
@@ -896,6 +904,17 @@ impl DetailPane {
     }
 }
 
+/// The style class that tints a region's name in its own colour.
+const fn region_class(depth: u8) -> &'static str {
+    match depth {
+        0..=5 => "region-sewers",
+        6..=10 => "region-prison",
+        11..=15 => "region-caves",
+        16..=20 => "region-city",
+        _ => "region-halls",
+    }
+}
+
 /// The editor's requirements as an engine query for
 /// [`scout_matches`], which reads only the requirements, the floor limit and
 /// the blacksmith-reward exclusion. Unlike [`AppState::to_query`] this never
@@ -1006,12 +1025,11 @@ fn trinket_choices(
 /// Show the full name at the system font size even in a narrow split view.
 fn trinket_choice(id: ItemId, is_match: bool, applied: bool) -> gtk::ToggleButton {
     let name = item(id).name;
-    let title = if applied {
-        format!("{name} +3")
-    } else {
-        name.to_owned()
-    };
     let contents = gtk::Box::builder()
+        .margin_top(6)
+        .margin_bottom(6)
+        .margin_start(6)
+        .margin_end(6)
         .spacing(4)
         .halign(gtk::Align::Center)
         .build();
@@ -1022,14 +1040,24 @@ fn trinket_choice(id: ItemId, is_match: bool, applied: bool) -> gtk::ToggleButto
     }
     contents.append(
         &gtk::Label::builder()
-            .label(title)
+            .label(name)
             .wrap(true)
             .justify(gtk::Justification::Center)
             .build(),
     );
+    if applied {
+        contents.append(
+            &gtk::Label::builder()
+                .label("+3")
+                .css_classes(["trinket-applied-badge"])
+                .valign(gtk::Align::Center)
+                .build(),
+        );
+    }
     let button = gtk::ToggleButton::builder()
         .child(&contents)
         .active(applied)
+        .css_classes(["trinket-choice"])
         .hexpand(true)
         .tooltip_text(if applied {
             format!("Remove {name} +3")
@@ -1038,6 +1066,7 @@ fn trinket_choice(id: ItemId, is_match: bool, applied: bool) -> gtk::ToggleButto
         })
         .build();
     if is_match {
+        button.add_css_class("trinket-match");
         button.update_property(&[gtk::accessible::Property::Description(
             "Matches requirement",
         )]);

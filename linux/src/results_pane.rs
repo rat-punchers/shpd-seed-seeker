@@ -136,7 +136,6 @@ impl ResultsPane {
         let message_page = adw::StatusPage::new();
 
         let stats_line = caption_label();
-        stats_line.remove_css_class("dim-label");
         let activity = gtk::Spinner::builder()
             .valign(gtk::Align::Center)
             .visible(false)

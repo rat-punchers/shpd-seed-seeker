@@ -139,6 +139,15 @@ fn exercise_direct_hosting(
         find::<adw::EntryRow>(root, &|row| row.title() == "Host name (optional)").unwrap();
     let start_hosting = button(root, "Start Hosting");
     assert_eq!(bind_host.text(), "0.0.0.0");
+    let setup = bind_host
+        .ancestor(adw::PreferencesGroup::static_type())
+        .and_downcast::<adw::PreferencesGroup>()
+        .unwrap();
+    let default_description = setup.description();
+    bind_host.set_text(" 127.42.0.2 ");
+    assert!(setup.description().unwrap().contains("Only this computer"));
+    bind_host.set_text("192.168.1.20");
+    assert_eq!(setup.description(), default_description);
     assert_eq!(port.text(), "46003");
     let options = find::<adw::ExpanderRow>(root, &|row| row.title() == "Network Settings").unwrap();
     assert!(!options.is_expanded());

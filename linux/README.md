@@ -11,7 +11,9 @@ directory.
 The window is an adaptive triple-pane layout built from two nested `AdwNavigationSplitView`s,
 the libadwaita pattern for triple-pane navigation. Breakpoints collapse the panes into
 push/pop navigation as the window narrows, down to a fully single-pane phone-sized layout.
-The window follows the desktop’s light or dark appearance and accent color.
+Seed Seeker prefers its Shattered dark palette with slate surfaces, green actions,
+and yellow headings. An explicit light preference in GNOME uses the corresponding
+light palette.
 
 ### First search
 
@@ -228,6 +230,8 @@ cargo test -p shpd-seedfinder-gtk
 cargo test -p shpd-seedfinder-gtk environments::widget_tests -- --ignored --test-threads=1
 # Also test scout navigation, floor search, maps, and returning home on a GTK display.
 cargo test -p shpd-seedfinder-gtk scout_dock_tracks_scroll -- --ignored --test-threads=1
+# Exercise the Shattered palette and live light and dark style changes.
+cargo test -p shpd-seedfinder-gtk shattered_palette -- --ignored --test-threads=1
 desktop-file-validate linux/data/dev.seedseeker.SeedSeeker.desktop
 appstreamcli validate --no-net linux/data/dev.seedseeker.SeedSeeker.metainfo.xml
 ```

@@ -2,6 +2,7 @@
 
 //! Controller setup groups: direct native hosting and external host connection.
 
+use std::net::Ipv4Addr;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -20,6 +21,7 @@ const CONNECT_LOCKED: &str = "Stop the current search or wait for it to finish b
 
 pub(super) struct Setup {
     host_group: adw::PreferencesGroup,
+    bind_host: adw::EntryRow,
     connect_group: adw::PreferencesGroup,
     link: adw::PasswordEntryRow,
     error: gtk::Label,
@@ -61,6 +63,15 @@ impl Setup {
                 .build(),
         );
         wire_network_summary(&options, &bind_host, &port);
+        bind_host.connect_changed(glib::clone!(
+            #[weak]
+            host_group,
+            move |row| {
+                if host_group.is_sensitive() {
+                    host_group.set_description(Some(host_description(row)));
+                }
+            }
+        ));
         host_group.add(&name);
         host_group.add(&options);
         host_group.add(&error);
@@ -115,6 +126,7 @@ impl Setup {
 
         Self {
             host_group,
+            bind_host,
             connect_group,
             link,
             error,
@@ -142,7 +154,7 @@ impl Setup {
             self.host_group.set_description(Some(if running {
                 HOST_LOCKED
             } else {
-                HOST_DESCRIPTION
+                host_description(&self.bind_host)
             }));
             self.connect_group.set_description(Some(if running {
                 CONNECT_LOCKED
@@ -150,6 +162,17 @@ impl Setup {
                 CONNECT_DESCRIPTION
             }));
         }
+    }
+}
+
+fn host_description(host: &adw::EntryRow) -> &'static str {
+    if normalize_host(&host.text())
+        .parse::<Ipv4Addr>()
+        .is_ok_and(|ip| ip.is_loopback())
+    {
+        "Only this computer can connect. Use a LAN or Tailnet address to invite helpers."
+    } else {
+        HOST_DESCRIPTION
     }
 }
 

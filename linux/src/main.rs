@@ -51,9 +51,7 @@ fn main() -> glib::ExitCode {
         .resource_base_path(RESOURCE_BASE_PATH)
         .flags(gio::ApplicationFlags::HANDLES_OPEN)
         .build();
-    app.connect_startup(|_| {
-        load_stylesheet();
-    });
+    app.connect_startup(|_| load_stylesheet());
     application::configure(&app);
     app.connect_activate(window::present);
     // A seedseeker:// share link arrives here as a `gio::File`, at cold start
@@ -87,8 +85,8 @@ fn load_stylesheet() {
         &provider,
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
-    // Only item and region tints vary. Leave surfaces, system accent and
-    // contrast preferences to the desktop.
+    // GTK's prefers-color-scheme does not track libadwaita's style manager.
+    // Follow the manager when switching the dark palette in and out.
     let dark = gtk::CssProvider::new();
     dark.load_from_resource(&format!("{RESOURCE_BASE_PATH}/style/style-dark.css"));
     let follow = move |manager: &adw::StyleManager| {
@@ -103,6 +101,30 @@ fn load_stylesheet() {
         }
     };
     let manager = adw::StyleManager::default();
+    // Use the Shattered palette by default and respect an explicit light preference.
+    manager.set_color_scheme(adw::ColorScheme::PreferDark);
     follow(&manager);
     manager.connect_dark_notify(follow);
+}
+
+#[test]
+#[ignore = "requires a GTK display"]
+fn shattered_palette_tracks_the_adwaita_style() {
+    adw::init().unwrap();
+    gio::resources_register_include!("dev.seedseeker.SeedSeeker.gresource").unwrap();
+    load_stylesheet();
+    let manager = adw::StyleManager::default();
+    assert_eq!(manager.color_scheme(), adw::ColorScheme::PreferDark);
+
+    for (scheme, heading, region) in [
+        (adw::ColorScheme::ForceDark, "#ffff55", "#7fe2b8"),
+        (adw::ColorScheme::ForceLight, "#8a6d00", "#1f8a5c"),
+        (adw::ColorScheme::ForceDark, "#ffff55", "#7fe2b8"),
+    ] {
+        manager.set_color_scheme(scheme);
+        for (class, color) in [("spd-heading", heading), ("region-sewers", region)] {
+            let label = gtk::Label::builder().css_classes([class]).build();
+            assert_eq!(label.color(), gtk::gdk::RGBA::parse(color).unwrap());
+        }
+    }
 }
