@@ -88,7 +88,7 @@ class EnvironmentsSheetTest {
             .performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
         compose.onNodeWithText("Join as helper").assertIsEnabled().performClick()
         compose.onNodeWithText("Stop helping").assertIsDisplayed()
-        compose.runOnIdle { assertTrue(view.keepScreenOn) }
+        compose.runOnIdle { assertFalse(view.keepScreenOn) }
     }
 
     @Test fun discoveryListsNearbyControllersAndSupportsOneTapJoinAndRefresh() {
@@ -141,66 +141,54 @@ class EnvironmentsSheetTest {
         }
     }
 
-    @Test fun explicitCloseAndDisposalLeaveExactlyOnce() {
+    @Test fun closingTheSheetKeepsBackgroundHelperRunning() {
         show()
         join()
         compose.onNodeWithContentDescription("Close").performClick()
         compose.onNodeWithText("Environments").assertDoesNotExist()
         compose.runOnIdle {
+            assertTrue(helper.status.helping)
+            assertFalse("leave" in calls)
             assertFalse(view.keepScreenOn)
-            assertEquals(1, calls.count { it == "leave" })
         }
     }
 
-    @Test fun backgroundingClosesPanelAndDoesNotReconnectOnReturn() {
+    @Test fun backgroundingKeepsHelperAliveAndKeepsSheetVisibleOnReturn() {
         show()
         join()
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        assertEquals("leave", calls.last())
+        assertTrue(helper.status.helping)
+        assertFalse("leave" in calls)
         assertFalse(view.keepScreenOn)
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        compose.mainClock.advanceTimeBy(2_000)
-        compose.onNodeWithText("Environments").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(1_100)
+        compose.onNodeWithText("Stop helping").assertIsDisplayed()
         compose.runOnIdle {
-            assertEquals(1, calls.count { it == "leave" })
-            assertEquals("leave", calls.last())
+            assertTrue(helper.status.helping)
+            assertFalse("leave" in calls)
         }
     }
 
-    @Test fun removingThePanelWithoutADismissCallbackAlsoStopsHelping() {
-        show()
-        join()
-        compose.runOnIdle { panel.value = null }
-        compose.onNodeWithText("Stop helping").assertDoesNotExist()
-        compose.runOnIdle {
-            assertFalse(view.keepScreenOn)
-            assertEquals("leave", calls.last())
-        }
-    }
-
-    @Test fun recreationKeepsOneLiveSessionAndMovesTheWakeRequestToTheNewView() {
+    @Test fun recreationKeepsOneLiveSessionWithoutForcingTheScreenAwake() {
         show()
         polledState = "ready"
         join()
         compose.mainClock.advanceTimeBy(1_100)
         compose.onNodeWithText("Ready for searches").assertExists()
-        val previous = compose.runOnIdle { view.also { assertTrue(it.keepScreenOn) } }
+        val previous = compose.runOnIdle { view.also { assertFalse(it.keepScreenOn) } }
         compose.activityRule.scenario.recreate()
         mount()
         compose.runOnIdle {
             assertNotSame(previous, view)
             assertFalse(previous.keepScreenOn)
+            assertFalse(view.keepScreenOn)
             assertSame(helper, panel.value)
-            assertTrue(view.keepScreenOn)
             assertEquals(1, calls.count { it == "join" })
             assertFalse("leave" in calls)
         }
         polledState = "searching"
         compose.mainClock.advanceTimeBy(1_100)
         compose.onNodeWithText("Searching").assertExists()
-        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        assertEquals(1, calls.count { it == "leave" })
-        assertFalse(view.keepScreenOn)
     }
 
     @Test fun recreationClosesAnIdleHelperPanel() {
@@ -220,7 +208,7 @@ class EnvironmentsSheetTest {
         }
     }
 
-    @Test fun savedStateAloneNeverReopensOrRejoinsTheHelper() {
+    @Test fun savedStateAloneNeverReopensTheSheet() {
         val restoration = StateRestorationTester(compose)
         restoration.setContent(content)
         compose.runOnIdle { panel.value = helper }
@@ -233,11 +221,10 @@ class EnvironmentsSheetTest {
             assertNull(panel.value)
             assertFalse(view.keepScreenOn)
             assertEquals(1, calls.count { it == "join" })
-            assertEquals("leave", calls.last())
         }
     }
 
-    @Test fun terminalErrorRestoresTheScreenTimeoutWhileThePanelRemainsOpen() {
+    @Test fun terminalErrorReturnsToJoinFormWhilePanelRemainsOpen() {
         show()
         join()
         polledState = "error"
@@ -247,14 +234,6 @@ class EnvironmentsSheetTest {
             assertFalse(view.keepScreenOn)
             assertEquals("leave", calls.last { it != "discover" })
         }
-    }
-
-    @Test fun stoppingPreservesAnExistingKeepScreenOnRequest() {
-        show()
-        compose.runOnIdle { view.keepScreenOn = true }
-        join()
-        compose.onNodeWithText("Stop helping").performClick()
-        compose.runOnIdle { assertTrue(view.keepScreenOn) }
     }
 
     @Test fun joiningAsHelperIsBlockedWhileLocalSearchIsRunning() {

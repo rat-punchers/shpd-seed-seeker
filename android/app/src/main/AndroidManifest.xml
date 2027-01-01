@@ -29,6 +29,15 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-initiated, CPU-intensive offline game seed search. Keeps searching with the screen locked, with visible progress and a Stop action, until enough matches are found or the user stops it." />
         </service>
+        <service
+            android:name=".HelperService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-initiated, CPU-intensive seed search helper connected to a user-chosen cluster controller. Keeps helping with the screen locked, with visible status and a Stop action, until disconnected or stopped by the user." />
+        </service>
         <activity
             android:name=".MainActivity"
             android:exported="true"
