@@ -1,3 +1,4 @@
+import { UsersThreeIcon } from '@phosphor-icons/react'
 import { cn } from '@seed-seeker/design/utils'
 import { useStore } from '@tanstack/react-store'
 import { type ReactNode, useEffect, useState } from 'react'
@@ -6,8 +7,11 @@ import {
   estimateDuration,
   formatDuration,
   formatRate,
+  formatRateNumber,
   probabilityLabel,
 } from '../../../shared/format'
+import { $contributions, LOCAL } from '../../environments/controller'
+import { $poolBoostStatus } from '../../environments/pool-boost-state'
 import {
   type CoordinatorState,
   isSearchActive,
@@ -22,13 +26,13 @@ function Stat({
   title,
 }: {
   label: string
-  value: string
+  value: ReactNode
   tag?: ReactNode
   title?: string
 }) {
   return (
     <div title={title}>
-      <dt className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+      <dt className="flex flex-wrap items-center gap-x-1.5 text-xs font-semibold text-muted-foreground">
         {label}
         {tag}
       </dt>
@@ -36,6 +40,62 @@ function Stat({
         {value}
       </dd>
     </div>
+  )
+}
+
+function RateStat({ search }: { search: CoordinatorState }) {
+  const spedUp = useStore($gpuStatus, (status) => spedUpByGpu(search, status))
+  const poolHelpers = useStore($poolBoostStatus, (status) => status.helpers)
+  const live = useStore($contributions)
+  let remote = search.poolRate ?? 0
+  let helpers = remote > 0 ? poolHelpers : 0
+  if (live?.sessionId === search.sessionId) {
+    for (const [id, peer] of Object.entries(live.byId)) {
+      if (id === LOCAL || !peer.active || peer.rate <= 0) continue
+      remote += peer.rate
+      helpers++
+    }
+  }
+  const local = formatRateNumber(Math.max(0, search.rate - remote))
+  const community = formatRate(remote)
+  return (
+    <Stat
+      label="Rate"
+      tag={
+        <>
+          {spedUp && <GpuTag />}
+          {helpers > 0 && (
+            <span className="inline-flex items-center gap-1 whitespace-nowrap text-primary normal-case tracking-normal">
+              <UsersThreeIcon aria-hidden className="size-4" />
+              {helpers} {helpers === 1 ? 'helper' : 'helpers'}
+            </span>
+          )}
+        </>
+      }
+      title={
+        helpers ? `This device ${local}/s · Community ${community}` : undefined
+      }
+      value={
+        helpers ? (
+          <span className="split-rate flex flex-wrap gap-x-1">
+            <span>
+              <span className="sr-only">This device </span>
+              {local}
+              <span className="sr-only">/s</span>
+            </span>
+            <span className="whitespace-nowrap text-primary">
+              <span className="mr-1">+</span>
+              <span className="sr-only">Community </span>
+              {community}
+            </span>
+          </span>
+        ) : search.rate > 0 ? (
+          formatRate(search.rate)
+        ) : (
+          '—'
+        )
+      }
+    />
   )
 }
 
@@ -47,7 +107,6 @@ export function RunStats({ search }: { search: CoordinatorState }) {
     const timer = window.setInterval(() => setNow(performance.now()), 1_000)
     return () => window.clearInterval(timer)
   }, [running])
-  const spedUp = useStore($gpuStatus, (status) => spedUpByGpu(search, status))
   const { probability, rate, elapsed } = search
   const wait =
     probability && rate > 0 ? 1_000 / (probability * rate) : undefined
@@ -64,13 +123,7 @@ export function RunStats({ search }: { search: CoordinatorState }) {
           value={compactNumber(search.tested)}
           title={`${search.tested.toLocaleString()} seeds tested`}
         />
-        {running ? (
-          <Stat
-            label="Rate"
-            value={rate > 0 ? formatRate(rate) : '—'}
-            tag={spedUp ? <GpuTag /> : undefined}
-          />
-        ) : null}
+        {running ? <RateStat search={search} /> : null}
         <Stat
           label="Elapsed"
           value={formatDuration(

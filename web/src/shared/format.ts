@@ -18,6 +18,10 @@ const RATE_UNITS = ['', 'K', 'M', 'B', 'T'] as const
 
 /** A search rate in three significant figures at most: 812/s, 2.5K/s, 1.2B/s. */
 export function formatRate(perSecond: number): string {
+  return `${formatRateNumber(perSecond)}/s`
+}
+
+export function formatRateNumber(perSecond: number): string {
   // Rounded first, so 999,999 reads 1M and not 1000K.
   const value = Number(perSecond.toPrecision(3))
   const unit = Math.max(
@@ -25,7 +29,7 @@ export function formatRate(perSecond: number): string {
     RATE_UNITS.findLastIndex((_, index) => value >= 1_000 ** index)
   )
   const scaled = Number((value / 1_000 ** unit).toPrecision(3))
-  return `${scaled}${RATE_UNITS[unit]}/s`
+  return `${scaled}${RATE_UNITS[unit]}`
 }
 
 /** Elapsed time as `12s` or `3m 4s`. */

@@ -144,3 +144,9 @@ export async function fetchPoolStatus(
     return null
   }
 }
+
+export function poolWsUrl(origin: string): string {
+  const url = new URL(POOL_PATH, origin)
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+  return url.href
+}
