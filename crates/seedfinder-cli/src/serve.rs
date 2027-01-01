@@ -1,4 +1,5 @@
 //! One shared native search per host. Browsers are replaceable views of the job.
+mod banner;
 mod community;
 mod job;
 mod options;
@@ -190,28 +191,26 @@ async fn listen(options: Options) -> std::io::Result<()> {
         role: Mutex::default(),
     });
     gpu::configure(None, options.gpu);
-    if let Some(port) = options.cluster {
+    let helpers = if let Some(port) = options.cluster {
         let address = json!({"host":"0.0.0.0","port":port});
         let view = host.dispatch("host", &address.to_string()).map_err(|e| {
             std::io::Error::other(format!(
                 "{e} Cluster port {port}. Try --cluster 0 to pick a free port."
             ))
         })?;
-        eprintln!(
-            "LAN and Tailnet helpers: {}",
-            view["stats"]["origin"].as_str().unwrap_or_default()
-        );
-    }
-    if !options.host.is_loopback() {
-        eprintln!(
-            "Plain HTTP. Use only on a trusted network. Anyone with the link can control this host."
-        );
-    }
-    let destination = display_address(address);
-    eprintln!(
-        "Seed Seeker · {} native workers · GPU {:?} · Ctrl+C to stop\nOpen this private link: http://{destination}/#{token:032x}",
-        host.workers, options.gpu
+        view["stats"]["origin"].as_str().map(str::to_owned)
+    } else {
+        None
+    };
+    let link = format!("http://{}/#{token:032x}", display_address(address));
+    let banner = banner::render(
+        &options,
+        host.workers,
+        helpers.as_deref(),
+        &link,
+        super::stderr_supports_color(),
     );
+    eprintln!("{banner}");
     let app = routes(Arc::clone(&host));
     // Keep draining bounded native result queues even with no browser connected.
     tokio::spawn(async move {

@@ -16,6 +16,9 @@ mod json_output;
 mod pool_volunteer;
 mod scout;
 mod serve;
+mod terminal;
+
+use terminal::Palette;
 
 use std::collections::hash_map::RandomState;
 use std::env;
@@ -97,19 +100,13 @@ impl SearchStatistics {
         } else {
             self.seeds as f64 / elapsed
         };
-        // SHPD v4.0.0 Window: TITLE_COLOR (#FFFF44), WHITE (#FFFFFF),
-        // and SHPX_COLOR (#33BB33).
-        let (title, label, value, shattered, reset) = if color {
-            (
-                "\x1b[1;38;2;255;255;68m",
-                "\x1b[1m",
-                "\x1b[38;2;255;255;255m",
-                "\x1b[38;2;51;187;51m",
-                "\x1b[0m",
-            )
-        } else {
-            ("", "", "", "", "")
-        };
+        let Palette {
+            title,
+            label,
+            value,
+            shattered,
+            reset,
+        } = Palette::new(color);
         format!(
             concat!(
                 "\n{title}Search session statistics{reset}\n",
@@ -169,11 +166,9 @@ fn print_search_preamble(query: &SearchQuery) {
     if is_interactive_terminal() {
         let requirements =
             query.slot_count() + query.floor_requirements.len() + usize::from(query.needs_resin());
-        let (shattered, reset) = if stderr_supports_color() {
-            ("\x1b[38;2;51;187;51m", "\x1b[0m")
-        } else {
-            ("", "")
-        };
+        let Palette {
+            shattered, reset, ..
+        } = Palette::new(stderr_supports_color());
         eprintln!("{shattered}Searching for {requirements} requirements...{reset}");
     }
 }
@@ -709,12 +704,8 @@ fn search_command(
     }
     let workers = workers.unwrap_or_else(SearchOptions::available_parallelism);
     if is_interactive_terminal() {
-        let (bold, reset) = if stderr_supports_color() {
-            ("\x1b[1m", "\x1b[0m")
-        } else {
-            ("", "")
-        };
-        eprintln!("{bold}Seed Seeker v{}{reset}", env!("CARGO_PKG_VERSION"));
+        let Palette { label, reset, .. } = Palette::new(stderr_supports_color());
+        eprintln!("{label}Seed Seeker v{}{reset}", env!("CARGO_PKG_VERSION"));
     }
     let plan = QueryPlan::analyze(&query);
     let gpu = PreparedGpuPreflight::prepare(&plan, query.challenges, gpu_options)?;
@@ -851,12 +842,8 @@ fn search_start(random_start: bool) -> DungeonSeed {
     // a fresh search, so it does not need the apps' between-search stride.
     let value = RandomState::new().hash_one(0_u8) % TOTAL_SEEDS;
     let seed = DungeonSeed::new(value).expect("random start is inside the seed space");
-    let (yellow, reset) = if stderr_supports_color() {
-        ("\x1b[1;38;2;255;255;68m", "\x1b[0m")
-    } else {
-        ("", "")
-    };
-    eprintln!("Starting at {yellow}{seed}{reset}");
+    let Palette { title, reset, .. } = Palette::new(stderr_supports_color());
+    eprintln!("Starting at {title}{seed}{reset}");
     seed
 }
 
