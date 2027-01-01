@@ -7,6 +7,28 @@ import XCTest
 
 @MainActor
 final class NetworkSurfaceTests: XCTestCase {
+    func testLocalOnlyGuidanceTracksBindAndActualOriginIndependently() {
+        let commands = ClusterCommands()
+        let session = ClusterSession(deviceName: "iPhone", command: commands.send)
+        session.hostAddress = " 127.42.0.9 "
+        XCTAssertTrue(session.bindsToLoopback)
+        XCTAssertFalse(session.hasLoopbackOrigin)
+        session.hostAddress = "0.0.0.0"
+        XCTAssertFalse(session.bindsToLoopback)
+        commands.state = "online"
+        commands.hosting = true
+        for (origin, local) in [("http://127.0.0.1:46003", true), ("http://127.42.0.9", true),
+                                ("https://localhost", true), ("https://[::1]", true),
+                                ("http://192.168.1.10:46003", false), ("http://100.64.1.9", false),
+                                ("https://127.example.org", false)] {
+            commands.origin = origin
+            session.refresh()
+            XCTAssertEqual(session.origin, origin)
+            XCTAssertEqual(session.hasLoopbackOrigin, local, origin)
+        }
+        session.disconnect()
+    }
+
     func testReviewUsesOnlyOriginAndDefersNetworkUntilConsent() throws {
         let commands = ClusterCommands()
         let session = ClusterSession(deviceName: "iPhone", command: commands.send)

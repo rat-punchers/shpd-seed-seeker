@@ -74,7 +74,8 @@ struct ControllerSetup: View {
             NetworkColumns {
                 NetworkPanel {
                     NetworkHeading("Host on this device")
-                    Text("Share a search on a trusted LAN or tailnet.")
+                    Text(session.bindsToLoopback ? "Only this device can connect. Choose a LAN or tailnet address to invite helpers."
+                         : "Share a search on a trusted LAN or tailnet.")
                         .font(.subheadline).foregroundStyle(.secondary)
                     Divider()
                     DisclosureGroup(isExpanded: $showAddress) {

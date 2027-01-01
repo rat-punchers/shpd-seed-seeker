@@ -1,7 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #if os(iOS)
+import Network
 import SwiftUI
 import UIKit
+
+extension ClusterSession {
+    var bindsToLoopback: Bool {
+        IPv4Address(hostAddress.trimmingCharacters(in: .whitespacesAndNewlines))?.rawValue.first == 127
+    }
+
+    // The running controller can be external or have a different address from the bind field.
+    var hasLoopbackOrigin: Bool {
+        guard let origin, let host = URLComponents(string: origin)?.host else { return false }
+        return IPv4Address(host)?.rawValue.first == 127 || host.lowercased() == "localhost" || host == "[::1]"
+    }
+}
 
 struct ControllerDashboard: View {
     let session: ClusterSession
@@ -66,10 +79,17 @@ struct ControllerDashboard: View {
                 if status.state != .connecting {
                     NetworkPanel {
                         NetworkHeading("Helpers · \(status.onlineHelperCount) online")
-                        Text(status.hosting ? "Other devices on your LAN or tailnet can find this host or use its address."
-                             : "Share the host address with helpers on your private network.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                        NetworkNote("Only invite people you trust. They receive your search query and return matching seeds.", "lock.shield")
+                        if session.hasLoopbackOrigin {
+                            Text("Only this device can reach this address.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            NetworkNote(status.hosting ? "To invite helpers, stop hosting and bind to a LAN or tailnet address."
+                                        : "Ask the host for a LAN or tailnet address to share with helpers.")
+                        } else {
+                            Text(status.hosting ? "Other devices on your LAN or tailnet can find this host or use its address."
+                                 : "Share the host address with helpers on your private network.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            NetworkNote("Only invite people you trust. They receive your search query and return matching seeds.", "lock.shield")
+                        }
                     }
                     ForEach(status.peers) { peer in PeerControls(session: session, peer: peer) }
                 }
