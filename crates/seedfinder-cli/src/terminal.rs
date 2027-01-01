@@ -15,6 +15,13 @@ pub(super) struct Palette {
     pub reset: &'static str,
 }
 
+fn split_help_columns(indented: &str) -> (&str, &str) {
+    match indented.find("  ") {
+        Some(index) => indented.split_at(index),
+        None => (indented, ""),
+    }
+}
+
 fn supports_color(stream: &impl IsTerminal) -> bool {
     stream.is_terminal()
         && std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
@@ -99,31 +106,54 @@ impl Palette {
         }
         let mut out = String::new();
         for line in text.lines() {
-            if line.starts_with("Seed Seeker") || line.ends_with(':') {
+            if let Some(rest) = line.strip_prefix("Seed Seeker") {
+                writeln!(out, "{}{rest}", self.paint(self.title, "Seed Seeker")).unwrap();
+                continue;
+            }
+            if line.ends_with(':') {
                 writeln!(out, "{}", self.paint(self.title, line)).unwrap();
                 continue;
             }
-            for word in line.split_inclusive(' ') {
-                let token = word.trim_end().trim_matches(['[', ']', ',', '.', '(', ')']);
-                let color = match token {
-                    "seed-seeker" | "serve" | "volunteer" => self.shattered,
-                    "Ctrl+C" => self.title,
-                    flag if flag.starts_with('-') => self.accent,
-                    arg if arg.chars().any(|c| c.is_ascii_uppercase())
-                        && !arg.chars().any(|c| c.is_ascii_lowercase()) =>
-                    {
-                        self.label
-                    }
-                    _ => {
-                        out.push_str(word);
-                        continue;
-                    }
-                };
-                out.push_str(&word.replacen(token, &self.paint(color, token), 1));
+            if let Some(indented) = line.strip_prefix("  ") {
+                let (left, right) = split_help_columns(indented);
+                out.push_str("  ");
+                self.paint_help_tokens(&mut out, left);
+                out.push_str(right);
+                out.push('\n');
+                continue;
             }
-            out.push('\n');
+            if line.contains("Ctrl+C") {
+                writeln!(
+                    out,
+                    "{}",
+                    line.replacen("Ctrl+C", &self.paint(self.title, "Ctrl+C"), 1)
+                )
+                .unwrap();
+                continue;
+            }
+            writeln!(out, "{line}").unwrap();
         }
         out
+    }
+
+    fn paint_help_tokens(&self, out: &mut String, segment: &str) {
+        for word in segment.split_inclusive(' ') {
+            let token = word.trim_end().trim_matches(['[', ']', ',', '.', '(', ')']);
+            let color = match token {
+                "seed-seeker" | "serve" | "volunteer" | "update" => self.shattered,
+                flag if flag.starts_with('-') => self.accent,
+                arg if arg.chars().any(|c| c.is_ascii_uppercase())
+                    && !arg.chars().any(|c| c.is_ascii_lowercase()) =>
+                {
+                    self.label
+                }
+                _ => {
+                    out.push_str(word);
+                    continue;
+                }
+            };
+            out.push_str(&word.replacen(token, &self.paint(color, token), 1));
+        }
     }
 
     // Both benchmark and GPU diagnostics are plain key/value reports. Keep
