@@ -5,6 +5,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -170,13 +175,50 @@ class NativeSurfacesTest {
         compose.runOnIdle { assertTrue(dismissed) }
     }
 
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun compactEmptyLobbyFitsAboveTheNavigationBarAndOpensAnInvitation() = emptyLobby(1f)
+
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun compactEmptyLobbyKeepsTheInvitationReachableWithLargeType() = emptyLobby(1.3f)
+
+    private fun emptyLobby(scale: Float) {
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = scale)) {
+                // Reserve the phone's status bar, app navigation and three-button system bar.
+                Box(Modifier.fillMaxSize().padding(top = 24.dp, bottom = 128.dp)) {
+                    SeedSeekerTheme {
+                        CommunityScreen(helper, false, onOpenEnvironments = {}, fetchLobby = { Result.success(emptyList()) })
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("0 PUBLIC HUNTS").assertDoesNotExist()
+        compose.onNodeWithText("Public searches").assertDoesNotExist()
+        compose.onNodeWithText("Searching now").assertDoesNotExist()
+        val invitation = "Use a link or QR code"
+        val list = compose.onNode(hasScrollToIndexAction())
+        val card = compose.onNodeWithText(invitation).assertHasClickAction()
+        assertTrue("The invitation should fit above navigation", card.getUnclippedBoundsInRoot().bottom <= 512.dp)
+        capture(if (scale == 1f) "community-empty-compact" else "community-empty-large-type")
+        if (scale > 1f) {
+            compose.onNodeWithText("Adjust").performClick()
+            list.performScrollToNode(hasText(invitation))
+            capture("community-empty-expanded-text")
+        }
+        compose.onNodeWithText(invitation).assertIsDisplayed().performClick()
+        list.performScrollToNode(hasText("Scan QR"))
+        compose.onNodeWithText("Scan QR").assertIsDisplayed()
+        compose.onNodeWithText("Paste link").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(requests.isEmpty()) }
+    }
+
     @Test fun pastedInviteRequiresReviewAndClearsWhenSwitchingBackToPublic() {
         compose.setContent {
             SeedSeekerTheme {
                 CommunityScreen(helper, false, onOpenEnvironments = {}, fetchLobby = { Result.success(emptyList()) })
             }
         }
-        compose.onNodeWithText("No active public searches").assertIsDisplayed()
+        compose.onNodeWithText("No public hunts yet").assertIsDisplayed()
         capture("community-empty")
         compose.onNodeWithText("Share link").performClick()
         compose.runOnIdle {

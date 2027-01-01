@@ -239,8 +239,8 @@ internal fun CommunityScreen(
                             }
                         }
                     }
-                    item(key = "lobby-header") {
-                        LobbyCount(listings.size, onlyActive) { onlyActive = !onlyActive }
+                    if (listings.isNotEmpty()) item(key = "lobby-header") {
+                        LobbyFilter(onlyActive) { onlyActive = !onlyActive }
                     }
                     loadError?.let { errorText ->
                         item(key = "lobby-error") {
@@ -259,7 +259,7 @@ internal fun CommunityScreen(
                             }
                         }
                     } else if (listings.isEmpty() && loadError == null) {
-                        item(key = "lobby-empty") { EmptyLobbyCard() }
+                        item(key = "lobby-empty") { EmptyLobbyCard { choosePrivate(true) } }
                     } else {
                         if (visible.isEmpty() && onlyActive && listings.isNotEmpty()) item {
                             TextButton(onClick = { onlyActive = false }) { Text("Show waiting searches") }

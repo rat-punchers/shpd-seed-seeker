@@ -30,14 +30,12 @@ internal fun CommunityMode(privateHunt: Boolean, choose: (Boolean) -> Unit) {
 }
 
 @Composable
-internal fun LobbyCount(count: Int, active: Boolean, toggle: () -> Unit) {
+internal fun LobbyFilter(active: Boolean, toggle: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text("Public searches", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        if (count > 0) {
-            FilterChip(
-                selected = active, onClick = toggle, label = { Text("Searching now") },
-                leadingIcon = if (active) ({ Icon(Icons.Filled.Check, null, Modifier.size(16.dp)) }) else null,
-            )
-        }
+        FilterChip(
+            selected = active, onClick = toggle, label = { Text("Searching now") },
+            leadingIcon = if (active) ({ Icon(Icons.Filled.Check, null, Modifier.size(16.dp)) }) else null,
+        )
     }
 }

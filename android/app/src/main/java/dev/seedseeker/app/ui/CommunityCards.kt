@@ -4,6 +4,7 @@ package dev.seedseeker.app.ui
 import android.content.ClipboardManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -31,6 +32,7 @@ internal fun CommunityIntroCard(count: Int, loading: Boolean, failed: Boolean) {
         eyebrow = when {
             loading -> "LOOKING FOR HUNTS"
             failed -> "LOBBY UNAVAILABLE"
+            count == 0 -> null
             count == 1 -> "1 PUBLIC HUNT"
             else -> "$count PUBLIC HUNTS"
         },
@@ -103,22 +105,22 @@ internal fun PublicSearchCard(listing: PublicSearchListing, canJoin: Boolean, on
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun EmptyLobbyCard() {
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(
-            Modifier.fillMaxWidth().padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+internal fun EmptyLobbyCard(onInvite: () -> Unit) {
+    Surface(onClick = onInvite, shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            ShapeBackdrop(MaterialShapes.Clover4Leaf, MaterialTheme.colorScheme.surfaceContainerHighest, Modifier.size(44.dp)) {
-                Icon(Icons.Filled.Share, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            ShapeBackdrop(MaterialShapes.Clover4Leaf, MaterialTheme.colorScheme.secondaryContainer, Modifier.size(38.dp)) {
+                Icon(Icons.Filled.Share, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
             }
-            Text("No active public searches", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(
-                "Pull down to refresh, or open Share link to join someone you know.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("No public hunts yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Use a link or QR code", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.secondary)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.secondary)
         }
     }
 }
