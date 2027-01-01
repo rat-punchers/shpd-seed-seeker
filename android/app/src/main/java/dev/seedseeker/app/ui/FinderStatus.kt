@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.seedseeker.app.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,8 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,6 +52,11 @@ internal fun NoticeBanner(
     }
 }
 
+/**
+ * Nothing to list yet. Idle, a slowly morphing seal invites a search; while a
+ * search runs the seal turns into a busier, faster shape-shifter; a query no
+ * seed can ever satisfy gets a spiky warning instead.
+ */
 @Composable
 internal fun ResultsEmptyState(isSearching: Boolean, impossible: Boolean, completed: Boolean, modifier: Modifier = Modifier) {
     val message = when {
@@ -54,6 +69,58 @@ internal fun ResultsEmptyState(isSearching: Boolean, impossible: Boolean, comple
         modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        AnimatedContent(
+            targetState = Triple(isSearching, impossible, completed),
+            transitionSpec = {
+                (scaleIn(spring(0.55f, 300f), initialScale = 0.6f) + fadeIn())
+                    .togetherWith(scaleOut(targetScale = 0.6f) + fadeOut())
+                    .using(SizeTransform(clip = false))
+            },
+            label = "search-state",
+        ) { (searching, isImpossible, _) ->
+            when {
+                isImpossible -> ShapeBackdrop(
+                    MaterialShapes.SoftBoom,
+                    MaterialTheme.colorScheme.errorContainer,
+                    Modifier.size(76.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(36.dp),
+                    )
+                }
+                searching -> MorphingBackdrop(
+                    shapes = SeekerShapes.Busy,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(76.dp),
+                    stepMillis = 650,
+                    turning = true,
+                ) {
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(38.dp),
+                    )
+                }
+                else -> MorphingBackdrop(
+                    shapes = SeekerShapes.Idle,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.size(76.dp),
+                    stepMillis = 2400,
+                ) {
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(38.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(18.dp))
         Text(
             message,
             style = MaterialTheme.typography.bodyLarge,

@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
+import dev.seedseeker.app.ui.theme.SpdSecret
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -54,7 +55,14 @@ fun ArcaneResinSheet(
             .navigationBarsPadding().padding(start = 20.dp, top = 12.dp, end = 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ItemSprite(arcaneResinItem, modifier = Modifier.size(36.dp))
+                // The resin sits on a violet sunburst.
+                ShapeBackdrop(
+                    MaterialShapes.Sunny,
+                    SpdSecret.copy(alpha = 0.22f),
+                    Modifier.size(52.dp),
+                ) {
+                    ItemSprite(arcaneResinItem, modifier = Modifier.size(36.dp).popOnChange(resin.auto))
+                }
                 Text(form.title, Modifier.weight(1f).padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
                 TextButton(onClick = onDismiss) { Text("Close") }
             }

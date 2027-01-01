@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.clickable
@@ -92,21 +93,24 @@ internal fun ItemMappingGrid(
                                     val label = mappingLabel(entry)
                                     val isSelected = selectedLabel == label
                                     val interaction = remember { MutableInteractionSource() }
+                                    // The chosen tile swells onto a seal; the rest wait on soft pads.
                                     val lift by animateFloatAsState(
                                         if (isSelected) 1f else 0f,
                                         spring(dampingRatio = 0.45f, stiffness = 420f),
                                         label = "mapping-lift",
                                     )
                                     val pad = MaterialTheme.colorScheme.surfaceContainerHighest
-                                    val selectedPad = MaterialTheme.colorScheme.primaryContainer
+                                    val seal = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f)
                                     MappingTile(entry, art, classIndex, slotSize,
                                         Modifier.width(pixel * slotSize).aspectRatio(1f).testTag("mapping-$category-$classIndex")
                                             .pressScale(interaction, pressed = 0.88f)
                                             .drawBehind {
-                                                drawRoundRect(
-                                                    if (isSelected) selectedPad else pad.copy(alpha = 0.55f),
-                                                    cornerRadius = CornerRadius(size.minDimension * 0.22f),
-                                                )
+                                                drawRoundRect(pad.copy(alpha = 0.55f * (1f - lift)), cornerRadius = CornerRadius(size.minDimension * 0.22f))
+                                                if (lift > 0.01f) {
+                                                    val side = size.minDimension * (0.7f + 0.45f * lift)
+                                                    drawPolygon(SeekerShapes.Seed, Offset((size.width - side) / 2f, (size.height - side) / 2f),
+                                                        side, seal, degrees = 40f * lift)
+                                                }
                                             }
                                             .graphicsLayer {
                                                 val scale = 1f + 0.12f * lift

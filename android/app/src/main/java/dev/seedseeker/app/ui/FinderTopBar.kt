@@ -53,6 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -89,7 +90,7 @@ internal fun FinderTopBar(
         val compact = maxWidth < 380.dp || LocalDensity.current.fontScale > 1.15f
         TopAppBar(
             title = {
-                Text("Seed Seeker", maxLines = 1, autoSize = TextAutoSize.StepBased(12.sp, 22.sp))
+                Text("Seed Seeker", fontWeight = FontWeight.ExtraBold, maxLines = 1, autoSize = TextAutoSize.StepBased(12.sp, 22.sp))
             },
             actions = {
                 if (compact) {

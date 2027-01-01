@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -105,6 +106,9 @@ internal fun EnvironmentsSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ShapeBackdrop(MaterialShapes.Cookie6Sided, MaterialTheme.colorScheme.primaryContainer, Modifier.size(44.dp)) {
+                    Icon(Icons.Filled.Share, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                }
                 Text("Environments", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 IconButton(onClick = ::dismiss, shapes = IconButtonDefaults.shapes()) {
                     Icon(Icons.Filled.Close, contentDescription = "Close")
@@ -116,8 +120,7 @@ internal fun EnvironmentsSheet(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     if (!controller.status.active && !status.helping) {
-                        ModePicker("Control", "Help", !showControl) { help ->
-                            val next = !help
+                        RolePicker(showControl) { next ->
                             if (control != next) {
                                 session.stop()
                                 if (controller.status.state == ControllerState.ERROR) controller.disconnect()
@@ -137,7 +140,7 @@ internal fun EnvironmentsSheet(
                             PairHelper(session, searching)
                         }
                         Text(
-                            "Helping continues with the screen locked.",
+                            "Helping continues with the screen locked. More workers use more battery.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -209,4 +212,23 @@ internal fun PasteLinkButton(label: String, empty: Boolean, paste: (String?) -> 
         shapes = ButtonDefaults.shapes(),
         modifier = Modifier.fillMaxWidth(),
     ) { Text(if (empty) label else "Paste a different link") }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun RolePicker(control: Boolean, onSelect: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        for (isController in listOf(true, false)) {
+            ToggleButton(
+                checked = control == isController,
+                onCheckedChange = { onSelect(isController) },
+                shapes = if (isController) ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    else ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                colors = ToggleButtonDefaults.toggleButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            ) {
+                Text(if (isController) "Control" else "Help", style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
 }

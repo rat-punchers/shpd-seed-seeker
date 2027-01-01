@@ -71,7 +71,8 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import dev.seedseeker.app.ui.theme.SpdUpgrade
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -249,7 +250,7 @@ private fun LevelMapPanel(
                     FilledTonalButton(onClick = { retry++; }, shapes = ButtonDefaults.shapes()) { Text("Try again") }
                 }
                 bundle == null -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CircularProgressIndicator(color = Color.White)
+                    LoadingIndicator(Modifier.size(56.dp), color = floorRegionColor(depth))
                     Text("Charting ${if (branch == 0) "floor $depth" else "the quest level"}…", color = Color.LightGray)
                 }
             }
@@ -501,7 +502,7 @@ internal class NativeLevelMapView(context: Context) : FrameLayout(context) {
                         append('\u00a0')
                         val start = length
                         append("+$upgrade")
-                        setSpan(TooltipUpgradeSpan(context, tooltipColors.primary), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        setSpan(TooltipUpgradeSpan(context, SpdUpgrade), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     }
                     if (item.quantity > 1) append("\u00a0×${item.quantity}")
                 }

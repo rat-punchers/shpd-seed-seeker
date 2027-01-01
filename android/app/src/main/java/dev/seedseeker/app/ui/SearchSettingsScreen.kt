@@ -1,25 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.seedseeker.app.ui
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,7 +27,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.seedseeker.app.model.*
 import kotlin.math.roundToInt
 
@@ -60,7 +54,7 @@ internal fun SearchSettingsScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             LargeFlexibleTopAppBar(
-                title = { Text("Search settings") },
+                title = { Text("Search settings", fontWeight = FontWeight.ExtraBold) },
                 subtitle = {
                     Text(
                         scopeSummaryText(query.maximumDepth, query.requireBlacksmith, query.excludeBlacksmithRewards,
@@ -90,7 +84,7 @@ internal fun SearchSettingsScreen(
             ) {
                 if (!enabled) SettingsNotice("Stop the search to change its other settings.")
 
-                SettingsGroupTitle("Dungeon")
+                SettingsGroupTitle("Dungeon", MaterialShapes.Gem, Icons.Filled.Place)
                 SearchSettingsCard {
                     SearchSliderHeading("Max floor", "${query.maximumDepth}")
                     FilledTonalButton(onClick = { chooseFloor = true }, enabled = enabled) {
@@ -113,7 +107,7 @@ internal fun SearchSettingsScreen(
                     )
                 }
 
-                SettingsGroupTitle("Rooms and feelings")
+                SettingsGroupTitle("Rooms and feelings", MaterialShapes.Flower, Icons.Filled.Home)
                 SearchSettingsCard {
                     FarmingFloorsSection(query.floorRequirements, enabled,
                         onToggle = { onQueryChange(query.toggleFarmingFloor(it)) },
@@ -122,7 +116,7 @@ internal fun SearchSettingsScreen(
                 }
                 query.floorRequirements.floorValidationProblem(query.maximumDepth)?.let { SettingsNotice(it) }
 
-                SettingsGroupTitle("Quests and items")
+                SettingsGroupTitle("Quests and items", MaterialShapes.Sunny, Icons.Filled.Star)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     SearchSettingSwitch(
                         title = "AutoTrinket",
@@ -133,7 +127,7 @@ internal fun SearchSettingsScreen(
                     )
                     Surface(onClick = { chooseQuest = true }, enabled = enabled,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = settingRowShape()) {
-                        Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("Wandmaker quest", style = MaterialTheme.typography.titleMedium)
                                 Text(query.wandmakerQuest?.label ?: "Any quest",
@@ -162,7 +156,7 @@ internal fun SearchSettingsScreen(
                 }
 
                 if (workerCeiling > 1 || gpu.visible) {
-                    SettingsGroupTitle("Performance")
+                    SettingsGroupTitle("Performance", MaterialShapes.SoftBurst, Icons.Filled.Build)
                 }
                 if (workerCeiling > 1) {
                     SearchSettingsCard {
@@ -196,7 +190,7 @@ internal fun SearchSettingsScreen(
                     }
                 }
 
-                SettingsGroupTitle("Challenges · ${Integer.bitCount(query.challenges)} on")
+                SettingsGroupTitle("Challenges · ${Integer.bitCount(query.challenges)} on", MaterialShapes.SoftBoom, Icons.Filled.Warning)
                 Text("Used for both searches and scouting.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 8.dp, bottom = 8.dp))
@@ -227,6 +221,11 @@ internal fun SearchSettingsScreen(
     )
     if (chooseQuest) AlertDialog(
         onDismissRequest = { chooseQuest = false },
+        icon = {
+            ShapeBackdrop(MaterialShapes.Flower, MaterialTheme.colorScheme.tertiaryContainer, Modifier.size(52.dp)) {
+                Icon(Icons.Filled.Star, contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+            }
+        },
         title = { Text("Wandmaker quest") },
         text = {
             Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
@@ -250,115 +249,3 @@ internal fun SearchSettingsScreen(
         confirmButton = { TextButton(onClick = { chooseQuest = false }) { Text("Cancel") } },
     )
 }
-
-/** A slider's name and its value, which rolls like an odometer as the thumb moves. */
-@Composable
-private fun SearchSliderHeading(title: String, value: String) {
-    val headingStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, style = headingStyle, modifier = Modifier.weight(1f))
-        AnimatedContent(
-            targetState = value,
-            transitionSpec = {
-                val up = (targetState.substringBefore(' ').toIntOrNull() ?: 0) >
-                    (initialState.substringBefore(' ').toIntOrNull() ?: 0)
-                (slideInVertically { if (up) it else -it } + fadeIn())
-                    .togetherWith(slideOutVertically { if (up) -it else it } + fadeOut())
-                    .using(SizeTransform(clip = false))
-            },
-            label = "slider-value",
-        ) { shown ->
-            Text(shown, style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.tertiary)
-        }
-    }
-}
-
-@Composable
-private fun SettingsGroupTitle(title: String) {
-    SectionHeading(title, modifier = Modifier.padding(start = 6.dp, top = 16.dp, bottom = 4.dp))
-}
-
-@Composable
-private fun SearchSettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
-    }
-}
-
-private fun settingRowShape(first: Boolean = false, last: Boolean = false) = RoundedCornerShape(
-    topStart = if (first) 28.dp else 4.dp, topEnd = if (first) 28.dp else 4.dp,
-    bottomStart = if (last) 28.dp else 4.dp, bottomEnd = if (last) 28.dp else 4.dp,
-)
-
-@Composable
-private fun SearchSettingSwitch(
-    title: String,
-    supporting: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    shape: RoundedCornerShape,
-    /** What the setting is doing now, on a line of its own under [supporting]. */
-    status: String? = null,
-) {
-    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    // Checked rows glow faintly in the primary colour.
-    val container by animateColorAsState(
-        if (checked && enabled) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-        else MaterialTheme.colorScheme.surfaceContainerHigh,
-        label = "setting-row",
-    )
-    Surface(shape = shape, color = container, modifier = Modifier.pressScale(interaction, pressed = 0.98f)) {
-        Row(Modifier.fillMaxWidth()
-            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange,
-                interactionSource = interaction, indication = ripple())
-            .padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                for (line in listOfNotNull(supporting, status)) {
-                    Text(line, style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Switch(checked = checked, onCheckedChange = null, enabled = enabled,
-                thumbContent = if (checked) ({ Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }) else null)
-        }
-    }
-}
-
-@Composable
-private fun SettingsNotice(message: String) {
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.errorContainer) {
-        Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer,
-            modifier = Modifier.fillMaxWidth().padding(16.dp))
-    }
-}
-
-@Composable
-internal fun SearchSettingsLink(summary: String, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick, shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Search settings", style = MaterialTheme.typography.titleMedium)
-                Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary)
-        }
-    }
-}
-
-@Composable
-private fun searchSliderColors() = SliderDefaults.colors(
-    inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-    inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant,
-)

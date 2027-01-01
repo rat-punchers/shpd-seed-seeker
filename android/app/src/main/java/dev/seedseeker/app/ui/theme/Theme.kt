@@ -1,97 +1,131 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.seedseeker.app.ui.theme
 
-import androidx.activity.ComponentActivity
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
-// The green used over item artwork always sits on a dark scrim.
+// Brand palette carried over from the original web front-end's design tokens,
+// which use Shattered Pixel Dungeon's
+// official colours: dark slate-blue surfaces, the game's yellow for seeds and
+// headings, its accent green for primary actions, teal for enchantments and a
+// muted red for curses.
+val SpdYellow = Color(0xFFFFFF55)
+val SpdAccent = Color(0xFF56BD52)
+val SpdTeal = Color(0xFF58C2B4)
+val SpdGreen = Color(0xFF6EC98F)
+val SpdWarn = Color(0xFFE0A83C)
+val SpdDanger = Color(0xFFD96C5F)
+
+/** The game's upgrade green, used for `+N` badges. */
 val SpdUpgrade = Color(0xFF83FC64)
 
-internal val LightColors = lightColorScheme(
-    primary = Color(0xFF125331),
-    onPrimary = Color(0xFFF3FFED),
-    primaryContainer = Color(0xFFA9F3C7),
-    onPrimaryContainer = Color(0xFF00391F),
-    inversePrimary = Color(0xFF98EDA2),
-    secondary = Color(0xFF476456),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFCDEADC),
-    onSecondaryContainer = Color(0xFF18382B),
-    tertiary = Color(0xFF705400),
-    onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFFFE293),
-    onTertiaryContainer = Color(0xFF433100),
-    background = Color(0xFFF8FAF7),
-    onBackground = Color(0xFF191D1A),
-    surface = Color(0xFFF8FAF7),
-    onSurface = Color(0xFF191D1A),
-    surfaceVariant = Color(0xFFDFE5DF),
-    onSurfaceVariant = Color(0xFF424B45),
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF0F4EF),
-    surfaceContainer = Color(0xFFEBF0EB),
-    surfaceContainerHigh = Color(0xFFE4EAE5),
-    surfaceContainerHighest = Color(0xFFDDE4DE),
-    surfaceTint = Color(0xFF125331),
-    inverseSurface = Color(0xFF2D322F),
-    inverseOnSurface = Color(0xFFF0F4EF),
-    outline = Color(0xFF727B75),
-    outlineVariant = Color(0xFFBFC9C1),
+/** Curse text/badge tint, lighter than [SpdDanger] so it reads on a dark fill. */
+val SpdCurse = Color(0xFFF2958A)
+
+/** Secret-room badge tint, a violet light enough to read on a dark fill. */
+val SpdSecret = Color(0xFFB388FF)
+
+/** Arcane Resin's violet, used at low alpha for donor match fills and edges. */
+val SpdResin = Color(0xFF8C64DC)
+
+/** Arcane Resin donor text, a lighter violet that reads on [SpdResin] fills. */
+val SpdResinText = Color(0xFFC9A6F5)
+
+// Region accents, carried over from the original web front-end.
+val RegionSewers = Color(0xFF7FE2B8)
+val RegionPrison = Color(0xFF8FB7E8)
+val RegionCaves = Color(0xFFD8A26B)
+val RegionCity = Color(0xFFC9A6E8)
+val RegionHalls = Color(0xFFE88F8F)
+
+private val SeedSeekerColors = darkColorScheme(
+    primary = SpdAccent,
+    onPrimary = Color(0xFF08210A),
+    primaryContainer = Color(0xFF1F4423),
+    onPrimaryContainer = Color(0xFFBCEDB8),
+    inversePrimary = Color(0xFF2F7A2C),
+    secondary = SpdTeal,
+    onSecondary = Color(0xFF002F2B),
+    secondaryContainer = Color(0xFF16403C),
+    onSecondaryContainer = Color(0xFFA8E7DF),
+    tertiary = SpdYellow,
+    onTertiary = Color(0xFF2C2C00),
+    tertiaryContainer = Color(0xFF474710),
+    onTertiaryContainer = Color(0xFFFFFFBA),
+    background = Color(0xFF1B1D23),
+    onBackground = Color(0xFFEAEAEA),
+    surface = Color(0xFF1B1D23),
+    onSurface = Color(0xFFEAEAEA),
+    surfaceVariant = Color(0xFF333846),
+    onSurfaceVariant = Color(0xFFA2A6B0),
+    surfaceContainerLowest = Color(0xFF14161B),
+    surfaceContainerLow = Color(0xFF1F2229),
+    surfaceContainer = Color(0xFF23262F),
+    surfaceContainerHigh = Color(0xFF262A33),
+    surfaceContainerHighest = Color(0xFF2E323D),
+    surfaceTint = SpdAccent,
+    inverseSurface = Color(0xFFEAEAEA),
+    inverseOnSurface = Color(0xFF262A33),
+    outline = Color(0xFF6F7480),
+    outlineVariant = Color(0xFF3F4553),
+    error = SpdDanger,
+    onError = Color(0xFF3A0C07),
+    errorContainer = Color(0xFF4A1C17),
+    onErrorContainer = SpdCurse,
+    scrim = Color(0xFF000000),
 )
 
-internal val DarkColors = darkColorScheme(
-    primary = Color(0xFF98EDA2),
-    onPrimary = Color(0xFF102918),
-    primaryContainer = Color(0xFF005231),
-    onPrimaryContainer = Color(0xFFA9F3C7),
-    inversePrimary = Color(0xFF125331),
-    secondary = Color(0xFFB1CEBF),
-    onSecondary = Color(0xFF18382B),
-    secondaryContainer = Color(0xFF304C3F),
-    onSecondaryContainer = Color(0xFFCDEADC),
-    tertiary = Color(0xFFE4C362),
-    onTertiary = Color(0xFF3C2E00),
-    tertiaryContainer = Color(0xFF564300),
-    onTertiaryContainer = Color(0xFFFFE293),
-    background = Color(0xFF101412),
-    onBackground = Color(0xFFE1E6E2),
-    surface = Color(0xFF101412),
-    onSurface = Color(0xFFE1E6E2),
-    surfaceVariant = Color(0xFF3F4942),
-    onSurfaceVariant = Color(0xFFC0CAC2),
-    surfaceContainerLowest = Color(0xFF0B0F0C),
-    surfaceContainerLow = Color(0xFF181D19),
-    surfaceContainer = Color(0xFF1D221F),
-    surfaceContainerHigh = Color(0xFF272D29),
-    surfaceContainerHighest = Color(0xFF333834),
-    surfaceTint = Color(0xFF98EDA2),
-    inverseSurface = Color(0xFFE1E6E2),
-    inverseOnSurface = Color(0xFF2D322F),
-    outline = Color(0xFF8A948C),
-    outlineVariant = Color(0xFF414A43),
+private val SeedSeekerShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(32.dp),
 )
 
-// Secret rooms and resin donors use violet in both modes.
-val SpdSecret: Color
-    @Composable get() = if (isSystemInDarkTheme()) Color(0xFFD6B9FF) else Color(0xFF6435A0)
+private val SeedSeekerTypography
+    @Composable get() = MaterialTheme.typography.copy(
+        displaySmall = TextStyle(
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 34.sp,
+            lineHeight = 40.sp,
+            letterSpacing = (-0.8).sp,
+        ),
+        headlineLarge = TextStyle(
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = FontWeight.Bold,
+            fontSize = 32.sp,
+            lineHeight = 38.sp,
+            letterSpacing = (-0.6).sp,
+        ),
+        headlineMedium = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+        headlineSmall = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+        titleLarge = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+        titleMedium = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        labelLarge = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+    )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SeedSeekerTheme(content: @Composable () -> Unit) {
     MaterialExpressiveTheme(
-        colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
-        motionScheme = MotionScheme.standard(),
+        colorScheme = SeedSeekerColors,
+        motionScheme = MotionScheme.expressive(),
+        shapes = SeedSeekerShapes,
+        typography = SeedSeekerTypography,
         content = content,
     )
 }
-
-/** AndroidX chooses the system icon tones and legacy navigation scrim for each mode. */
-internal fun ComponentActivity.enableSeedSeekerBars() = enableEdgeToEdge()

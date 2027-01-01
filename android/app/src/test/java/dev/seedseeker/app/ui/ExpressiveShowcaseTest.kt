@@ -132,7 +132,7 @@ class ExpressiveShowcaseTest {
     ) = FinderScreen(
         requirements = requirements,
         board = RequirementEditor.view(requirements, ResinCondition.of(0, auto = true, ArcaneResinFilter())),
-        maximumDepth = 24, onLimitChange = {}, autoApplyTrinket = true, floorRequirements = emptyList(),
+        maximumDepth = 24, autoApplyTrinket = true, floorRequirements = emptyList(),
         arcaneResin = 0, arcaneResinAuto = true, arcaneResinFilter = ArcaneResinFilter(),
         requireBlacksmith = false, excludeBlacksmithRewards = false, wandmakerQuest = null, challenges = 0,
         presets = BuiltInPresets.all, compactChips = false, results = results, foundCount = results.size,

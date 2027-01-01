@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,6 +16,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.seedseeker.app.model.QueryPreset
 import dev.seedseeker.app.model.RequirementEditor
 import dev.seedseeker.app.model.ResinCondition
@@ -23,13 +25,17 @@ import dev.seedseeker.app.model.ResinCondition
 @Composable
 internal fun PresetShelf(
     presets: List<QueryPreset>,
+    compact: Boolean,
     onApply: (QueryPreset) -> Unit,
     onManage: () -> Unit,
 ) {
     if (presets.isEmpty()) return
     var preview by remember { mutableStateOf<QueryPreset?>(null) }
     val sorted = remember(presets) { presets.sortedBy { it.isBuiltIn } }
-    Row(
+    // Short windows already have a Presets button in the app bar.
+    if (compact) {
+        Spacer(Modifier.height(8.dp))
+    } else Row(
         Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -40,22 +46,41 @@ internal fun PresetShelf(
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(sorted, key = { it.id }) { preset ->
             val depth = preset.query.maximumDepth
+            val color = floorRegionColor(depth)
+            val summary = Modifier.clearAndSetSemantics {
+                contentDescription = "Preview ${preset.name}, through floor $depth"
+            }
             val interaction = remember { MutableInteractionSource() }
             Surface(
                 onClick = { preview = preset },
-                shape = MaterialTheme.shapes.medium,
+                shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 interactionSource = interaction,
-                modifier = Modifier.width(166.dp).pressScale(interaction),
+                modifier = Modifier.width(if (compact) 160.dp else 166.dp).pressScale(interaction),
             ) {
-                Column(
-                    Modifier.padding(14.dp).clearAndSetSemantics {
-                        contentDescription = "Preview ${preset.name}, through floor $depth"
-                    },
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(preset.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Through floor $depth", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val labels = @Composable {
+                    Text(
+                        preset.name, style = MaterialTheme.typography.titleSmall,
+                        autoSize = TextAutoSize.StepBased(12.sp, 14.sp),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text("Through floor $depth", style = MaterialTheme.typography.labelMedium, color = color)
+                }
+                if (compact) {
+                    Row(
+                        summary.heightIn(min = 54.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        preset.query.requirements.firstOrNull { !it.blanket }?.let { first ->
+                            SpriteTile(item = first.item, wildcardKind = first.kind, tileSize = 28)
+                        }
+                        Column { labels() }
+                    }
+                } else {
+                    Column(summary.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PresetSprites(preset)
+                        labels()
+                    }
                 }
             }
         }
@@ -82,13 +107,14 @@ internal fun PresetPreview(preset: QueryPreset, onApply: () -> Unit, onDismiss: 
     }
     AlertDialog(
         onDismissRequest = onDismiss,
+        icon = { PresetSprites(preset) },
         title = { Text(preset.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     scopeSummaryText(query.maximumDepth, query.requireBlacksmith, query.excludeBlacksmithRewards,
                         query.wandmakerQuest, query.challenges),
-                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.titleSmall, color = floorRegionColor(query.maximumDepth),
                 )
                 board.items.forEach { item ->
                     val label = if (item.blanket) "Blanket · " else ""

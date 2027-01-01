@@ -5,10 +5,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.view.Window
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.rememberCoroutineScope
@@ -136,23 +136,26 @@ class AdaptiveFinderTest {
         compose.onNodeWithText("Read full license").assertIsDisplayed()
     }
 
-    @Test fun aColdStartShowsTheBoardAndDepthShortcutsPersistExactLimits() {
+    @Test fun onlySearchSettingsEditsTheSavedDepth() {
         show()
         compose.onNodeWithContentDescription("Add requirement").assertIsDisplayed()
         compose.onNodeWithContentDescription("Show results").assertIsDisplayed()
         compose.onNodeWithText("Search").assertIsEnabled()
         capture("finder-launch")
-        compose.onNodeWithContentDescription("Dwarven City, search through floor 20").performClick().assertIsSelected()
+        compose.onNodeWithText("Search through").assertDoesNotExist()
+        compose.onNodeWithText("Sewers").assertDoesNotExist()
+        compose.onNodeWithText("Search settings").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Choose floor", substring = true).performClick()
+        compose.onNodeWithContentDescription("Floor 20").performClick()
         compose.runOnIdle { assertEquals(20, PresetStorage(preferences).loadCurrentQuery()!!.maximumDepth) }
-        compose.onNodeWithText("Search through").performClick()
+        compose.onNodeWithText("Choose floor", substring = true).performClick()
         compose.onNodeWithContentDescription("Floor 20").assertIsSelected()
         for (boss in EMPTY_BOSS_FLOORS) compose.onNodeWithContentDescription("Floor $boss").assertDoesNotExist()
         capture("finder-depths", requireNotNull(ShadowDialog.getLatestDialog().window))
         compose.onNodeWithContentDescription("Floor 12").performClick()
-        compose.onNodeWithText("Floor 12").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("≤ floor 12", substring = true).assertIsDisplayed()
         compose.runOnIdle { assertEquals(12, PresetStorage(preferences).loadCurrentQuery()!!.maximumDepth) }
-        compose.onNodeWithContentDescription("Sewers, search through floor 4").performClick()
-        compose.runOnIdle { assertEquals(4, PresetStorage(preferences).loadCurrentQuery()!!.maximumDepth) }
     }
 
     @Test @Config(qualifiers = "w360dp-h800dp-night-xhdpi")
@@ -167,45 +170,55 @@ class AdaptiveFinderTest {
             assertFalse(controller.isAppearanceLightNavigationBars)
         }
         show()
-        compose.onNodeWithContentDescription("Sewers, search through floor 4").performClick().assertIsSelected()
         capture("finder-dark")
-        compose.onNodeWithText("Search through").performClick()
+        compose.onNodeWithText("Search settings").performClick()
+        compose.onNodeWithText("Choose floor", substring = true).performClick()
+        compose.onNodeWithContentDescription("Floor 4").performClick()
+        compose.onNodeWithText("Choose floor · Sewers").performClick()
         compose.onNodeWithContentDescription("Floor 4").assertIsSelected()
         capture("finder-depths-dark", requireNotNull(ShadowDialog.getLatestDialog().window))
     }
 
     @Test @Config(qualifiers = "w360dp-h640dp-notnight-xhdpi")
-    fun compactLightSystemUsesDarkIconsAndAScrollableBoard() {
+    fun lightSystemKeepsLightBarIconsAndAScrollableDarkBoard() {
         compose.runOnUiThread {
             val window = compose.activity.window
             val controller = WindowCompat.getInsetsController(window, window.decorView)
-            controller.isAppearanceLightStatusBars = false
-            controller.isAppearanceLightNavigationBars = false
+            controller.isAppearanceLightStatusBars = true
+            controller.isAppearanceLightNavigationBars = true
             compose.activity.enableSeedSeekerBars()
-            assertTrue(controller.isAppearanceLightStatusBars)
-            assertTrue(controller.isAppearanceLightNavigationBars)
+            assertFalse(controller.isAppearanceLightStatusBars)
+            assertFalse(controller.isAppearanceLightNavigationBars)
         }
         show()
         capture("finder-compact")
-        compose.onNodeWithText("Quick presets").performScrollTo().assertIsDisplayed()
+        val preset = compose.onNodeWithContentDescription("Preview DISINTEGRATE, through floor 19")
+        val bottom = preset.assertIsDisplayed().getUnclippedBoundsInRoot().bottom
+        assertTrue(bottom <= compose.onNodeWithText("Results").getUnclippedBoundsInRoot().top)
+        preset.performScrollTo()
         compose.onNodeWithText("Search").assertIsDisplayed()
         capture("finder-compact-scrolled")
     }
 
-    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi")
-    fun largeTypeKeepsTheFirstAndLastRegionAccessibleWithoutShrinkingTargets() {
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.6f)
+    fun largeTypePreservesTheOriginalPaletteAndAccessibleFloorTargets() {
         val depth = mutableIntStateOf(12)
         compose.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.6f)) {
-                SeedSeekerTheme { DungeonPicker(depth.intValue, true) { depth.intValue = it } }
+            SeedSeekerTheme {
+                assertEquals(Color(0xFF1B1D23), MaterialTheme.colorScheme.background)
+                assertEquals(Color(0xFFFFFF55), MaterialTheme.colorScheme.tertiary)
+                assertEquals(Color(0xFF56BD52), MaterialTheme.colorScheme.primary)
+                FloorSheet("Search through floor", FLOOR_LIMIT_OPTIONS, depth.intValue,
+                    onSelect = { depth.intValue = it }, onDismiss = {})
             }
         }
         for ((region, last) in listOf("Demon Halls" to 24, "Sewers" to 4)) {
-            val button = compose.onNodeWithContentDescription("$region, search through floor $last")
+            compose.onNodeWithText(region).assertExists()
+            val button = compose.onNodeWithContentDescription("Floor $last")
             button.performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
             val bounds = button.getUnclippedBoundsInRoot()
             assertTrue(bounds.right - bounds.left >= 48.dp && bounds.bottom - bounds.top >= 48.dp)
-            compose.onNodeWithText("Floor $last").assertIsDisplayed()
+            compose.runOnIdle { assertEquals(last, depth.intValue) }
         }
     }
 

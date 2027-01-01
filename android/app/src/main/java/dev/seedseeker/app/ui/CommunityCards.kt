@@ -1,166 +1,161 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.seedseeker.app.ui
 
-import android.content.ClipboardManager
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.seedseeker.app.R
 import java.text.NumberFormat
 
 @Composable
-internal fun HelperControlsCard(session: HelperSession) {
-    var expanded by remember { mutableStateOf(false) }
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(session.name.ifBlank { "Name this device" }, style = MaterialTheme.typography.titleMedium)
-                    Text("${session.capacity} of ${session.ceiling} CPU workers", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.secondary)
-                }
-                TextButton(onClick = { expanded = !expanded }, enabled = session.validName) {
-                    Text(if (expanded) "Done" else "Adjust")
-                }
-            }
-            if (!expanded && session.validName) return@Column
-            OutlinedTextField(
-                value = session.name,
-                onValueChange = { session.name = it },
-                label = { Text("Device name") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                isError = !session.validName,
-                supportingText = if (session.validName) null else ({ Text("Use 1–40 characters on one line.") }),
-            )
-            WorkerSlider("CPU workers", session.capacity, session.ceiling) { session.capacity = it }
-        }
-    }
+internal fun communityButtonColors(waiting: Boolean = false): ButtonColors {
+    val colors = MaterialTheme.colorScheme
+    return ButtonDefaults.buttonColors(
+        containerColor = if (waiting) colors.secondaryContainer else colors.primary,
+        contentColor = if (waiting) colors.onSecondaryContainer else colors.onPrimary,
+        disabledContainerColor = colors.surfaceContainerHighest,
+        disabledContentColor = colors.onSurfaceVariant,
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PublicSearchCard(listing: PublicSearchListing, canJoin: Boolean, onHelp: () -> Unit) {
-    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    val colors = MaterialTheme.colorScheme
+    Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainerHigh) {
         Row(
-            Modifier.fillMaxWidth().padding(16.dp),
+            Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    listing.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    listing.title, style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StatusPill(
-                        text = if (listing.searching) "Searching" else "Waiting",
-                        container = if (listing.searching) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                        content = if (listing.searching) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    StatusPill(text = "${listing.helpers} ${if (listing.helpers == 1) "helper" else "helpers"}")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val accent = if (listing.searching) colors.primary else colors.onSurfaceVariant
+                        PulsingDot(accent, Modifier.size(12.dp), active = listing.searching)
+                        Text(if (listing.searching) "Searching" else "Waiting",
+                            style = MaterialTheme.typography.labelLarge, color = accent)
+                    }
+                    val total = listing.helpers
+                    Text(if (total == 1) "1 helper" else "$total helpers",
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
             }
-            FilledTonalButton(onClick = onHelp, enabled = canJoin, shapes = ButtonDefaults.shapes()) {
-                Text("Help")
-            }
+            Button(
+                onClick = onHelp, enabled = canJoin, shapes = ButtonDefaults.shapes(),
+                contentPadding = PaddingValues(horizontal = 18.dp),
+                colors = communityButtonColors(waiting = !listing.searching),
+                border = if (canJoin && !listing.searching) BorderStroke(1.dp, colors.secondary) else null,
+            ) { Text("Help") }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun EmptyLobbyCard(onInvite: () -> Unit) {
-    Surface(onClick = onInvite, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Row(
-            Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("No public hunts yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text("Use a link or QR code", style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.secondary)
-            }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.secondary)
+internal fun EmptyLobby(modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+    ) {
+        MorphingBackdrop(SeekerShapes.Idle, colors.tertiaryContainer, Modifier.size(80.dp), stepMillis = 2800) {
+            Icon(painterResource(R.drawable.ic_group), null, Modifier.size(36.dp), tint = colors.tertiary)
         }
+        Text("No public searches yet", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() })
+        Text(
+            "New searches appear here automatically.",
+            style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+            color = colors.onSurfaceVariant, modifier = Modifier.widthIn(max = 280.dp),
+        )
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun PendingShareLinkCard(origin: String, canJoin: Boolean, onConnect: () -> Unit, onCancel: () -> Unit) {
+internal fun JoinInvitationSheet(origin: String, blocked: String?, onConnect: () -> Unit, onCancel: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     val isHttp = origin.startsWith("http://", ignoreCase = true)
-    val isThirdParty = origin != CommunityLobby.DEFAULT_ORIGIN
-    val container = if (isHttp || isThirdParty) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer
-    val content = if (isHttp || isThirdParty) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
+    val external = origin != CommunityLobby.DEFAULT_ORIGIN
     val warning = when {
         isHttp -> "Unencrypted HTTP host. Use a trusted private network. The host can see your IP address."
-        isThirdParty -> "Third-party host. Connect only if you trust it with your IP address."
+        external -> "Third-party host. Connect only if you trust it with your IP address."
         else -> "The host can see your IP address."
     }
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = container,
-        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+    ModalBottomSheet(
+        onDismissRequest = onCancel,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.surfaceContainer,
     ) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Confirm share link", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = content)
-            Text("Host · $origin", style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace, color = content)
-            Text(warning, style = MaterialTheme.typography.bodySmall, color = content)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onCancel, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = content)) { Text("Cancel") }
-                Button(onClick = onConnect, enabled = canJoin, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Text("Connect") }
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Join this search?", style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.semantics { heading() })
+                Text(origin, style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Monospace,
+                    color = colors.onSurface)
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun ShareLinkCard(pendingOrigin: String?, error: String?, onPaste: (String?) -> Unit, onScanQr: () -> Unit) {
-    val context = LocalContext.current
-    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(if (pendingOrigin == null) "Join by link" else "Use another invitation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            error?.let { msg ->
-                Text(msg, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = if (external) colors.tertiaryContainer else colors.secondaryContainer,
+                contentColor = if (external) colors.onTertiaryContainer else colors.onSecondaryContainer,
+            ) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(if (external) Icons.Filled.Warning else Icons.Filled.Info, null, Modifier.size(20.dp),
+                        tint = if (external) colors.tertiary else colors.secondary)
+                    Text(warning, style = MaterialTheme.typography.bodyMedium)
+                }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(
-                    onClick = {
-                        val pasted = runCatching {
-                            val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
-                            val item = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
-                            item?.text?.toString() ?: item?.uri?.toString()
-                        }.getOrNull()
-                        onPaste(pasted)
-                    },
-                    shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier.weight(1f),
-                ) { Text(if (pendingOrigin == null) "Paste link" else "Paste different") }
-                FilledTonalButton(onClick = onScanQr, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Text("Scan QR") }
+            if (blocked != null) Text(blocked, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+            val stack = LocalDensity.current.fontScale > 1.3f
+            FlowRow(
+                Modifier.fillMaxWidth(), maxItemsInEachRow = if (stack) 1 else 2,
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val button = Modifier.weight(1f).heightIn(min = 52.dp)
+                val padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                OutlinedButton(
+                    onClick = onCancel, modifier = button, shapes = ButtonDefaults.shapes(), contentPadding = padding,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface),
+                    border = BorderStroke(1.5.dp, colors.onSurfaceVariant),
+                ) { Text("Cancel", style = MaterialTheme.typography.titleMedium) }
+                Button(
+                    onClick = onConnect, enabled = blocked == null, modifier = button, colors = communityButtonColors(),
+                    shapes = ButtonDefaults.shapes(), contentPadding = padding,
+                ) { Text("Connect", style = MaterialTheme.typography.titleMedium) }
             }
         }
     }
@@ -201,13 +196,25 @@ internal fun ActiveHelperCard(session: HelperSession) {
         HelperState.IDLE, HelperState.ERROR -> ""
     }
     val numbers = remember { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 } }
-    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(status.name.ifBlank { session.name }, style = MaterialTheme.typography.titleLarge)
-            Text(
-                stateLabel, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                MorphingBackdrop(
+                    SeekerShapes.Busy,
+                    MaterialTheme.colorScheme.primaryContainer,
+                    Modifier.size(48.dp),
+                    turning = status.state == HelperState.SEARCHING,
+                ) { Icon(Icons.Filled.Share, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+                Column(Modifier.weight(1f)) {
+                    Text(status.name.ifBlank { session.name }, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        stateLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+            }
             session.origin?.let { host ->
                 Text("Host · $host", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
             }

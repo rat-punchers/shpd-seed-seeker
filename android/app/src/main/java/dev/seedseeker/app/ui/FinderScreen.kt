@@ -40,7 +40,6 @@ internal fun FinderScreen(
     /** The requirement editor's board of [requirements]. */
     board: BoardView,
     maximumDepth: Int,
-    onLimitChange: (Int) -> Unit,
     autoApplyTrinket: Boolean,
     floorRequirements: List<FloorRequirement>,
     arcaneResin: Int,
@@ -200,8 +199,9 @@ internal fun FinderScreen(
             showResults = showResults,
             onPage = { showResults = it },
             modifier = Modifier.fillMaxSize().padding(scaffoldPadding),
-            query = { modifier ->
+            query = { modifier, shortBoard ->
                 QueryPage(
+                    shortBoard = shortBoard,
                     floorRequirements = floorRequirements,
                     requirements = requirements,
                     board = board,
@@ -224,7 +224,6 @@ internal fun FinderScreen(
                     boardFocus = boardFocus,
                     onBoardFocused = onBoardFocused,
                     onSearchSettings = onSearchSettings,
-                    onLimitChange = onLimitChange,
                     presets = presets,
                     onApplyPreset = onApplyPreset,
                     onManagePresets = { showPresets = true },

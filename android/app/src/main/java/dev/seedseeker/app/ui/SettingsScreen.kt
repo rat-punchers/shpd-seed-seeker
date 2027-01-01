@@ -20,11 +20,14 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -36,11 +39,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.graphics.shapes.RoundedPolygon
 import dev.seedseeker.app.catalog.ItemCatalog
 import dev.seedseeker.app.model.ItemKind
 import dev.seedseeker.app.model.ItemRequirement
@@ -58,7 +64,7 @@ fun SettingsScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("App settings") },
+                title = { Text("App settings", fontWeight = FontWeight.ExtraBold) },
                 navigationIcon = {
                     IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -85,7 +91,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item {
-                    SectionHeading("Appearance")
+                    SectionHeading("Appearance", MaterialShapes.Flower, Icons.Filled.Edit)
                 }
                 item {
                     Surface(
@@ -131,6 +137,8 @@ fun SettingsScreen(
                 item {
                     SectionHeading(
                         "Background search",
+                        MaterialShapes.Cookie6Sided,
+                        Icons.Filled.Lock,
                         modifier = Modifier.padding(top = 14.dp),
                     )
                 }
@@ -140,13 +148,22 @@ fun SettingsScreen(
     }
 }
 
+/** A section's name beside a small icon on an expressive shape. */
 @Composable
-internal fun SectionHeading(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text, style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = modifier.semantics { heading() },
-    )
+internal fun SectionHeading(
+    text: String,
+    polygon: RoundedPolygon,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+) {
+    Row(modifier.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        ShapeBackdrop(polygon, color.copy(alpha = 0.18f), Modifier.size(30.dp)) {
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = MaterialTheme.typography.titleMedium, color = color, modifier = Modifier.semantics { heading() })
+    }
 }
 
 /** Two sample chips drawn at the chosen size, so the setting shows what it does. */

@@ -94,6 +94,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -918,13 +920,17 @@ private fun EffectGrid(
 
 private fun Color.luminanceLow(): Boolean = (red * 0.299f + green * 0.587f + blue * 0.114f) < 0.18f
 
+/**
+ * One pickable item, named [label]. Picking it grows a seal behind its
+ * sprite, springs the tile and tints it in the primary colours.
+ */
 @Composable
 internal fun ItemTile(item: CatalogItem, label: String, selected: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val selection by animateFloatAsState(
+    val seal by animateFloatAsState(
         if (selected) 1f else 0f,
         spring(dampingRatio = 0.5f, stiffness = 400f),
-        label = "tile-selection",
+        label = "tile-seal",
     )
     val container by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -949,12 +955,20 @@ internal fun ItemTile(item: CatalogItem, label: String, selected: Boolean, onCli
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
+            // The seal is painted behind the sprite's own fixed box, spilling past
+            // it, so its spring never moves the name below.
+            val sealColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
             Box(
-                Modifier.size(42.dp),
+                Modifier.size(42.dp).drawBehind {
+                    val side = 52.dp.toPx() * seal
+                    if (side > 0.5f) {
+                        drawPolygon(SeekerShapes.Seed, Offset((size.width - side) / 2f, (size.height - side) / 2f), side, sealColor)
+                    }
+                },
                 contentAlignment = Alignment.Center,
             ) {
                 ItemSprite(item, modifier = Modifier.fillMaxSize().graphicsLayer {
-                    val scale = 1f + 0.12f * selection
+                    val scale = 1f + 0.12f * seal
                     scaleX = scale
                     scaleY = scale
                 })

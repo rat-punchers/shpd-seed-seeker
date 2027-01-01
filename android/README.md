@@ -40,7 +40,7 @@ rustup target add aarch64-linux-android x86_64-linux-android
 If a newer JDK is your shell default, set `JAVA_HOME` to JDK 21 before invoking
 the wrapper. `ANDROID_HOME` or `android/local.properties` must identify the SDK.
 
-The app targets API 36, supports API 23+, follows the system light or dark theme, opts into edge-to-edge drawing, and uses AndroidX's predictive-back handler for in-app navigation. It uses Internet access for update checks and cluster connections, foreground-service and wake-lock permissions for local background searches and background cluster helping, and requests notification permission on Android 13+ when the first search or helper session starts. Declining notification permission still allows searching and helping. Android lists active services in its active-apps controls.
+The app targets API 36, supports API 23+, keeps the original dark slate, Shattered green and yellow theme in both system modes, opts into edge-to-edge drawing, and uses AndroidX's predictive-back handler for in-app navigation. It uses Internet access for update checks and cluster connections, foreground-service and wake-lock permissions for local background searches and background cluster helping, and requests notification permission on Android 13+ when the first search or helper session starts. Declining notification permission still allows searching and helping. Android lists active services in its active-apps controls.
 
 ## Environments
 
@@ -52,13 +52,13 @@ Choose **Back to Finder** and start or resume **Search** as usual. Canary and re
 
 **Help** — Open **Help** to scan for nearby controllers on your LAN automatically, tap **Refresh** to re-scan, and tap **Join** on a compatible host—or enter a LAN/tailnet IP (`192.168.1.20:46003` or `100.x.y.z:46003`; Android does not enumerate tailnet peers automatically) or HTTPS origin in **Host address**, set a device name and CPU worker limit, and tap **Join as helper**. Helping belongs to the application and runs under a `specialUse` foreground service (`HelperService`) with a partial CPU wake lock (and a high-performance Wi-Fi lock on Android < 14; on Android 14+, exempting the app in battery settings is recommended) plus an ongoing **Cluster helper** notification with a **Stop** action. The screen does not need to stay awake: closing the sheet, switching apps, removing Seed Seeker from recents, or locking the phone keeps helping—and keeps reconnecting across temporary drops—until you tap **Stop helping**, tap **Stop** in the notification, or the controller removes the helper or restarts its session. Unexpected stops post a dismissible **Helping stopped** notification. Stop helping before starting a local search.
 
-**Community** lists public searches. Pull down to refresh and use **Searching now** to filter out waiting rooms. **Adjust** sets the local worker limit. Under **Share link**, paste a link or scan a QR code with the camera or gallery. Review the host before connecting.
+**Community** lists public searches. Pull down to refresh and use **Searching now** to filter out waiting rooms. Tap the worker count (or **Helper settings** on small screens) to set your device name and CPU limit. Tap **Paste link** or **Scan QR** to review an invitation before connecting. The scanner accepts a camera image or a saved screenshot.
 
 **Control** keeps the screen awake and survives rotation, while locking the phone, backgrounding the app, or exiting disconnects the controller and stops a distributed search (Finder keeps the results and can resume later). Standalone searches and cluster helping both continue in the background.
 
 ## Navigation, motion and screenshots
 
-Finder opens on the requirement board for a fresh search. Tap a region to search through its last available floor, or tap **Search through** for an exact floor. In **Add requirement**, use **Find an item** across categories. **Presets** searches by name or item and previews a query before you apply it. Confirm **Clear results** to remove all saved seeds, including hidden matches.
+Finder opens on the requirement board for a fresh search. Open **Search settings → Dungeon** to set the maximum floor. Drag the slider or tap **Choose floor** to pick a floor by region. The settings row shows the saved limit when you return. In **Add requirement**, use **Find an item** across categories. **Presets** searches by name or item and previews a query before you apply it. Confirm **Clear results** to remove all saved seeds, including hidden matches.
 
 Tap **Floors** in Scout to jump directly to a floor. Stars mark floors containing items that satisfy your query. Returning to Finder keeps your position in the list of results.
 

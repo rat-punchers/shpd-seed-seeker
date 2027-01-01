@@ -694,7 +694,6 @@ internal fun SeedFinderApp(
             Destination.FINDER -> FinderScreen(
                 cluster = controller.cluster,
                 resultsState = resultsState,
-                onLimitChange = { maximumDepth = it },
                 helperSession = activeHelper,
                 requirements = requirements,
                 board = board,

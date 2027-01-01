@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -24,6 +28,13 @@ internal fun SearchIssue(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        icon = {
+            DialogSeal(
+                MaterialShapes.SoftBoom, MaterialTheme.colorScheme.errorContainer,
+                if (isTransfer) Icons.Filled.Warning else Icons.Filled.Share,
+                MaterialTheme.colorScheme.onErrorContainer,
+            )
+        },
         title = { Text(if (isTransfer) "Results transfer" else "Shared search") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -47,6 +58,12 @@ internal fun UpdatePrompt(update: UpdateInfo, onDismiss: () -> Unit, onSkip: () 
     var blocked by remember(update) { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        icon = {
+            DialogSeal(
+                MaterialShapes.Sunny, MaterialTheme.colorScheme.tertiaryContainer, Icons.Filled.Star,
+                MaterialTheme.colorScheme.onTertiaryContainer, celebrate = true,
+            )
+        },
         title = { Text("Update available") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -70,4 +87,28 @@ internal fun UpdatePrompt(update: UpdateInfo, onDismiss: () -> Unit, onSkip: () 
             TextButton(onClick = onDismiss) { Text("Not now") }
         },
     )
+}
+
+/** A dialog's headline icon, set on an expressive shape; optionally bursting as it appears. */
+@Composable
+private fun DialogSeal(
+    polygon: androidx.graphics.shapes.RoundedPolygon,
+    container: androidx.compose.ui.graphics.Color,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: androidx.compose.ui.graphics.Color,
+    celebrate: Boolean = false,
+) {
+    var landed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { landed = true }
+    ShapeBackdrop(
+        polygon,
+        container,
+        Modifier
+            .size(56.dp)
+            .springEntrance(rise = 0f)
+            // A short reach keeps the burst inside the dialog's padding.
+            .then(if (celebrate) Modifier.celebrate(if (landed) 1 else 0, CelebrationColors, count = 14, reach = 26f) else Modifier),
+    ) {
+        Icon(icon, contentDescription = null, tint = tint)
+    }
 }

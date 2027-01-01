@@ -41,6 +41,11 @@ import dev.seedseeker.app.model.ItemKind
 import dev.seedseeker.app.model.SearchState
 import dev.seedseeker.app.model.SearchStatus
 import dev.seedseeker.app.model.WandmakerQuest
+import dev.seedseeker.app.ui.theme.RegionCaves
+import dev.seedseeker.app.ui.theme.RegionCity
+import dev.seedseeker.app.ui.theme.RegionHalls
+import dev.seedseeker.app.ui.theme.RegionPrison
+import dev.seedseeker.app.ui.theme.RegionSewers
 import dev.seedseeker.app.ui.theme.SpdUpgrade
 import java.util.Locale
 import kotlin.math.floor
@@ -368,6 +373,15 @@ fun floorRegion(depth: Int): String = when {
     depth < 16 -> "Caves"
     depth < 21 -> "Dwarven City"
     else -> "Demon Halls"
+}
+
+/** Region accent for a floor, mirrored from the web's `regionOf`. */
+fun floorRegionColor(depth: Int): Color = when {
+    depth < 6 -> RegionSewers
+    depth < 11 -> RegionPrison
+    depth < 16 -> RegionCaves
+    depth < 21 -> RegionCity
+    else -> RegionHalls
 }
 
 fun compactCount(value: Long): String = when {

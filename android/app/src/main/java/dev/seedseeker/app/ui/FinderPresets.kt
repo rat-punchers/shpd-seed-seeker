@@ -9,15 +9,18 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -28,6 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -49,8 +53,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import dev.seedseeker.app.model.QueryPreset
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
@@ -95,6 +101,10 @@ internal fun PresetsDialog(
         ) {
             val focus = LocalFocusManager.current
             Row(verticalAlignment = Alignment.CenterVertically) {
+                ShapeBackdrop(MaterialShapes.Sunny, MaterialTheme.colorScheme.tertiaryContainer, Modifier.size(42.dp)) {
+                    Icon(Icons.Filled.Star, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                }
+                Spacer(Modifier.width(12.dp))
                 Text("Presets", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 TextButton(onClick = onDismiss) { Text("Done") }
             }
@@ -171,6 +181,7 @@ internal fun PresetsDialog(
     }
 }
 
+/** A preset: a peek at the items it asks for, its name, and — for your own — a delete. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun PresetRow(preset: QueryPreset, onApply: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
@@ -182,11 +193,13 @@ private fun PresetRow(preset: QueryPreset, onApply: () -> Unit, onDelete: () -> 
         interactionSource = interaction,
         modifier = modifier.fillMaxWidth().pressScale(interaction, pressed = 0.96f),
     ) {
-        Row(Modifier.padding(start = 16.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(start = 8.dp, top = 6.dp, bottom = 6.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            PresetSprites(preset)
+            Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(preset.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text("Through floor ${preset.query.maximumDepth}", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = floorRegionColor(preset.query.maximumDepth))
             }
             if (!preset.isBuiltIn) {
                 FilledTonalIconButton(
@@ -198,5 +211,31 @@ private fun PresetRow(preset: QueryPreset, onApply: () -> Unit, onDelete: () -> 
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun PresetSprites(preset: QueryPreset) {
+    // The first few distinct items, fanned like a hand of cards, the
+    // first on top. A repeat would draw the same sprite twice.
+    Box(Modifier.width(56.dp).height(36.dp)) {
+        if (preset.query.requirements.none { !it.blanket }) {
+            Icon(Icons.Filled.Star, null, Modifier.size(30.dp), tint = floorRegionColor(preset.query.maximumDepth))
+        }
+        preset.query.requirements
+            .filterNot { it.blanket }
+            .distinctBy { it.item ?: it.kind }
+            .take(3)
+            .forEachIndexed { index, requirement ->
+                SpriteTile(
+                    item = requirement.item,
+                    wildcardKind = requirement.kind,
+                    tileSize = 30,
+                    modifier = Modifier
+                        .zIndex(-index.toFloat())
+                        .padding(start = (index * 12).dp, top = 3.dp)
+                        .rotate((index - 1) * 8f),
+                )
+            }
     }
 }

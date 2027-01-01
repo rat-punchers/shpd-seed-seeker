@@ -9,14 +9,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
+import androidx.core.graphics.ColorUtils.calculateContrast
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import dev.seedseeker.app.update.UpdateInfo
 import dev.seedseeker.app.update.UpdateChecker
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import dev.seedseeker.app.ui.theme.SeedSeekerTheme
@@ -117,13 +116,15 @@ class NativeSurfacesTest {
         compose.runOnIdle { assertTrue(opened) }
         compose.onNodeWithText("The Wandmaker").assertExists()
         compose.onAllNodesWithText("Early Ring of Wealth", substring = true).assertCountEquals(1)
-        compose.onNodeWithText("Public").assertIsSelected()
+        compose.onNodeWithText("Paste link").assertIsDisplayed()
+        compose.onNodeWithText("Scan QR").assertIsDisplayed()
         capture("community")
         compose.onNodeWithText("Searching now").performClick()
         compose.onNodeWithText("The Wandmaker").assertDoesNotExist()
-        compose.onNodeWithText("Adjust").performClick()
+        compose.onNodeWithText("1 worker").performClick()
         compose.onNodeWithText("Balanced").performScrollTo().performClick()
-        capture("workers")
+        capture("workers", true)
+        compose.runOnIdle { assertEquals(1, helper.capacity) }
         compose.onNodeWithText("Done").performClick()
         compose.onNodeWithText("Help").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(4, requests.single().getInt("capacity")) }
@@ -131,24 +132,24 @@ class NativeSurfacesTest {
         capture("community-live")
         compose.onNodeWithText("Stop helping").performClick()
         compose.onNodeWithText("The Wandmaker").assertDoesNotExist()
-        compose.onNodeWithText("4 of 8 CPU workers").assertIsDisplayed()
+        compose.onNodeWithText("4 workers").assertIsDisplayed()
     }
 
-    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 1.3f)
     fun largerTextOnSmallPhonesLeavesInvitesAndScannerActionsReachable() {
         compose.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1.3f)) {
-                SeedSeekerTheme {
-                    CommunityScreen(helper, false, onOpenEnvironments = {}, fetchLobby = { Result.success(listings) })
-                }
+            SeedSeekerTheme {
+                CommunityScreen(helper, false, onOpenEnvironments = {}, fetchLobby = { Result.success(listings) })
             }
         }
         compose.onNodeWithText("Help a hunt").assertDoesNotExist()
-        compose.onNodeWithText("Public").assertIsDisplayed()
+        compose.onNodeWithText("Public searches").assertIsDisplayed()
         capture("community-large-type")
-        compose.onNodeWithText("Share link").performScrollTo().performClick()
+        compose.onNodeWithText("Paste link").assertIsDisplayed()
         compose.onNodeWithText("Scan QR").performScrollTo().assertIsDisplayed()
-        capture("link-large-type")
+        compose.onNodeWithContentDescription("Helper settings").performClick()
+        capture("link-large-type", true)
+        compose.onNodeWithText("Done").performScrollTo().performClick()
         compose.onNodeWithText("Scan QR").performClick()
         compose.onNodeWithText("Pick image from gallery").assertIsDisplayed()
         capture("qr-large-type", true)
@@ -179,51 +180,94 @@ class NativeSurfacesTest {
     }
 
     @Test @Config(qualifiers = "w360dp-h640dp-xhdpi")
-    fun compactEmptyLobbyFitsAboveTheNavigationBarAndOpensAnInvitation() = emptyLobby(1f)
+    fun compactEmptyLobbyShowsBothWaysToJoinAboveNavigation() = emptyLobby()
 
-    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi")
-    fun compactEmptyLobbyKeepsTheInvitationReachableWithLargeType() = emptyLobby(1.3f)
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 1.3f)
+    fun compactEmptyLobbyKeepsTheInvitationReachableWithLargeType() = emptyLobby()
 
-    private fun emptyLobby(scale: Float) {
+    private fun emptyLobby() {
+        val scale = compose.density.fontScale
         compose.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = scale)) {
-                // Reserve the phone's status bar, app navigation and three-button system bar.
-                Box(Modifier.fillMaxSize().padding(top = 24.dp, bottom = 128.dp)) {
-                    SeedSeekerTheme {
-                        CommunityScreen(helper, false, onOpenEnvironments = {}, fetchLobby = { Result.success(emptyList()) })
-                    }
+            // Reserve the phone's status bar, app navigation and three-button system bar.
+            Box(Modifier.fillMaxSize().padding(top = 24.dp, bottom = 128.dp)) {
+                SeedSeekerTheme {
+                    CommunityScreen(helper, false, onOpenEnvironments = {}, fetchLobby = { Result.success(emptyList()) })
                 }
             }
         }
         compose.onNodeWithText("0 PUBLIC HUNTS").assertDoesNotExist()
         compose.onNodeWithText("Public searches").assertDoesNotExist()
         compose.onNodeWithText("Searching now").assertDoesNotExist()
-        val invitation = "Use a link or QR code"
-        val list = compose.onNode(hasScrollToIndexAction())
-        val card = compose.onNodeWithText(invitation).assertHasClickAction()
-        assertTrue("The invitation should fit above navigation", card.getUnclippedBoundsInRoot().bottom <= 512.dp)
+        for (label in listOf("Paste link", "Scan QR", "Environments")) {
+            val action = compose.onNodeWithText(label).assertIsDisplayed().assertHasClickAction()
+            assertTrue("The action should fit above navigation", action.getUnclippedBoundsInRoot().bottom <= 512.dp)
+        }
         capture(if (scale == 1f) "community-empty-compact" else "community-empty-large-type")
         if (scale > 1f) {
-            compose.onNodeWithText("Adjust").performClick()
-            list.performScrollToNode(hasText(invitation))
-            capture("community-empty-expanded-text")
+            compose.onNodeWithContentDescription("Helper settings").performClick()
+            compose.onNodeWithText("Pixel").performTextReplacement("")
+            compose.onNodeWithText("Done").assertIsNotEnabled()
+            compose.onNodeWithText("Device name").performTextReplacement("Library")
+            capture("community-empty-expanded-text", true)
+            compose.onNodeWithText("Done").performScrollTo().performClick()
+            compose.runOnIdle { assertEquals("Library", helper.name) }
         }
-        compose.onNodeWithText(invitation).assertIsDisplayed().performClick()
-        list.performScrollToNode(hasText("Scan QR"))
-        compose.onNodeWithText("Scan QR").assertIsDisplayed()
-        compose.onNodeWithText("Paste link").assertIsDisplayed()
+        compose.onNodeWithText("Paste link").performClick()
+        compose.onNodeWithText("Paste or scan a valid Seed Seeker helper link.").assertIsDisplayed()
         compose.runOnIdle { assertTrue(requests.isEmpty()) }
     }
 
-    @Test fun pastedInviteRequiresReviewAndClearsWhenSwitchingBackToPublic() {
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.6f)
+    fun largeTextStacksInvitationButtonsAndExplainsAnUnavailableConnection() {
+        var cancelled = false
+        compose.setContent {
+            SeedSeekerTheme {
+                JoinInvitationSheet("http://127.0.0.1:46003", "Stop your local search before helping.",
+                    onConnect = { fail("Blocked invitation") }, onCancel = { cancelled = true })
+            }
+        }
+        compose.onNodeWithText("Unencrypted HTTP host", substring = true).assertExists()
+        compose.onNodeWithText("Stop your local search before helping.").performScrollTo().assertIsDisplayed()
+        val connect = compose.onNodeWithText("Connect").performScrollTo().assertIsNotEnabled().assertIsDisplayed()
+        val cancel = compose.onNodeWithText("Cancel").assertIsEnabled()
+        capture("invite-large-type", true)
+        checkButtonContrast(connectEnabled = false)
+        val cancelBounds = cancel.getUnclippedBoundsInRoot()
+        val connectBounds = connect.getUnclippedBoundsInRoot()
+        assertTrue("Cancel must sit above Connect", cancelBounds.bottom <= connectBounds.top)
+        cancel.performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(cancelled) }
+    }
+
+    /** Sample the rendered edge, fill and label so the actual sheet backdrop participates. */
+    private fun checkButtonContrast(connectEnabled: Boolean = true) {
+        val image = compose.captureWindow(requireNotNull(ShadowDialog.getLatestDialog().window))
+        val margin = with(compose.density) { 6.dp.roundToPx() }
+        for (label in listOf("Cancel", "Connect")) {
+            val enabled = label == "Cancel" || connectEnabled
+            val node = compose.onNodeWithText(label)
+            if (enabled) node.assertIsEnabled() else node.assertIsNotEnabled()
+            val bounds = node.fetchSemanticsNode().boundsInWindow
+            val x = bounds.left.toInt()
+            val y = bounds.center.y.toInt()
+            val background = image.getPixel(x - margin, y)
+            val fill = image.getPixel(x + margin, y)
+            val edge = (x..x + margin).maxOf { calculateContrast(image.getPixel(it, y), background) }
+            if (enabled) assertTrue("$label boundary contrast $edge", edge >= 3.0)
+            val middle = bounds.center.x.toInt()
+            val ink = (middle - margin * 3..middle + margin * 3).maxOf { calculateContrast(image.getPixel(it, y), fill) }
+            assertTrue("$label text contrast $ink", ink >= 4.5)
+        }
+    }
+
+    @Test fun pastedInviteRequiresReviewAndCancellationClearsIt() {
         compose.setContent {
             SeedSeekerTheme {
                 CommunityScreen(helper, false, onOpenEnvironments = {}, fetchLobby = { Result.success(emptyList()) })
             }
         }
-        compose.onNodeWithText("No public hunts yet").assertIsDisplayed()
+        compose.onNodeWithText("No public searches yet").assertIsDisplayed()
         capture("community-empty")
-        compose.onNodeWithText("Share link").performClick()
         compose.runOnIdle {
             compose.activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(
                 ClipData.newPlainText("Invite", CommunityLobby.joinLink("https://example.org", listings.first())))
@@ -231,10 +275,10 @@ class NativeSurfacesTest {
         compose.onNodeWithText("Paste link").performScrollTo().performClick()
         compose.onNodeWithText("Third-party host", substring = true).assertIsDisplayed()
         compose.onNodeWithText("#join=", substring = true).assertDoesNotExist()
-        capture("invite")
-        compose.onNodeWithText("Public").performScrollTo().performClick()
-        compose.onNodeWithText("Share link").performClick()
-        compose.onNodeWithText("Confirm share link").assertDoesNotExist()
+        capture("invite", true)
+        checkButtonContrast()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Join this search?").assertDoesNotExist()
         compose.onNodeWithText("Scan QR").performScrollTo().performClick()
         compose.onNodeWithText("Allow camera").assertIsDisplayed()
         compose.onNodeWithText("Pick image from gallery").assertIsDisplayed()

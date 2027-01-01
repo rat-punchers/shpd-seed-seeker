@@ -82,7 +82,7 @@ class GpuLiveUiTest {
                     FinderScreen(
                         requirements = requirements,
                         board = RequirementEditor.view(requirements, ResinCondition.of(0, auto = false, ArcaneResinFilter())),
-                        maximumDepth = 24, onLimitChange = {}, autoApplyTrinket = true, floorRequirements = emptyList(), arcaneResin = 0,
+                        maximumDepth = 24, autoApplyTrinket = true, floorRequirements = emptyList(), arcaneResin = 0,
                         arcaneResinFilter = ArcaneResinFilter(), requireBlacksmith = false, excludeBlacksmithRewards = false,
                         wandmakerQuest = null, challenges = 0, presets = emptyList(), compactChips = false,
                         results = emptyList(), foundCount = 3, status = SearchStatus(SearchState.RUNNING, 48_400_000_000, 1L shl 42),

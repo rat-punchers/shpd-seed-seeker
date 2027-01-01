@@ -100,7 +100,7 @@ internal fun ScoutSummaryCard(
                         lineHeight = 32.sp,
                         fontFamily = FontFamily.Monospace,
                     ),
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.tertiary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -192,6 +192,7 @@ private fun RequirementBadge(matches: ScoutMatches, progress: Float) {
     }
     Layout(
         modifier = Modifier.testTag("scout-requirements")
+            .celebrate(if (complete) 1 else 0, CelebrationColors, count = 14, reach = 44f)
             .clip(CircleShape).background(container)
             .clearAndSetSemantics { contentDescription = text },
         content = {

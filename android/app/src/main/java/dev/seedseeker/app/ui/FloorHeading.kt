@@ -50,6 +50,7 @@ internal fun FloorHeading(
     onCloseMap: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
+    val region = floorRegionColor(depth)
     Box(
         modifier.fillMaxWidth().heightIn(min = 48.dp).then(
             if (onMapToggle != null) Modifier.clickable(
@@ -69,11 +70,11 @@ internal fun FloorHeading(
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("FLOOR $depth", style = MaterialTheme.typography.labelLarge, color = colors.onSurface)
-                Text(floorRegion(depth), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Text(floorRegion(depth), style = MaterialTheme.typography.labelLarge, color = region)
                 if (feeling != null && feeling != FloorFeeling.NONE) {
                     Text(feeling.label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                 }
-                questLabel?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = colors.primary) }
+                questLabel?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = region) }
                 if (farming) Text("Garden", style = MaterialTheme.typography.labelMedium, color = colors.primary)
                 Text(if (itemCount == 1) "1 item" else "$itemCount items",
                     style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
@@ -92,7 +93,7 @@ internal fun FloorHeading(
                     label = "map-chevron",
                 )
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.rotate(turn),
-                    tint = if (mapExpanded) colors.primary else colors.onSurfaceVariant)
+                    tint = if (mapExpanded) region else colors.onSurfaceVariant)
             }
         }
     }
