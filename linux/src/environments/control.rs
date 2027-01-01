@@ -3,6 +3,7 @@
 mod setup;
 
 use std::cell::{Cell, RefCell};
+use std::net::Ipv4Addr;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -76,10 +77,7 @@ impl Panel {
         page.add(&live);
 
         let helpers = adw::PreferencesGroup::builder().title("Helpers").build();
-        let broadcast = adw::ActionRow::builder()
-            .title("Broadcasting on LAN & Tailnet")
-            .use_markup(false)
-            .build();
+        let broadcast = adw::ActionRow::builder().use_markup(false).build();
         let copy = gtk::Button::builder()
             .label("Copy Address")
             .valign(gtk::Align::Center)
@@ -243,7 +241,18 @@ impl Panel {
         self.helpers.set_sensitive(online);
         self.helpers
             .set_title(&format!("Helpers ({})", view.peers.len()));
-        self.broadcast.set_title(if view.hosting {
+        // An all-interfaces host can also report loopback when no route is available.
+        let loopback = view.hosting
+            && view.origin.as_deref().is_some_and(|origin| {
+                glib::Uri::parse(origin, glib::UriFlags::NONE)
+                    .ok()
+                    .and_then(|uri| uri.host())
+                    .and_then(|host| host.parse::<Ipv4Addr>().ok())
+                    .is_some_and(|ip| ip.is_loopback())
+            });
+        self.broadcast.set_title(if loopback {
+            "Address for this computer only"
+        } else if view.hosting {
             "Broadcasting on LAN & Tailnet"
         } else {
             "Cluster address"
@@ -253,7 +262,9 @@ impl Panel {
         self.broadcast.set_visible(view.origin.is_some());
         self.copy.set_sensitive(online && view.origin.is_some());
         self.helpers.set_description(Some(if view.peers.is_empty() {
-            if view.hosting {
+            if loopback {
+                "Use a LAN or Tailnet address to connect helpers on other devices."
+            } else if view.hosting {
                 "Other Seed Seeker devices on your LAN or Tailnet discover this host \
                  automatically, or can join by address."
             } else {
