@@ -2,12 +2,19 @@
 //! each flip before the next center test handles overlapping 3×3 windows
 //! without a gather or a second pass over the remaining candidates.
 
-#![allow(unsafe_code, clippy::similar_names)]
+#![allow(
+    unsafe_code,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::similar_names
+)]
 
 use std::arch::x86_64::{
-    _mm_cvtsi32_si128, _mm256_cmpgt_epi32, _mm256_movemask_epi8, _mm256_mul_epu32, _mm256_or_si256,
-    _mm256_set1_epi32, _mm256_set1_epi64x, _mm256_slli_epi64, _mm256_srl_epi64, _mm256_srli_epi32,
-    _mm256_srli_epi64, _mm256_srlv_epi32, _mm256_storeu_si256, _mm256_sub_epi32,
+    _mm_cvtsi32_si128, _mm_cvtsi128_si64, _mm_extract_epi64, _mm256_castsi256_si128,
+    _mm256_cmpgt_epi32, _mm256_extracti128_si256, _mm256_movemask_epi8, _mm256_mul_epu32,
+    _mm256_or_si256, _mm256_set1_epi32, _mm256_set1_epi64x, _mm256_slli_epi64, _mm256_srl_epi64,
+    _mm256_srli_epi32, _mm256_srli_epi64, _mm256_srlv_epi32, _mm256_sub_epi32,
 };
 
 use crate::patch_fill::{flip, pick_cell_slow_bounds};
@@ -15,7 +22,6 @@ use crate::rng::lanes::{advance_lanes, initial_lanes};
 use crate::rng::{JUMP_32, JavaRandom, SmallBound31};
 
 #[target_feature(enable = "avx2,popcnt,bmi2")]
-#[allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation)]
 pub(crate) fn correct_fill_avx2(
     rows: &mut [u64],
     width: i32,
@@ -23,6 +29,43 @@ pub(crate) fn correct_fill_avx2(
     diff: i32,
     generator: &mut JavaRandom,
 ) {
+    #[cfg(target_feature = "bmi1")]
+    {
+        correct_fill_avx2_body(rows, width, height, diff, generator);
+    }
+    #[cfg(not(target_feature = "bmi1"))]
+    {
+        if std::is_x86_feature_detected!("bmi1") {
+            // SAFETY: AVX2 + POPCNT + BMI2 (caller) + BMI1 (verified here).
+            unsafe { correct_fill_avx2_bmi1(rows, width, height, diff, generator) };
+            return;
+        }
+        correct_fill_avx2_body(rows, width, height, diff, generator);
+    }
+}
+
+#[cfg(not(target_feature = "bmi1"))]
+#[target_feature(enable = "avx2,popcnt,bmi1,bmi2")]
+unsafe fn correct_fill_avx2_bmi1(
+    rows: &mut [u64],
+    width: i32,
+    height: i32,
+    diff: i32,
+    generator: &mut JavaRandom,
+) {
+    correct_fill_avx2_body(rows, width, height, diff, generator);
+}
+
+#[inline]
+#[target_feature(enable = "avx2,popcnt,bmi2")]
+fn correct_fill_avx2_body(
+    rows: &mut [u64],
+    width: i32,
+    height: i32,
+    diff: i32,
+    generator: &mut JavaRandom,
+) {
+    assert!(width > 2 && width <= 64 && height > 2 && rows.len() >= height as usize);
     let xb = SmallBound31::new((width - 2).unsigned_abs());
     let yb = SmallBound31::new((height - 2).unsigned_abs());
     // Any possible rejection restarts this block on the scalar path. An
@@ -47,6 +90,7 @@ pub(crate) fn correct_fill_avx2(
     let max_tries = (width * height + 9) / 10;
     let mut tries = 0;
     let growing = diff < 0;
+    let target = u64::from(growing);
     let mut remaining = diff.unsigned_abs();
     let mut state = generator.state();
     let (mut low, mut high) = initial_lanes(state);
@@ -58,7 +102,7 @@ pub(crate) fn correct_fill_avx2(
                 rows,
                 width - 2,
                 height - 2,
-                u64::from(growing),
+                target,
                 tries,
                 max_tries,
                 state,
@@ -67,7 +111,9 @@ pub(crate) fn correct_fill_avx2(
             state = next;
             tries = 0;
             remaining = flip(rows, x, y, remaining, growing);
-            (low, high) = initial_lanes(state);
+            if remaining != 0 {
+                (low, high) = initial_lanes(state);
+            }
             continue;
         }
         // Even 32-bit lanes hold X and odd lanes hold Y. Both products
@@ -80,14 +126,24 @@ pub(crate) fn correct_fill_avx2(
         );
         let pairs = _mm256_sub_epi32(_mm256_srlv_epi32(bits, shifts), products);
         advance_lanes(&mut low, &mut high);
-        let mut picks = [0_u64; 4];
-        // SAFETY: the four pairs occupy exactly 32 bytes.
-        unsafe { _mm256_storeu_si256(picks.as_mut_ptr().cast(), pairs) };
+        let lo128 = _mm256_castsi256_si128(pairs);
+        let hi128 = _mm256_extracti128_si256::<1>(pairs);
+        let picks = [
+            _mm_cvtsi128_si64(lo128) as u64,
+            _mm_extract_epi64::<1>(lo128) as u64,
+            _mm_cvtsi128_si64(hi128) as u64,
+            _mm_extract_epi64::<1>(hi128) as u64,
+        ];
         for (i, pair) in picks.into_iter().enumerate() {
             let x = 1 + pair as u32 as usize;
             let y = 1 + (pair >> 32) as usize;
+            // SAFETY: `pair` holds remainders in `0..width - 2` and
+            // `0..height - 2`, and `width <= 64 && rows.len() >= height`.
+            unsafe {
+                std::hint::assert_unchecked((1..63).contains(&x) && y >= 1 && y + 1 < rows.len());
+            }
             tries += 1;
-            if (rows[y] >> x) & 1 != u64::from(growing) && tries < max_tries {
+            if (rows[y] >> x) & 1 != target && tries < max_tries {
                 continue;
             }
             tries = 0;

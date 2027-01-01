@@ -16,7 +16,7 @@ use crate::maze_tail_x86::{INIT_A0, INIT_A1, INIT_M0, INIT_M1, JUMP_16};
 pub(crate) use crate::patch_cluster_x86::{clustering_interior_rows_x86, try_clustering_16x16_x86};
 pub(crate) use crate::patch_connect_x86::try_wavefront_16x16_x86;
 use crate::rng::LCG_MASK;
-use crate::rng::lanes::{advance_lanes, initial_lanes};
+use crate::rng::lanes::{advance_lanes_x2, initial_lanes_x2};
 
 /// Produce packed rows on CPUs with 16-lane or 8-lane fill support.
 pub(crate) fn try_fill_f32_below_bits_x86<const COUNT: bool>(
@@ -30,17 +30,24 @@ pub(crate) fn try_fill_f32_below_bits_x86<const COUNT: bool>(
         return Some(unsafe { fill_f32_below_bits_avx512(state, rows, width, threshold) });
     }
     if width >= 8 && is_x86_feature_detected!("avx2") {
+        if is_x86_feature_detected!("popcnt") && is_x86_feature_detected!("bmi2") {
+            // SAFETY: AVX2 + POPCNT + BMI2 verified above.
+            return Some(unsafe {
+                fill_f32_below_bits_avx2_bmi2::<COUNT>(state, rows, width, threshold)
+            });
+        }
         // SAFETY: AVX2 verified above.
         return Some(unsafe { fill_f32_below_bits_avx2::<COUNT>(state, rows, width, threshold) });
     }
     None
 }
 
-/// The upper 24 bits of each state hold the Java float sample. Both these
-/// samples and the integer threshold fit in a signed AVX2 comparison.
+/// Dual-stream 16-cell AVX2 fill: upper 24 bits of each state hold the Java
+/// float sample, which fits in a signed 32-bit comparison against `threshold`.
+#[inline]
 #[target_feature(enable = "avx2")]
 #[allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation)]
-fn fill_f32_below_bits_avx2<const COUNT: bool>(
+fn fill_f32_below_bits_avx2_body<const COUNT: bool>(
     state: &mut u64,
     rows: &mut [u64],
     width: usize,
@@ -50,100 +57,135 @@ fn fill_f32_below_bits_avx2<const COUNT: bool>(
     if remaining == 0 {
         return 0;
     }
-    let row_mask = u64::MAX >> (64 - width);
     let threshold = _mm256_set1_epi32(threshold as i32);
     let mask = |high| {
         let selected = _mm256_cmpgt_epi32(threshold, _mm256_srli_epi32::<8>(high));
         u64::from(_mm256_movemask_ps(_mm256_castsi256_ps(selected)).unsigned_abs())
     };
-    let (mut low, mut high) = initial_lanes(*state);
-    let (mut row_idx, mut col, mut cur_row) = (0, 0, 0);
+    let ((mut lo0, mut hi0), (mut lo1, mut hi1)) = initial_lanes_x2(*state);
+    let mut out = BitRows::new(rows, width);
     let mut filled = 0;
-    while remaining > 8 {
-        let byte = mask(high);
-        advance_lanes(&mut low, &mut high);
+    while remaining > 16 {
+        let (b0, b1) = (mask(hi0), mask(hi1));
+        advance_lanes_x2(&mut lo0, &mut hi0, &mut lo1, &mut hi1);
+        let w16 = b0 | (b1 << 8);
         if COUNT {
-            filled += byte.count_ones() as i32;
+            filled += w16.count_ones() as i32;
         }
-        push_bits_wide(
-            byte,
-            8,
-            width,
-            row_mask,
-            rows,
-            &mut row_idx,
-            &mut col,
-            &mut cur_row,
-        );
-        remaining -= 8;
+        if width >= 16 {
+            out.push_wide(w16, 16);
+        } else {
+            out.push_wide(b0, 8);
+            out.push_wide(b1, 8);
+        }
+        remaining -= 16;
     }
-
-    // At most eight bits remain, so they end exactly on the last row.
-    let tail = mask(high) & ((1 << remaining) - 1);
-    rows[row_idx] = cur_row | (tail << col);
+    let (tail_lo, tail_hi) = if remaining > 8 {
+        let b0 = mask(hi0);
+        if COUNT {
+            filled += b0.count_ones() as i32;
+        }
+        out.push_wide(b0, 8);
+        remaining -= 8;
+        (lo1, hi1)
+    } else {
+        (lo0, hi0)
+    };
+    let tail = mask(tail_hi) & ((1 << remaining) - 1);
+    out.finish_last(tail);
     if COUNT {
         filled += tail.count_ones() as i32;
     }
     let (mut lows, mut highs) = ([0_u32; 8], [0_u32; 8]);
     // SAFETY: each output array holds eight u32 lanes.
     unsafe {
-        _mm256_storeu_si256(lows.as_mut_ptr().cast(), low);
-        _mm256_storeu_si256(highs.as_mut_ptr().cast(), high);
+        _mm256_storeu_si256(lows.as_mut_ptr().cast(), tail_lo);
+        _mm256_storeu_si256(highs.as_mut_ptr().cast(), tail_hi);
     }
     let last = remaining - 1;
     *state = (u64::from(highs[last]) << 16) | u64::from(lows[last]);
     filled
 }
 
-#[inline(always)]
-#[allow(clippy::inline_always, clippy::too_many_arguments)]
-fn push_bits_wide(
-    bits: u64,
-    nbits: usize,
-    width: usize,
-    row_mask: u64,
+#[target_feature(enable = "avx2,popcnt,bmi2")]
+unsafe fn fill_f32_below_bits_avx2_bmi2<const COUNT: bool>(
+    state: &mut u64,
     rows: &mut [u64],
-    row_idx: &mut usize,
-    col: &mut usize,
-    cur_row: &mut u64,
-) {
-    *cur_row |= bits << *col;
-    *col += nbits;
-    if *col >= width {
-        rows[*row_idx] = *cur_row & row_mask;
-        *row_idx += 1;
-        *col -= width;
-        *cur_row = if *col > 0 { bits >> (nbits - *col) } else { 0 };
-    }
+    width: usize,
+    threshold: u64,
+) -> i32 {
+    fill_f32_below_bits_avx2_body::<COUNT>(state, rows, width, threshold)
 }
 
-#[inline(always)]
-#[allow(clippy::inline_always, clippy::too_many_arguments)]
-fn push_bits_any(
-    mut pending: u64,
-    mut pending_bits: usize,
-    width: usize,
+#[target_feature(enable = "avx2")]
+unsafe fn fill_f32_below_bits_avx2<const COUNT: bool>(
+    state: &mut u64,
     rows: &mut [u64],
-    row_idx: &mut usize,
-    col: &mut usize,
-    cur_row: &mut u64,
-) {
-    while pending_bits > 0 {
-        let take = (width - *col).min(pending_bits);
-        let take_mask = if take == 64 {
-            u64::MAX
-        } else {
-            (1_u64 << take) - 1
-        };
-        *cur_row |= (pending & take_mask) << *col;
-        pending >>= take;
-        pending_bits -= take;
-        *col += take;
-        if *col == width {
-            rows[*row_idx] = *cur_row;
-            *row_idx += 1;
-            *cur_row = 0;
-            *col = 0;
+    width: usize,
+    threshold: u64,
+) -> i32 {
+    fill_f32_below_bits_avx2_body::<COUNT>(state, rows, width, threshold)
+}
+
+struct BitRows<'a> {
+    rows: &'a mut [u64],
+    width: usize,
+    row_mask: u64,
+    row_idx: usize,
+    col: usize,
+    cur_row: u64,
+}
+
+impl<'a> BitRows<'a> {
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    fn new(rows: &'a mut [u64], width: usize) -> Self {
+        Self {
+            rows,
+            width,
+            row_mask: u64::MAX >> (64 - width),
+            row_idx: 0,
+            col: 0,
+            cur_row: 0,
+        }
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    fn push_wide(&mut self, bits: u64, nbits: usize) {
+        self.cur_row |= bits << self.col;
+        self.col += nbits;
+        if self.col >= self.width {
+            self.rows[self.row_idx] = self.cur_row & self.row_mask;
+            self.row_idx += 1;
+            self.col -= self.width;
+            // `bits` has at most `nbits` (8 or 16) low bits, so `bits >> nbits == 0`.
+            self.cur_row = bits >> (nbits - self.col);
+        }
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    fn finish_last(&mut self, tail: u64) {
+        self.rows[self.row_idx] = self.cur_row | (tail << self.col);
+    }
+
+    #[inline(always)]
+    #[allow(clippy::inline_always)]
+    fn push_any(&mut self, mut pending: u64, mut pending_bits: usize) {
+        while pending_bits > 0 {
+            let take = (self.width - self.col).min(pending_bits);
+            let take_mask = u64::MAX >> (64 - take);
+            self.cur_row |= (pending & take_mask) << self.col;
+            pending >>= take;
+            pending_bits -= take;
+            self.col += take;
+            if self.col == self.width {
+                self.rows[self.row_idx] = self.cur_row;
+                self.row_idx += 1;
+                self.cur_row = 0;
+                self.col = 0;
+            }
         }
     }
 }
@@ -160,11 +202,6 @@ unsafe fn fill_f32_below_bits_avx512(
     if total == 0 {
         return 0;
     }
-    let row_mask = if width == 64 {
-        u64::MAX
-    } else {
-        (1_u64 << width) - 1
-    };
 
     let v_init_m0 = unsafe { _mm512_load_si512(INIT_M0.0.as_ptr().cast()) };
     let v_init_a0 = unsafe { _mm512_load_si512(INIT_A0.0.as_ptr().cast()) };
@@ -183,9 +220,7 @@ unsafe fn fill_f32_below_bits_avx512(
     let chunks16 = total / 16;
     let rem = total % 16;
     let mut filled = 0_i32;
-    let mut row_idx = 0_usize;
-    let mut col = 0_usize;
-    let mut cur_row = 0_u64;
+    let mut out = BitRows::new(rows, width);
 
     for _ in 0..chunks16 {
         let m_lo = _mm512_cmplt_epu64_mask(_mm512_and_si512(s_lo, v_mask48), v_thresh);
@@ -197,39 +232,12 @@ unsafe fn fill_f32_below_bits_avx512(
         let w16 = u64::from(m_lo) | (u64::from(m_hi) << 8);
         filled += w16.count_ones() as i32;
         if width >= 16 {
-            push_bits_wide(
-                w16,
-                16,
-                width,
-                row_mask,
-                rows,
-                &mut row_idx,
-                &mut col,
-                &mut cur_row,
-            );
+            out.push_wide(w16, 16);
         } else if width >= 8 {
-            push_bits_wide(
-                u64::from(m_lo),
-                8,
-                width,
-                row_mask,
-                rows,
-                &mut row_idx,
-                &mut col,
-                &mut cur_row,
-            );
-            push_bits_wide(
-                u64::from(m_hi),
-                8,
-                width,
-                row_mask,
-                rows,
-                &mut row_idx,
-                &mut col,
-                &mut cur_row,
-            );
+            out.push_wide(u64::from(m_lo), 8);
+            out.push_wide(u64::from(m_hi), 8);
         } else {
-            push_bits_any(w16, 16, width, rows, &mut row_idx, &mut col, &mut cur_row);
+            out.push_any(w16, 16);
         }
     }
 
@@ -243,15 +251,7 @@ unsafe fn fill_f32_below_bits_avx512(
         };
         let tail_bits = (u64::from(m_lo) | (u64::from(m_hi) << 8)) & ((1_u64 << rem) - 1);
         filled += tail_bits.count_ones() as i32;
-        push_bits_any(
-            tail_bits,
-            rem,
-            width,
-            rows,
-            &mut row_idx,
-            &mut col,
-            &mut cur_row,
-        );
+        out.push_any(tail_bits, rem);
         if rem <= 8 {
             unsafe { _mm512_storeu_si512(tmp.as_mut_ptr().cast(), s_lo) };
             *state = tmp[rem - 1] & LCG_MASK;
@@ -264,7 +264,11 @@ unsafe fn fill_f32_below_bits_avx512(
         *state = tmp[7] & LCG_MASK;
     }
 
-    debug_assert_eq!(row_idx, rows.len());
-    debug_assert_eq!(col, 0);
+    debug_assert_eq!(out.row_idx, out.rows.len());
+    debug_assert_eq!(out.col, 0);
     filled
 }
+
+#[cfg(test)]
+#[path = "patch_simd_tests.rs"]
+mod tests;
