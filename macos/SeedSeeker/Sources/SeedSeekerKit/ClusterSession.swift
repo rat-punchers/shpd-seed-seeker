@@ -10,6 +10,7 @@ public final class ClusterSession {
     enum Role { case control, help }
 
     let helper: ClusterHelper
+    public let guild: GuildVolunteer
     private let command: @Sendable (Data) throws -> Data
     private var pending: ClusterLink?
     private(set) var role: Role = .control
@@ -49,12 +50,18 @@ public final class ClusterSession {
         self.init(deviceName: deviceName, command: ClusterRequest.engineCommand)
     }
 
-    init(deviceName: String, command: @escaping @Sendable (Data) throws -> Data) {
+    init(deviceName: String, defaults: UserDefaults = .standard,
+         command: @escaping @Sendable (Data) throws -> Data) {
         helper = ClusterHelper(name: deviceName, command: command)
+        guild = GuildVolunteer(defaults: defaults, command: command)
         self.command = command
         helper.isBlocked = { [weak self] in
             guard let self else { return false }
-            return self.hasFinders || self.status != nil
+            return self.hasFinders || self.status != nil || self.guild.isActive
+        }
+        guild.isBlocked = { [weak self] in
+            guard let self else { return false }
+            return self.hasFinders || self.status != nil || self.helper.status != nil
         }
     }
 
@@ -65,7 +72,7 @@ public final class ClusterSession {
         }
     }
 
-    var canChangeRole: Bool { status == nil && helper.status == nil && distributedFinder == nil }
+    var canChangeRole: Bool { status == nil && helper.status == nil && !guild.isActive && distributedFinder == nil }
     var canConnect: Bool { role == .control && canChangeRole && !hasFinders && pending != nil }
     var parsedHostPort: UInt16? {
         let trimmed = hostPortText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -85,6 +92,7 @@ public final class ClusterSession {
 
     public var finderTitle: String? {
         #if os(macOS)
+        if let status = guild.status { return "Seed Guild · " + status.state.title }
         if let status = helper.status { return "Helping · " + status.state.title }
         #endif
         if connectionLost { return "Environments · Disconnected" }
@@ -119,7 +127,7 @@ public final class ClusterSession {
 
     func openPanel() {
         isPanelOpen = true
-        guard helper.status == nil else { return }
+        guard helper.status == nil && !guild.isActive else { return }
         refresh()
         if role == .help && status == nil { helper.refreshDiscovery() }
     }
@@ -178,7 +186,7 @@ public final class ClusterSession {
     }
 
     func refresh() {
-        guard helper.status == nil else { return }
+        guard helper.status == nil && !guild.isActive else { return }
         update(ClusterRequest(type: "controller"))
     }
 
@@ -208,7 +216,7 @@ public final class ClusterSession {
     /// UIKit also releases any continued-processing request for this run.
     @discardableResult
     public func enterBackground() -> Bool {
-        closePanel(); helper.stop()
+        closePanel(); helper.stop(); guild.stop()
         let searching = controlsSearch
         disconnect()
         return searching
@@ -218,6 +226,7 @@ public final class ClusterSession {
         pending = nil
         reset()
         connectionLost = false
+        guild.stop()
         // Shutdown closes both roles and lets any pending leave reach the host.
         helper.shutdown()
     }

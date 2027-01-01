@@ -5,6 +5,7 @@ import Foundation
 struct ClusterRequest: Encodable {
     let type: String
     var address: String?
+    var origin: String?
     var link: String?
     var host: String?
     var port: UInt16?
@@ -13,6 +14,7 @@ struct ClusterRequest: Encodable {
     var capacity: Int?
     var workers: Int?
     var enabled: Bool?
+    var schedule: VolunteerSchedule?
 
     static func engineCommand(_ request: Data) throws -> Data {
         try enginePacket { out, length in
