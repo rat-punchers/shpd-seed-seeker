@@ -14,6 +14,28 @@ The app is unpackaged and framework-dependent. The Windows App SDK 1.8 runtime m
 
 On first launch the app registers the `seedseeker://` link scheme for the current user (per-user `HKCU` entries, refreshed on every launch), so shared query links open in the app — in the already-running instance when there is one.
 
+## Finder
+
+Snap the window next to the game. At full width, Query, Results and Scout
+are side by side. Smaller windows show the results beside the query or the
+scouted seed. In a narrow window, use the pane tabs. Starting a search
+opens Results and a cancel button stays available while viewing Scout.
+
+Pick a starter card to load a preset and review its requirements before
+starting a search. Once matches arrive, press **Ctrl+F** and type part of a
+seed (with or without hyphens), a trinket name or a result number like
+**#12**. **Enter** scouts the first match. **Esc** clears the filter.
+J/K and the arrow buttons step through the filtered list. Export and
+refinement still use the whole result set.
+
+Press **Ctrl+L** to enter a seed or daily date. Scout’s clock menu keeps the
+last ten successfully scouted codes and dates until you clear the menu or
+close the app. Reopening a code scouts it again.
+
+The **Shortcuts** button in the status bar lists Finder commands, including
+**Ctrl+1/2/3** for pane focus, **Ctrl+N** to add a requirement, **Ctrl+O**
+to open a file and **Ctrl+Enter** to start or cancel a search.
+
 ## Environments
 
 Open **Environments** beside **Query** and choose **Control** or **Help**.

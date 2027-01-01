@@ -27,7 +27,7 @@ namespace SeedSeeker;
 public sealed partial class MainWindow : Window
 {
     private readonly NativeEngine engine = new();
-    private readonly ObservableCollection<SeedResult> results = [];
+    private readonly List<SeedResult> results = [];
     private QuerySettings query = new() { AutoApplyTrinket = true };
     private List<QueryPreset> userPresets = [];
     /// <summary>The last completed or cancelled traversal; reused only for the same query.</summary>
@@ -122,18 +122,25 @@ public sealed partial class MainWindow : Window
             themed.ActualThemeChanged += (sender, _) => ApplyCaptionTheme(sender.ActualTheme);
         }
         var scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
-        AppWindow.Resize(new SizeInt32((int)(1280 * scale), (int)(740 * scale)));
+        // Resize alone leaves the original cascade offset in place. In a
+        // laptop work area that can put the window controls off screen.
+        var display = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest);
+        var area = display.WorkArea;
+        var width = Math.Min(area.Width, (int)(1280 * scale));
+        var height = Math.Min(area.Height, (int)(740 * scale));
+        AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2,
+            area.Y + (area.Height - height) / 2, width, height), display);
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
-            presenter.PreferredMinimumWidth = (int)(1020 * scale);
-            presenter.PreferredMinimumHeight = (int)(620 * scale);
+            presenter.PreferredMinimumWidth = Math.Min(width, (int)(560 * scale));
+            presenter.PreferredMinimumHeight = Math.Min(height, (int)(620 * scale));
         }
         // The upstream version is the engine's own, as the About dialog has it,
         // so the footer cannot fall behind a profile bump.
         UpstreamLink.Content = $"Shattered Pixel Dungeon v{EngineInfo.ShpdVersion}";
         // Decode the item atlases up front so the first sprite render is warm.
         _ = ItemAtlas.GetAsync();
-        ResultsList.ItemsSource = results; ScoutButton.IsEnabled = false;
+        InitializeFinder(); ScoutButton.IsEnabled = false;
         DailyCalendar.MinDate = new DateTimeOffset(new DateTime(1970, 1, 1));
         DailyCalendar.MaxDate = new DateTimeOffset(new DateTime(9999, 12, 31));
         TrinketDock.RenderTransform = trinketDockTransform;
@@ -144,7 +151,6 @@ public sealed partial class MainWindow : Window
             RestoreScoutAnchor();
             UpdateTrinketDock();
         };
-        results.CollectionChanged += (_, _) => UpdateResultNav();
         // J/K step the scout pane through the search results from anywhere in
         // the window except a focused text field.
         if (Content is UIElement root) root.KeyDown += Root_KeyDown;
@@ -152,13 +158,13 @@ public sealed partial class MainWindow : Window
         // offered; the converter keeps the thumb tooltip showing the floor, not the raw index.
         FloorSlider.ThumbToolTipValueConverter = new FloorLimitIndexConverter();
         FloorSlider.Minimum = 0; FloorSlider.Maximum = FloorLimits.Options.Length - 1; FloorSlider.Value = 0;
-        results.CollectionChanged += (_, _) => UpdateTransferButtons();
         gpu = new(new NativeGpuEngine(), GpuPath);
         gpu.Changed += RenderGpu;
         Activated += (_, e) =>
         {
             windowActive = e.WindowActivationState != WindowActivationState.Deactivated;
-            if (!windowActive) ClearCommunityShareLink();
+            if (windowActive) UpdateDailyHeading();
+            else ClearCommunityShareLink();
         };
         LoadWorkerPreference(); RenderGpu();
         LoadSettings(); LoadPresets(); RefreshPresets(); RefreshQuery(); UpdateTransferButtons();
@@ -381,6 +387,7 @@ public sealed partial class MainWindow : Window
     private void RefreshQuery()
     {
         BuildFarmingFloors();
+        RenderResults();
         BuildBoard(); NoRequirements.Visibility = boardView.Counts.Ordinary == 0 && !query.NeedsResin && query.FloorRequirements.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         FloorLabel.Text = $"first {query.MaximumDepth} floor{(query.MaximumDepth == 1 ? "" : "s")}"; RequireBlacksmith.IsEnabled = query.MaximumDepth < ScoutQuests.Window(QuestGiver.Blacksmith).Last; UpdateStartButtonState(); CopyLinkButton.IsEnabled = CopySearchButton.IsEnabled = !searchRunning && query.HasRequirements;
         var count = BitOperations.PopCount((uint)query.Challenges); ChallengeSummary.Text = count == 0 ? "None" : $"{count} enabled";
@@ -729,7 +736,6 @@ public sealed partial class MainWindow : Window
         chip.Tag = blanket;
         ToolTipService.SetToolTip(chip, blanket ? "Add a blanket requirement" : "Add a requirement");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(chip, blanket ? "Add a blanket requirement" : "Add a requirement");
-        if (!blanket) chip.KeyboardAccelerators.Add(new KeyboardAccelerator { Modifiers = VirtualKeyModifiers.Control, Key = VirtualKey.N });
         chip.Click += AddRequirement_Click;
         return chip;
     }
@@ -1673,13 +1679,16 @@ public sealed partial class MainWindow : Window
         return scrollView;
     }
 
-    private async void Start_Click(object sender, RoutedEventArgs e)
+    private async void Start_Click(object sender, RoutedEventArgs e) => await StartOrCancelAsync();
+
+    private async Task StartOrCancelAsync()
     {
         if (controller.Find is { } run)
         {
             run.Cancel();
             StartButton.IsEnabled = false;
             SearchStatus.Text = "Cancelling…";
+            ScanMetrics.Visibility = Visibility.Collapsed;
             return;
         }
         if (IsHelping())
@@ -1693,9 +1702,11 @@ public sealed partial class MainWindow : Window
         if (boardEditor.Problem(query) is string problem) { await ShowTransferMessage(problem); return; }
         if (NativeEngine.ImpossibilityReason(query) is string reason)
         {
+            ShowPane(FinderPane.Results);
             SearchStatus.Text = $"Impossible query. {reason}";
             return;
         }
+        ShowPane(FinderPane.Results);
         await SearchPool();
     }
 
@@ -1711,7 +1722,8 @@ public sealed partial class MainWindow : Window
             var snapshot = query.Clone();
             var previous = baseRun?.ForQuery(snapshot);
             var pool = target;
-            SetStatusBar("Verifying previous results…");
+            SearchStatus.Text = pool is null ? "Preparing search…" : "Checking previous results…";
+            SetStatusBar(null);
             SetStartButton(running: true);
             StartButton.IsEnabled = true;
             var kept = await Task.Run(() =>
@@ -1735,12 +1747,12 @@ public sealed partial class MainWindow : Window
             if (windowClosed) return;
             if (run.Distributed) controller.Poll();
             if (run.Cancelled) return;
-            results.Clear(); collected.Clear(); collectedSet.Clear(); collectedRecipes = [];
+            ResetResultView(); collected.Clear(); collectedSet.Clear(); collectedRecipes = [];
             searchedQuery = snapshot;
             Collect(kept);
-            summary = $"Refined: kept {kept.Count} of {pool?.Seeds.Count ?? 0} previous seeds";
-            if (previous is { Remaining: 0 }) { SearchStatus.Text = "Completed"; SetStatusBar(summary); return; }
-            SetStatusBar($"{summary} — searching for more…");
+            summary = FinderStatus.Refinement(kept.Count, pool?.Seeds.Count ?? 0);
+            if (previous is { Remaining: 0 }) { SearchStatus.Text = "Completed"; SetStatusBar(FinderStatus.Completed(summary, results.Count)); return; }
+            SetStatusBar(summary is null ? null : $"{summary} — searching for more…");
             var session = await run.OpenAsync(snapshot, workers, previous is null ? null : (previous.ResumeFrom, previous.Remaining));
             if (windowClosed) return;
             if (session is not null) await RunSearch(run, session, snapshot, summary);
@@ -1754,7 +1766,7 @@ public sealed partial class MainWindow : Window
                 {
                     SearchStatus.Text = $"Search failed: {ex.Message}";
                     baseRun = null;
-                    if (run.Session is null) SetStatusBar(summary is not null && results.Count >= ResultCap ? WithCapNotice(summary) : summary);
+                    if (run.Session is null) SetStatusBar(FinderStatus.Completed(summary, results.Count));
                 }
             }
         }
@@ -1767,7 +1779,7 @@ public sealed partial class MainWindow : Window
                 if (cancelledBeforeSession)
                 {
                     SearchStatus.Text = "Cancelled";
-                    SetStatusBar(summary is not null && results.Count >= ResultCap ? WithCapNotice(summary) : summary);
+                    SetStatusBar(FinderStatus.Completed(summary, results.Count));
                 }
                 gpu.ScanEnded();
                 SetStartButton(running: false);
@@ -1783,13 +1795,22 @@ public sealed partial class MainWindow : Window
     private void Collect(IEnumerable<SeedResult> recipes)
     {
         var delivered = recipes.ToArray();
+        var previousCount = results.Count;
         target = TargetRun.Remember(target, searchedQuery ?? query, delivered);
         foreach (var recipe in delivered)
         {
             if (!collectedSet.Add(recipe.Seed)) continue;
             collected.Add(recipe.Seed);
             collectedRecipes[recipe.Seed] = recipe;
-            if (results.Count < ResultCap) results.Add(recipe with { Number = results.Count + 1 });
+            if (results.Count >= ResultCap) continue;
+            var row = recipe with { Number = results.Count + 1 };
+            results.Add(row);
+            resultView.Append(row);
+        }
+        if (results.Count != previousCount)
+        {
+            UpdateResultNav();
+            RenderResults();
         }
     }
     /// <summary>
@@ -1798,13 +1819,6 @@ public sealed partial class MainWindow : Window
     /// the text while the bar itself stays put, so the layout never jumps.
     /// </summary>
     private void SetStatusBar(string? text) => StatusBarText.Text = text ?? "";
-    /// <summary>Display-truncation notice for the status bar, joined to a run's
-    /// summary when one exists. It reports that the *listing* stopped at
-    /// <see cref="ResultCap"/> rows — every further find still reaches
-    /// <see cref="collected"/> and the Target Set.</summary>
-    private static string WithCapNotice(string? summary) => summary is null
-        ? "Result limit reached (1,024 seeds)."
-        : $"{summary} · Result limit reached (1,024 seeds).";
     private void SetStartButton(bool running)
     {
         StartIcon.Glyph = running ? "" : "";
@@ -1817,7 +1831,7 @@ public sealed partial class MainWindow : Window
         CopyLinkButton.IsEnabled = CopySearchButton.IsEnabled = !running && query.HasRequirements;
         DeletePresetButton.IsEnabled = !running
             && PresetPicker.SelectedItem is QueryPreset { IsBuiltIn: false };
-        UpdateTransferButtons();
+        RenderResults();
     }
 
     private void UpdateTransferButtons()
@@ -1837,10 +1851,10 @@ public sealed partial class MainWindow : Window
     private void ClearResults_Click(object sender, RoutedEventArgs e)
     {
         if (searchRunning) return;
-        results.Clear(); collected.Clear(); collectedSet.Clear(); collectedRecipes = [];
+        ResetResultView(); collected.Clear(); collectedSet.Clear(); collectedRecipes = [];
         baseRun = null; target = null; searchedQuery = null;
-        SearchStatus.Text = "Add requirements, then press Start Search."; SetStatusBar(null); gpu.Reset();
-        UpdateTransferButtons();
+        SearchStatus.Text = ""; SetStatusBar(null); gpu.Reset();
+        RenderResults();
     }
 
     private async void ExportResults_Click(object sender, RoutedEventArgs e)
@@ -1876,7 +1890,9 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async void ImportResults_Click(object sender, RoutedEventArgs e)
+    private async void ImportResults_Click(object sender, RoutedEventArgs e) => await ImportFileAsync();
+
+    private async Task ImportFileAsync()
     {
         if (searchRunning) return;
         var picker = new Windows.Storage.Pickers.FileOpenPicker
@@ -1927,6 +1943,7 @@ public sealed partial class MainWindow : Window
             // A copied search restores the query alone, as a link does.
             if (imported.BareQuery)
             {
+                ShowPane(FinderPane.Query);
                 SearchStatus.Text = $"Search loaded from {source}.";
                 return;
             }
@@ -1936,7 +1953,7 @@ public sealed partial class MainWindow : Window
             // search's record — and the seeds collected as its filter input —
             // no longer describe the listed seeds.
             baseRun = null;
-            results.Clear(); collected.Clear(); collectedSet.Clear(); collectedRecipes = []; SetStatusBar(null); gpu.Reset();
+            ResetResultView(); collected.Clear(); collectedSet.Clear(); collectedRecipes = []; SetStatusBar(null); gpu.Reset();
             // The engine already deduplicated and capped the imported seeds.
             Collect(imported.Seeds.Select((seed, index) => new SeedResult(seed, index + 1, imported.Trinkets?.ElementAtOrDefault(index))));
             var dropped = imported.Dropped;
@@ -1945,6 +1962,7 @@ public sealed partial class MainWindow : Window
                 status += $"\n{dropped} duplicate or over-limit entr{(dropped == 1 ? "y" : "ies")} dropped.";
             if (imported.FileShpdVersion is string fileVersion && fileVersion != EngineInfo.ShpdVersion)
                 status += $"\nMade for Shattered Pixel Dungeon v{fileVersion}; this app targets v{EngineInfo.ShpdVersion}, so seeds may generate differently.";
+            ShowPane(FinderPane.Results);
             SearchStatus.Text = status;
             UpdateTransferButtons();
         }
@@ -1979,6 +1997,8 @@ public sealed partial class MainWindow : Window
                 return;
             }
             ApplyQuery(decoded);
+            WorkspaceTabs.SelectedItem = FinderTab;
+            ShowPane(FinderPane.Query);
             SearchStatus.Text = "Search loaded from link.";
         }
         catch (ResultsExportException ex)
@@ -2027,7 +2047,7 @@ public sealed partial class MainWindow : Window
     /// refine passes its summary so the status bar keeps reporting the refine
     /// while the scan runs, and so the result-cap notice can join it.
     /// </summary>
-    private async Task RunSearch(FindRun run, NativeSearch active, QuerySettings ranQuery, string summary)
+    private async Task RunSearch(FindRun run, NativeSearch active, QuerySettings ranQuery, string? summary)
     {
         var goal = collected.Count >= ResultCap ? collected.Count + ResultCap : ResultCap;
         var timer = Stopwatch.StartNew(); var rate = new SearchRate();
@@ -2052,10 +2072,18 @@ public sealed partial class MainWindow : Window
             // "0 seeds searched" would read as a malfunction rather than as
             // the proof it is. A failed run's count is unknown.
             var searched = status.Scanned > 0 ? $" · {status.Scanned:N0} seeds searched" : "";
+            ScanMetrics.Visibility = Shown(!run.Cancelled && status.State == SearchState.Running);
+            if (ScanMetrics.Visibility == Visibility.Visible)
+            {
+                ScanRate.Text = formattedRate;
+                ScanTotal.Text = $"{status.Scanned:N0}";
+                ScanProbability.Text = probability;
+                ScanEstimate.Text = tts;
+            }
             SearchStatus.Text = run.Cancelled ? "Cancelling…"
                 : status.IsImpossibleQuery && results.Count == 0
                 ? $"Impossible query. {NativeEngine.ImpossibilityReason(ranQuery)}"
-                : status.State == SearchState.Running ? $"Seed match probability: {probability} · TTS @ {formattedRate} seeds/s: {tts}\nTime elapsed: {FormatDuration(seconds)} · Seeds searched: {status.Scanned:N0}" : status.State switch { SearchState.Completed => $"Completed{searched}", SearchState.Cancelled => $"Cancelled{searched}", _ => $"Failed (error {status.ErrorCode})" };
+                : status.State == SearchState.Running ? $"Searching · {FormatDuration(seconds)} elapsed" : status.State switch { SearchState.Completed => $"Completed{searched}", SearchState.Cancelled => $"Cancelled{searched}", _ => $"Failed (error {status.ErrorCode})" };
             // The engine reports a terminal state only once every queued match
             // has been drained, so breaking here never leaves seeds behind —
             // including a session that stopped itself at its accept cap.
@@ -2085,21 +2113,21 @@ public sealed partial class MainWindow : Window
         // accumulating scan is the expected state ("searching for more…" says
         // what is happening), and every further find still reached
         // `collected` and the Target.
-        SetStatusBar(results.Count >= ResultCap ? WithCapNotice(summary) : summary);
+        SetStatusBar(FinderStatus.Completed(summary, results.Count));
     }
     private static string FormatDuration(double seconds) => seconds switch { < 1 => "less than a second", < 60 => $"{seconds:N0}s", < 3600 => $"{seconds / 60:N1}m", < 86400 => $"{seconds / 3600:N1}h", _ => $"{seconds / 86400:N1}d" };
 
-    private void ResultsList_SelectionChanged(object sender, SelectionChangedEventArgs e) { if (ResultsList.SelectedItem is SeedResult row) { SeedInput.Text = row.Seed; _ = ScoutSeed(row.Seed); } }
     private void ResultsList_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e) { if (ResultsList.SelectedItem is SeedResult row) Copy(row.Seed); }
     private void CopyResult_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.DataContext is SeedResult row) Copy(row.Seed); }
-    private void ScoutResult_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.DataContext is SeedResult row) { SeedInput.Text = row.Seed; _ = ScoutSeed(row.Seed); } }
+    private void ScoutResult_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.DataContext is SeedResult row) OpenResult(row); }
     private void SeedInput_TextChanged(object sender, TextChangedEventArgs e)
     {
         var formatted = SeedCode.Format(SeedInput.Text);
         if (formatted != SeedInput.Text) { SeedInput.Text = formatted; SeedInput.SelectionStart = formatted.Length; }
-        ScoutButton.IsEnabled = !scoutLoading && SeedCode.IsScoutable(formatted);
+        CopySeedButton.IsEnabled = SeedCode.IsScoutable(formatted);
+        ScoutButton.IsEnabled = !scoutLoading && CopySeedButton.IsEnabled;
     }
-    private void SeedInput_KeyDown(object sender, KeyRoutedEventArgs e) { if (e.Key == VirtualKey.Enter && SeedCode.IsScoutable(SeedInput.Text)) { _ = ScoutSeed(SeedInput.Text); e.Handled = true; } }
+    private void SeedInput_KeyDown(object sender, KeyRoutedEventArgs e) { if (e.Key == VirtualKey.Enter && !IsKeyDown(VirtualKey.Control) && ScoutButton.IsEnabled) { _ = ScoutSeed(SeedInput.Text); e.Handled = true; } }
     private async void Scout_Click(object sender, RoutedEventArgs e) => await ScoutSeed(SeedInput.Text);
 
     private void DailyDate_Opening(object sender, object e)
@@ -2138,14 +2166,12 @@ public sealed partial class MainWindow : Window
         await ScoutSeed(SeedInput.Text);
     }
 
-    private List<string> ResultSeeds() => results.Select(result => result.Seed).ToList();
+    private List<string> ResultSeeds() => resultView.Visible.Select(result => result.Seed).ToList();
     /// <summary>Steps the scouted seed through the search results; returns false (inert) when the scouted seed is not one of them or the step cannot move.</summary>
     private bool NavigateResult(int delta)
     {
         if (ResultNavigation.Step(ResultSeeds(), scoutedSeed, delta) is not int target) return false;
-        // The selection-changed handler fills the seed field and scouts.
-        ResultsList.SelectedIndex = target;
-        ResultsList.ScrollIntoView(results[target]);
+        SelectResult(target);
         return true;
     }
     private void UpdateResultNav()
@@ -2160,9 +2186,9 @@ public sealed partial class MainWindow : Window
         PrevResultButton.Visibility = NextResultButton.Visibility = Visibility.Visible;
         ResultNavGuide.Text = "J / K";
         ResultNav.Visibility = Visibility.Visible;
-        ResultPosition.Text = $"Result {index + 1} of {results.Count}";
+        ResultPosition.Text = $"{index + 1} of {resultView.Visible.Count}";
         PrevResultButton.IsEnabled = index > 0;
-        NextResultButton.IsEnabled = index < results.Count - 1;
+        NextResultButton.IsEnabled = index < resultView.Visible.Count - 1;
     }
     private void PrevResult_Click(object sender, RoutedEventArgs e) => NavigateResult(-1);
     private void NextResult_Click(object sender, RoutedEventArgs e) => NavigateResult(1);
@@ -2185,7 +2211,7 @@ public sealed partial class MainWindow : Window
     {
         var generation = ++scoutGeneration;
         scoutAnchor = trinket is not null && seed == renderedSeed ? CaptureScoutAnchor() : null;
-        scoutLoading = true; DailyDate.IsEnabled = false; DailyToday.IsEnabled = false; SetTrinketDockEnabled(false);
+        scoutLoading = true; DailyShortcut.IsEnabled = false; DailyDate.IsEnabled = false; DailyToday.IsEnabled = false; SetTrinketDockEnabled(false);
         scoutedSeed = seed; UpdateResultNav();
         ScoutButton.IsEnabled = false; ScoutList.IsEnabled = false; ScoutStatus.Text = "Scouting…";
         try
@@ -2235,8 +2261,9 @@ public sealed partial class MainWindow : Window
             UpdateResultNav();
             // Slot counts: an "any of these" group is one requirement however many members it has.
             ScoutStatus.Text = $"{world.Items.Count} items across {groups.Count} floors" + (matches.TotalRequirements == 0 ? "" : $"  ·  {matches.MatchedRequirements} of {matches.TotalRequirements} requirement{(matches.TotalRequirements == 1 ? "" : "s")} matched");
-            EmptyScout.Visibility = Visibility.Collapsed; ScoutList.Visibility = Visibility.Visible;
+            EmptyScout.Visibility = Visibility.Collapsed; DailyToday.Visibility = Visibility.Visible; ScoutList.Visibility = Visibility.Visible;
             renderedSeed = seed;
+            RememberScout(seed);
             itemMappings = world.ItemMappings;
             SeedInfoButton.Visibility = itemMappings is null ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -2247,7 +2274,7 @@ public sealed partial class MainWindow : Window
             // Keep the indicator describing the manifest that is still shown.
             scoutAnchor = null; scoutedSeed = renderedSeed; UpdateResultNav();
         }
-        finally { if (generation == scoutGeneration) { ScoutButton.IsEnabled = SeedCode.IsScoutable(SeedInput.Text); ScoutList.IsEnabled = true; scoutLoading = false; DailyDate.IsEnabled = true; DailyToday.IsEnabled = true; SetTrinketDockEnabled(true); } }
+        finally { if (generation == scoutGeneration) { ScoutButton.IsEnabled = SeedCode.IsScoutable(SeedInput.Text); ScoutList.IsEnabled = true; scoutLoading = false; DailyShortcut.IsEnabled = true; DailyDate.IsEnabled = true; DailyToday.IsEnabled = true; SetTrinketDockEnabled(true); } }
     }
 
     private static UIElement ArtifactDeckPanel(ScoutWorld world, ScoutMatches matches)
@@ -2454,7 +2481,6 @@ public sealed partial class MainWindow : Window
             await dialogs.TryRunAsync(() => SeedInfoDialog.ShowAsync(((FrameworkElement)Content).XamlRoot, seed, mappings));
     }
 
-    private void CopySeed_Click(object sender, RoutedEventArgs e) { if (SeedCode.IsScoutable(SeedInput.Text)) Copy(SeedInput.Text); }
     private static void Copy(string text) { var data = new DataPackage(); data.SetText(text); Clipboard.SetContent(data); }
 }
 
