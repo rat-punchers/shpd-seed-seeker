@@ -1,0 +1,52 @@
+:root {color-scheme:dark; background:#101618; color:#f6f2dc; font:16px/1.5 system-ui,sans-serif}
+* {box-sizing:border-box}
+body {max-width:1080px; margin:auto; padding:clamp(14px,4vw,44px)}
+header,.line,.row,#scout,.stats {display:flex; align-items:center; justify-content:space-between; gap:8px}
+header {flex-wrap:wrap; margin-bottom:24px}
+h1,h2,h3,strong,#matches button,#code {font-family:ui-monospace,monospace}
+h1,h2,h3 {margin:0; letter-spacing:-.04em}
+h1,strong {color:#ffda75}
+h2 {font-size:21px}
+header span,summary,#matches button {color:#8ee3bd}
+main {display:grid; grid-template-columns:1fr 1.2fr; gap:18px}
+section,dialog {background:#192224; border:1px solid #354341; border-radius:14px; padding:clamp(14px,3vw,26px); min-width:0}
+fieldset {padding:0; margin:0; border:none; min-width:0}
+label,.row,#scout,#matches,details {display:block; margin:16px 0}
+.row,#scout {display:flex}
+button,input,select,textarea {background:#101819; color:inherit; border:1px solid #49605b; border-radius:7px; font:inherit; padding:9px; min-width:0}
+select:first-child,#code {flex:1}
+input[type=number] {width:5em}
+input[type=file],textarea,.primary,#stop {width:100%}
+textarea {font:14px/1.5 monospace}
+button,summary {cursor:pointer}
+button {background:#273633; font-weight:600}
+button:enabled:hover {border-color:#8ee3bd}
+:disabled {opacity:.6; cursor:default}
+.primary {background:#91e3b0; color:#12201a}
+#stop,#error {color:#ffad95}
+p,.stats {font-size:14px; color:#afbfbb}
+hr {border:0; border-top:1px solid #354341; margin:24px 0}
+.stats {margin-top:18px; flex-wrap:wrap}
+strong {display:block; font-size:clamp(17px,2vw,23px)}
+#matches {display:grid; grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); gap:8px; max-height:55vh; overflow:auto}
+#matches small {display:block}
+dialog {width:min(740px,94vw); max-height:85vh}
+dialog::backdrop {background:#050b0dcc}
+dialog .line {position:sticky; top:0; background:#192224}
+pre {white-space:pre-wrap; overflow-wrap:anywhere}
+@media(max-width:800px) {main {grid-template-columns:1fr}}
+#community {margin-bottom:18px; overflow-wrap:anywhere}
+#community details {margin-bottom:0}
+#community input {max-width:100%}
+#community fieldset {margin-top:16px}
+#community button {margin:4px 0}
+#rooms {max-height:45vh; overflow:auto}
+#invitation {width:100%; font:14px monospace}
+#mode {color:#ffda75; font-weight:600}
+#connection {color:#ffad95}
+#tabs {display:flex; margin-bottom:16px; gap:4px; flex-wrap:wrap}
+#tabs [aria-pressed=true] {background:#91e3b0; color:#12201a}
+#port {width:7em}
+#controller,#address {width:100%}
+#peers {max-height:35vh; overflow:auto}
+[hidden] {display:none !important}

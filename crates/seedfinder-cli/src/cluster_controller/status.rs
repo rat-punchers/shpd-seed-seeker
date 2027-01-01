@@ -1,5 +1,6 @@
 //! Display public controller snapshot fields and parse interactive commands.
 
+use crate::Palette;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::fmt::Write as _;
@@ -55,39 +56,51 @@ impl Snapshot {
         Ok(view)
     }
 
-    pub fn summary(&self) -> String {
-        let origin = self.origin.as_deref().unwrap_or_default();
+    pub fn summary(&self, colors: Palette) -> String {
+        let Palette {
+            title,
+            label,
+            value,
+            accent,
+            warning,
+            reset,
+            ..
+        } = colors;
+        let origin = colors.paint(colors.shattered, self.origin.as_deref().unwrap_or_default());
         let header = if self.hosting && self.state == "online" {
-            format!("Hosting on {origin} (broadcasting on LAN)")
+            format!("{title}Hosting on{reset} {origin} (broadcasting on LAN)")
         } else {
-            format!("Controller {} · {origin}", self.state)
+            format!(
+                "{title}Controller{reset} {} · {origin}",
+                colors.state(&self.state)
+            )
         };
         let mut text = format!(
-            "{header} · local {} ({:.1} seeds/s) · {:.1} seeds/s total · {} tested · {} matches · helpers: {}",
-            if self.local { "on" } else { "off" },
+            "{header} · local {} ({accent}{:.1} seeds/s{reset}) · {accent}{:.1} seeds/s{reset} total · {value}{}{reset} tested · {} matches · {label}helpers:{reset} {value}{}{reset}",
+            colors.state(if self.local { "on" } else { "off" }),
             self.local_rate,
             self.rate,
             self.tested,
-            self.matches,
+            colors.paint(colors.shattered, self.matches),
             self.peers.len(),
         );
         if let Some(error) = &self.error {
-            write!(text, " · local worker: {error}").unwrap();
+            write!(text, " · {warning}local worker: {error}{reset}").unwrap();
         }
         if self.waiting {
-            text.push_str(" · waiting for workers");
+            write!(text, " · {warning}waiting for workers{reset}").unwrap();
         }
         for peer in &self.peers {
             write!(
                 text,
-                "\nHelper {} · {} · {} · {} · {}/{} workers ({} active) · {:.1} seeds/s · {} tested · {} matches",
+                "\n{label}Helper {}{reset} · {title}{}{reset} · {} · {} · {value}{}/{}{reset} workers ({} active) · {}",
                 peer.id.escape_debug(), peer.name.escape_debug(),
-                if peer.online { "online" } else { "offline" },
-                if peer.enabled { "enabled" } else { "disabled" },
-                peer.workers, peer.capacity, peer.active, peer.rate, peer.tested, peer.matches,
+                colors.state(if peer.online { "online" } else { "offline" }),
+                colors.state(if peer.enabled { "enabled" } else { "disabled" }),
+                peer.workers, peer.capacity, peer.active, colors.totals(peer.rate,peer.tested,peer.matches),
             ).unwrap();
             if let Some(error) = &peer.error {
-                write!(text, " · {error}").unwrap();
+                write!(text, " · {warning}{error}{reset}").unwrap();
             }
         }
         text

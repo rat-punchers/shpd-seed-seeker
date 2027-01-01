@@ -92,6 +92,12 @@ Binaries are published on the [GitHub Releases page](https://github.com/rat-punc
 - The Windows app requires the [Windows App SDK 1.8 runtime](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/downloads).
 
 ### CLI
+Run **`seed-seeker serve`** locally or over SSH. Use the arrow keys to
+[host the native web UI or help a phone or computer](docs/native-host.md)
+on your LAN or Tailnet. Press Enter to select.
+
+The CLI colors terminal output automatically. Set `NO_COLOR=1` for plain
+text. Redirected output, saved reports and JSON exports stay plain.
 
 Build and run benchmark:
 

@@ -16,7 +16,12 @@ Three compatible hosts implement protocol v1:
   accept, validates `Host`/`Origin` and engine/version headers, broadcasts UDP
   discovery beacons on port `46003`, serves `GET /cluster/info`, keeps the
   controller credential private in memory, and accepts native clients matching
-  `native/<version>/<SHPD_VERSION>`.
+  `native/<version>/<SHPD_VERSION>`. The [native web host](native-host.md)
+  can start the same hub with `seed-seeker serve --cluster`. Browser helpers
+  from the production origin can join through a loopback SSH forward or
+  Tailscale Serve proxy. Only helper join and resume are allowed through
+  this exception. The public browser sends the matching native version ID
+  to this hub. The CLI control center runs its own searches natively.
 - **Optional Bun web host** (`web/scripts/cluster/`) — serves the browser UI
   and coordinates browser controllers/helpers or mixed browser + native
   clusters. Defaults to `0.0.0.0:46003` with the same private-IPv4 peer check,

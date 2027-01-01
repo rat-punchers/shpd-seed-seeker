@@ -111,11 +111,11 @@ impl PreparedGpuPreflight {
                 if resolved.mode.is_explicit_on() {
                     let ctx = GpuContext::probe_with_backend(pref)
                         .map_err(|err| format_gpu_init_error(&err, pref))?;
-                    eprintln!(
+                    crate::terminal::warn(format_args!(
                         "GPU preflight: skipped on {} (query has no Stage-A filters: \
                          trinkets, early decks, feelings, quests, or vault-24); running on CPU",
                         ctx.info.short_label(),
-                    );
+                    ));
                 }
                 return Ok(None);
             }
@@ -232,7 +232,7 @@ impl PreparedGpuPreflight {
                 &verify,
                 super::search_ranges_sized(start_seed, total_seeds, || u64::from(window.seeds())),
                 max_results,
-                |message| eprintln!("seed-seeker: {message}"),
+                |message| crate::terminal::warn(format_args!("seed-seeker: {message}")),
                 on_match_batch,
             )
         }
@@ -293,7 +293,9 @@ fn cpu_after_setup_error(err: &GpuError, strict: bool, message: String) -> Resul
     if strict || matches!(err, GpuError::InvalidBackend(_)) {
         return Err(message);
     }
-    eprintln!("seed-seeker: GPU preflight unavailable ({err}); running on the CPU");
+    crate::terminal::warn(format_args!(
+        "seed-seeker: GPU preflight unavailable ({err}); running on the CPU"
+    ));
     Ok(())
 }
 

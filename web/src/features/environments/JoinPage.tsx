@@ -49,9 +49,10 @@ export function JoinPage({
     return () => {
       window.removeEventListener('pagehide', onPageHide)
       helper.current?.close(embedded)
-      if (embedded && helper.current) saveToken('helper')
+      if (embedded && !endpoint.privateHost && helper.current)
+        saveToken('helper')
     }
-  }, [embedded])
+  }, [embedded, endpoint.privateHost])
   useEffect(() => {
     if (!helping || !navigator.wakeLock) return
     let cancelled = false
@@ -116,7 +117,7 @@ export function JoinPage({
           type: 'module',
         }),
       (next, token) => {
-        if (token && next.peer)
+        if (!endpoint.privateHost && token && next.peer)
           saveToken(
             'helper',
             JSON.stringify({
@@ -125,7 +126,7 @@ export function JoinPage({
               ...(endpoint.room ? { room: endpoint.room } : {}),
             })
           )
-        else if (next.error) saveToken('helper')
+        else if (!endpoint.privateHost && next.error) saveToken('helper')
         setStatus(next)
       }
     )
@@ -135,7 +136,7 @@ export function JoinPage({
   function leave() {
     helper.current?.close(true)
     helper.current = undefined
-    saveToken('helper')
+    if (!endpoint.privateHost) saveToken('helper')
     setSaved(undefined)
     setLeft(true)
   }
@@ -143,7 +144,7 @@ export function JoinPage({
   function reset() {
     helper.current?.close(false)
     helper.current = undefined
-    saveToken('helper')
+    if (!endpoint.privateHost) saveToken('helper')
     setSaved(undefined)
     setStatus(undefined)
     setLeft(false)
@@ -183,13 +184,14 @@ export function JoinPage({
               </p>
             ) : null}
           </div>
-          {openLocal ? (
+          {openLocal && !endpoint.privateHost ? (
             <Button size="lg" onClick={reset}>
               <PlugsConnectedIcon /> Join again
             </Button>
           ) : onBack ? (
             <Button type="button" variant="outline" onClick={onBack}>
-              <ArrowLeftIcon aria-hidden /> Back to searches
+              <ArrowLeftIcon aria-hidden />{' '}
+              {endpoint.privateHost ? 'Change host' : 'Back to searches'}
             </Button>
           ) : null}
         </div>

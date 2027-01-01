@@ -15,7 +15,7 @@ fn helper_controls_keep_other_settings_and_format_status() {
     }))
     .unwrap();
     assert!(
-        view.summary()
+        view.summary(crate::Palette::default())
             .starts_with("Hosting on http://127.0.0.1:46003")
     );
 
@@ -26,7 +26,7 @@ fn helper_controls_keep_other_settings_and_format_status() {
             "active":0,"online":false,"rate":0,"tested":10,"matches":1}]
     }))
     .unwrap();
-    let status = view.summary();
+    let status = view.summary(crate::Palette::default());
     assert!(status.contains("waiting for workers"));
     assert!(status.contains("3.5 seeds/s"));
     assert!(status.contains("Helper ab · Desk · offline · disabled"));
@@ -72,7 +72,7 @@ fn local_worker_errors_are_visible_without_ending_the_controller() {
     for state in ["online", "reconnecting"] {
         data["state"] = json!(state);
         let view = Snapshot::decode(data.to_string().as_bytes()).unwrap();
-        let text = view.summary();
+        let text = view.summary(crate::Palette::default());
         assert!(text.contains("local worker: No progress"));
         assert!(text.contains("Helper ab · Desk · online · enabled"));
         assert!(view.action("disable local").is_ok());
@@ -97,6 +97,7 @@ fn prints_only_the_code_and_any_selected_trinket_id() {
                 seed: DungeonSeed::MIN,
                 trinket,
             },
+            crate::Palette::default(),
         )
         .unwrap();
     }

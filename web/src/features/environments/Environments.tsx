@@ -16,13 +16,13 @@ import {
 import { useStore } from '@tanstack/react-store'
 import { type ReactNode, useState } from 'react'
 import { setMode } from '../../app/store/mode'
-import { CONFIG } from '../../config'
 import { AppStore } from '../../shared/store/persistent'
 import { useSearchRunning } from '../search/use-search-running'
 import { CommunityShare } from './CommunityShare'
 import { $contributions, controller } from './controller'
 import { EnvironmentRow } from './EnvironmentRow'
 import { disconnectCloud, startCloudCluster } from './entry'
+import { PrivateNetwork } from './PrivateNetwork'
 import { ShareHost } from './ShareHost'
 
 const $environmentsOpen = new AppStore(false)
@@ -200,36 +200,7 @@ function Setup() {
         </div>
       </section>
 
-      <details className="grid min-w-0 gap-3 text-sm">
-        <summary className="cursor-pointer font-semibold text-muted-foreground">
-          Or self-host privately on your LAN / tailnet
-        </summary>
-        <div className="mt-3 grid min-w-0 gap-3">
-          <p>
-            Start the cluster host from the portable host archive or a
-            repository checkout on a computer you trust.
-          </p>
-          <code className="wrap-anywhere border bg-card p-3">
-            bun seed-seeker-host/host.js
-          </code>
-          <p className="text-xs text-muted-foreground">
-            From a built checkout, run <code>bun run cluster</code>.
-          </p>
-          <p>
-            Open the private controller link it prints. Helpers on your LAN or
-            tailnet can discover and join it immediately — no pairing code
-            needed.
-          </p>
-          <a
-            className="font-semibold text-primary underline underline-offset-4"
-            href={`${CONFIG.links.github}/blob/main/docs/cluster.md`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Cluster setup guide
-          </a>
-        </div>
-      </details>
+      <PrivateNetwork />
     </div>
   )
 }

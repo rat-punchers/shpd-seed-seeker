@@ -1,6 +1,8 @@
 //! One private controller per process. Only socket and scan threads do I/O or
 //! run the engine. UI requests only validate settings and queue short commands.
 
+mod community;
+pub use community::{room_invite, share_room};
 mod local_gpu;
 mod local_gpu_runner;
 mod network;

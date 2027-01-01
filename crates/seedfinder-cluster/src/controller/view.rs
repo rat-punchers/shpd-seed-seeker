@@ -67,6 +67,8 @@ impl Peer {
 pub(super) struct View {
     pub state: &'static str,
     pub hosting: bool,
+    #[serde(skip)]
+    pub invite: Option<(String, bool)>,
     pub origin: Option<String>,
     pub error: Option<&'static str>,
     pub local: bool,
@@ -86,6 +88,7 @@ impl View {
         Self {
             state: "idle",
             hosting: false,
+            invite: None,
             origin: None,
             error: None,
             local: true,
@@ -118,6 +121,7 @@ impl View {
 
     pub fn offline(&mut self) {
         self.state = "reconnecting";
+        self.invite = None;
         for peer in &mut self.peers {
             peer.online = false;
             peer.stats.active = 0;

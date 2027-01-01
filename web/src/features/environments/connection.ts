@@ -16,6 +16,7 @@ export interface Endpoint {
   origin: string
   engine: string
   room?: string
+  privateHost?: boolean
 }
 
 const MAX_CLOUD_FAILURES = 6
@@ -87,6 +88,10 @@ export class Connection<Event extends HostEvent | HelperEvent> {
     const unopened = !this.socketOpened
     this.close()
     if (this.leaving) return
+    if (!reason && this.endpoint.privateHost && unopened) {
+      reason =
+        'Could not reach the cluster. Check the SSH tunnel or Tailscale Serve address and allow local network access.'
+    }
     if (!reason && this.endpoint.room && unopened) {
       this.unopenedFailures += 1
       if (this.unopenedFailures >= MAX_CLOUD_FAILURES)
@@ -104,7 +109,17 @@ export class Connection<Event extends HostEvent | HelperEvent> {
     const { engine, origin, room } = this.endpoint
     const url = new URL(socketPath(room), origin)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-    const socket = new WebSocket(url)
+    let socket: WebSocket
+    try {
+      socket = new WebSocket(url)
+    } catch {
+      queueMicrotask(() =>
+        this.disconnected(
+          'This browser blocked the cluster connection. Check the address and local network permissions.'
+        )
+      )
+      return
+    }
     this.socket = socket
     this.socketOpened = false
     const arm = () => {
