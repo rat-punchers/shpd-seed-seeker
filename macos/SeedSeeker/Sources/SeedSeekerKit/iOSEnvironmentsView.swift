@@ -30,7 +30,9 @@ public struct iOSEnvironmentsView: View {
                     .padding(.horizontal, 18).padding(.top, 8)
                     .sensoryFeedback(.selection, trigger: selection)
                 }
-                if let status = session.helper.status {
+                if let status = session.guild.status {
+                    iOSGuildDashboard(guild: session.guild, status: status)
+                } else if let status = session.helper.status {
                     HelpingDashboard(helper: session.helper, status: status)
                 } else if let status = session.status {
                     ControllerDashboard(session: session, status: status)
