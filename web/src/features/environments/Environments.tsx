@@ -16,19 +16,22 @@ import {
 import { useStore } from '@tanstack/react-store'
 import { type ReactNode, useState } from 'react'
 import { setMode } from '../../app/store/mode'
+import { $nativeHost, isNativeHost } from '../../engine/native-host'
 import { AppStore } from '../../shared/store/persistent'
 import { useSearchRunning } from '../search/use-search-running'
 import { CommunityShare } from './CommunityShare'
 import { $contributions, controller } from './controller'
 import { EnvironmentRow } from './EnvironmentRow'
 import { disconnectCloud, startCloudCluster } from './entry'
+import { urlHost } from './native-protocol'
 import { PrivateNetwork } from './PrivateNetwork'
 import { ShareHost } from './ShareHost'
 
 const $environmentsOpen = new AppStore(false)
 
 function useSummary() {
-  const { status, peers, local, cloud } = useStore(controller)
+  const { status, peers, local, cloud, nativeOrigin, nativeInviteLink } =
+    useStore(controller)
   const standalone = status === 'standalone'
   const live = useStore($contributions)
   const waiting = live?.waiting
@@ -45,7 +48,15 @@ function useSummary() {
       : waiting
         ? 'Waiting for workers'
         : `${ready} ready`
-  return { standalone, waiting, peers, summary, cloud }
+  return {
+    standalone,
+    waiting,
+    peers,
+    summary,
+    cloud,
+    nativeOrigin,
+    nativeInviteLink,
+  }
 }
 
 export function Environments({ settings = false }: { settings?: boolean }) {
@@ -71,8 +82,23 @@ export function Environments({ settings = false }: { settings?: boolean }) {
 /** Keep the open panel mounted when a device rotates or a first match
  * switches the results to the two-column preview. */
 export function EnvironmentDialog({ children }: { children: ReactNode }) {
-  const { standalone, waiting, peers, summary, cloud } = useSummary()
+  const {
+    standalone,
+    waiting,
+    peers,
+    summary,
+    cloud,
+    nativeOrigin,
+    nativeInviteLink,
+  } = useSummary()
   const open = useStore($environmentsOpen)
+  const native = isNativeHost()
+  const hostName = useStore($nativeHost, (state) => state.info?.name)
+  const hostDisplay = !native
+    ? location.host
+    : cloud
+      ? (urlHost(nativeInviteLink) ?? hostName ?? location.host)
+      : (urlHost(nativeOrigin) ?? location.host)
   return (
     <Dialog open={open} onOpenChange={(next) => $environmentsOpen.set(next)}>
       {children}
@@ -101,11 +127,11 @@ export function EnvironmentDialog({ children }: { children: ReactNode }) {
                 {cloud ? (
                   <CloudIcon aria-hidden className="size-4 text-primary" />
                 ) : null}
-                <code className="truncate">{location.host}</code>
+                <code className="truncate">{hostDisplay}</code>
               </div>
               <div className="flex items-center gap-2">
                 <span className="font-semibold text-primary">{summary}</span>
-                {cloud ? (
+                {cloud || native ? (
                   <Button
                     type="button"
                     size="sm"

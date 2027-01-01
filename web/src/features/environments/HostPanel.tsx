@@ -8,17 +8,27 @@ import {
 import { useStore } from '@tanstack/react-store'
 import { useState } from 'react'
 import { setMode } from '../../app/store/mode'
+import { $nativeHost, isNativeHost } from '../../engine/native-host'
 import { useSearchRunning } from '../search/use-search-running'
 import { CommunityShare } from './CommunityShare'
 import { $contributions, controller } from './controller'
 import { EnvironmentRow } from './EnvironmentRow'
 import { disconnectCloud, startCloudCluster } from './entry'
+import { urlHost } from './native-protocol'
 import { PrivateNetwork } from './PrivateNetwork'
 import { ShareHost } from './ShareHost'
 
 export function HostPanel() {
-  const { status, peers, local, cloud } = useStore(controller)
+  const { status, peers, local, cloud, nativeOrigin, nativeInviteLink } =
+    useStore(controller)
   const live = useStore($contributions)
+  const native = isNativeHost()
+  const hostName = useStore($nativeHost, (state) => state.info?.name)
+  const hostDisplay = !native
+    ? location.host
+    : cloud
+      ? (urlHost(nativeInviteLink) ?? hostName ?? location.host)
+      : (urlHost(nativeOrigin) ?? location.host)
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState<string>()
   const searching = useSearchRunning()
@@ -102,7 +112,7 @@ export function HostPanel() {
               {cloud ? (
                 <CloudIcon aria-hidden className="size-4 text-primary" />
               ) : null}
-              <code className="truncate">{location.host}</code>
+              <code className="truncate">{hostDisplay}</code>
             </div>
             <div className="flex items-center gap-2">
               <span className="font-semibold text-primary">
@@ -112,7 +122,7 @@ export function HostPanel() {
                     ? 'Offline'
                     : 'Connecting…'}
               </span>
-              {cloud ? (
+              {cloud || native ? (
                 <Button
                   type="button"
                   size="sm"

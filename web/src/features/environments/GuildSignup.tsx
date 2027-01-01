@@ -9,6 +9,7 @@ import {
 import { useStore } from '@tanstack/react-store'
 import { useState } from 'react'
 import outdoors from '../../art/splashes/outdoors.webp'
+import { isNativeHost } from '../../engine/native-host'
 import { ProfileDialog } from './ProfileDialog'
 import { $poolVolunteer, poolVolunteer } from './pool-volunteer'
 import { $profile } from './profile'
@@ -56,16 +57,18 @@ function Settings({
   initialWorkers: number
   max: number
 }) {
+  const native = isNativeHost()
   const profile = useStore($profile)
   const [ranked, setRanked] = useState(true)
-  const [workers, setWorkers] = useState(initialWorkers)
+  const [workers, setWorkers] = useState(Math.min(initialWorkers, max))
   const [schedule, setSchedule] = useState(() => $volunteerSchedule.state)
   const [valid, setValid] = useState(true)
   return (
     <div className="grid min-w-0 gap-4 p-4 sm:p-5">
       <DialogDescription className="text-foreground">
-        This tab automatically tests seeds for public searches and for players
-        who request a Community boost. No room or invite needed.
+        {native
+          ? 'The host machine automatically tests seeds for public searches and for players who request a Community boost. No room or invite needed.'
+          : 'This tab automatically tests seeds for public searches and for players who request a Community boost. No room or invite needed.'}
       </DialogDescription>
       <div className="grid gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -84,7 +87,11 @@ function Settings({
             onChange={setWorkers}
           />
         </div>
-        <p className="text-muted-foreground">Keep this tab open to help.</p>
+        <p className="text-muted-foreground">
+          {native
+            ? 'Runs on the host machine. Closing this page keeps volunteering.'
+            : 'Keep this tab open to help.'}
+        </p>
       </div>
       <VolunteerScheduleEditor
         compact
@@ -92,22 +99,24 @@ function Settings({
         onChange={setSchedule}
         onValidityChange={setValid}
       />
-      <div className="stone flex min-w-0 flex-wrap items-center justify-between gap-x-2 border bg-card px-3 py-2 text-sm">
-        {profile ? (
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={ranked}
-              onChange={(event) => setRanked(event.target.checked)}
-              className="size-4 shrink-0 accent-primary"
-            />
-            Count my work on the public leaderboard
-          </label>
-        ) : (
-          <span>Helping as a guest</span>
-        )}
-        <ProfileDialog compact />
-      </div>
+      {!native ? (
+        <div className="stone flex min-w-0 flex-wrap items-center justify-between gap-x-2 border bg-card px-3 py-2 text-sm">
+          {profile ? (
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={ranked}
+                onChange={(event) => setRanked(event.target.checked)}
+                className="size-4 shrink-0 accent-primary"
+              />
+              Count my work on the public leaderboard
+            </label>
+          ) : (
+            <span>Helping as a guest</span>
+          )}
+          <ProfileDialog compact />
+        </div>
+      ) : null}
       <p className="text-muted-foreground">
         We’ll pause while you search. Change your limit or stop anytime in
         Community.
@@ -125,7 +134,7 @@ function Settings({
           onClick={() => {
             poolVolunteer.setWorkers(workers)
             poolVolunteer.setSchedule(schedule)
-            poolVolunteer.start(ranked ? profile?.id : undefined)
+            poolVolunteer.start(!native && ranked ? profile?.id : undefined)
           }}
         >
           <LightningIcon weight="fill" aria-hidden /> Start volunteering

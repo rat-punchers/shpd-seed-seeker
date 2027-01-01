@@ -1,6 +1,8 @@
 // The engine's `format_seed_code` groups the seed field's
 // text; these helpers keep the caret where the user typed. The engine loads
 // on first use of the field, not at startup.
+import { isNativeHost } from '../../engine/native-host'
+import { isValidDailyDate } from '../../engine/seed-format'
 import {
   formatSeedCode,
   initEngine,
@@ -47,7 +49,9 @@ export function isCompleteSeedInput(value: string): boolean {
 
 /** The shared engine validates complete dates while the field is editable. */
 export function invalidDailyDate(value: string): boolean {
-  if (!DAILY_DATE.test(value) || !$seedFormatterReady.get()) return false
+  if (!DAILY_DATE.test(value)) return false
+  if (isNativeHost()) return !isValidDailyDate(value)
+  if (!$seedFormatterReady.get()) return false
   try {
     parseSeedCodeSync(value)
     return false

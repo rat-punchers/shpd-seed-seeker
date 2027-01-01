@@ -3,6 +3,7 @@ import { Tabs, TabsContent } from '@seed-seeker/design/ui/tabs'
 import { TooltipProvider } from '@seed-seeker/design/ui/tooltip'
 import { useStore } from '@tanstack/react-store'
 import { useEffect } from 'react'
+import { $nativeHost } from '../engine/native-host'
 import { controller } from '../features/environments/controller'
 import { disconnectCloud } from '../features/environments/entry'
 import { AppHeader } from './AppHeader'
@@ -14,14 +15,36 @@ import { preloadWorkspace, workspaces } from './workspaces'
 export function App() {
   const mode = useStore($mode)
   const { Content } = useStore(workspaces[mode])
+  const nativeHost = useStore($nativeHost)
+  const nativeBlocked =
+    nativeHost.enabled &&
+    (nativeHost.status === 'unauthorized' ||
+      nativeHost.status === 'unreachable')
   useEffect(() => {
-    void preloadWorkspace(mode)
-  }, [mode])
+    if (!nativeBlocked) void preloadWorkspace(mode)
+  }, [mode, nativeBlocked])
   const closed = useStore(controller, (state) =>
     state.status === 'closed'
       ? { error: state.error, cloud: Boolean(state.cloud) }
       : undefined
   )
+  if (nativeBlocked)
+    return (
+      <main className="dungeon grid min-h-svh place-items-center">
+        <div className="workbench max-w-lg space-y-3 p-6">
+          <h1 className="text-lg font-semibold">
+            {nativeHost.status === 'unauthorized'
+              ? 'Native host locked'
+              : 'Native host unreachable'}
+          </h1>
+          <p role="alert">{nativeHost.error}</p>
+          <p>
+            Open the private link printed by <code>seed-seeker serve</code> to
+            connect to this host.
+          </p>
+        </div>
+      </main>
+    )
   if (closed?.error)
     return (
       <main className="dungeon grid min-h-svh place-items-center">

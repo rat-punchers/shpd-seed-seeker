@@ -3,11 +3,14 @@ import { Button } from '@seed-seeker/design/ui/button'
 import { Input } from '@seed-seeker/design/ui/input'
 import { useStore } from '@tanstack/react-store'
 import { useRef, useState } from 'react'
+import { isNativeHost } from '../../engine/native-host'
 import { controller } from './controller'
-import { JOIN_PATH } from './protocol'
+import { shareHostTarget } from './native-protocol'
+
+export { shareHostTarget }
 
 export function ShareHost() {
-  const { status, error } = useStore(controller)
+  const { status, error, nativeOrigin } = useStore(controller)
   const field = useRef<HTMLInputElement>(null)
   const [copy, setCopy] = useState('Copy')
   if (status !== 'online')
@@ -16,13 +19,12 @@ export function ShareHost() {
         {error ?? 'Connecting to the cluster…'}
       </p>
     )
-  const link = new URL(JOIN_PATH, location.origin).href
-  const host = location.hostname.toLowerCase()
-  const loopback =
-    host.startsWith('127.') ||
-    host === 'localhost' ||
-    host === '::1' ||
-    host === '[::1]'
+  const native = isNativeHost()
+  const { link, loopback } = shareHostTarget(
+    native,
+    nativeOrigin,
+    location.origin
+  )
 
   async function copyLink() {
     try {
@@ -57,24 +59,30 @@ export function ShareHost() {
       ) : (
         <p>
           Other Seed Seeker apps and <code>seed-seeker --cluster-worker</code>{' '}
-          on your LAN or tailnet discover this host automatically. Browser
-          helpers can open:
+          on your LAN or tailnet discover this host automatically.{' '}
+          {native
+            ? link
+              ? 'Or enter this address:'
+              : ''
+            : 'Browser helpers can open:'}
         </p>
       )}
-      <div className="flex min-w-0 gap-2">
-        <Input
-          ref={field}
-          readOnly
-          value={link}
-          aria-label="Helper join URL"
-          onFocus={(event) => event.target.select()}
-          className="h-10 min-w-0 flex-1 font-mono text-xs"
-        />
-        <Button onClick={copyLink}>
-          <CopyIcon aria-hidden />
-          {copy}
-        </Button>
-      </div>
+      {link ? (
+        <div className="flex min-w-0 gap-2">
+          <Input
+            ref={field}
+            readOnly
+            value={link}
+            aria-label="Helper join URL"
+            onFocus={(event) => event.target.select()}
+            className="h-10 min-w-0 flex-1 font-mono text-xs"
+          />
+          <Button onClick={copyLink}>
+            <CopyIcon aria-hidden />
+            {copy}
+          </Button>
+        </div>
+      ) : null}
     </section>
   )
 }

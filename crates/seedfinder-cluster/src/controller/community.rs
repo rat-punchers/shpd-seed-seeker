@@ -17,6 +17,21 @@ pub fn room_invite() -> Option<(String, bool)> {
 /// only after the relay confirms that the current room is listed.
 #[must_use]
 pub fn share_room(title: &str, listed: bool, searching: bool, summary: Option<Value>) -> bool {
+    share_room_options(title, true, listed, false, searching, summary)
+}
+
+/// Queue a community room update with full enable/listed/rotate/title control.
+/// A summary is accepted only after the relay confirms that the current room is listed.
+#[must_use]
+#[allow(clippy::fn_params_excessive_bools)]
+pub fn share_room_options(
+    title: &str,
+    enabled: bool,
+    listed: bool,
+    rotate: bool,
+    searching: bool,
+    summary: Option<Value>,
+) -> bool {
     let Some(controller) = crate::current().controller.clone() else {
         return false;
     };
@@ -24,9 +39,14 @@ pub fn share_room(title: &str, listed: bool, searching: bool, summary: Option<Va
     if app.stopped || app.view.state != "online" || app.outbox.len() >= 32 || app.view.hosting {
         return false;
     }
+    let listed = enabled && listed;
     let mut message = json!({
-        "type": "community", "enabled": true, "listed": listed,
-        "title": title, "searching": searching,
+        "type": "community",
+        "enabled": enabled,
+        "listed": listed,
+        "rotate": rotate,
+        "title": title,
+        "searching": searching,
     });
     if let Some(summary) = summary {
         if !listed || !matches!(app.view.invite, Some((_, true))) {

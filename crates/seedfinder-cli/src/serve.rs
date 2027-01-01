@@ -1,100 +1,35 @@
 //! One shared native search per host. Browsers are replaceable views of the job.
+mod assets;
 mod banner;
 mod community;
+mod engine;
+mod guild_opts;
+mod host;
 mod job;
+mod job_request;
 mod network;
 mod options;
 pub(super) use options::{Options, parse};
 mod relay;
+mod web_meta;
 
 use crate::picker::{self, Choice};
+use std::io::Write as _;
 use std::num::NonZeroUsize;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
+use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Path, State};
-use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::Html;
+use axum::http::{HeaderMap, StatusCode, Uri, header};
+use axum::response::{IntoResponse as _, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
-use shpd_seedfinder_core::{catalog::ITEMS, json_query};
+use shpd_seedfinder_core::results_export;
 use shpd_seedfinder_session::{available_workers, gpu};
 
-struct Host {
-    authorization: String,
-    workers: NonZeroUsize,
-    job: Mutex<Option<job::Job>>,
-    role: Mutex<community::Role>,
-}
-
-impl Host {
-    fn dispatch(&self, action: &str, input: &str) -> Result<Value, String> {
-        if action == "info" {
-            return Ok(json!({
-                "name": shpd_seedfinder_cluster::hub::default_host_name(),
-                "workers": self.workers, "arch": std::env::consts::ARCH,
-                "os": std::env::consts::OS, "game": super::SHPD_VERSION,
-                "items": ITEMS.iter().map(|i| (i.stable_id, i.display_name)).collect::<Vec<_>>(),
-            }));
-        }
-        if action == "discover" {
-            return Ok(json!(shpd_seedfinder_cluster::discover()));
-        }
-        if action == "lobby" {
-            return relay::lobby();
-        }
-        let mut slot = self.job.lock().map_err(|_| "search unavailable")?;
-        let mut role = self.role.lock().map_err(|_| "Community unavailable.")?;
-        if action == "community" {
-            return role.snapshot();
-        }
-        if action == "configure" {
-            return role.configure(input, self.workers.get());
-        }
-        if matches!(
-            action,
-            "assist" | "host" | "control" | "public" | "invite" | "join" | "leave" | "volunteer"
-        ) {
-            if slot.as_ref().is_some_and(job::Job::running) {
-                return Err("Stop the search before switching rooms.".into());
-            }
-            return role.change(action, input, self.workers.get());
-        }
-        if matches!(
-            action,
-            "start-cluster" | "start" | "start-invite" | "start-public"
-        ) {
-            if slot.as_ref().is_some_and(job::Job::running) {
-                return Err("Stop the current search first.".into());
-            }
-            let query = json_query::decode(input)?;
-            let run = role.prepare(action)?;
-            let job = job::Job::start(query, self.workers)?;
-            role.started(run);
-            let snapshot = job.snapshot();
-            *slot = Some(job);
-            return Ok(snapshot);
-        }
-        drop(role);
-        if action == "scout" {
-            let seed = super::scout::parse_seed(Some(input.trim()), false)?;
-            let query = slot.as_ref().map(|job| job.query.clone());
-            drop(slot);
-            return super::scout::report(seed, query.as_ref()).map(Value::String);
-        }
-        let Some(job) = slot.as_mut() else {
-            return Ok(Value::Null);
-        };
-        match action {
-            "stop" => job.stop(),
-            "export" => return Ok(Value::String(job.export())),
-            "status" => (),
-            _ => return Err("unknown action".into()),
-        }
-        Ok(job.snapshot())
-    }
-}
+use host::Host;
 
 async fn api(
     State(host): State<Arc<Host>>,
@@ -102,10 +37,7 @@ async fn api(
     headers: HeaderMap,
     input: String,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    if headers
-        .get(header::AUTHORIZATION)
-        .is_none_or(|h| h != &host.authorization)
-    {
+    if !host.authorized(&headers) {
         return Err((
             StatusCode::UNAUTHORIZED,
             "Open the private link printed by seed-seeker.".into(),
@@ -123,49 +55,41 @@ async fn api(
         .map_err(|error| (StatusCode::BAD_REQUEST, error))
 }
 
-async fn index() -> impl axum::response::IntoResponse {
-    let policy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
-    (
-        [
-            (header::CONTENT_SECURITY_POLICY, policy),
-            (header::REFERRER_POLICY, "no-referrer"),
-        ],
-        Html(include_str!("serve/index.html")),
-    )
+async fn level_map_asset(
+    State(host): State<Arc<Host>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    if !host.authorized(&headers) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            "Open the private link printed by seed-seeker.",
+        )
+            .into_response();
+    }
+    let Some(png) = engine::level_map_asset(&id) else {
+        return (StatusCode::NOT_FOUND, "unknown level map asset").into_response();
+    };
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "image/png")
+        .header(header::CACHE_CONTROL, "public, max-age=31536000, immutable")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .body(Body::from(png))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+async fn static_asset(State(host): State<Arc<Host>>, uri: Uri, headers: HeaderMap) -> Response {
+    host.assets().serve(uri.path(), &headers)
 }
 
 fn routes(host: Arc<Host>) -> Router {
     Router::new()
-        .route("/", get(index))
-        .route(
-            "/app.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript")],
-                    include_str!("serve/app.js"),
-                )
-            }),
-        )
-        .route(
-            "/style.css",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/css")],
-                    include_str!("serve/style.css"),
-                )
-            }),
-        )
-        .route(
-            "/community.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript")],
-                    include_str!("serve/community.js"),
-                )
-            }),
-        )
+        .route("/api/level-map-asset/{id}", get(level_map_asset))
         .route("/api/{action}", post(api))
-        .layer(DefaultBodyLimit::max(json_query::MAX_QUERY_JSON_BYTES))
+        .route("/", get(static_asset))
+        .fallback(get(static_asset))
+        .layer(DefaultBodyLimit::max(results_export::MAX_FILE_BYTES))
         .with_state(host)
 }
 
@@ -184,7 +108,7 @@ pub(super) fn run(mut options: Options) -> Result<(), String> {
     }
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
-        .max_blocking_threads(4)
+        .max_blocking_threads(16)
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?
@@ -197,17 +121,18 @@ async fn listen(options: Options, choice: Choice, guided: bool) -> std::io::Resu
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(|e| std::io::Error::other(e.to_string()))?;
     let token = u128::from_le_bytes(bytes);
-    let workers = NonZeroUsize::new(available_workers()).unwrap_or(NonZeroUsize::MIN);
-    let host = Arc::new(Host {
-        authorization: format!("Bearer {token:032x}"),
-        workers: options.workers.map_or(workers, |n| n.min(workers)),
-        job: Mutex::new(None),
-        role: Mutex::default(),
-    });
+    let available = NonZeroUsize::new(available_workers()).unwrap_or(NonZeroUsize::MIN);
+    let workers = options.workers.map_or(available, |n| n.min(available));
+    let host = Arc::new(Host::new(
+        format!("Bearer {token:032x}"),
+        workers,
+        options.gpu,
+        assets::Assets::new(options.web_dir.clone()),
+    ));
     gpu::configure(None, options.gpu);
     let helpers = if let Choice::Help(address) = choice {
         let name = shpd_seedfinder_cluster::hub::default_host_name();
-        let data = json!({"address":address, "name":name, "workers":host.workers});
+        let data = json!({"address": address, "name": name, "workers": host.workers()});
         host.dispatch("assist", &data.to_string())
             .map_err(std::io::Error::other)?;
         let p = crate::Palette::stderr();
@@ -232,34 +157,20 @@ async fn listen(options: Options, choice: Choice, guided: bool) -> std::io::Resu
     };
     let banner = banner::render(
         &options,
-        host.workers,
+        host.workers(),
         helpers.as_deref(),
         &endpoints,
         token,
         crate::Palette::stderr(),
     );
-    eprintln!("{banner}");
+    let _ = std::io::stderr().write_all(format!("{banner}\n").as_bytes());
     let app = routes(Arc::clone(&host));
     // Keep draining bounded native result queues even with no browser connected.
     tokio::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_millis(250)).await;
             let host = Arc::clone(&host);
-            let _ = tokio::task::spawn_blocking(move || {
-                if let Ok(mut slot) = host.job.lock() {
-                    let running = slot.as_ref().is_some_and(job::Job::running);
-                    if let Some(job) = slot.as_mut() {
-                        job.refresh();
-                    }
-                    if let Ok(mut role) = host.role.lock() {
-                        role.tick(
-                            slot.as_ref(),
-                            running && !slot.as_ref().is_some_and(job::Job::running),
-                        );
-                    }
-                }
-            })
-            .await;
+            let _ = tokio::task::spawn_blocking(move || host.tick()).await;
         }
     });
     let mut servers = tokio::task::JoinSet::new();
@@ -271,7 +182,7 @@ async fn listen(options: Options, choice: Choice, guided: bool) -> std::io::Resu
 }
 
 fn start_cluster(host: &Host, port: u16) -> std::io::Result<Option<String>> {
-    let address = json!({"host":"0.0.0.0","port":port});
+    let address = json!({"host": "0.0.0.0", "port": port});
     let view = host.dispatch("host", &address.to_string()).map_err(|e| {
         std::io::Error::other(format!(
             "{e} Cluster port {port}. Try --cluster 0 to pick a free port."

@@ -1,4 +1,8 @@
-import { QrCodeIcon } from '@phosphor-icons/react'
+import {
+  LinkBreakIcon,
+  PlugsConnectedIcon,
+  QrCodeIcon,
+} from '@phosphor-icons/react'
 import { Button } from '@seed-seeker/design/ui/button'
 import {
   Dialog,
@@ -8,10 +12,21 @@ import {
   DialogTitle,
 } from '@seed-seeker/design/ui/dialog'
 import { Input } from '@seed-seeker/design/ui/input'
+import { useStore } from '@tanstack/react-store'
 import { useState } from 'react'
+import { isNativeHost } from '../../engine/native-host'
 import clusterEngine from '../../generated/cluster-engine.json'
+import { controller } from './controller'
 import type { Enrollment } from './entry'
+import { HelperStats } from './HelperStats'
+import { HostPanel } from './HostPanel'
 import { JoinPage } from './JoinPage'
+import {
+  $nativeHelper,
+  joinNativePublicRoom,
+  leaveNativeRole,
+} from './native-environments'
+import { nativeHelperStatus, parseNativeJoinLink } from './native-protocol'
 import { PrivateNetwork } from './PrivateNetwork'
 import { privateTarget } from './private-host'
 import {
@@ -48,6 +63,68 @@ function parseJoinLink(
   }
 }
 
+function NativeRoomJoin({
+  room,
+  joinToken,
+}: {
+  room: string
+  joinToken: string
+}) {
+  const helper = useStore($nativeHelper)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+
+  async function run(task: () => Promise<unknown>) {
+    setBusy(true)
+    setError(undefined)
+    try {
+      await task()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Request failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="grid min-w-0 gap-4 text-sm">
+      {helper ? (
+        <HelperStats status={nativeHelperStatus(helper)} />
+      ) : (
+        <p>
+          This host machine will join the room and test seeds for this search.
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-warning">
+          {error}
+        </p>
+      )}
+      <p className="text-muted-foreground">
+        Runs on the host machine. Closing this dialog keeps helping.
+      </p>
+      {helper ? (
+        <Button
+          variant="outline"
+          size="lg"
+          disabled={busy}
+          onClick={() => void run(leaveNativeRole)}
+        >
+          <LinkBreakIcon aria-hidden /> Stop helping
+        </Button>
+      ) : (
+        <Button
+          size="lg"
+          disabled={busy}
+          onClick={() => void run(() => joinNativePublicRoom(room, joinToken))}
+        >
+          <PlugsConnectedIcon aria-hidden /> Start helping
+        </Button>
+      )}
+    </div>
+  )
+}
+
 export function JoinDialog({
   room,
   onClose,
@@ -57,6 +134,8 @@ export function JoinDialog({
   room?: PublicSearchListing
   onClose: () => void
 }) {
+  const native = isNativeHost()
+  const controllerStatus = useStore(controller, (state) => state.status)
   const [network, setNetwork] = useState<string | undefined>(
     privateNetwork ? '' : undefined
   )
@@ -65,8 +144,11 @@ export function JoinDialog({
   const [error, setError] = useState('')
   const engine = clusterEngine.wasm
   const origin = location.origin
+  const [nativeRoom, setNativeRoom] = useState<
+    { room: string; joinToken: string } | undefined
+  >(native && room ? { room: room.room, joinToken: room.joinToken } : undefined)
   const [selected, setSelected] = useState<Enrollment | undefined>(
-    room
+    !native && room
       ? {
           endpoint: { origin, engine, room: room.room },
           invitation: room.joinToken,
@@ -82,6 +164,17 @@ export function JoinDialog({
 
   function openLink(value: string) {
     setScanning(false)
+    if (native) {
+      const parsed = parseNativeJoinLink(value)
+      setPaste('')
+      if (parsed) {
+        setError('')
+        setNativeRoom(parsed)
+      } else {
+        setNetwork(value)
+      }
+      return
+    }
     const target = privateTarget(value)
     if (typeof target !== 'string' && target.url.origin !== origin) {
       setPaste('')
@@ -106,24 +199,31 @@ export function JoinDialog({
     >
       <DialogContent className="max-h-[90dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto overscroll-contain sm:max-w-lg">
         {network !== undefined ? (
-          <>
-            <DialogHeader>
-              <DialogTitle>Connect to a private host</DialogTitle>
-              <DialogDescription>
-                Keep controller links private. They give access to your search.
-              </DialogDescription>
-            </DialogHeader>
-            <PrivateNetwork initial={network} />
-          </>
+          native && controllerStatus !== 'standalone' ? (
+            <HostPanel />
+          ) : (
+            <>
+              <DialogHeader>
+                <DialogTitle>Connect to a private host</DialogTitle>
+                <DialogDescription>
+                  Keep controller links private. They give access to your
+                  search.
+                </DialogDescription>
+              </DialogHeader>
+              <PrivateNetwork initial={network} />
+            </>
+          )
         ) : (
           <>
             <DialogHeader>
               <DialogTitle className="wrap-anywhere">
                 {room?.title ??
-                  (selected ? 'Join as a helper' : 'Join by link')}
+                  (selected || nativeRoom
+                    ? 'Join as a helper'
+                    : 'Join by link')}
               </DialogTitle>
               <DialogDescription className="wrap-anywhere">
-                {selected
+                {selected || nativeRoom
                   ? room && !room.searching
                     ? 'This room is idle. Your device will wait for the host to start a search.'
                     : (room?.summary?.target ??
@@ -131,7 +231,9 @@ export function JoinDialog({
                   : 'Paste an invitation or scan a Seed Seeker QR code.'}
               </DialogDescription>
             </DialogHeader>
-            {selected ? (
+            {native && nativeRoom ? (
+              <NativeRoomJoin {...nativeRoom} />
+            ) : selected ? (
               <JoinPage {...selected} embedded onBack={closeDialog} />
             ) : (
               <form

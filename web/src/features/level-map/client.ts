@@ -1,6 +1,17 @@
-// Level maps from the map worker (./worker.ts). Replies and decoded textures
-// are cached, so reopening a map or toggling secrets does not replay it.
-import type { LevelMapRequest, MapBundle, MapWorkerResponse } from './types'
+// Level maps from the map worker (./worker.ts) or the native host HTTP API.
+// Replies and decoded textures are cached, so reopening a map or toggling
+// secrets does not replay it.
+import {
+  isNativeHost,
+  nativeApi,
+  nativeApiBytes,
+} from '../../engine/native-host'
+import type {
+  LevelMapDocument,
+  LevelMapRequest,
+  MapBundle,
+  MapWorkerResponse,
+} from './types'
 
 /**
  * Main floors `level_map` draws (`levelMaps.supportedDepths` in
@@ -111,6 +122,27 @@ function getWorker(): Worker {
   return created
 }
 
+async function requestNativeLevelMap(key: string): Promise<MapBundle> {
+  const map = await nativeApi<LevelMapDocument>('level-map', key)
+  if (
+    (map.schemaVersion !== 2 && map.schemaVersion !== 3) ||
+    map.format !== 'seed-seeker-level-map'
+  ) {
+    throw new Error('This map needs a newer version of Seed Seeker.')
+  }
+  const images = await Promise.all(
+    map.assets.map(async (asset) => {
+      const cached = textures.get(asset.sha256)
+      if (cached) return [asset.id, await cached] as const
+      const png = await nativeApiBytes(
+        `/api/level-map-asset/${encodeURIComponent(asset.id)}`
+      )
+      return [asset.id, await decodeTexture(asset.sha256, png)] as const
+    })
+  )
+  return { map, textures: new Map(images) }
+}
+
 /** One map with its decoded textures; the last few stay cached. */
 export function requestLevelMap(input: LevelMapRequest): Promise<MapBundle> {
   const key = mapRequestJson(input)
@@ -121,22 +153,25 @@ export function requestLevelMap(input: LevelMapRequest): Promise<MapBundle> {
     cache.set(key, existing)
     return existing
   }
-  const promise = new Promise<MapBundle>((resolve, reject) => {
-    const active = getWorker()
-    const id = ++nextId
-    const timeout = setTimeout(
-      () => resetWorker(new Error('The map took too long. Please try again.')),
-      TIMEOUT_MS
-    )
-    pending.set(id, { resolve, reject, timeout })
-    try {
-      active.postMessage({ id, requestJson: key })
-    } catch (error) {
-      clearTimeout(timeout)
-      pending.delete(id)
-      reject(asError(error))
-    }
-  })
+  const promise = isNativeHost()
+    ? requestNativeLevelMap(key)
+    : new Promise<MapBundle>((resolve, reject) => {
+        const active = getWorker()
+        const id = ++nextId
+        const timeout = setTimeout(
+          () =>
+            resetWorker(new Error('The map took too long. Please try again.')),
+          TIMEOUT_MS
+        )
+        pending.set(id, { resolve, reject, timeout })
+        try {
+          active.postMessage({ id, requestJson: key })
+        } catch (error) {
+          clearTimeout(timeout)
+          pending.delete(id)
+          reject(asError(error))
+        }
+      })
   cache.set(key, promise)
   while (cache.size > CACHE_SIZE) {
     const oldest = cache.keys().next().value

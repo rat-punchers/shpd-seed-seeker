@@ -1,71 +1,116 @@
-import { spawn } from 'node:child_process'
+import { type ChildProcess, spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
+import {
+  collectBrowserErrors,
+  expectNoBrowserErrors,
+} from './helpers/browser-errors'
+import { waitForCanvasPaint } from './helpers/canvas'
+import { editItem } from './helpers/item-picker'
+import { openMap } from './helpers/map-dialog'
+import {
+  addSimpleItem,
+  pauseIfRunning,
+  spawnNativeHost,
+  trackNativeRequests,
+} from './helpers/native-host'
 import { expect, test } from './helpers/test'
 
 test.use({ trace: 'off', screenshot: 'off' })
 
-test('the CLI hosts a native search across reloads without WebAssembly', async ({
+test('the CLI serves the real web app for native searches, reports, maps, and reloads without search WASM', async ({
   page,
 }) => {
   const cli = process.env.SEED_SEEKER_CLUSTER_CLI
   test.skip(!cli, 'Requires a native CLI build')
-  const host = spawn(cli ?? '', [
-    'serve',
-    '--local',
-    '--port',
-    '0',
-    '--workers',
-    '1',
-    '--no-gpu',
-  ])
-  const ended = once(host, 'exit')
-  let link = ''
-  createInterface({ input: host.stderr }).on('line', (line) => {
-    if (line.includes('http://')) link = line.slice(line.indexOf('http://'))
-  })
+  const host = await spawnNativeHost(cli ?? '', 2)
   try {
-    await expect.poll(() => Boolean(link)).toBe(true)
-    await page.addInitScript(() =>
-      Reflect.deleteProperty(globalThis, 'WebAssembly')
-    )
-    await page.setViewportSize({ width: 390, height: 840 })
-    await page.goto(link)
+    await page.setViewportSize({ width: 1280, height: 860 })
+    await page.goto(`${host.origin}/`)
     await expect(
-      page.getByRole('button', { name: 'Start search' })
-    ).toBeEnabled()
-    expect(
-      await page.evaluate(() => document.body.scrollWidth)
-    ).toBeLessThanOrEqual(390)
-    await page.getByLabel('Edit query JSON').check()
-    await page
-      .getByLabel('Query JSON', { exact: true })
-      .fill(JSON.stringify({ max_depth: 1, requirements: [{ kind: 'ring' }] }))
-    await page.getByRole('button', { name: 'Start search' }).click()
-    await expect(page.locator('#state')).toHaveText('Searching')
+      page.getByRole('heading', { name: 'Native host locked' })
+    ).toBeVisible()
+    await expect(page.getByRole('alert')).toContainText('private link')
+    await expect(page.getByRole('button', { name: 'Find seeds' })).toHaveCount(
+      0
+    )
+    await expect(page.getByRole('tablist', { name: 'Mode' })).toHaveCount(0)
+
+    const errors = collectBrowserErrors(page)
+    const { wasm, mapApi } = trackNativeRequests(page)
+
+    await page.goto(host.link)
+    await expect(
+      page.getByRole('heading', { name: 'Find a seed' })
+    ).toBeVisible()
+    expect(new URL(page.url()).hash).toBe('')
+
+    await addSimpleItem(page, 'wand of fireblast')
+    await expect(page.getByTestId('query-estimate')).toContainText('1 in')
+    await page.getByRole('button', { name: 'Find seeds', exact: true }).click()
+
+    const firstRow = page.getByTestId('result-row').first()
+    await expect(firstRow).toBeVisible({ timeout: 30_000 })
+    await pauseIfRunning(page)
+    const seedCode = (await firstRow.getByRole('heading').textContent()) ?? ''
+    expect(seedCode).toMatch(/^[A-Z]{3}-[A-Z]{3}-[A-Z]{3}$/)
+
     await page.reload()
-    const first = page.locator('#matches button').first()
-    await expect(first).toBeVisible()
-    if (await page.locator('#stop').isVisible())
-      await page.locator('#stop').click()
-    await expect(page.locator('#state')).toHaveText(/Stopped|Complete/)
-    await first.click()
-    await expect(page.getByRole('dialog')).toContainText(
-      '1 of 1 requirements matched'
+    expect(new URL(page.url()).hash).toBe('')
+    await expect(
+      page.getByRole('heading', { name: 'Native host locked' })
+    ).toHaveCount(0)
+    await expect(page.getByTestId('result-row').first()).toContainText(seedCode)
+    await expect(page.getByText(/^(Paused|Completed)$/)).toBeVisible()
+
+    const downloadPromise = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Export results to a file' }).click()
+    const download = await downloadPromise
+    expect(download.suggestedFilename()).toBe('seed-seeker-results.json')
+    const exported = JSON.parse(
+      await readFile((await download.path()) ?? '', 'utf8')
+    ) as {
+      format: string
+      query: { requirements: unknown[] }
+      results: { seed: string }[]
+    }
+    expect(exported.format).toBe('seed-seeker-results')
+    expect(exported.results.map((entry) => entry.seed)).toContain(seedCode)
+    expect(exported.query.requirements.length).toBeGreaterThan(0)
+
+    await page
+      .getByRole('complementary', { name: 'Seed preview' })
+      .getByRole('button', { name: 'Analyze seed' })
+      .click()
+    await expect(page.locator('[data-seed-title]')).toHaveText(seedCode)
+    await expect(page.locator('[data-identities] button')).toHaveCount(36)
+    await expect(
+      page.getByRole('navigation', { name: 'Floors' }).getByRole('button')
+    ).toHaveCount(24)
+    await expect(page.locator('[data-trinket-choice]')).toBeVisible()
+
+    const { dialog, canvas } = await openMap(page, { kind: 'main', depth: 4 })
+    await waitForCanvasPaint(canvas)
+    expect(mapApi.levelMap).toBeGreaterThan(0)
+    expect(mapApi.assets).toBeGreaterThan(0)
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(dialog).toBeHidden()
+
+    await page.setViewportSize({ width: 390, height: 840 })
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth
     )
-    await page.getByRole('button', { name: 'Close' }).click()
-    const download = page.waitForEvent('download')
-    await page.getByRole('button', { name: 'Save results' }).click()
-    expect((await download).suggestedFilename()).toBe(
-      'seed-seeker-results.json'
-    )
+    expect(overflow).toBeLessThanOrEqual(0)
+    expect(wasm).toEqual([])
+    expectNoBrowserErrors(errors)
   } finally {
-    host.kill()
-    await ended
+    host.child.kill()
+    await host.ended
   }
 })
 
-test('two native hosts share work through a public room and volunteer for the guild', async ({
+test('two native hosts share work through a public room, volunteer for Seed Guild with schedule, and run a LAN cluster', async ({
   browser,
   request,
 }) => {
@@ -74,84 +119,168 @@ test('two native hosts share work through a public room and volunteer for the gu
   const relay = spawn('bun', ['../../web/scripts/cluster/test-relay.ts'], {
     stdio: ['ignore', 'pipe', 'inherit'],
   })
-  const children = [relay as import('node:child_process').ChildProcess]
-  const exits = [once(relay, 'exit')]
-  let origin = ''
+  const children: ChildProcess[] = [relay]
+  const exits: Promise<unknown[]>[] = [once(relay, 'exit')]
+  let relayOrigin = ''
   createInterface({ input: relay.stdout }).on('line', (line) => {
-    origin = line
+    relayOrigin = line.trim()
   })
   const launch = async () => {
-    const server = spawn(
-      cli ?? '',
-      ['serve', '--local', '--port', '0', '--workers', '1', '--no-gpu'],
-      { env: { ...process.env, SEED_SEEKER_CLOUD_ORIGIN: origin } }
-    )
-    children.push(server)
-    exits.push(once(server, 'exit'))
-    let url = ''
-    createInterface({ input: server.stderr }).on('line', (line) => {
-      if (line.includes('http://')) url = line.slice(line.indexOf('http://'))
+    const proc = await spawnNativeHost(cli ?? '', 1, {
+      SEED_SEEKER_CLOUD_ORIGIN: relayOrigin,
     })
-    await expect.poll(() => Boolean(url)).toBe(true)
-    const page = await browser.newPage()
-    await page.goto(url)
-    await page.getByText('Help others or open a room').click()
-    return page
+    children.push(proc.child)
+    exits.push(proc.ended)
+    const page = await browser.newPage({
+      viewport: { width: 1280, height: 860 },
+    })
+    const errors = collectBrowserErrors(page)
+    const { wasm } = trackNativeRequests(page)
+    await page.goto(proc.link)
+    await expect(page.getByRole('tablist', { name: 'Mode' })).toBeVisible()
+    return { page, errors, wasm }
   }
+
   try {
-    await expect.poll(() => origin).toMatch(/^http:\/\/127\.0\.0\.1:/)
-    const host = await launch()
-    const helper = await launch()
-    await host.getByText('Open public room').click()
-    await expect(host.getByLabel('Helper link')).toHaveValue(
+    await expect.poll(() => relayOrigin).toMatch(/^http:\/\/127\.0\.0\.1:/)
+    const a = await launch()
+    const b = await launch()
+    const [host, helper] = [a.page, b.page]
+
+    // Public room flow
+    await host.getByRole('tab', { name: 'Community' }).click()
+    await host.getByRole('button', { name: 'Host a search' }).click()
+    const hostDialog = host.getByRole('dialog')
+    await hostDialog
+      .getByRole('button', { name: 'Create private room' })
+      .click()
+    await hostDialog.getByRole('button', { name: 'List in Community' }).click()
+    await expect(hostDialog.getByLabel('Community join link')).toHaveValue(
       /\/join\?room=.+#join=/
     )
-    await helper.getByText('Browse public rooms').click()
-    await helper
-      .locator('#rooms')
-      .getByRole('button', { name: 'Help', exact: true })
-      .click()
-    await expect(host.locator('#activity')).toContainText('1 helper online')
-    await host.getByText('Start public search').click()
-    await expect(helper.locator('#activity')).toContainText(
-      /[1-9][\d,]* tested/
-    )
+
+    await helper.getByRole('tab', { name: 'Community' }).click()
     await expect
       .poll(async () => {
-        const response = await request.get(`${origin}/cluster/lobby`)
-        return (await response.json()).searches[0]?.summary?.target
+        const list = helper.getByRole('list', { name: 'Public searches' })
+        if ((await list.getByRole('listitem').count()) > 0) return true
+        const refresh = helper.getByRole('button', {
+          name: 'Refresh community',
+        })
+        if (await refresh.isEnabled()) await refresh.click()
+        return false
       })
+      .toBe(true)
+    await helper
+      .getByRole('list', { name: 'Public searches' })
+      .getByRole('button', { name: /^(Help|Join) / })
+      .first()
+      .click()
+    const joinDialog = helper.getByRole('dialog')
+    await joinDialog.getByRole('button', { name: 'Start helping' }).click()
+    await expect(
+      joinDialog.getByRole('button', { name: 'Stop helping' })
+    ).toBeVisible()
+    await helper.keyboard.press('Escape')
+
+    await expect(hostDialog).toContainText('2 ready')
+    await hostDialog
+      .getByRole('button', { name: 'Choose items in Find' })
+      .click()
+    await addSimpleItem(host, 'wand of fireblast')
+    await host.getByRole('button', { name: 'Find seeds', exact: true }).click()
+
+    const helping = helper.getByRole('region', { name: 'Helping a search' })
+    await expect(helping).toContainText(/[1-9][\d.,KkMm]* tested/, {
+      timeout: 30_000,
+    })
+    await expect
+      .poll(
+        async () =>
+          (await (await request.get(`${relayOrigin}/cluster/lobby`)).json())
+            .searches[0]?.summary?.target
+      )
       .toBe('Wand of Fireblast')
-    await host.getByText('Stop search').click()
-    await host.getByText('Close room').click()
-    await helper.getByRole('button', { name: 'Stop helping' }).click()
-    await helper.getByText('Volunteer for Seed Guild').click()
-    await expect(helper.locator('#activity')).toContainText('16 tested')
-    await expect(helper.locator('#activity')).not.toContainText('matches')
-    await helper.getByRole('button', { name: 'Stop helping' }).click()
-    await host.getByRole('button', { name: 'Control', exact: true }).click()
-    await host.getByLabel('Bind IPv4').fill('127.0.0.1')
-    await host.getByLabel('Port', { exact: true }).fill('0')
-    await host.getByRole('button', { name: 'Start hosting' }).click()
-    await expect(host.locator('#activity')).toContainText('online')
-    const address = (await host.locator('#activity').textContent())?.match(
-      /http:\/\/127\.0\.0\.1:\d+/
-    )?.[0]
-    if (!address) throw new Error('Missing LAN address')
-    await helper.getByRole('button', { name: 'Help', exact: true }).click()
-    await helper.getByLabel('Host address or invitation').fill(address)
-    await helper.getByRole('button', { name: 'Start helping' }).click()
-    await expect(host.locator('#activity')).toContainText('1 helper online')
-    await host.getByLabel('Search on this device too').uncheck()
-    await expect(host.getByLabel('Search on this device too')).not.toBeChecked()
-    await host.getByText('Start cluster search').click()
-    await expect(helper.locator('#activity')).toContainText(
-      /[1-9][\d,]* tested/
-    )
-    await expect(helper.locator('#activity')).toContainText('matches')
-    await host.getByText('Stop search').click()
-    await helper.getByRole('button', { name: 'Stop helping' }).click()
-    await host.getByRole('button', { name: 'Stop hosting' }).click()
+    await pauseIfRunning(host)
+    await host.getByRole('button', { name: /Environments/ }).click()
+    await host
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Disconnect' })
+      .click()
+    await host.keyboard.press('Escape')
+    await helping.getByRole('button', { name: 'Stop helping' }).click()
+    await expect(helping).toHaveCount(0)
+
+    // Seed Guild + schedule flow
+    const guild = helper.getByRole('region', { name: 'Seed Guild' })
+    await guild.getByRole('button', { name: 'Volunteer' }).click()
+    const signup = helper.getByRole('dialog', { name: 'Join the Seed Guild' })
+    await signup.getByRole('checkbox', { name: 'Limit to a schedule' }).check()
+    await signup.getByRole('button', { name: 'Every day' }).click()
+    await signup.getByLabel('Start', { exact: true }).fill('00:00')
+    await signup.getByLabel('End', { exact: true }).fill('00:00')
+    await signup.getByRole('button', { name: 'Start volunteering' }).click()
+    await expect(guild).toContainText('16 tested', { timeout: 20_000 })
+    await expect(guild).toContainText('Every day · all day')
+    expect((await guild.textContent()) ?? '').not.toMatch(/\bmatch(es)?\b/i)
+
+    await guild.getByRole('button', { name: 'Schedule' }).click()
+    const sched = helper.getByRole('dialog', { name: 'Volunteer schedule' })
+    await sched.getByRole('button', { name: 'Weekdays' }).click()
+    await expect(sched).toContainText('Mon–Fri · all day')
+    await sched.getByRole('checkbox', { name: 'Limit to a schedule' }).uncheck()
+    await helper.keyboard.press('Escape')
+    await expect(guild).not.toContainText('Mon–Fri')
+    expect((await guild.textContent()) ?? '').not.toMatch(/\bmatch(es)?\b/i)
+    await guild.getByRole('button', { name: 'Stop' }).click()
+    await expect(guild.getByRole('button', { name: 'Volunteer' })).toBeVisible()
+
+    // LAN cluster flow
+    await host.getByRole('tab', { name: 'Community' }).click()
+    await host.getByRole('button', { name: 'LAN & Tailnet' }).click()
+    const lanHost = host.getByRole('dialog')
+    await lanHost.getByLabel('Bind IPv4').fill('127.0.0.1')
+    await lanHost.getByLabel('Port', { exact: true }).fill('0')
+    await lanHost.getByRole('button', { name: 'Start LAN cluster' }).click()
+    const urlField = lanHost.getByLabel('Helper join URL')
+    await expect(urlField).toHaveValue(/^http:\/\/127\.0\.0\.1:\d+$/)
+    const lanOrigin = await urlField.inputValue()
+
+    await helper.getByRole('button', { name: 'LAN & Tailnet' }).click()
+    const lanHelper = helper.getByRole('dialog')
+    await lanHelper.getByLabel('Cluster address').fill(lanOrigin)
+    await lanHelper.getByRole('button', { name: 'Help this cluster' }).click()
+    await expect(
+      lanHelper.getByRole('button', { name: 'Stop helping' })
+    ).toBeVisible()
+    await expect(lanHost).toContainText('2 ready')
+
+    const localSwitch = lanHost.getByRole('switch').first()
+    await localSwitch.click()
+    await expect(localSwitch).not.toBeChecked()
+    await expect(lanHost).toContainText('Only helpers scan new ranges.')
+    await lanHost.getByRole('button', { name: 'Choose items in Find' }).click()
+    await host.getByRole('button', { name: 'Clear results' }).click()
+    await editItem(host, 1, { item: 'Any ring', floor: 4 })
+    await host.getByRole('button', { name: 'Find seeds', exact: true }).click()
+
+    await expect(lanHelper).toContainText(/Tested\s*[1-9]/, { timeout: 30_000 })
+    await expect(lanHelper).toContainText(/Matches sent\s*[1-9]/)
+    await expect(host.getByTestId('result-row').first()).toBeVisible({
+      timeout: 30_000,
+    })
+
+    await pauseIfRunning(host)
+    await lanHelper.getByRole('button', { name: 'Stop helping' }).click()
+    await host.getByRole('button', { name: /Environments/ }).click()
+    await host
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Disconnect' })
+      .click()
+    expect(a.wasm).toEqual([])
+    expect(b.wasm).toEqual([])
+    expectNoBrowserErrors(a.errors)
+    expectNoBrowserErrors(b.errors)
     await host.close()
     await helper.close()
   } finally {

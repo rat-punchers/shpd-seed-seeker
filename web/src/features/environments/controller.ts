@@ -1,3 +1,4 @@
+import { isNativeHost } from '../../engine/native-host'
 import { AppStore } from '../../shared/store/persistent'
 import type { Activity } from './activity'
 import { Connection, type Endpoint } from './connection'
@@ -17,13 +18,15 @@ import {
   validToken,
 } from './protocol'
 
-interface HostState {
+export interface HostState {
   status: 'standalone' | 'connecting' | 'online' | 'reconnecting' | 'closed'
   error?: string
   peers: Environment[]
   community?: CommunityState
   room?: string
   cloud?: boolean
+  nativeOrigin?: string
+  nativeInviteLink?: string
   local: boolean
 }
 
@@ -51,6 +54,7 @@ export const $contributions = new AppStore<Contributions | undefined>(undefined)
 export class Controller extends AppStore<HostState> {
   private connection?: Connection<HostEvent>
   report?: (id: string, report: Report) => void
+  nativeSend?: (message: HostRequest) => void
 
   constructor() {
     super({ status: 'standalone', peers: [], local: true })
@@ -140,6 +144,10 @@ export class Controller extends AppStore<HostState> {
   }
 
   send(message: HostRequest) {
+    if (isNativeHost()) {
+      this.nativeSend?.(message)
+      return
+    }
     if (this.state.status === 'online') this.connection?.send(message)
   }
 

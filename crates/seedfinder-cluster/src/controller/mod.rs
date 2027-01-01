@@ -2,7 +2,7 @@
 //! run the engine. UI requests only validate settings and queue short commands.
 
 mod community;
-pub use community::{room_invite, share_room};
+pub use community::{room_invite, share_room, share_room_options};
 mod local_gpu;
 mod local_gpu_runner;
 mod network;

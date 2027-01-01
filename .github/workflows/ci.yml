@@ -53,6 +53,7 @@ jobs:
       - name: Browser tests with native controllers and helpers
         env:
           SEED_SEEKER_CLUSTER_CLI: ${{ github.workspace }}/target/debug/seed-seeker
+          SEED_SEEKER_REQUIRE_WEB_DIST: "1"
         run: |
           cargo build --locked -p shpd-seedfinder-cli --no-default-features
           bun run --cwd tooling/web-visual install:browser:ci

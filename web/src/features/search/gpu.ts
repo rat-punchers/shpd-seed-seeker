@@ -3,8 +3,10 @@ import {
   type GpuReason,
   type GpuState,
   hasWebGpu,
+  isGpuReason,
   UNKNOWN_GPU,
 } from '../../engine/gpu-protocol'
+import { isNativeHost, type NativeGpuInfo } from '../../engine/native-host'
 import { AppStore } from '../../shared/store/persistent'
 import type { CoordinatorState } from './coordinator-state'
 
@@ -21,13 +23,60 @@ export interface GpuStatus {
   info: GpuInfo
 }
 
+export interface NativeGpuDetail {
+  state: string
+  reason?: string | null
+  deviceName?: string | null
+  backend?: string | null
+  screened?: number
+  passed?: number
+}
+
+const GPU_STATES: readonly GpuState[] = [
+  'off',
+  'starting',
+  'active',
+  'idle',
+  'failed',
+  'unavailable',
+]
+
+export const normalizeGpuState = (state: string): GpuState => {
+  const lower = state.toLowerCase() as GpuState
+  return GPU_STATES.includes(lower) ? lower : 'off'
+}
+
+export const normalizeGpuReason = (
+  reason: string | null | undefined
+): GpuReason | null => {
+  if (!reason) return null
+  if (isGpuReason(reason)) return reason
+  if (reason === 'notBuilt') return 'noAdapter'
+  if (reason === 'crashedLastRun') return 'initFailed'
+  return null
+}
+
+export const toNativeGpuInfo = (
+  native: NativeGpuInfo,
+  forceUnavailable = false
+): GpuInfo => ({
+  state: forceUnavailable || native.lockedOff ? 'unavailable' : native.state,
+  reason:
+    forceUnavailable || native.lockedOff
+      ? (normalizeGpuReason(native.reason) ?? 'noAdapter')
+      : normalizeGpuReason(native.reason),
+  deviceName: native.deviceName,
+  backend: native.backend,
+})
+
 export const initialGpuStatus = (): GpuStatus => ({
   sessionId: undefined,
   state: 'off',
   reason: null,
-  info: hasWebGpu()
-    ? UNKNOWN_GPU
-    : { ...UNKNOWN_GPU, state: 'unavailable', reason: 'noAdapter' },
+  info:
+    isNativeHost() || hasWebGpu()
+      ? UNKNOWN_GPU
+      : { ...UNKNOWN_GPU, state: 'unavailable', reason: 'noAdapter' },
 })
 
 export const $gpuStatus = new AppStore<GpuStatus>(initialGpuStatus())
@@ -44,3 +93,36 @@ export const spedUpByGpu = (
   search: Pick<CoordinatorState, 'sessionId'>,
   status: GpuStatus
 ): boolean => status.state === 'active' && status.sessionId === search.sessionId
+
+/** Updates live GPU status from native host `/api/status` polls. */
+export function syncNativeGpuStatus(
+  sessionId: number,
+  detail: NativeGpuDetail
+): void {
+  const state = normalizeGpuState(detail.state)
+  const reason = normalizeGpuReason(detail.reason)
+  $gpuStatus.setState((status) => {
+    const cur = status.info
+    const nextInfoState =
+      state === 'active' || state === 'idle'
+        ? 'ready'
+        : state === 'failed' || state === 'unavailable'
+          ? state
+          : state === 'starting' && detail.deviceName
+            ? 'ready'
+            : cur.state
+    return {
+      sessionId,
+      state,
+      reason,
+      info: {
+        state: nextInfoState,
+        reason:
+          state === 'failed' || state === 'unavailable' ? reason : cur.reason,
+        deviceName:
+          detail.deviceName !== undefined ? detail.deviceName : cur.deviceName,
+        backend: detail.backend !== undefined ? detail.backend : cur.backend,
+      },
+    }
+  })
+}

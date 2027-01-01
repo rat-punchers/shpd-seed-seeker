@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { isNativeHost, nativeApi } from '../../engine/native-host'
 import { type CommunitySnapshot, UPDATE_MS } from './community'
 import { ARCHIVE_LIMIT, parseCommunitySnapshot } from './community-snapshot'
 import { LOBBY_PATH } from './protocol'
@@ -59,12 +60,22 @@ export function useCommunity(enabled: boolean) {
     setLoading(true)
     let res: Response | undefined
     try {
-      const url = `${LOBBY_PATH}?view=community`
-      res = await fetch(before ? `${url}&before=${before}` : url, {
-        signal: controller.signal,
-      })
-      if (!res.ok) throw new Error()
-      const snapshot = parseCommunitySnapshot(await res.json())
+      let raw: unknown
+      if (isNativeHost()) {
+        raw = await nativeApi(
+          'lobby',
+          before ? { before } : undefined,
+          controller.signal
+        )
+      } else {
+        const url = `${LOBBY_PATH}?view=community`
+        res = await fetch(before ? `${url}&before=${before}` : url, {
+          signal: controller.signal,
+        })
+        if (!res.ok) throw new Error()
+        raw = await res.json()
+      }
+      const snapshot = parseCommunitySnapshot(raw)
       if (pending.current !== controller) return
       failures.current = 0
       backoffUntil.current = 0
