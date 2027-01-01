@@ -13,62 +13,19 @@ export function calculateRate(samples: RateSample[]): number {
   return seconds > 0 ? (last.tested - first.tested) / seconds : 0
 }
 
-/** The local rate over the last 5 seconds of changes, plus the pool's own rate.
- * Between changes it stands: a screened window resolves millions of seeds at
- * once, then none for a while. Pool packets carry ~30s of work each, so they
- * never enter the 5s window. */
+/** The rate over the last 5 seconds of changes to `tested`. Between changes it
+ * stands: a screened window resolves millions of seeds at once, then none for
+ * a while. */
 export function nextRate(
-  state: Pick<CoordinatorState, 'rateSamples' | 'poolTested' | 'poolRate'>,
+  state: CoordinatorState,
   tested: number,
   now: number
 ): Pick<CoordinatorState, 'rate' | 'rateSamples'> {
-  const { rateSamples: samples, poolTested = 0, poolRate = 0 } = state
-  const local = tested - poolTested
-  const standing = calculateRate(samples)
-  if (samples.at(-1)?.tested === local)
-    return { rate: standing + poolRate, rateSamples: samples }
-  const rateSamples = [...samples, { at: now, tested: local }].filter(
+  const { rate, rateSamples: samples } = state
+  if (samples.at(-1)?.tested === tested) return { rate, rateSamples: samples }
+  const rateSamples = [...samples, { at: now, tested }].filter(
     // The previous change counts however long ago it was.
     ({ at }, index) => now - at <= 5_000 || index === samples.length - 1
   )
-  return {
-    rate: (calculateRate(rateSamples) || standing) + poolRate,
-    rateSamples,
-  }
-}
-
-export function withPoolRate(
-  state: CoordinatorState,
-  poolRate: number,
-  now: number
-): CoordinatorState {
-  if ((state.poolRate ?? 0) === poolRate) return state
-  const next = { ...state, poolRate }
-  return { ...next, rate: nextRate(next, state.tested, now).rate }
-}
-
-const POOL_WINDOW_MS = 90_000
-
-/** Spreads each pool packet over the time since the one before it. */
-export class PoolRate {
-  private samples: RateSample[]
-
-  constructor(now: number) {
-    this.samples = [{ at: now, tested: 0 }]
-  }
-
-  add(tested: number, now: number) {
-    const total = (this.samples.at(-1)?.tested ?? 0) + tested
-    this.samples.push({ at: now, tested: total })
-    const first = this.samples.findIndex(({ at }) => now - at <= POOL_WINDOW_MS)
-    // Keep one older sample as the baseline for the first packet in the window.
-    this.samples.splice(0, Math.max(0, first - 1))
-  }
-
-  read(now: number) {
-    const last = this.samples.at(-1)
-    return last && now - last.at <= POOL_WINDOW_MS
-      ? calculateRate(this.samples)
-      : 0
-  }
+  return { rate: calculateRate(rateSamples) || rate, rateSamples }
 }

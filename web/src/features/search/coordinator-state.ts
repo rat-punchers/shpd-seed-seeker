@@ -35,7 +35,6 @@ export interface CoordinatorState {
   testedBeforeResume?: number
   /** Seeds verified from the optional Seed Guild volunteer pool. */
   poolTested?: number
-  poolRate?: number
   probability?: number | null
   total: number
   rate: number
