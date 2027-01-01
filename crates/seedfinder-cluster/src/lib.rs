@@ -23,7 +23,8 @@ pub mod schedule;
 mod transport;
 pub use command::command;
 pub use controller::{
-    ClusterSearch, room_invite, share_room, start_search, start_search_with_screener,
+    ClusterSearch, room_invite, share_room, share_room_options, start_search,
+    start_search_with_screener,
 };
 pub use discovery::{DiscoveredHost, discover};
 pub use guild::GuildSnapshot;

@@ -27,6 +27,8 @@ const relay = serve<{ pool: boolean }>({
       const listing = hub.lobbyListing()
       return Response.json({ searches: listing ? [{ ...listing, room }] : [] })
     }
+    if (url.pathname === '/cluster/pool/status')
+      return Response.json({ volunteers: 2, searches: 1 })
     const pool = url.pathname === '/cluster/pool'
     if (
       (pool || url.searchParams.get('room') === room) &&

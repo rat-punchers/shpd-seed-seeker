@@ -1,5 +1,6 @@
-// Seed reports from the report worker (src/engine/report.worker.ts). One
-// worker serves every request, matched by id, so the engine module loads once.
+// Seed reports from the report worker (src/engine/report.worker.ts) or the
+// native host HTTP API when running under `seed-seeker serve`.
+import { isNativeHost, nativeApi } from '../../engine/native-host'
 import type {
   ReportWorkerRequest,
   ReportWorkerResponse,
@@ -57,8 +58,34 @@ function getWorker(): Worker {
   return created
 }
 
-/** Asks the report worker for one seed's report. */
+/** Asks the report worker (or native host) for one seed's report. */
 export const requestReport: ReportClient = (request) => {
+  if (isNativeHost()) {
+    const controller = new AbortController()
+    let cancelled = false
+    let rejectTask: ((error: Error) => void) | undefined
+    const promise = new Promise<SeedReport>((resolve, reject) => {
+      rejectTask = reject
+      nativeApi<SeedReport>('seed-report', request, controller.signal).then(
+        (report) => {
+          if (!cancelled) resolve(report)
+        },
+        (error: unknown) => {
+          if (!cancelled)
+            reject(error instanceof Error ? error : new Error(String(error)))
+        }
+      )
+    })
+    return {
+      promise,
+      cancel: () => {
+        if (cancelled) return
+        cancelled = true
+        controller.abort()
+        rejectTask?.(new Error(CANCELLED))
+      },
+    }
+  }
   const id = ++nextId
   let reject: (error: Error) => void = () => {}
   const promise = new Promise<SeedReport>((resolve, rejectTask) => {

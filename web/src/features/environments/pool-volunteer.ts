@@ -1,3 +1,4 @@
+import { isNativeHost } from '../../engine/native-host'
 import clusterEngine from '../../generated/cluster-engine.json'
 import { plainError } from './client-frames'
 import {
@@ -10,6 +11,7 @@ import {
   applyVolunteerStatus,
   PoolVolunteerGuards,
 } from './pool-volunteer-guards'
+import * as nativeGuild from './pool-volunteer-native'
 import {
   classifySocketClose,
   dispatchVolunteerEvent,
@@ -35,6 +37,21 @@ const ACTIVE_PING_MS = 25_000
 const RECONNECT_MAX_MS = 30_000
 export const MAX_UNOPENED_FAILURES = 6
 export const HEALTHY_SESSION_MS = 15_000
+
+const IDLE_PATCH: Partial<PoolVolunteerState> = {
+  active: false,
+  pausedBySearch: false,
+  pausedBySchedule: false,
+  nextWindow: undefined,
+  status: 'idle',
+  rate: 0,
+  error: undefined,
+}
+const RECONNECT_OPTS = {
+  maxUnopenedFailures: MAX_UNOPENED_FAILURES,
+  healthySessionMs: HEALTHY_SESSION_MS,
+  maxDelayMs: RECONNECT_MAX_MS,
+}
 
 export class PoolVolunteerManager {
   private readonly runner: PoolPacketRunner
@@ -81,6 +98,7 @@ export class PoolVolunteerManager {
   }
 
   setWorkers(count: number) {
+    if (isNativeHost()) return nativeGuild.setNativeGuildWorkers(count)
     this.patch({ workers: Math.max(1, Math.min(32, Math.floor(count) || 1)) })
     if (!$poolVolunteer.state.active) return
     if (this.runner.activeJobId) this.pendingReconnect = true
@@ -88,6 +106,7 @@ export class PoolVolunteerManager {
   }
 
   setSchedule(schedule: VolunteerSchedule) {
+    if (isNativeHost()) return nativeGuild.setNativeGuildSchedule(schedule)
     $volunteerSchedule.set(normalizeSchedule(schedule))
   }
 
@@ -100,6 +119,7 @@ export class PoolVolunteerManager {
   }
 
   start(creditId?: string) {
+    if (isNativeHost()) return nativeGuild.beginNativeGuildVolunteer()
     if ($poolVolunteer.state.active) return
     this.creditId = creditId
     this.resetBackoff()
@@ -119,18 +139,11 @@ export class PoolVolunteerManager {
   }
 
   stop() {
+    if (isNativeHost()) return nativeGuild.stopNativeGuildVolunteer()
     this.pendingReconnect = false
     this.resetBackoff()
     this.guards.clearScheduleTimer()
-    this.patch({
-      active: false,
-      pausedBySearch: false,
-      pausedBySchedule: false,
-      nextWindow: undefined,
-      status: 'idle',
-      rate: 0,
-      error: undefined,
-    })
+    this.patch(IDLE_PATCH)
     this.runner.teardown()
     this.disconnectSocket()
   }
@@ -150,17 +163,17 @@ export class PoolVolunteerManager {
     this.guards.clearScheduleTimer()
     this.runner.teardown()
     this.disconnectSocket()
-    this.patch({
-      active: false,
-      pausedBySchedule: false,
-      nextWindow: undefined,
-      rate: 0,
-      status: 'error',
-      error: plainError(error),
-    })
+    this.patch({ ...IDLE_PATCH, status: 'error', error: plainError(error) })
+  }
+
+  private pauseLocal(patch: Partial<PoolVolunteerState>) {
+    this.runner.abort()
+    this.disconnectSocket()
+    this.patch({ ...patch, rate: 0 })
   }
 
   private syncSchedule() {
+    if (isNativeHost()) return
     const state = $poolVolunteer.state
     if (!state.active) return this.guards.clearScheduleTimer()
     const { enabled, pausedBySchedule, nextWindow } =
@@ -174,13 +187,10 @@ export class PoolVolunteerManager {
       )
         return
       this.resetBackoff()
-      this.runner.abort()
-      this.disconnectSocket()
-      return this.patch({
+      return this.pauseLocal({
         pausedBySchedule: true,
         nextWindow,
         status: applyVolunteerStatus(state.pausedBySearch, true),
-        rate: 0,
       })
     }
     if (!state.pausedBySchedule && state.nextWindow === undefined) return
@@ -194,16 +204,12 @@ export class PoolVolunteerManager {
   }
 
   private syncPause() {
+    if (isNativeHost()) return
     const { active, pausedBySearch } = $poolVolunteer.state
     if (!active) return
     const busy = this.guards.isBusy()
     if (busy === pausedBySearch) return
-    if (busy) {
-      this.runner.abort()
-      this.disconnectSocket()
-      this.patch({ pausedBySearch: true, status: 'paused', rate: 0 })
-      return
-    }
+    if (busy) return this.pauseLocal({ pausedBySearch: true, status: 'paused' })
     const { enabled, pausedBySchedule, nextWindow } =
       this.guards.scheduleSnapshot()
     this.guards.armScheduleTimer(enabled, true, () => this.syncSchedule())
@@ -228,11 +234,7 @@ export class PoolVolunteerManager {
       welcomedAt,
       this.unopenedFailures,
       this.reconnectDelay,
-      {
-        maxUnopenedFailures: MAX_UNOPENED_FAILURES,
-        healthySessionMs: HEALTHY_SESSION_MS,
-        maxDelayMs: RECONNECT_MAX_MS,
-      }
+      RECONNECT_OPTS
     )
     if (outcome.action === 'fail') return this.fail(outcome.message)
     this.unopenedFailures = outcome.failures

@@ -6,7 +6,10 @@ import type {
 } from '../../../engine/types'
 import {
   decodeResultsFileText,
+  decodeResultsFileTextAsync,
   encodeResultsFileText,
+  encodeResultsFileTextAsync,
+  parseSeedCode,
   parseSeedCodeSync,
 } from '../../../engine/wasm'
 import { fromQueryJson } from '../../query/query'
@@ -24,6 +27,11 @@ export function parsedSeedFromCode(code: string): ParsedSeed {
   return parseSeedCodeSync(code)
 }
 
+/** Async `ParsedSeed` parser that works in both native host and WASM modes. */
+export function parsedSeedFromCodeAsync(code: string): Promise<ParsedSeed> {
+  return parseSeedCode(code)
+}
+
 /**
  * Encodes the query document that produced `seeds` (a search-time snapshot)
  * and, when every seed carries one, the trinket each was found with. The
@@ -37,6 +45,22 @@ export function encodeResultsFile(
   trinkets?: (string | null)[]
 ): string {
   return encodeResultsFileText(
+    JSON.stringify({
+      query,
+      seeds,
+      trinkets,
+      app_version: packageJson.version,
+    })
+  )
+}
+
+/** Async results-file encoder for both native host and WASM modes. */
+export function encodeResultsFileAsync(
+  query: QueryDocument,
+  seeds: string[],
+  trinkets?: (string | null)[]
+): Promise<string> {
+  return encodeResultsFileTextAsync(
     JSON.stringify({
       query,
       seeds,
@@ -72,16 +96,7 @@ interface DecodedDocument {
   shpd_version: string | null
 }
 
-/**
- * Decodes a results-export document, or a bare query document copied with
- * Copy JSON, through the engine codec: the size limit, the envelope rules
- * (unknown fields from future releases are ignored), the query validation,
- * the seed-code form, and dedupe-and-cap are all its.
- *
- * @throws Error with the codec's user-facing message for unusable files.
- */
-export function decodeResultsFile(text: string): DecodedResultsFile {
-  const decoded = JSON.parse(decodeResultsFileText(text)) as DecodedDocument
+function toDecodedResultsFile(decoded: DecodedDocument): DecodedResultsFile {
   return {
     ...(decoded.app_version !== null
       ? { appVersion: decoded.app_version }
@@ -96,4 +111,27 @@ export function decodeResultsFile(text: string): DecodedResultsFile {
     dropped: decoded.dropped,
     bareQuery: decoded.bare_query,
   }
+}
+
+/**
+ * Decodes a results-export document, or a bare query document copied with
+ * Copy JSON, through the engine codec: the size limit, the envelope rules
+ * (unknown fields from future releases are ignored), the query validation,
+ * the seed-code form, and dedupe-and-cap are all its.
+ *
+ * @throws Error with the codec's user-facing message for unusable files.
+ */
+export function decodeResultsFile(text: string): DecodedResultsFile {
+  const decoded = JSON.parse(decodeResultsFileText(text)) as DecodedDocument
+  return toDecodedResultsFile(decoded)
+}
+
+/** Async results-file decoder for both native host and WASM modes. */
+export async function decodeResultsFileAsync(
+  text: string
+): Promise<DecodedResultsFile> {
+  const decoded = JSON.parse(
+    await decodeResultsFileTextAsync(text)
+  ) as DecodedDocument
+  return toDecodedResultsFile(decoded)
 }

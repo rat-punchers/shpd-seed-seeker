@@ -30,13 +30,19 @@ Leave SSH connected while working. Ctrl+C stops the process.
 2. Open the private **LAN** link on the same trusted network, **Tailnet**
    over Tailscale, or **Local** on the server itself. Open the entire link,
    including the part after `#`. Anyone with the link can control the host.
-3. Set your filters and start the search in the browser. To change roles,
-   stop the search and choose **Stop hosting** or **Stop helping** first.
+3. Use the full Seed Seeker web app — **Find** (Simple and Advanced boards),
+   **Analyze** (seed reports, trinkets, and interactive **Level Map**),
+   **Community**, **Seed Guild**, and **Environments** — backed directly by
+   the server’s native CLI engine. To change cluster or community roles, stop
+   the search and choose **Stop hosting** or **Stop helping** first.
 
-The browser needs no installation, WebAssembly or WebGPU. The host runs the
-native x86-64 or ARM64 engine with automatic Metal or Vulkan screening for
-eligible searches and CPU fallback. Add `--workers 4` to limit CPU use or
-`--no-gpu` to disable screening.
+The browser needs no installation, search WebAssembly, or WebGPU. Release
+binaries embed the built Seed Seeker web app directly and run searches,
+filtering, seed reports, and floor maps on the host’s native x86-64 or ARM64
+engine with automatic Metal, Vulkan, or DX12 GPU screening and CPU fallback.
+Add `--workers 4` to limit CPU use, `--no-gpu` to lock GPU screening off, or
+`--web-dir DIR` to serve an unpacked `web/dist` directory instead of the
+embedded bundle.
 
 ## Direct commands and network access
 
@@ -45,16 +51,16 @@ eligible searches and CPU fallback. Add `--workers 4` to limit CPU use or
 - `seed-seeker --cluster-worker -i` opens just the device picker, without a web
   server. For a known host, use `seed-seeker --cluster-worker --host
   192.168.1.5:46003 --name Server --workers 4`. Replace the example address.
-- Automatic setup binds the web controls on port 46004 on loopback and
-  detected LAN and Tailscale IPv4 addresses. Restart after changing networks.
-  Hosting starts a separate helper hub on port 46003 when a private interface
-  is available. If that port is busy, the CLI warns and continues without
-  helpers. Helpers receive the search query. Use `--no-cluster` to skip the hub.
+- Automatic setup binds the web app on port 46004 on loopback and detected LAN
+  and Tailscale IPv4 addresses. Restart after changing networks. Hosting starts
+  a separate helper hub on port 46003 when a private interface is available. If
+  that port is busy, the CLI warns and continues without helpers. Helpers
+  receive the search query. Use `--no-cluster` to skip the hub.
 - `--local` restricts web access to loopback. `--host IP` binds one address,
   `--lan` explicitly binds all IPv4 interfaces, including any public ones.
   These three options leave the helper hub off unless you add `--cluster`.
-  Change the web port with `--port`. A port of 0 picks a free port.
-  Guided setup also picks a free web port when the default is busy.
+  Change the web port with `--port`. A port of 0 picks a free port. Guided
+  setup also picks a free web port when the default is busy.
 - Direct access uses plain HTTP. Use only trusted networks. For an SSH
   tunnel with no LAN listeners, run this from your laptop and open the
   **Local** link. The private link changes on every start.
@@ -63,37 +69,43 @@ eligible searches and CPU fallback. Add `--workers 4` to limit CPU use or
 ssh -t -o ExitOnForwardFailure=yes -L 46004:127.0.0.1:46004 user@box seed-seeker serve --local --non-interactive
 ```
 
-All connected browsers share one in-memory search. Pick items and a floor
-limit, or load a CLI query under **Edit query JSON** for all filters.
-Close the browser and reopen the link to check progress. Select a match for
-its floor report or save results before starting another search or stopping
-the host. The search stops at 1,024 matches.
+All connected browsers share one in-memory search on the host. Build simple or
+advanced queries, compare floor odds, refine and resume searches, inspect
+matching seeds with full reports and interactive level maps, or import and
+export results files. Close the browser and reopen the private link to check
+progress. Save results before starting another search or stopping the host.
+The search stops at 1,024 matches.
 
-From a source checkout with Rust installed, build and start the host in one command:
+From a source checkout with Bun and Rust installed, build the web app once and
+start the native host:
 
 ```sh
+bun run build
 cargo run --release -p shpd-seedfinder-cli -- serve
 ```
 
-## Environments
+## Community, Seed Guild, and Environments
 
 The browser controls the machine running the CLI. Start with a local search,
-or expand **Environments** and choose a role before launching a search.
+or open **Community** / **Environments** and choose a role before launching a
+search.
 
 - **Control** starts a discoverable LAN and Tailnet cluster on port 46003.
-  Keep `0.0.0.0` to accept private peers on all IPv4 interfaces or enter the host’s LAN or
-  Tailscale IPv4. Apps and CLI helpers connect to the cluster address. They
-  never need your private web link. You can also paste the private controller
-  link from an external cluster to take over its searches.
+  Keep `0.0.0.0` to accept private peers on all IPv4 interfaces or enter the
+  host’s LAN or Tailscale IPv4. Apps and CLI helpers connect to the cluster
+  address. They never need your private web link. You can also paste the
+  private controller link from an external cluster to take over its searches.
 - **Help** discovers nearby hosts or accepts an address, HTTPS origin or
   room invitation. Choose a name and CPU limit for this machine.
-- **Community** lists public rooms, offers guest volunteering for Seed Guild,
-  and lets you create an invite-only or public room. These features contact
-  the production relay and require a compatible Seed Seeker version. Set
-  `SEED_SEEKER_CLOUD_ORIGIN` on the CLI to use another compatible relay.
-  Share only the helper invitation. Helpers receive the search query.
-  Public listings include progress and up to three recent seed codes per
-  update. Published codes can remain visible after closing the room.
+- **Community & Seed Guild** browses public rooms, shows live Seed Guild pool
+  status, offers scheduled or continuous volunteering, and lets you open a
+  cloud room with optional invite links, link rotation, and public listing.
+  These features contact the production relay from the CLI host and require a
+  compatible Seed Seeker version. Set `SEED_SEEKER_CLOUD_ORIGIN` on the CLI to
+  use another compatible relay. Share only the helper invitation. Helpers
+  receive the search query. Public listings include progress and up to three
+  recent seed codes per update. Published codes can remain visible after
+  closing the room.
 
 Controllers can change helper worker counts, disable or remove helpers, and
 turn off local work to search exclusively on helpers. Stop the active search
@@ -107,8 +119,8 @@ and port directly.
 
 ## Connect from the public website
 
-To start the control center and a discoverable LAN and Tailnet cluster,
-and forward both ports to your laptop, use this single command:
+To start the web host and a discoverable LAN and Tailnet cluster, and forward
+both ports to your laptop, use this single command:
 
 ```sh
 ssh -t -o ExitOnForwardFailure=yes -L 46004:127.0.0.1:46004 -L 46003:127.0.0.1:46003 user@box seed-seeker serve --local --cluster --non-interactive
@@ -117,7 +129,8 @@ ssh -t -o ExitOnForwardFailure=yes -L 46004:127.0.0.1:46004 -L 46003:127.0.0.1:4
 - **Run searches on the remote CPU or GPU** by opening the private link
   printed by the CLI. You can also paste it into **Community → LAN & Tailnet**
   on the public website and choose **Open control center**. This opens the
-  embedded native UI. Only the person controlling the host needs this link.
+  embedded Seed Seeker web app hosted by the CLI. Only the person controlling
+  the host needs this link.
 - **Contribute this browser’s CPU** from **Community → LAN & Tailnet** by
   entering `127.0.0.1:46003` and choosing **Help this cluster**. Allow
   local network access when prompted. This optional helper uses the public

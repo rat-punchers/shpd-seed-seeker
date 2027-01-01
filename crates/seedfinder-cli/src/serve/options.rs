@@ -1,6 +1,7 @@
 use shpd_seedfinder_session::gpu;
 use std::net::{IpAddr, Ipv4Addr};
 use std::num::NonZeroUsize;
+use std::path::PathBuf;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Options {
@@ -10,6 +11,7 @@ pub(crate) struct Options {
     pub(super) workers: Option<NonZeroUsize>,
     pub(super) gpu: gpu::GpuMode,
     pub(super) cluster: Cluster,
+    pub(super) web_dir: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -27,6 +29,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Options, String> {
         workers: None,
         gpu: gpu::GpuMode::Auto,
         cluster: Cluster::Auto,
+        web_dir: None,
     };
     let mut args = args.iter().peekable();
     let mut seen = std::collections::HashSet::new();
@@ -64,6 +67,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Options, String> {
             "--port" => options.port = Some(value()?.parse().map_err(|_| "expected port 0–65535")?),
             "--workers" => options.workers = Some(crate::parse_worker_count(value()?)?),
             "--no-gpu" => options.gpu = gpu::GpuMode::Off,
+            "--web-dir" => options.web_dir = Some(PathBuf::from(value()?)),
             _ => return Err(format!("unknown serve option {flag}")),
         }
     }
@@ -86,6 +90,7 @@ mod tests {
         let auto = options(&[]).unwrap();
         assert_eq!(auto.host, None);
         assert_eq!(auto.interactive, None);
+        assert_eq!(auto.web_dir, None);
         assert_eq!(options(&["-i"]).unwrap().interactive, Some(true));
         assert_eq!(
             options(&["--non-interactive"]).unwrap().interactive,
@@ -107,6 +112,11 @@ mod tests {
             options(&["--local", "--cluster", "46005"]).unwrap().cluster,
             Cluster::Port(46005)
         );
+        assert_eq!(
+            options(&["--web-dir", "/tmp/dist"]).unwrap().web_dir,
+            Some(PathBuf::from("/tmp/dist"))
+        );
+        assert!(options(&["--web-dir"]).is_err());
         assert!(options(&["--lan"]).unwrap().host.unwrap().is_unspecified());
         assert!(options(&["--local", "--lan"]).is_err());
         assert!(options(&["--no-cluster", "--cluster"]).is_err());

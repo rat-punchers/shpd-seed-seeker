@@ -10,6 +10,7 @@ import { TabsList, TabsTrigger } from '@seed-seeker/design/ui/tabs'
 import { useStore } from '@tanstack/react-store'
 import { CONFIG } from '../config'
 import { SHPD_VERSION } from '../engine/constants'
+import { isNativeHost } from '../engine/native-host'
 import { controller } from '../features/environments/controller'
 import { useSearchRunning } from '../features/search/use-search-running'
 import { useMediaQuery } from '../shared/ui/use-media-query'
@@ -34,7 +35,7 @@ export function AppHeader() {
   )
   const desktop = useMediaQuery(DESKTOP_HEADER_MEDIA)
   const stars = useGitHubStars(
-    desktop && controller.state.status === 'standalone'
+    desktop && controller.state.status === 'standalone' && !isNativeHost()
   )
   const starLabel = githubStarLabel(stars)
   return (

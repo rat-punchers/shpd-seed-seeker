@@ -7,14 +7,33 @@ import {
   type GpuWorkerResponse,
   UNKNOWN_GPU,
 } from '../../engine/gpu-protocol'
+import {
+  $nativeHost,
+  isNativeHost,
+  type NativeGpuInfo,
+  type NativeHostInfo,
+  nativeApi,
+} from '../../engine/native-host'
 import { isSearchActive } from './coordinator-state'
-import { $gpuNote, $gpuStatus, type GpuStatus, initialGpuStatus } from './gpu'
+import {
+  $gpuNote,
+  $gpuStatus,
+  type GpuStatus,
+  initialGpuStatus,
+  type NativeGpuDetail,
+  syncNativeGpuStatus,
+  toNativeGpuInfo,
+} from './gpu'
 import { resultsTabsStore } from './tabs'
+
+export { type NativeGpuDetail, syncNativeGpuStatus }
 
 /** The running search, once it asked for the GPU. */
 let session: { id: number; queryJson: string; scanned: boolean } | undefined
 /** A lost GPU gets one more chance by itself, then waits for Try Again. */
 let recovered = false
+let syncingNativeGpu = false
+let nativeProbing = false
 
 const newClient = () =>
   new GpuClient(onMessage, () =>
@@ -26,17 +45,56 @@ const info = () => $gpuStatus.get().info
 const publish = (change: Partial<GpuStatus>) =>
   $gpuStatus.setState((status) => ({ ...status, ...change }))
 
+function applyNativeGpuInfo(gpu: NativeGpuInfo, clearFailure = false): void {
+  const host = $nativeHost.state.info
+  const locked = Boolean(
+    gpu.lockedOff || (host && (host.gpuLockedOff || !host.gpuBuilt))
+  )
+  const next = toNativeGpuInfo(gpu, locked)
+  if (next.state === 'failed' || next.state === 'unavailable')
+    publish({ info: next, state: next.state, reason: next.reason })
+  else if (clearFailure && $gpuStatus.get().state === 'failed')
+    publish({ info: next, state: 'off', reason: null })
+  else publish({ info: next })
+}
+
+/** Initializes GPU preference and hardware info from native host `/api/info`. */
+export function syncNativeGpuFromInfo(hostInfo: NativeHostInfo): void {
+  const locked = hostInfo.gpuLockedOff || !hostInfo.gpuBuilt
+  syncingNativeGpu = true
+  try {
+    $gpuEnabled.set(hostInfo.gpuMode === 'auto' && !locked)
+  } finally {
+    syncingNativeGpu = false
+  }
+  publish({ info: toNativeGpuInfo(hostInfo.gpu, locked) })
+}
+
 /** Connects a new scan worker to the GPU worker. */
 export const attachScanWorker = (worker: Worker): void => client.attach(worker)
 
 /** Reports the GPU when nothing has yet: a search or the settings need it. */
 export function loadGpu(): void {
+  if (isNativeHost()) {
+    const host = $nativeHost.state.info
+    if (host && (host.gpuLockedOff || !host.gpuBuilt)) return
+    if (nativeProbing || !$gpuEnabled.get() || info().state !== 'unknown')
+      return
+    nativeProbing = true
+    void nativeApi<NativeGpuInfo>('gpu-probe')
+      .then((gpu) => applyNativeGpuInfo(gpu))
+      .catch(() => {})
+      .finally(() => {
+        nativeProbing = false
+      })
+    return
+  }
   if ($gpuEnabled.get() && info().state === 'unknown') client.start()
 }
 
 /** A search started. Its scan runs on the CPU until the GPU is ready. */
 export function beginGpuSession(id: number, queryJson: string): void {
-  if (session?.id === id) return
+  if (isNativeHost() || session?.id === id) return
   session = { id, queryJson, scanned: false }
   $gpuNote.set(false)
   const { state, reason } = info()
@@ -57,10 +115,10 @@ function prepare(): void {
   if (!session) return
   const sessionId = session.id
   const { state, reason } = info()
-  if (state === 'unavailable') publish({ sessionId, state, reason })
+  if (state === 'unavailable' || state === 'failed')
+    publish({ sessionId, state, reason })
   else if (!$gpuEnabled.get())
     publish({ sessionId, state: 'off', reason: null })
-  else if (state === 'failed') publish({ sessionId, state, reason })
   else {
     publish({ sessionId, state: 'starting', reason: null })
     try {
@@ -75,6 +133,12 @@ function prepare(): void {
  * seeds stays off until the page is reloaded. */
 export function retryGpu(): void {
   if (info().reason === 'checkFailed') return
+  if (isNativeHost()) {
+    void nativeApi<NativeGpuInfo>('gpu-retry')
+      .then((gpu) => applyNativeGpuInfo(gpu, true))
+      .catch(() => {})
+    return
+  }
   client.stop()
   recovered = false
   $gpuStatus.set(initialGpuStatus())
@@ -115,6 +179,21 @@ function onMessage(message: GpuWorkerResponse): void {
 
 $gpuEnabled.subscribe((enabled) => {
   $gpuNote.set(false)
+  if (isNativeHost()) {
+    if (syncingNativeGpu) return
+    void nativeApi<NativeGpuInfo | { gpu?: NativeGpuInfo }>('gpu-mode', {
+      mode: enabled ? 'auto' : 'off',
+    })
+      .then((res) => {
+        const gpu =
+          res && typeof res === 'object' && 'state' in res ? res : res?.gpu
+        if (gpu) applyNativeGpuInfo(gpu)
+      })
+      .catch(() => {})
+    if (!enabled && info().state !== 'unavailable')
+      publish({ state: 'off', reason: null })
+    return
+  }
   if (enabled) {
     prepare()
     loadGpu()
@@ -173,6 +252,8 @@ export function resetGpu(): void {
   client = newClient()
   session = undefined
   recovered = false
+  syncingNativeGpu = false
+  nativeProbing = false
   $gpuNote.set(false)
   $gpuStatus.set(initialGpuStatus())
 }

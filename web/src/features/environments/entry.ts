@@ -1,7 +1,9 @@
 import { CONFIG } from '../../config'
+import { isNativeHost } from '../../engine/native-host'
 import clusterEngine from '../../generated/cluster-engine.json'
 import type { Endpoint } from './connection'
 import { controller } from './controller'
+import { leaveNativeRole, startNativeCloudRoom } from './native-environments'
 import { setCommunityBoost } from './pool-boost'
 import {
   claimHost,
@@ -110,8 +112,13 @@ export function openLobby(url: URL): LobbyEntry | undefined {
 }
 
 /** Creates a fresh Cloudflare Durable Object room and connects this tab as controller. */
-export async function startCloudCluster(origin = location.origin) {
-  const response = await fetch(`${origin}${ROOMS_PATH}`, {
+export async function startCloudCluster(origin?: string) {
+  if (isNativeHost()) {
+    await startNativeCloudRoom()
+    return
+  }
+  const base = origin ?? location.origin
+  const response = await fetch(`${base}${ROOMS_PATH}`, {
     method: 'POST',
     credentials: 'same-origin',
   })
@@ -132,10 +139,14 @@ export async function startCloudCluster(origin = location.origin) {
   )
     throw new Error('Invalid cloud relay response.')
   const claim = claimHost(data.token as string)
-  connectCloud(origin, data.engine, data.room, claim, claim.generation)
+  connectCloud(base, data.engine, data.room, claim, claim.generation)
 }
 
 export function disconnectCloud() {
+  if (isNativeHost()) {
+    void leaveNativeRole().catch(() => {})
+    return
+  }
   saveToken('cloud')
   setCommunityBoost(false)
   controller.disconnect()
@@ -144,6 +155,7 @@ export function disconnectCloud() {
 /** Only the private server marks its HTML. Consume bearer fragments before
  * Find's routing can preserve them or the page can be shared. */
 export function openCluster(url: URL): Enrollment | undefined {
+  if (isNativeHost()) return undefined
   const metaEngine = document.querySelector<HTMLMetaElement>(
     'meta[name="seed-cluster"]'
   )?.content

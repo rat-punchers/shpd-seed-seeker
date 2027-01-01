@@ -5,6 +5,7 @@ import { readInitialRoute, syncBrowserRoute } from './app/route'
 import { $mode } from './app/store/mode'
 import { preloadWorkspace } from './app/workspaces'
 import { initEditor } from './engine/editor'
+import { $nativeHost, isNativeHost } from './engine/native-host'
 import { openShareLink } from './features/advanced/share-import'
 import { initAnalyze } from './features/analyze/init'
 import { showSearchSetup } from './features/find/navigation'
@@ -25,6 +26,13 @@ export function start(root: Root, initialUrl: URL) {
         showSearchSetup()
       }
       initFind()
+      if (isNativeHost() && $nativeHost.state.status === 'ready') {
+        void import('./features/environments/native-environments').then(
+          ({ initNativeEnvironments }) => {
+            initNativeEnvironments()
+          }
+        )
+      }
       syncBrowserRoute(initialUrl)
       await firstWorkspace
       root.render(

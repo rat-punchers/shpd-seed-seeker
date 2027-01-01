@@ -1,4 +1,5 @@
 import { CONFIG } from '../../config'
+import { isNativeHost, nativeHostWorkers } from '../../engine/native-host'
 import type { QueryState } from '../../engine/types'
 import {
   defaultQueryState,
@@ -26,7 +27,9 @@ export function setQuery(query: QueryState) {
 export const maxWorkers = (): number =>
   Math.max(
     1,
-    (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4
+    isNativeHost()
+      ? nativeHostWorkers()
+      : (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4
   )
 
 const clampWorkers = (count: number): number =>
@@ -49,6 +52,29 @@ export const $workerCount = persistentStore<number>(
 
 export function setWorkerCount(count: number) {
   $workerCount.set(clampWorkers(count))
+}
+
+/** Initializes or clamps worker count to the native host's real core ceiling. */
+export function syncNativeWorkerCount(ceiling: number): void {
+  const max = Math.max(1, Math.floor(ceiling))
+  let saved: number | undefined
+  try {
+    const text = localStorage.getItem(CONFIG.storageKeys.workers)
+    if (text !== null) {
+      const parsed = Number(text)
+      if (Number.isFinite(parsed) && parsed >= 1) saved = Math.floor(parsed)
+    }
+  } catch {
+    // Keep the host default when storage cannot be read.
+  }
+  $workerCount.set(saved !== undefined ? Math.min(saved, max) : max)
+  if (saved === undefined) {
+    try {
+      localStorage.removeItem(CONFIG.storageKeys.workers)
+    } catch {
+      // Ignore storage write failures.
+    }
+  }
 }
 
 /**

@@ -14,24 +14,18 @@ pub fn origin() -> Result<String, String> {
     Ok(origin.into())
 }
 
-fn fetch(create: bool) -> Result<Value, String> {
-    let origin = origin()?;
-    let agent = ureq::Agent::config_builder()
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(10)))
         .max_redirects(0)
         .build()
-        .new_agent();
-    let mut response = if create {
-        agent
-            .post(format!("{origin}/cluster/rooms"))
-            .header("Origin", &origin)
-            .send_empty()
-    } else {
-        agent
-            .get(format!("{origin}/cluster/lobby?view=community"))
-            .call()
-    }
-    .map_err(|_| "Community relay unavailable. Try again later.")?;
+        .new_agent()
+}
+
+fn read_json(
+    response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+) -> Result<Value, String> {
+    let mut response = response.map_err(|_| "Community relay unavailable. Try again later.")?;
     if response.status() != 200 {
         return Err("Unexpected relay response.".into());
     }
@@ -60,8 +54,13 @@ pub fn keys(data: &Value, token_key: &str) -> Result<(String, String), String> {
     Ok((room.into(), token.into()))
 }
 
-pub fn lobby() -> Result<Value, String> {
-    let mut lobby = fetch(false)?;
+pub fn lobby(before: Option<u64>) -> Result<Value, String> {
+    let origin = origin()?;
+    let url = match before {
+        Some(ts) => format!("{origin}/cluster/lobby?view=community&before={ts}"),
+        None => format!("{origin}/cluster/lobby?view=community"),
+    };
+    let mut lobby = read_json(agent().get(&url).call())?;
     let rooms = lobby["searches"]
         .as_array_mut()
         .ok_or("Invalid lobby response.")?;
@@ -69,9 +68,21 @@ pub fn lobby() -> Result<Value, String> {
     Ok(lobby)
 }
 
+pub fn pool_status() -> Result<Value, String> {
+    let origin = origin()?;
+    read_json(agent().get(format!("{origin}/cluster/pool/status")).call())
+}
+
 pub fn create() -> Result<(String, String), String> {
-    let (room, token) = keys(&fetch(true)?, "token")?;
-    let link = format!("{}/?room={room}#host={token}", origin()?);
+    let origin = origin()?;
+    let body = read_json(
+        agent()
+            .post(format!("{origin}/cluster/rooms"))
+            .header("Origin", &origin)
+            .send_empty(),
+    )?;
+    let (room, token) = keys(&body, "token")?;
+    let link = format!("{origin}/?room={room}#host={token}");
     Ok((room, link))
 }
 

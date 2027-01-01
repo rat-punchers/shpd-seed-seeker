@@ -11,12 +11,17 @@ import { useStore } from '@tanstack/react-store'
 import { QRCodeSVG } from 'qrcode.react'
 import { useEffect, useRef, useState } from 'react'
 import { SHPD_VERSION } from '../../engine/constants'
+import { isNativeHost } from '../../engine/native-host'
 import { useSearchRunning } from '../search/use-search-running'
 import { controller } from './controller'
-import { joinUrl, MAX_TITLE, validTitle } from './protocol'
+import { communityShareLink } from './native-protocol'
+import { MAX_TITLE, validTitle } from './protocol'
+
+export { communityShareLink }
 
 export function CommunityShare() {
-  const { status, cloud, room, community } = useStore(controller)
+  const { status, cloud, room, community, nativeInviteLink } =
+    useStore(controller)
   const searching = useSearchRunning()
   const field = useRef<HTMLInputElement>(null)
   const [title, setTitle] = useState(community?.title ?? '')
@@ -31,9 +36,13 @@ export function CommunityShare() {
 
   const active = Boolean(community?.invite)
   const listed = Boolean(community?.listed)
-  const link = community?.invite
-    ? joinUrl(location.origin, community.invite.token, room)
-    : ''
+  const link = communityShareLink(
+    isNativeHost(),
+    nativeInviteLink,
+    location.origin,
+    room,
+    community?.invite?.token
+  )
 
   function share(mode: 'private' | 'link' | 'public', rotate = false) {
     controller.send({

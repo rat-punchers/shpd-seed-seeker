@@ -1,14 +1,14 @@
 import { $query, setQuery } from '../../../app/store/query'
-import { getEngineInfo, initEngine } from '../../../engine/wasm'
+import { getEngineInfo } from '../../../engine/wasm'
 import { AppStore } from '../../../shared/store/persistent'
 import { normalizedQuery } from '../../query/requirements/board'
 import { loadImportedResults, searchStore } from '../../search/store'
 import { activeResultsTabId, anySearchActive } from '../../search/tabs'
 import { showResults, showSearchSetup } from '../navigation'
 import {
-  decodeResultsFile,
-  encodeResultsFile,
-  parsedSeedFromCode,
+  decodeResultsFileAsync,
+  encodeResultsFileAsync,
+  parsedSeedFromCodeAsync,
   RESULTS_FILE_NAME,
 } from './results-file'
 import { clearTab } from './UndoResults'
@@ -57,14 +57,13 @@ export async function exportResults(): Promise<void> {
     return
   }
   try {
-    await initEngine()
     const trinkets = matches.every(
       (match) => match.selectedTrinket !== undefined
     )
       ? matches.map((match) => match.selectedTrinket ?? null)
       : undefined
     downloadJson(
-      encodeResultsFile(
+      await encodeResultsFileAsync(
         query,
         matches.map((match) => match.code),
         trinkets
@@ -90,13 +89,7 @@ export async function importResults(
   const tab = activeResultsTabId()
   const editor = $query.get()
   const initial = searchStore.state
-  try {
-    // Safari requires the clipboard read to start during the user's click.
-    const text = await readText()
-    await initEngine()
-    const decoded = decodeResultsFile(text)
-    const { shpdVersion } = await getEngineInfo()
-    // A read can outlive its tab, a query edit or even an entire scan.
+  const assertUnchanged = () => {
     if (anySearchActive())
       throw new Error('A search is running. Pause it before importing results.')
     if (
@@ -108,8 +101,16 @@ export async function importResults(
       throw new Error(
         'The search or results changed before the import finished. Try importing again.'
       )
-    $resultsNotice.set(undefined)
+  }
+  try {
+    // Safari requires the clipboard read to start during the user's click.
+    const text = await readText()
+    const decoded = await decodeResultsFileAsync(text)
+    const { shpdVersion } = await getEngineInfo()
+    // A read can outlive its tab, a query edit or even an entire scan.
+    assertUnchanged()
     if (decoded.bareQuery) {
+      $resultsNotice.set(undefined)
       setQuery(normalizedQuery(decoded.query))
       showSearchSetup()
       $resultsNotice.set({
@@ -120,10 +121,15 @@ export async function importResults(
       })
       return
     }
-    const matches = decoded.seeds.map((code, index) => {
+    const parsedSeeds = await Promise.all(
+      decoded.seeds.map((code) => parsedSeedFromCodeAsync(code))
+    )
+    assertUnchanged()
+    $resultsNotice.set(undefined)
+    const matches = parsedSeeds.map((parsed, index) => {
       const trinket = decoded.trinkets[index]
       return {
-        ...parsedSeedFromCode(code),
+        ...parsed,
         ...(trinket !== undefined ? { selectedTrinket: trinket } : {}),
       }
     })

@@ -1,3 +1,4 @@
+import { isNativeHost } from '../../engine/native-host'
 import type { QueryDocument } from '../../engine/types'
 import { ClusterScan } from '../environments/cluster-scan'
 import { controller } from '../environments/controller'
@@ -18,6 +19,7 @@ import {
 } from './coordinator-state'
 import { answerFilter } from './filter'
 import { beginGpuSession } from './gpu-control'
+import { cancelNativeSearch, startNativeSearch } from './native-coordinator'
 import { type ScanMessage, WorkerPool } from './pool'
 import {
   canResume,
@@ -54,9 +56,7 @@ type FilterRestore = {
 
 /** Runs searches on a pool of scan workers and any paired helpers. */
 export class SearchCoordinator {
-  private pool = new WorkerPool((workerId, message) =>
-    this.onMessage(workerId, message)
-  )
+  private pool = new WorkerPool((id, msg) => this.onMessage(id, msg))
   private sessionId = 0
   private nextTraversalStart: number | undefined
   private cluster?: ClusterScan
@@ -67,15 +67,13 @@ export class SearchCoordinator {
 
   constructor(private readonly totalSeeds: number) {
     setResultsTotal(totalSeeds)
-    // Restored tabs keep their session ids; new sessions must not reuse one.
     this.sessionId = latestSessionId()
   }
 
   private search = () =>
     tabSearch(this.runTab) ?? initialCoordinatorState(this.totalSeeds)
-
-  private update = (change: (state: CoordinatorState) => CoordinatorState) =>
-    updateTabSearch(this.runTab, change)
+  private update = (fn: (s: CoordinatorState) => CoordinatorState) =>
+    updateTabSearch(this.runTab, fn)
 
   /** Recheck retained seeds for the query, then scan for more. */
   start(
@@ -83,15 +81,22 @@ export class SearchCoordinator {
     workerCount = Math.max(1, navigator.hardwareConcurrency ?? 4),
     probability?: number | null
   ) {
-    if (
-      controller.state.status === 'closed' ||
-      searchingTabId(resultsTabsStore.state) !== undefined
-    )
-      return
+    if (searchingTabId(resultsTabsStore.state) !== undefined) return
     this.runTab = activeResultsTabId()
     const previous = this.search()
+    if (isNativeHost()) {
+      void startNativeSearch(
+        this.runTab,
+        query,
+        workerCount,
+        probability,
+        previous
+      )
+      return
+    }
+    if (controller.state.status === 'closed') return
     this.sessionId = Math.max(this.sessionId, latestSessionId()) + 1
-    const sessionId = this.sessionId
+    const { sessionId } = this
     const pooled = previous.target?.matches.length ?? 0
     const queryJson = JSON.stringify(query)
     const sameQuery =
@@ -107,8 +112,8 @@ export class SearchCoordinator {
       state: previous.state,
       refined: previous.refined,
     }
-    this.update((state) => ({
-      ...state,
+    this.update((s) => ({
+      ...s,
       sessionId,
       state: 'running',
       filtering: true,
@@ -142,10 +147,10 @@ export class SearchCoordinator {
         this.beginResumedScan(queryJson, remainder, run, workerCount)
         this.filterRestore = undefined
       })
-      .catch((error: unknown) =>
+      .catch((e: unknown) =>
         this.restoreAfterFilter(
           sessionId,
-          error instanceof Error ? error.message : String(error)
+          e instanceof Error ? e.message : String(e)
         )
       )
   }
@@ -170,7 +175,7 @@ export class SearchCoordinator {
     run: Partial<CoordinatorState>,
     workerCount: number
   ) {
-    const sessionId = this.sessionId
+    const { sessionId } = this
     if (!segmentsLength(remainder))
       return this.update((s) =>
         settleRun({
@@ -235,66 +240,57 @@ export class SearchCoordinator {
   }
 
   cancel() {
-    const current = this.search()
-    if (current.state !== 'running' && current.state !== 'stopping') return
+    if (isNativeHost()) return void cancelNativeSearch()
+    const cur = this.search()
+    if (cur.state !== 'running' && cur.state !== 'stopping') return
     this.stopBoost()
-    if (current.filtering)
-      return void this.restoreAfterFilter(current.sessionId)
-    if (this.cluster)
-      return void this.cluster.finish(
-        runSaturated(current) ? 'completed' : 'cancelled'
-      )
-    const sessionId = current.sessionId
+    if (cur.filtering) return void this.restoreAfterFilter(cur.sessionId)
+    const terminal = (s: CoordinatorState) =>
+      runSaturated(s) ? 'completed' : 'cancelled'
+    if (this.cluster) return void this.cluster.finish(terminal(cur))
+    const { sessionId } = cur
     this.pool.stop(sessionId)
-    if (current.state === 'running') {
-      this.update((state) => ({
-        ...state,
+    if (cur.state === 'running')
+      this.update((s) => ({
+        ...s,
         state: 'stopping',
-        elapsed: performance.now() - state.startedAt,
+        elapsed: performance.now() - s.startedAt,
       }))
-    }
     window.setTimeout(() => {
       const state = this.search()
       if (state.sessionId === sessionId && state.state === 'stopping')
-        this.update((stuck) =>
-          settleRun({
-            ...stuck,
-            state: runSaturated(stuck) ? 'completed' : 'cancelled',
-          })
-        )
+        this.update((s) => settleRun({ ...s, state: terminal(s) }))
     }, STOP_ACK_TIMEOUT_MS)
   }
 
-  private onMessage(workerId: number, message: ScanMessage) {
-    if (message.type === 'filter:result' || message.type === 'filter:error')
-      return void answerFilter(message)
-    if (message.sessionId < 0)
-      return void this.cluster?.localMessage(workerId, message)
-    if (message.sessionId !== this.search().sessionId) return
+  private onMessage(workerId: number, msg: ScanMessage) {
+    if (msg.type === 'filter:result' || msg.type === 'filter:error')
+      return void answerFilter(msg)
+    if (msg.sessionId < 0) return void this.cluster?.localMessage(workerId, msg)
+    if (msg.sessionId !== this.search().sessionId) return
     const now = performance.now()
-    if (message.type === 'search:progress') {
-      this.update((s) => applyProgress(s, { ...message, workerId, now }))
+    if (msg.type === 'search:progress') {
+      this.update((s) => applyProgress(s, { ...msg, workerId, now }))
       if (runSaturated(this.search())) {
         this.stopBoost()
-        this.pool.stop(message.sessionId)
+        this.pool.stop(msg.sessionId)
       }
-    } else if (message.type === 'search:error') {
+      return
+    }
+    if (msg.type === 'search:error') {
       this.stopBoost()
-      this.pool.stop(message.sessionId)
+      this.pool.stop(msg.sessionId)
       this.update((s) => ({
         ...s,
         state: 'failed',
-        error: message.error,
+        error: msg.error,
         elapsed: now - s.startedAt,
       }))
-    } else {
-      const kind = message.type === 'search:done' ? 'done' : 'stopped'
-      const { sessionId, scanned } = message
-      this.update((s) =>
-        markWorkerDone(s, { sessionId, workerId, scanned, kind, now })
-      )
-      const st = this.search().state
-      if (st !== 'running' && st !== 'stopping') this.stopBoost()
+      return
     }
+    const kind = msg.type === 'search:done' ? 'done' : 'stopped'
+    this.update((s) => markWorkerDone(s, { ...msg, workerId, kind, now }))
+    const st = this.search().state
+    if (st !== 'running' && st !== 'stopping') this.stopBoost()
   }
 }

@@ -14,7 +14,9 @@ import {
 } from '@seed-seeker/design/ui/dialog'
 import { useStore } from '@tanstack/react-store'
 import { useEffect, useRef, useState } from 'react'
+import { maxWorkers } from '../../app/store/query'
 import outdoors from '../../art/splashes/outdoors.webp'
+import { $nativeHost, isNativeHost } from '../../engine/native-host'
 import { compactNumber, formatRate } from '../../shared/format'
 import { plainError } from './client-frames'
 import { GuildSignup } from './GuildSignup'
@@ -171,7 +173,10 @@ function ScheduleDialog() {
         <DialogHeader>
           <DialogTitle>Volunteer schedule</DialogTitle>
           <DialogDescription>
-            Changes take effect immediately. Keep this tab open to help.
+            Changes take effect immediately.{' '}
+            {isNativeHost()
+              ? 'Runs on the host machine. Closing this page keeps volunteering.'
+              : 'Keep this tab open to help.'}
           </DialogDescription>
         </DialogHeader>
         <VolunteerScheduleEditor
@@ -191,8 +196,9 @@ export function PoolVolunteerCard({
   pool?: PoolStatusSnapshot
 } = {}) {
   const vol = useStore($poolVolunteer)
+  useStore($nativeHost, (state) => state.info?.workers)
   const [signupOpen, setSignupOpen] = useState(false)
-  const max = Math.max(1, Math.min(32, navigator.hardwareConcurrency ?? 4))
+  const max = Math.max(1, Math.min(32, maxWorkers()))
   const action = useRef<HTMLButtonElement>(null)
   const focusAction = () => action.current?.focus({ preventScroll: true })
 
@@ -205,7 +211,7 @@ export function PoolVolunteerCard({
             <WorkerSelect
               label="Volunteer workers"
               max={max}
-              value={vol.workers}
+              value={Math.min(vol.workers, max)}
               onChange={(n) => poolVolunteer.setWorkers(n)}
             />
             <ScheduleDialog />
@@ -261,8 +267,8 @@ export function PoolVolunteerCard({
               </p>
             ) : vol.tested > 0 ? (
               <p role="status" className="mt-2">
-                Thanks! You tested {compactNumber(vol.tested)} seeds in this
-                tab.
+                Thanks! You tested {compactNumber(vol.tested)} seeds{' '}
+                {isNativeHost() ? 'on this host.' : 'in this tab.'}
               </p>
             ) : null}
           </div>

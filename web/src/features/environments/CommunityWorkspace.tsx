@@ -1,6 +1,8 @@
 import {
   CloudIcon,
+  LinkBreakIcon,
   NetworkIcon,
+  PlugsConnectedIcon,
   PlusIcon,
   QrCodeIcon,
 } from '@phosphor-icons/react'
@@ -8,13 +10,15 @@ import { Button } from '@seed-seeker/design/ui/button'
 import { Dialog, DialogContent } from '@seed-seeker/design/ui/dialog'
 import { useStore } from '@tanstack/react-store'
 import { useState } from 'react'
-import { formatRate } from '../../shared/format'
+import { isNativeHost } from '../../engine/native-host'
+import { compactNumber, formatRate } from '../../shared/format'
 import { Brazier } from '../../shared/ui/WorkspaceHeading'
 import { totals } from './CommunityStats'
 import { controller } from './controller'
 import { HostPanel } from './HostPanel'
 import { JoinDialog } from './JoinDialog'
 import { LobbyPanel } from './LobbyPage'
+import { $nativeHelper, leaveNativeRole } from './native-environments'
 import { PoolVolunteerCard } from './PoolVolunteerCard'
 import { ProfileDialog } from './ProfileDialog'
 import type { PublicSearchListing } from './protocol'
@@ -27,6 +31,7 @@ export function CommunityWorkspace() {
   const state = useCommunity(!dialog)
   const { rate, helpers, running, reporting } = totals(state.data)
   const { room, status } = useStore(controller)
+  const nativeHelper = useStore($nativeHelper)
   const hosting = status !== 'standalone'
   const host = () => setDialog('host')
   const close = () => setDialog(undefined)
@@ -80,6 +85,47 @@ export function CommunityWorkspace() {
             <NetworkIcon aria-hidden /> LAN &amp; Tailnet
           </Button>
         </div>
+        {isNativeHost() && nativeHelper ? (
+          <section
+            aria-label="Helping a search"
+            className="community-panel stone mx-4 mt-3 flex flex-wrap items-center justify-between gap-3 bg-card"
+          >
+            <div className="grid min-w-0 gap-1">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <h3 className="flex items-center gap-1.5 font-pixel text-px-1">
+                  <PlugsConnectedIcon
+                    weight="duotone"
+                    className="size-5 text-primary"
+                    aria-hidden
+                  />
+                  Helping {nativeHelper.name || 'a search'}
+                </h3>
+                <span role="status" className="text-sm font-medium">
+                  {nativeHelper.error ??
+                    (nativeHelper.state === 'searching'
+                      ? 'Searching'
+                      : nativeHelper.state === 'ready'
+                        ? 'Ready'
+                        : 'Connecting…')}
+                </span>
+              </div>
+              <p className="text-sm text-muted-foreground tabular-nums">
+                {nativeHelper.rate > 0 && (
+                  <>{formatRate(nativeHelper.rate)} · </>
+                )}
+                {compactNumber(nativeHelper.tested)} tested ·{' '}
+                {nativeHelper.matches.toLocaleString()}{' '}
+                {nativeHelper.matches === 1 ? 'match' : 'matches'}
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              onClick={() => void leaveNativeRole().catch(() => {})}
+            >
+              <LinkBreakIcon aria-hidden /> Stop helping
+            </Button>
+          </section>
+        ) : null}
         <PoolVolunteerCard
           pool={state.data?.pool}
           paused={Boolean(dialog) || (!state.data && !state.failed)}

@@ -175,6 +175,7 @@ jobs:
 
   cli:
     name: CLI (${{ matrix.target }})
+    needs: [web]
     runs-on: ${{ matrix.runner }}
     # The x86-64 targets build twice; fat LTO with one codegen unit is not
     # cheap and the second build shares nothing with the first.
@@ -217,6 +218,12 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      - name: Download web artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: seed-seeker-web-dist
+          path: web/dist
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -228,6 +235,8 @@ jobs:
           shared-key: release-${{ matrix.target }}
 
       - name: Build CLI
+        env:
+          SEED_SEEKER_REQUIRE_WEB_DIST: "1"
         run: cargo build --release --locked -p shpd-seedfinder-cli --target ${{ matrix.target }}
 
       - name: Package (tar.gz)
@@ -250,6 +259,7 @@ jobs:
         if: matrix.avx2
         env:
           RUSTFLAGS: -Ctarget-cpu=x86-64-v3
+          SEED_SEEKER_REQUIRE_WEB_DIST: "1"
         run: cargo build --release --locked -p shpd-seedfinder-cli --target ${{ matrix.target }}
 
       - name: Package AVX2 (tar.gz)

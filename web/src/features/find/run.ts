@@ -1,5 +1,6 @@
 import { $mode } from '../../app/store/mode'
 import { $query, $workerCount } from '../../app/store/query'
+import { $nativeHost, isNativeHost } from '../../engine/native-host'
 import type { AnalysisResult, ParsedSeed } from '../../engine/types'
 import { analyzeQuery, getEngineInfo } from '../../engine/wasm'
 import { hasOpenOverlay } from '../../shared/keyboard'
@@ -9,6 +10,11 @@ import { typingOrModal } from '../analyze/navigation'
 import { toQueryDocument, toQueryJson } from '../query/query'
 import { hasRequirements, validateQuery } from '../query/validation'
 import { SearchCoordinator } from '../search/coordinator'
+import { syncNativeGpuFromInfo } from '../search/gpu-control'
+import {
+  cancelNativeSearch,
+  hydrateNativeSearch,
+} from '../search/native-coordinator'
 import { canResume } from '../search/refine'
 import { searchStore } from '../search/store'
 import { activeResultsTabId, anySearchActive } from '../search/tabs'
@@ -56,6 +62,10 @@ export async function refreshAnalysis(): Promise<AnalysisResult | undefined> {
  * entirely different requirements, and resuming must not overwrite them. */
 export async function toggleSearch(): Promise<void> {
   if (anySearchActive()) {
+    if (isNativeHost()) {
+      void cancelNativeSearch()
+      return
+    }
     coordinator?.cancel()
     return
   }
@@ -125,13 +135,15 @@ function onKeyDown(event: KeyboardEvent): void {
   void toggleSearch()
 }
 
-/** Leaving the page while a search runs asks first. */
+/** Leaving the page while a search runs asks first, except on a native host. */
 function onBeforeUnload(event: BeforeUnloadEvent): void {
-  if (anySearchActive()) event.preventDefault()
+  if (!isNativeHost() && anySearchActive()) event.preventDefault()
 }
 
 /** Estimate a real query on demand. The scan pool starts with the first run. */
 export function initFind(): () => void {
+  if (isNativeHost() && $nativeHost.state.info)
+    syncNativeGpuFromInfo($nativeHost.state.info)
   const open = () => {
     clearTimeout(timer)
     if ($mode.get() === 'find') void refreshAnalysis()
@@ -152,7 +164,9 @@ export function initFind(): () => void {
   window.addEventListener('beforeunload', onBeforeUnload)
   const stopPreviewKeys = initPreviewKeys()
   const stopHistory = initQueryHistory()
+  const stopNative = isNativeHost() ? hydrateNativeSearch() : undefined
   return () => {
+    stopNative?.()
     stopPreviewKeys()
     stopHistory()
     clearTimeout(timer)

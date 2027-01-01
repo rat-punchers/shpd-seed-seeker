@@ -1,3 +1,4 @@
+import { isNativeHost, nativeApi } from '../../engine/native-host'
 import { TOTAL_SEEDS } from '../search/traversal'
 import { count, isRecord, parseFrame, plainError } from './client-frames'
 import {
@@ -6,6 +7,7 @@ import {
   MAX_PACKET_MATCHES,
   MAX_POOL_PACKET_SEEDS,
   type PoolSearcherEvent,
+  type PoolStatusSnapshot,
   type PoolVolunteerEvent,
 } from './pool-protocol'
 import { parseMatches, validPeerId } from './protocol'
@@ -14,7 +16,34 @@ const validRate = (n: unknown): n is number =>
   typeof n === 'number' && n >= 0 && n <= Number.MAX_SAFE_INTEGER
 
 export async function fetchPoolStatus(origin?: string, signal?: AbortSignal) {
-  const snapshot = await fetchStatus(origin, signal)
+  let snapshot: PoolStatusSnapshot | null
+  if (isNativeHost()) {
+    try {
+      const raw = await nativeApi<Partial<PoolStatusSnapshot> | null>(
+        'pool-status',
+        undefined,
+        signal
+      )
+      if (!raw || typeof raw.volunteers !== 'number') return null
+      const {
+        activeHelpers = 0,
+        searches = 0,
+        rate = 0,
+        packetMs = 60_000,
+      } = raw
+      snapshot = {
+        volunteers: raw.volunteers,
+        activeHelpers,
+        searches,
+        rate,
+        packetMs,
+      }
+    } catch {
+      return null
+    }
+  } else {
+    snapshot = await fetchStatus(origin, signal)
+  }
   if (!snapshot) return null
   const { volunteers, activeHelpers, searches, rate, packetMs } = snapshot
   return count(volunteers) &&

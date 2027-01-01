@@ -2,11 +2,13 @@ import { PixelCheck } from '@seed-seeker/design/spd/pixel-icons'
 import { useStore } from '@tanstack/react-store'
 import { useEffect, useState } from 'react'
 import { $query } from '../../../app/store/query'
+import { isNativeHost, nativeApi } from '../../../engine/native-host'
+import type { AnalysisResult } from '../../../engine/types'
 import { $analysis, $engineUnavailable } from '../../find/run'
 import { MAX_DEPTH, toQueryJson } from '../../query/query'
 import { useSearchRunning } from '../../search/use-search-running'
 import { patchQuery } from './edit'
-import type { FloorOdds } from './floor-odds'
+import { type FloorOdds, floorOdds } from './floor-odds'
 import { endpoints } from './regions'
 
 type Estimates = { key: string; values: FloorOdds[] | null }
@@ -21,10 +23,24 @@ function useFloorOdds() {
   const unavailable = useStore($engineUnavailable)
   const [answer, setAnswer] = useState<Estimates>()
   const current = answer?.key === key ? answer : undefined
+  const native = isNativeHost()
   useEffect(() => {
-    if (!ready || current || unavailable || typeof Worker === 'undefined')
-      return
+    if (!ready || current || unavailable) return
     const failed = () => setAnswer({ key, values: null })
+    if (native) {
+      const abort = new AbortController()
+      nativeApi<AnalysisResult[]>('floor-odds', key, abort.signal).then(
+        (results) => {
+          if (!abort.signal.aborted)
+            setAnswer({ key, values: results.map(floorOdds) })
+        },
+        () => {
+          if (!abort.signal.aborted) failed()
+        }
+      )
+      return () => abort.abort()
+    }
+    if (typeof Worker === 'undefined') return
     let worker: Worker | undefined
     try {
       worker = new Worker(new URL('./floor-odds.worker.ts', import.meta.url), {
@@ -39,8 +55,8 @@ function useFloorOdds() {
       failed()
     }
     return () => worker?.terminate()
-  }, [key, ready, current, unavailable])
-  const supported = typeof Worker !== 'undefined' && !unavailable
+  }, [key, ready, current, unavailable, native])
+  const supported = (native || typeof Worker !== 'undefined') && !unavailable
   return {
     odds: supported ? current?.values : null,
     retry: supported ? () => setAnswer(undefined) : undefined,

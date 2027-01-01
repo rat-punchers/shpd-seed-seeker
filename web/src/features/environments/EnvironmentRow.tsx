@@ -10,10 +10,12 @@ import { Switch } from '@seed-seeker/design/ui/switch'
 import { useStore } from '@tanstack/react-store'
 import { useState } from 'react'
 import { $workerCount, maxWorkers, setWorkerCount } from '../../app/store/query'
+import { $nativeHost, isNativeHost } from '../../engine/native-host'
 import { compactNumber, formatRate } from '../../shared/format'
 import { resultsTabsStore, searchingTabId } from '../search/tabs'
 import { useSearchRunning } from '../search/use-search-running'
 import { $contributions, controller, LOCAL } from './controller'
+import { setNativeLocalEnabled } from './native-environments'
 import { type Environment, MAX_NAME, validName } from './protocol'
 import { WorkerSelect } from './WorkerSelect'
 
@@ -71,6 +73,8 @@ export function EnvironmentRow({ peer }: { peer?: Environment }) {
   const running = useSearchRunning()
   const [edit, setEdit] = useState(false)
   const { status, local } = useStore(controller)
+  const native = isNativeHost()
+  const nativeInfo = useStore($nativeHost, (state) => state.info)
   const id = peer?.id ?? LOCAL
   const count = useStore($workerCount)
   // Show the live run even when editing another tab. Once stopped, only
@@ -85,7 +89,8 @@ export function EnvironmentRow({ peer }: { peer?: Environment }) {
   const stats = useStore($contributions, (current) =>
     current && current.sessionId === sessionId ? current.byId[id] : undefined
   )
-  const name = peer?.name ?? 'This device'
+  const name =
+    peer?.name ?? (native ? nativeInfo?.name || 'Native host' : 'This device')
   const enabled = peer?.enabled ?? local
   const online = peer?.online ?? true
   const Icon = !peer
@@ -130,11 +135,13 @@ export function EnvironmentRow({ peer }: { peer?: Environment }) {
           checked={enabled}
           className="ml-auto"
           disabled={locked}
-          onCheckedChange={(enabled) =>
-            peer
-              ? controller.configure(peer, { enabled })
-              : controller.setState((state) => ({ ...state, local: enabled }))
-          }
+          onCheckedChange={(next) => {
+            if (peer) controller.configure(peer, { enabled: next })
+            else if (native) {
+              controller.setState((state) => ({ ...state, local: next }))
+              void setNativeLocalEnabled(next).catch(() => {})
+            } else controller.setState((state) => ({ ...state, local: next }))
+          }}
         />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">

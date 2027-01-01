@@ -1,3 +1,4 @@
+import { isNativeHost } from '../../engine/native-host'
 import type { ParsedSeed } from '../../engine/types'
 import clusterEngine from '../../generated/cluster-engine.json'
 import { recordProgress, runSaturated } from '../search/coordinator-state'
@@ -69,6 +70,7 @@ export class PoolBoostClient {
     private readonly onBatch?: (tested: number, matches: ParsedSeed[]) => void
   ) {
     if (
+      isNativeHost() ||
       !this.origin ||
       !canUsePool() ||
       !isValidPoolProbability(probability) ||
@@ -181,12 +183,7 @@ export class PoolBoostClient {
       if (this.jobId) return
       this.jobId = msg.jobId
       this.poolRate = new PoolRate(performance.now())
-      $poolBoostStatus.set({
-        phase: 'active',
-        helpers: 0,
-        rate: 0,
-        tested: 0,
-      })
+      $poolBoostStatus.set({ phase: 'active', helpers: 0, rate: 0, tested: 0 })
       return
     }
     if (msg.type === 'error') return this.fail(msg.message)
@@ -283,7 +280,12 @@ export function startPoolBoostIfEnabled(
   onSaturated: () => void,
   warmupMs = CLIENT_WARMUP_MS
 ) {
-  if (!$communityBoost.state || !isValidPoolProbability(probability)) return
+  if (
+    isNativeHost() ||
+    !$communityBoost.state ||
+    !isValidPoolProbability(probability)
+  )
+    return
   return new PoolBoostClient(
     tab,
     sessionId,

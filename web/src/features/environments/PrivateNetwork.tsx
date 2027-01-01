@@ -3,14 +3,17 @@ import { Button } from '@seed-seeker/design/ui/button'
 import { Input } from '@seed-seeker/design/ui/input'
 import { useId, useState } from 'react'
 import { CONFIG } from '../../config'
+import { isNativeHost } from '../../engine/native-host'
 import clusterEngine from '../../generated/cluster-engine.json'
 import { JoinPage } from './JoinPage'
+import { NativeNetworkPanel } from './NativeNetworkPanel'
 import { type PrivateTarget, privateTarget } from './private-host'
 
 export function PrivateNetwork({ initial = '' }: { initial?: string }) {
   const field = useId()
   const [address, setAddress] = useState(initial)
   const [endpoint, setEndpoint] = useState<string>()
+  if (isNativeHost()) return <NativeNetworkPanel initial={initial} />
   const target = privateTarget(address)
   if (endpoint)
     return (

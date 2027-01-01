@@ -18,6 +18,7 @@ gpu = ["dep:shpd-seedfinder-gpu", "shpd-seedfinder-session/gpu"]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
 ctrlc = { version = "3.5", features = ["termination"] }
 dialoguer = { version = "0.12", default-features = false }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 getrandom = "0.4"
 if-addrs = "0.16"
 mimalloc = "0.1.52"
@@ -31,6 +32,9 @@ shpd-seedfinder-session = { path = "../seedfinder-session", default-features = f
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
+
+[build-dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [dev-dependencies]
 tungstenite = "0.30"
