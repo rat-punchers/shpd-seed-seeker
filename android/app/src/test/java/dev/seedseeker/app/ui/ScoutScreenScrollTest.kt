@@ -29,6 +29,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -204,6 +205,8 @@ class ScoutScreenScrollTest {
         compose.onNodeWithTag("scout-date-picker").assertDoesNotExist()
         compose.onNodeWithTag("scout-today").assertDoesNotExist()
         val restingField = bounds("scout-run-field")
+        val action = compose.onNodeWithText("Scout seed").fetchSemanticsNode().boundsInRoot
+        assertTrue(action.top > restingField.bottom)
         val form = bounds("scout-input")
         compose.onNodeWithTag("scout-run-field").performClick()
         val field = bounds("scout-run-field")
@@ -328,8 +331,9 @@ class ScoutScreenScrollTest {
         drag(240f)
         assertEquals(pinned.top, bounds("scout-summary").top, 1f)
         assertEquals(pinned.height, bounds("scout-summary").height, 1f)
-        compose.onNode(hasContentDescription("Mimic Tooth") and hasAnyAncestor(hasTestTag("scout-navigation")))
+        compose.onNode(hasContentDescription("Choose trinket") and hasAnyAncestor(hasTestTag("scout-navigation")))
             .assertIsDisplayed().performClick()
+        compose.onNode(hasText("Mimic Tooth") and hasAnyAncestor(isPopup())).assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("mimic_tooth", selected) }
         compose.onNodeWithContentDescription("Next result").performClick()
         compose.runOnIdle { assertEquals("ABC-DEF-GHI", steppedTo) }
@@ -345,7 +349,7 @@ class ScoutScreenScrollTest {
             .mapNotNull { ItemCatalog.findById(it) }
         // As on a real seed: the offers lie a few floors down, below the deck.
         show(artifactDeck = deck, offerDepth = 3)
-        val shortcut = hasContentDescription("Mimic Tooth") and hasAnyAncestor(hasTestTag("scout-navigation"))
+        val shortcut = hasContentDescription("Choose trinket") and hasAnyAncestor(hasTestTag("scout-navigation"))
         compose.onNode(shortcut).assertDoesNotExist()
         drag(500f)
         // Creep up until the offer tiles have slid under the pinned floor header:
@@ -363,7 +367,7 @@ class ScoutScreenScrollTest {
         val repeated = item(requireNotNull(ItemCatalog.findById("fishing_spear")), 1)
         val deck = listOf(requireNotNull(ItemCatalog.findById("chalice_of_blood")))
         show(items = List(24) { repeated } + world.items, artifactDeck = deck, offerDepth = 3)
-        val shortcut = hasContentDescription("Mimic Tooth") and hasAnyAncestor(hasTestTag("scout-navigation"))
+        val shortcut = hasContentDescription("Choose trinket") and hasAnyAncestor(hasTestTag("scout-navigation"))
         compose.onNodeWithText("Cracked Spyglass").assertDoesNotExist()
         compose.onNode(shortcut).assertDoesNotExist()
 
@@ -407,7 +411,13 @@ class ScoutScreenScrollTest {
         val copy = compose.onNodeWithText("Copy").fetchSemanticsNode().boundsInRoot
         assertTrue(seed.right <= badge.left)
         assertTrue(badge.right <= copy.left)
+        val layout = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithTag("scout-seed").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
         screenshot("compact-320dp")
+        val seedLayout = layout.single()
+        assertEquals(world.seed.length, seedLayout.getLineEnd(0, visibleEnd = true))
+        assertTrue(!seedLayout.isLineEllipsized(0))
+        assertTrue(seedLayout.getLineRight(0) <= seedLayout.size.width + 1f)
     }
 
     @Test fun standaloneScoutCollapsesWithoutARequirementsBadge() {
@@ -421,6 +431,10 @@ class ScoutScreenScrollTest {
 
     @Test fun largerTextStillKeepsTheCompactSummaryOnOneLine() {
         show(fontScale = 1.5f)
+        val counts = bounds("scout-counts")
+        val requirement = bounds("scout-requirements")
+        assertTrue(counts.right <= requirement.left || counts.bottom <= requirement.top)
+        screenshot("counts-large-text")
         drag(400f)
         val seed = bounds("scout-seed")
         val badge = bounds("scout-requirements")

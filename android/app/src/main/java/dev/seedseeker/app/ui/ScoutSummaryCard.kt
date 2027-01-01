@@ -3,7 +3,6 @@ package dev.seedseeker.app.ui
 
 import android.content.ClipData
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -30,8 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -74,7 +71,9 @@ internal fun ScoutSummaryCard(
     val progress = collapseProgress()
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
-    val floors = world.items.map(ScoutItem::depth).distinct().size
+    val floors = remember(world.items) { world.items.map(ScoutItem::depth).distinct().size }
+    val itemsLabel = if (world.items.size == 1) "1 item" else "${world.items.size} items"
+    val floorsLabel = if (floors == 1) "1 floor" else "$floors floors"
     val matchText = matches?.let { scoutMatchText(it.matchedSlots, it.totalSlots) }
     val labelStyle = MaterialTheme.typography.labelMedium
     val matchTextSize = rememberTextMeasurer().measure(matchText.orEmpty(), labelStyle, maxLines = 1).size
@@ -86,7 +85,7 @@ internal fun ScoutSummaryCard(
     }
     Card(
         modifier = modifier.fillMaxWidth().testTag("scout-summary").semantics {
-            if (progress == 1f) contentDescription = "${world.items.size} items, $floors floors"
+            if (progress == 1f) contentDescription = "$itemsLabel, $floorsLabel"
         },
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -95,12 +94,7 @@ internal fun ScoutSummaryCard(
             content = {
                 Text(
                     world.seed,
-                    modifier = Modifier.graphicsLayer {
-                        // Keep glyph layout fixed; scaling the layer avoids font rasterization steps.
-                        scaleX = seedScale
-                        scaleY = seedScale
-                        transformOrigin = TransformOrigin(seedOrigin, 0.5f)
-                    }.testTag("scout-seed"),
+                    modifier = Modifier.testTag("scout-seed"),
                     style = MaterialTheme.typography.headlineSmall.copy(
                         fontSize = 24.sp,
                         lineHeight = 32.sp,
@@ -122,22 +116,20 @@ internal fun ScoutSummaryCard(
                         }
                     }) { Text("Copy") }
                 }
-                Row(
-                    modifier = Modifier.graphicsLayer {
+                Text(
+                    "$itemsLabel · $floorsLabel",
+                    style = labelStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("scout-counts").graphicsLayer {
                         alpha = (1f - progress * 1.6f).coerceIn(0f, 1f)
-                        translationX = 40.dp.toPx() * progress
                     }.then(if (progress >= 0.625f) Modifier.clearAndSetSemantics {} else Modifier),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SummaryCount("${world.items.size} items", Modifier.weight(1f, fill = false))
-                    SummaryCount("$floors floors", Modifier.weight(1f, fill = false))
-                }
+                )
                 if (matches != null) {
                     RequirementBadge(matches, progress)
                 }
             },
         ) { measurables, constraints ->
-            val padding = 18.dp.roundToPx()
+            val padding = 14.dp.roundToPx()
             val gap = 8.dp.roundToPx()
             val width = constraints.maxWidth
             val innerWidth = (width - 2 * padding).coerceAtLeast(0)
@@ -145,49 +137,42 @@ internal fun ScoutSummaryCard(
             val copy = measurables[1].measure(loose)
             val badgeHeight = maxOf(32.dp.roundToPx(), matchTextSize.height + 12.dp.roundToPx())
             val expandedBadgeWidth = if (matches == null) 0 else {
-                (matchTextSize.width + 24.dp.roundToPx()).coerceAtMost((innerWidth * 0.55f).roundToInt())
+                (matchTextSize.width + 24.dp.roundToPx()).coerceAtMost(innerWidth)
             }
             val badgeWidth = lerp(expandedBadgeWidth, badgeHeight, progress)
             val badge = if (matches == null) null else measurables[3].measure(Constraints.fixed(badgeWidth, badgeHeight))
             val seedWidth = (innerWidth - copy.width - if (badge != null) {
                 ((badgeHeight + 2 * gap) * progress).roundToInt()
             } else 0).coerceAtLeast(0)
-            // Reserve the visible width after scaling, so narrow phones do not ellipsize early.
-            val seed = measurables[0].measure(Constraints(maxWidth = (seedWidth / seedScale).toInt()))
-            val counts = measurables[2].measure(Constraints(
-                maxWidth = (innerWidth - expandedBadgeWidth - if (badge != null) gap else 0).coerceAtLeast(0),
-            ))
-            val rowHeight = maxOf(copy.height, ceil(seed.height * seedScale).toInt(), if (badge != null) badgeHeight else 0)
-            val secondRowHeight = maxOf(counts.height, if (badge != null) badgeHeight else 0)
-            val expandedHeight = 8.dp.roundToPx() + rowHeight + 6.dp.roundToPx() + secondRowHeight + 12.dp.roundToPx()
-            val compactHeight = rowHeight + 8.dp.roundToPx()
+            // Keep each seed intact, even beside the copy, info and match controls on narrow phones.
+            val seed = measurables[0].measure(Constraints())
+            val scale = minOf(seedScale, seedWidth.toFloat() / seed.width.coerceAtLeast(1))
+            val counts = measurables[2].measure(loose)
+            val stacked = badge != null && counts.width + gap + expandedBadgeWidth > innerWidth
+            val rowHeight = maxOf(copy.height, ceil(seed.height * scale).toInt(), badge?.height ?: 0)
+            val secondHeight = if (stacked) counts.height + gap + badgeHeight else maxOf(counts.height, badge?.height ?: 0)
+            val top = 4.dp.roundToPx()
+            val secondTop = top + rowHeight + 2.dp.roundToPx()
+            val expandedHeight = secondTop + secondHeight + 8.dp.roundToPx()
+            val compactHeight = rowHeight + 2 * top
             onCollapseDistanceChanged((expandedHeight - compactHeight).toFloat())
-            val top = lerp(8.dp.roundToPx(), 4.dp.roundToPx(), progress)
-            val secondRowTop = top + rowHeight + 6.dp.roundToPx()
             layout(width, lerp(expandedHeight, compactHeight, progress)) {
-                seed.placeRelative(padding, top + (rowHeight - seed.height) / 2)
+                seed.placeRelativeWithLayer(padding, top + (rowHeight - seed.height) / 2) {
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(seedOrigin, 0.5f)
+                }
                 copy.placeRelative(width - padding - copy.width, top + (rowHeight - copy.height) / 2)
-                counts.placeRelative(padding, lerp(secondRowTop, top + (rowHeight - counts.height) / 2, progress))
+                val countsY = if (stacked) secondTop else secondTop + (secondHeight - counts.height) / 2
+                counts.placeRelative(padding, lerp(countsY, top + (rowHeight - counts.height) / 2, progress))
                 badge?.placeRelative(
-                    lerp(width - padding - expandedBadgeWidth, width - padding - copy.width - gap - badgeHeight, progress),
-                    lerp(secondRowTop, top + (rowHeight - badgeHeight) / 2, progress),
+                    lerp(if (stacked) padding else width - padding - expandedBadgeWidth,
+                        width - padding - copy.width - gap - badgeHeight, progress),
+                    lerp(secondTop + secondHeight - badgeHeight, top + (rowHeight - badgeHeight) / 2, progress),
                 )
             }
         }
     }
-}
-
-@Composable
-private fun SummaryCount(text: String, modifier: Modifier) {
-    Text(
-        text,
-        modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
 }
 
 @Composable
@@ -207,7 +192,6 @@ private fun RequirementBadge(matches: ScoutMatches, progress: Float) {
     }
     Layout(
         modifier = Modifier.testTag("scout-requirements")
-            // Meeting every requirement is worth a shout.
             .celebrate(if (complete) 1 else 0, CelebrationColors, count = 14, reach = 44f)
             .clip(CircleShape).background(container)
             .clearAndSetSemantics { contentDescription = text },

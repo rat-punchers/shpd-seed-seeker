@@ -2,8 +2,8 @@
 package dev.seedseeker.app.ui
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -14,7 +14,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -27,7 +26,6 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -39,7 +37,6 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.seedseeker.app.R
 import dev.seedseeker.app.model.CatalogItem
 import dev.seedseeker.app.model.ItemKind
 import dev.seedseeker.app.model.SearchState
@@ -50,7 +47,7 @@ import dev.seedseeker.app.ui.theme.RegionCity
 import dev.seedseeker.app.ui.theme.RegionHalls
 import dev.seedseeker.app.ui.theme.RegionPrison
 import dev.seedseeker.app.ui.theme.RegionSewers
-import dev.seedseeker.app.ui.theme.SpdUpgrade
+import dev.seedseeker.app.ui.theme.SpdLime
 import java.util.Locale
 import kotlin.math.floor
 import kotlin.math.log10
@@ -78,34 +75,6 @@ private val RingTypeIconSizes = listOf(
     IntSize(6, 6), // Tenacity
     IntSize(7, 6), // Wealth
 )
-
-/**
- * The app's brand glyph: the launcher icon itself, so the About screen and the
- * home screen cannot drift apart.
- *
- * Built from the adaptive icon's own two layers rather than @mipmap/ic_launcher,
- * which resolves to an AdaptiveIconDrawable that Compose's painterResource
- * cannot load. Those layers are authored on a 108dp viewport of which launchers
- * only ever show the middle 72dp, so the content is scaled by 108/72 and
- * clipped to reproduce the crop a user sees on their home screen.
- */
-@Composable
-fun BrandMark(modifier: Modifier = Modifier) {
-    Box(modifier.clip(MaterialTheme.shapes.extraLarge)) {
-        for (layer in intArrayOf(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground)) {
-            Image(
-                painter = painterResource(layer),
-                contentDescription = null,
-                modifier = Modifier
-                    .matchParentSize()
-                    .scale(ADAPTIVE_ICON_VIEWPORT / ADAPTIVE_ICON_VISIBLE),
-            )
-        }
-    }
-}
-
-private const val ADAPTIVE_ICON_VIEWPORT = 108f
-private const val ADAPTIVE_ICON_VISIBLE = 72f
 
 /**
  * 16×16 sprite from the upstream atlas, drawn with nearest-neighbour scaling.
@@ -276,8 +245,7 @@ private fun ringCompositeShift(gem: IntSize, scale: Float): IntOffset {
 
 /**
  * Sprite inside a soft tonal tile; shows the category's wildcard art for "Any"
- * requirements. Used by the requirement editor and its pickers — scout rows show
- * bare sprites on the row background, as the web does.
+ * requirements. Used by the requirement editor and its pickers.
  */
 @Composable
 fun SpriteTile(
@@ -289,7 +257,7 @@ fun SpriteTile(
 ) {
     Surface(
         modifier = modifier.size(tileSize.dp),
-        shape = MaterialTheme.shapes.medium,
+        shape = if (tileSize <= 36) CircleShape else MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -306,9 +274,9 @@ fun SpriteTile(
     }
 }
 
-/** Mirrors the web chip: faint grayscale art, a soft shadow, and an upgrade-green mark. */
+/** Mirrors the web chip: faint grayscale art, a soft shadow, and an lime mark. */
 @Composable
-private fun WildcardSprite(kind: ItemKind?, spriteSize: Int) {
+internal fun WildcardSprite(kind: ItemKind?, spriteSize: Int) {
     val spriteIndex = when (kind) {
         ItemKind.WEAPON, ItemKind.MELEE_WEAPON -> 112
         ItemKind.THROWN_WEAPON -> 149
@@ -351,7 +319,7 @@ private fun WildcardSprite(kind: ItemKind?, spriteSize: Int) {
                     ),
                     shadow = shadow,
                 ),
-                color = SpdUpgrade,
+                color = SpdLime,
             )
         }
     }
@@ -381,13 +349,13 @@ fun scoutMatchText(matchedSlots: Int, totalSlots: Int): String =
 
 /** One-line summary of the search scope, listing only active constraints. */
 fun scopeSummaryText(
-    maximumDepth: Int,
+    maximumDepth: Int?,
     requireBlacksmith: Boolean,
     excludeBlacksmithRewards: Boolean,
     wandmakerQuest: WandmakerQuest? = null,
     challenges: Int,
 ): String = buildList {
-    add("≤ floor $maximumDepth")
+    maximumDepth?.let { add("≤ floor $it") }
     wandmakerQuest?.let { add(it.label) }
     if (requireBlacksmith) add("smith")
     if (excludeBlacksmithRewards) add("no smith rewards")

@@ -61,6 +61,7 @@ internal data class ControllerStatus(
 ) {
     val active get() = state != ControllerState.IDLE && state != ControllerState.ERROR
     val online get() = state == ControllerState.ONLINE
+    val loopbackOrigin get() = origin?.let { URI(it).host?.let(::isLoopbackIpv4) } == true
 
     companion object {
         fun decode(bytes: ByteArray): ControllerStatus = with(JSONObject(bytes.decodeToString())) {
@@ -119,6 +120,8 @@ internal fun validRoomId(room: String): Boolean =
 
 internal fun validClusterToken(token: String): Boolean =
     token.length == 32 && token.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' || it == '-' }
+
+internal fun isLoopbackIpv4(host: String): Boolean = host.startsWith("127.") && isLocalHttpIpv4(host)
 
 private fun isLocalHttpIpv4(host: String): Boolean {
     val parts = host.split('.')

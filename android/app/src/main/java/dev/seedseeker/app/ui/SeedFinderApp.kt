@@ -12,82 +12,42 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.Place
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarItem
-import androidx.compose.material3.ShortNavigationBarItemDefaults
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.rememberTopAppBarState
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.toClipEntry
 import dev.seedseeker.app.BuildConfig
 import dev.seedseeker.app.catalog.ItemCatalog
@@ -155,8 +115,9 @@ private fun readForImport(stream: java.io.InputStream): String {
     return String(buffer, 0, total, Charsets.UTF_8)
 }
 
-private enum class Destination { FINDER, SCOUT, COMMUNITY, SETTINGS, SEARCH_SETTINGS, ABOUT }
 private data class ScoutRun(val id: Long, val seed: String, val challenges: Int, val query: SearchRequest?, val trinket: String? = null)
+
+private data class ScoutReport(val run: ScoutRun, val world: ScoutWorld, val matches: ScoutMatches?)
 
 /**
  * Link text received through an incoming intent. A plain class, not a data
@@ -283,16 +244,15 @@ internal fun SeedFinderApp(
     val searchError = search.error
     val snackbarHostState = remember { SnackbarHostState() }
     var scoutInput by remember { mutableStateOf("") }
-    var scoutResult by remember { mutableStateOf<ScoutWorld?>(null) }
+    var scoutReport by remember { mutableStateOf<ScoutReport?>(null) }
     var scoutRun by remember { mutableStateOf<ScoutRun?>(null) }
-    var completedScoutRun by remember { mutableStateOf<ScoutRun?>(null) }
     var nextScoutRunId by remember { mutableLongStateOf(1L) }
     var isScouting by remember { mutableStateOf(false) }
     var scoutError by remember { mutableStateOf<String?>(null) }
     var availableUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
     // Survives the activity recreation a document picker can trigger.
     var pendingExport by rememberSaveable { mutableStateOf<String?>(null) }
-    var transferError by remember { mutableStateOf<String?>(null) }
+    var transferError by remember { mutableStateOf<TransferFailure?>(null) }
     var linkError by remember { mutableStateOf<String?>(null) }
     var importNotice by remember { mutableStateOf<String?>(null) }
     val searchedQuery = search.query
@@ -362,7 +322,7 @@ internal fun SeedFinderApp(
                             ?: error("Could not open the selected file.")
                     }
                 }.onFailure { failure ->
-                    transferError = "Export failed: ${failure.message}"
+                    transferError = TransferFailure("Export failed: ${failure.message}")
                 }
             }
         }
@@ -377,7 +337,7 @@ internal fun SeedFinderApp(
                 // A search may have started while the import was being read
                 // or decoded (or while the file picker was open).
                 if (controller.isSearching || !controller.ready) {
-                    transferError = "Stop the search before importing results."
+                    transferError = TransferFailure("Stop the search before importing results.")
                     return@onSuccess
                 }
                 requirements = load(imported.query.requirements)
@@ -440,7 +400,7 @@ internal fun SeedFinderApp(
                 }
             }.onFailure { failure ->
                 if (failure is CancellationException) throw failure
-                transferError = failure.message ?: "The results could not be imported from $source."
+                transferError = TransferFailure(failure.message ?: "The results could not be imported from $source.", canRetryImport = true)
             }
         }
     }
@@ -454,6 +414,10 @@ internal fun SeedFinderApp(
                     ?: error("Could not read the selected file.")
             }
         }
+    }
+
+    fun chooseResultsFile() {
+        importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
     }
 
     // Declared after the board restore above, so in the first ready
@@ -530,28 +494,6 @@ internal fun SeedFinderApp(
             // The gesture was abandoned: spring back to the screen still shown.
             navigationScope.launch { navigation.animateTo(from) }
             throw cancelled
-        }
-    }
-
-    LaunchedEffect(scoutRun?.id) {
-        val currentRun = scoutRun ?: return@LaunchedEffect
-        isScouting = true
-        scoutError = null
-        // Keep the current manifest mounted while switching trinkets so its
-        // stable floor keys retain the user's scroll position.
-        if (scoutResult?.seed != currentRun.seed) scoutResult = null
-        try {
-            val world = withContext(Dispatchers.Default) {
-                engine.scoutSelectedSeed(currentRun.seed, currentRun.challenges, currentRun.query, currentRun.trinket)
-            }
-            completedScoutRun = currentRun
-            scoutResult = world
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Throwable) {
-            scoutError = failure.message ?: "The native scout could not generate this seed."
-        } finally {
-            isScouting = false
         }
     }
 
@@ -679,29 +621,42 @@ internal fun SeedFinderApp(
     // Scout's app bar scroll state; the navigation bar hides along with it.
     val scoutBars = rememberTopAppBarState()
 
+    val resultsState = rememberLazyListState()
     val resultSeeds = remember(results) { results.map { it.seed } }
     // Anchor for result navigation: the in-flight request's seed while
     // scouting, otherwise the seed of the rendered manifest. Editing the
     // seed field does not move the anchor until a scout actually runs.
-    val scoutedSeed = if (isScouting) scoutRun?.seed else scoutResult?.seed
+    val scoutedSeed = if (isScouting) scoutRun?.seed else scoutReport?.world?.seed
 
-    // Which items explain the saved query of this completed scout. The engine
-    // scouts that same world again and marks it (its `scout_matches`), so the
-    // app never re-derives the selection; null means there is nothing to mark
-    // — no runnable query, or an engine that did not produce this world.
-    val scoutMatches by produceState<ScoutMatches?>(null, scoutResult, completedScoutRun) {
-        value = null
-        val world = scoutResult
-        val completedRun = completedScoutRun
-        val request = completedRun?.query ?: currentRequest
-        value = if (world == null || request == null || completedRun == null) {
-            null
-        } else {
-            withContext(Dispatchers.Default) {
-                runCatching {
-                    engine.scoutSelectedMatches(world.seed, completedRun.challenges, request, completedRun.query, completedRun.trinket)
-                }.getOrNull()
+    LaunchedEffect(scoutRun?.id) {
+        val currentRun = scoutRun ?: return@LaunchedEffect
+        isScouting = true
+        scoutError = null
+        // Keep the current manifest mounted while switching trinkets so its
+        // stable floor keys retain the user's scroll position.
+        if (scoutReport?.world?.seed != currentRun.seed) scoutReport = null
+        try {
+            val request = currentRun.query ?: currentRequest
+            // Match indices refer to this specific world's loot. Publishing the two separately
+            // flashes the old marks on the new items, then clears them while the engine matches.
+            scoutReport = withContext(Dispatchers.Default) {
+                val world = engine.scoutSelectedSeed(currentRun.seed, currentRun.challenges, currentRun.query, currentRun.trinket)
+                val matches = if (request == null) null else try {
+                    engine.scoutSelectedMatches(world.seed, currentRun.challenges, request, currentRun.query, currentRun.trinket)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // The generated world is still usable if its optional marks are unavailable.
+                    null
+                }
+                ScoutReport(currentRun, world, matches)
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            scoutError = failure.message ?: "The native scout could not generate this seed."
+        } finally {
+            isScouting = false
         }
     }
 
@@ -713,15 +668,14 @@ internal fun SeedFinderApp(
         LocalMotionEnabled provides rememberMotionEnabled(),
         LocalEntranceMemory provides remember { EntranceMemory() },
     ) {
-      val topLevel = destination == Destination.FINDER || destination == Destination.SCOUT || destination == Destination.COMMUNITY
-      Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Box(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                // The bar below already keeps clear of the system navigation.
-                .then(if (topLevel) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier),
-        ) {
+      NavigationFrame(
+          current = destination,
+          onSelect = { destination = it },
+          searching = controller.isSearching,
+          found = foundCount,
+          helping = activeHelper.status.helping,
+          scoutCollapse = { scoutBars.collapsedFraction },
+      ) {
         rememberTransition(navigation, label = "destination").AnimatedContent(
             transitionSpec = { destinationTransition(initialState, targetState) },
         ) { shown ->
@@ -729,6 +683,7 @@ internal fun SeedFinderApp(
         when (shown) {
             Destination.FINDER -> FinderScreen(
                 cluster = controller.cluster,
+                resultsState = resultsState,
                 helperSession = activeHelper,
                 requirements = requirements,
                 board = board,
@@ -750,7 +705,8 @@ internal fun SeedFinderApp(
                 seedsPerSecond = searchSeedsPerSecond,
                 gpuScreening = if (gpu.status.state == GpuState.ACTIVE) gpuScreeningText(gpu.info) else null,
                 elapsedSeconds = searchElapsedSeconds,
-                isSearching = isSearching,
+                isSearching = controller.isSearching,
+                restoring = !controllerReady,
                 isPreparing = controller.isPreparing,
                 refinePhase = refinePhase,
                 refineProgress = controller.refineProgress,
@@ -840,7 +796,7 @@ internal fun SeedFinderApp(
                     // never the live editor state.
                     val query = searchedQuery
                     if (query == null || results.isEmpty()) {
-                        transferError = "Run a search first — there are no results to export yet."
+                        transferError = TransferFailure("Run a search first — there are no results to export yet.")
                     } else {
                         runCatching {
                             ResultsExport.encode(query, results.map { it.seed }, BuildConfig.VERSION_NAME, results.map { it.selectedTrinket })
@@ -848,15 +804,11 @@ internal fun SeedFinderApp(
                             pendingExport = contents
                             exportLauncher.launch(ResultsExport.SUGGESTED_FILE_NAME)
                         }.onFailure { failure ->
-                            transferError = "Export failed: ${failure.message}"
+                            transferError = TransferFailure("Export failed: ${failure.message}")
                         }
                     }
                 },
-                onImportResults = {
-                    importLauncher.launch(
-                        arrayOf("application/json", "text/plain", "application/octet-stream"),
-                    )
-                },
+                onImportResults = ::chooseResultsFile,
                 onImportClipboard = {
                     importResults("clipboard") {
                         val clip = clipboard.getClipEntry()?.clipData
@@ -915,25 +867,25 @@ internal fun SeedFinderApp(
 
             Destination.SCOUT -> ScoutScreen(
                 seedInput = scoutInput,
-                result = scoutResult,
-                mapChallenges = completedScoutRun?.challenges ?: 0,
+                result = scoutReport?.world,
+                mapChallenges = scoutReport?.run?.challenges ?: 0,
                 isScouting = isScouting,
                 error = scoutError,
-                matches = scoutMatches,
+                matches = scoutReport?.matches,
                 resultSeeds = resultSeeds,
                 scoutedSeed = scoutedSeed,
                 onScoutSeed = ::scoutSeed,
                 onSeedChange = {
                     val formatted = SeedCode.formatInput(it)
                     scoutInput = formatted
-                    if (formatted != scoutResult?.seed) scoutResult = null
+                    if (formatted != scoutReport?.world?.seed) scoutReport = null
                     scoutError = null
                 },
                 onSelectTrinket = { trinket ->
                     // Keep the completed scout profile, including an empty query's
                     // captured challenges, even after editing the finder or a failed retry.
-                    val previous = completedScoutRun
-                    if (!isScouting && previous != null && scoutResult != null) {
+                    val previous = scoutReport?.run
+                    if (!isScouting && previous != null) {
                         scoutRun = previous.copy(id = nextScoutRunId++, trinket = trinket)
                     }
                 },
@@ -979,7 +931,7 @@ internal fun SeedFinderApp(
                     wandmakerQuest = query.wandmakerQuest
                     if (challenges != query.challenges) {
                         challenges = query.challenges
-                        scoutResult = null
+                        scoutReport = null
                         preferences.edit().putInt(CHALLENGES_KEY, challenges).apply()
                     }
                 },
@@ -992,23 +944,6 @@ internal fun SeedFinderApp(
             Destination.ABOUT -> AboutScreen(onBack = { destination = aboutReturnDestination })
         }
           }
-        }
-        }
-        AnimatedVisibility(
-            visible = topLevel,
-            enter = expandVertically(expandFrom = Alignment.Top) + slideInVertically { it },
-            exit = shrinkVertically(shrinkTowards = Alignment.Top) + slideOutVertically { it },
-        ) {
-            val navigationInset = WindowInsets.navigationBars.getBottom(LocalDensity.current)
-            Box(Modifier.slideAway({ if (destination == Destination.SCOUT) scoutBars.collapsedFraction else 0f }, keep = navigationInset)) {
-                SeedSeekerNavBar(
-                    current = destination,
-                    onSelect = { destination = it },
-                    searching = controller.isSearching,
-                    found = foundCount,
-                    helping = activeHelper.status.helping,
-                )
-            }
         }
       }
 
@@ -1063,66 +998,17 @@ internal fun SeedFinderApp(
             )
         }
 
-        transferError?.let { message ->
-            AlertDialog(
-                onDismissRequest = { transferError = null },
-                icon = { DialogSeal(MaterialShapes.SoftBoom, MaterialTheme.colorScheme.errorContainer, Icons.Filled.Warning, MaterialTheme.colorScheme.onErrorContainer) },
-                title = { Text("Results transfer") },
-                text = { Text(message) },
-                confirmButton = {
-                    TextButton(onClick = { transferError = null }) { Text("OK") }
-                },
-            )
+        transferError?.let { problem ->
+            SearchIssue(problem.message, isTransfer = true, onDismiss = { transferError = null },
+                chooseFile = if (problem.canRetryImport && !isSearching) ::chooseResultsFile else null)
         }
-
         linkError?.let { message ->
-            AlertDialog(
-                onDismissRequest = { linkError = null },
-                icon = { DialogSeal(MaterialShapes.SoftBoom, MaterialTheme.colorScheme.errorContainer, Icons.Filled.Share, MaterialTheme.colorScheme.onErrorContainer) },
-                title = { Text("Shared search") },
-                text = { Text(message) },
-                confirmButton = {
-                    TextButton(onClick = { linkError = null }) { Text("OK") }
-                },
-            )
+            SearchIssue(message, isTransfer = false, onDismiss = { linkError = null })
         }
-
         availableUpdate?.let { update ->
-            val uriHandler = LocalUriHandler.current
-            AlertDialog(
-                onDismissRequest = { availableUpdate = null },
-                // News worth a little fanfare: a sunburst that throws sparkles as it lands.
-                icon = {
-                    DialogSeal(
-                        MaterialShapes.Sunny, MaterialTheme.colorScheme.tertiaryContainer, Icons.Filled.Star,
-                        MaterialTheme.colorScheme.onTertiaryContainer, celebrate = true,
-                    )
-                },
-                title = { Text("Update available") },
-                text = {
-                    Text(
-                        "Seed Seeker ${update.version} is available on GitHub. " +
-                            "You have ${BuildConfig.VERSION_NAME}.",
-                    )
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            availableUpdate = null
-                            runCatching { uriHandler.openUri(update.url) }
-                        },
-                    ) { Text("Download") }
-                },
-                dismissButton = {
-                    TextButton(
-                        onClick = {
-                            preferences.edit().putString(UPDATE_SKIPPED_KEY, update.version).apply()
-                            availableUpdate = null
-                        },
-                    ) { Text("Skip") }
-                    TextButton(onClick = { availableUpdate = null }) { Text("Not now") }
-                },
-            )
+            UpdatePrompt(update, onDismiss = { availableUpdate = null }) {
+                preferences.edit().putString(UPDATE_SKIPPED_KEY, update.version).apply()
+            }
         }
     }
 }
@@ -1151,113 +1037,4 @@ private fun AnimatedContentTransitionScope<Destination>.destinationTransition(
             (fadeIn(tween(240, delayMillis = 60)) + scaleIn(spring(0.7f, 380f), initialScale = 0.94f))
                 .togetherWith(fadeOut(tween(110)))
     }.using(SizeTransform(clip = false))
-}
-
-/**
- * The expressive short navigation bar. The selected icon swaps to its
- * filled form with a springy pop, and while a search runs the Finder tab
- * wears a live badge counting what it has found so far.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun SeedSeekerNavBar(
-    current: Destination,
-    onSelect: (Destination) -> Unit,
-    searching: Boolean,
-    found: Int,
-    helping: Boolean = false,
-) {
-    val colors = ShortNavigationBarItemDefaults.colors(
-        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        selectedTextColor = MaterialTheme.colorScheme.onSurface,
-        selectedIndicatorColor = MaterialTheme.colorScheme.primaryContainer,
-    )
-    ShortNavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-        ShortNavigationBarItem(
-            selected = current == Destination.FINDER,
-            onClick = { onSelect(Destination.FINDER) },
-            icon = {
-                BadgedBox(
-                    badge = {
-                        if (searching) {
-                            Badge(
-                                containerColor = MaterialTheme.colorScheme.tertiary,
-                                contentColor = MaterialTheme.colorScheme.onTertiary,
-                                modifier = Modifier.popOnChange(found),
-                            ) { Text(if (found > 999) "999+" else "$found") }
-                        }
-                    },
-                ) {
-                    Icon(
-                        if (current == Destination.FINDER) Icons.Filled.Search else Icons.Outlined.Search,
-                        contentDescription = null,
-                        modifier = Modifier.popOnChange(current == Destination.FINDER, peak = 1.3f, fireIf = current == Destination.FINDER),
-                    )
-                }
-            },
-            label = { Text("Finder") },
-            colors = colors,
-        )
-        ShortNavigationBarItem(
-            selected = current == Destination.SCOUT,
-            onClick = { onSelect(Destination.SCOUT) },
-            icon = {
-                Icon(
-                    if (current == Destination.SCOUT) Icons.Filled.Place else Icons.Outlined.Place,
-                    contentDescription = null,
-                    modifier = Modifier.popOnChange(current == Destination.SCOUT, peak = 1.3f, fireIf = current == Destination.SCOUT),
-                )
-            },
-            label = { Text("Scout") },
-            colors = colors,
-        )
-        ShortNavigationBarItem(
-            selected = current == Destination.COMMUNITY,
-            onClick = { onSelect(Destination.COMMUNITY) },
-            icon = {
-                BadgedBox(
-                    badge = {
-                        if (helping) {
-                            Badge(
-                                containerColor = MaterialTheme.colorScheme.tertiary,
-                                contentColor = MaterialTheme.colorScheme.onTertiary,
-                            )
-                        }
-                    },
-                ) {
-                    Icon(
-                        if (current == Destination.COMMUNITY) Icons.Filled.Share else Icons.Outlined.Share,
-                        contentDescription = null,
-                        modifier = Modifier.popOnChange(current == Destination.COMMUNITY, peak = 1.3f, fireIf = current == Destination.COMMUNITY),
-                    )
-                }
-            },
-            label = { Text("Community") },
-            colors = colors,
-        )
-    }
-}
-
-/** A dialog's headline icon, set on an expressive shape; optionally bursting as it appears. */
-@Composable
-private fun DialogSeal(
-    polygon: androidx.graphics.shapes.RoundedPolygon,
-    container: androidx.compose.ui.graphics.Color,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    tint: androidx.compose.ui.graphics.Color,
-    celebrate: Boolean = false,
-) {
-    var landed by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { landed = true }
-    ShapeBackdrop(
-        polygon,
-        container,
-        Modifier
-            .size(56.dp)
-            .springEntrance(rise = 0f)
-            // A short reach keeps the burst inside the dialog's padding.
-            .then(if (celebrate) Modifier.celebrate(if (landed) 1 else 0, CelebrationColors, count = 14, reach = 26f) else Modifier),
-    ) {
-        Icon(icon, contentDescription = null, tint = tint)
-    }
 }

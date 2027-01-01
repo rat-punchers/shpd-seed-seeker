@@ -13,49 +13,54 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.seedseeker.app.BuildConfig
-import java.text.NumberFormat
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ConnectPanel(controller: ControllerSession, hostDraft: HostDraft, draft: HostLink, searching: Boolean) {
     val status = controller.status
-    Text(
-        "Use a trusted LAN or tailnet. Hosting or connecting replaces any other controller.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.tertiary,
-    )
+    if (searching) ClusterError("Stop the local search before hosting or connecting.")
     DeviceCard {
         Text("Host on this device", style = MaterialTheme.typography.titleMedium)
+        var showNetwork by remember { mutableStateOf(false) }
+        NetworkDisclosure(hostDraft, showNetwork) { showNetwork = !showNetwork }
+        if (showNetwork) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = hostDraft.host,
+                    onValueChange = { hostDraft.host = it },
+                    label = { Text("Bind IPv4") },
+                    placeholder = { Text(ControllerSession.DEFAULT_HOST) },
+                    singleLine = true,
+                    isError = !hostDraft.validHost,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = hostDraft.portText,
+                    onValueChange = { hostDraft.portText = it },
+                    label = { Text("Port") },
+                    singleLine = true,
+                    isError = !hostDraft.validPort,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.width(108.dp),
+                )
+            }
+            if (!hostDraft.validPort) ClusterError("Enter a port from 1 to 65535.")
+            if (!hostDraft.validHost) ClusterError("Enter a single IPv4 address.")
+            TextButton(onClick = {
+                hostDraft.host = ControllerSession.DEFAULT_HOST
+                hostDraft.portText = ControllerSession.DEFAULT_PORT.toString()
+            }) { Text("Restore defaults") }
+        }
         Text(
-            "Defaults to 0.0.0.0 so helpers on your LAN and tailnet can discover this host automatically.",
+            if (isLoopbackIpv4(hostDraft.host.trim())) "Only this device can connect. Nearby discovery is off."
+            else "Use a trusted LAN or tailnet. Hosting or connecting replaces any other controller.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = hostDraft.host,
-                onValueChange = { hostDraft.host = it },
-                label = { Text("Bind IPv4") },
-                placeholder = { Text(ControllerSession.DEFAULT_HOST) },
-                singleLine = true,
-                isError = !hostDraft.validHost,
-                modifier = Modifier.weight(1f),
-            )
-            OutlinedTextField(
-                value = hostDraft.portText,
-                onValueChange = { hostDraft.portText = it },
-                label = { Text("Port") },
-                singleLine = true,
-                isError = !hostDraft.validPort,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.width(108.dp),
-            )
-        }
         Button(
             onClick = {
                 hostDraft.port?.let { port ->
@@ -71,13 +76,15 @@ internal fun ConnectPanel(controller: ControllerSession, hostDraft: HostDraft, d
     DeviceCard {
         Text("Or connect to an external host", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Paste the private controller link printed by an external host. Keep this link private.",
+            "Keep the controller link private.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         PasteLinkButton("Paste controller link", draft.origin == null, draft::paste)
+        if (draft.invalid) ClusterError("Copy the private controller link from the host terminal and paste it here.")
         draft.origin?.let {
             Text("Host · $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+            TextButton(onClick = { draft.take() }) { Text("Clear link") }
         }
         Button(
             onClick = { controller.connect(draft) },
@@ -87,13 +94,12 @@ internal fun ConnectPanel(controller: ControllerSession, hostDraft: HostDraft, d
         ) { Text("Connect", style = MaterialTheme.typography.titleMedium) }
     }
     val error = when {
-        draft.invalid -> "Copy the private controller link from the host terminal and paste it here."
+        draft.invalid -> null
         draft.origin != null -> null
         status.state == ControllerState.ERROR -> status.error ?: "Disconnected. Start hosting or paste a controller link."
         else -> null
     }
     error?.let { ClusterError(it) }
-    if (searching) Text("Stop the local search before hosting or connecting.", style = MaterialTheme.typography.bodyMedium)
     if (BuildConfig.USE_DEMO_ENGINE) {
         Text(
             "Demo searches stay local. Use Canary or release to search with helpers.",
@@ -144,21 +150,10 @@ internal fun ControllerActions(controller: ControllerSession, searching: Boolean
 internal fun ControllerPanel(controller: ControllerSession) {
     val status = controller.status
     val colors = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.secondaryContainer) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                status.summary,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            status.origin?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            if (status.waiting) Text("Enable this device or an online helper to continue.")
-            ScanCounts(status.total)
-        }
-    }
+    ClusterSummary(status)
     status.error?.let { ClusterError(it) }
     Text(
-        "The screen stays awake. Keep the app visible to stay connected. Leaving the app stops distributed searches.",
+        "Leaving the app stops distributed searches.",
         style = MaterialTheme.typography.bodySmall,
         color = colors.onSurfaceVariant,
     )
@@ -169,34 +164,46 @@ internal fun ControllerPanel(controller: ControllerSession) {
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
         )
-        ScanCounts(status.device)
+        if (status.searching || status.device != ScanMetrics()) ScanCounts(status.device)
     }
     val peers = status.peers
-    Text("Helpers (${peers.size})", style = MaterialTheme.typography.titleMedium)
-    BroadcastInfoCard(status.origin, status.hosting)
+    Text("Helpers (${peers.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    BroadcastInfoCard(status, controller.loopbackOnly)
     peers.forEach { peer -> key(peer.id) { PeerCard(controller, peer) } }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun BroadcastInfoCard(origin: String?, hosting: Boolean) {
+private fun BroadcastInfoCard(status: ControllerStatus, loopbackOnly: Boolean) {
+    val origin = status.origin
+    val localAddress = status.loopbackOrigin
     val context = LocalContext.current
     var copied by remember(origin) { mutableStateOf(false) }
     DeviceCard {
         Text(
-            if (hosting) "Broadcasting on LAN and tailnet" else "Open for LAN and tailnet helpers",
+            when {
+                loopbackOnly -> "This device only"
+                status.hosting && localAddress -> "No network address available"
+                localAddress -> "Controller on this device"
+                status.hosting -> "Broadcasting on LAN and tailnet"
+                else -> "Open for LAN and tailnet helpers"
+            },
             style = MaterialTheme.typography.titleSmall,
         )
         Text(
-            if (origin != null) {
-                "Helpers on your LAN or tailnet can discover this host automatically or connect to $origin."
-            } else {
-                "Helpers on your LAN or tailnet can discover this host automatically once ready."
-            },
+            origin ?: "Waiting for a host address…",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        origin?.let { address ->
+        if (loopbackOnly || (status.hosting && localAddress)) {
+            Text(
+                if (loopbackOnly) "Discovery is off. Restart hosting on 0.0.0.0 to let nearby devices join."
+                else "Join a trusted LAN or tailnet to share this host.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        origin?.takeUnless { localAddress }?.let { address ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(
                     onClick = {
@@ -215,32 +222,6 @@ private fun BroadcastInfoCard(origin: String?, hosting: Boolean) {
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun ScanCounts(metrics: ScanMetrics) {
-    val numbers = remember { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 } }
-    FlowRow(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        for ((label, count) in listOf(
-            "Seeds/s" to numbers.format(metrics.rate),
-            "Tested" to numbers.format(metrics.tested),
-            "Matches" to numbers.format(metrics.matches),
-        )) {
-            Column(Modifier.semantics(mergeDescendants = true) {}) {
-                Text(label, style = MaterialTheme.typography.labelSmall)
-                Text(
-                    count,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                )
             }
         }
     }

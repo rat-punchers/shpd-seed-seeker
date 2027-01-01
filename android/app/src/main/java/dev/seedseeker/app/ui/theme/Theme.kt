@@ -28,8 +28,10 @@ val SpdGreen = Color(0xFF6EC98F)
 val SpdWarn = Color(0xFFE0A83C)
 val SpdDanger = Color(0xFFD96C5F)
 
-/** The game's upgrade green, used for `+N` badges. */
-val SpdUpgrade = Color(0xFF83FC64)
+val SpdLime = Color(0xFF83FC64)
+
+/** Shattered Pixel Dungeon v4.0.4, ItemSlot.UPGRADED. Shared by upgrade controls and pill fills. */
+val SpdUpgrade = Color(0xFF44FF44)
 
 /** Curse text/badge tint, lighter than [SpdDanger] so it reads on a dark fill. */
 val SpdCurse = Color(0xFFF2958A)
@@ -37,11 +39,11 @@ val SpdCurse = Color(0xFFF2958A)
 /** Secret-room badge tint, a violet light enough to read on a dark fill. */
 val SpdSecret = Color(0xFFB388FF)
 
-/** Arcane Resin's violet, used at low alpha for donor match fills and edges. */
+/** Arcane Resin's violet, used at low alpha for donor rows. */
 val SpdResin = Color(0xFF8C64DC)
 
-/** Arcane Resin donor text, a lighter violet that reads on [SpdResin] fills. */
-val SpdResinText = Color(0xFFC9A6F5)
+/** Light violet for credit pills and the donor edge on Scout rows. */
+val SpdResinPill = Color(0xFFC9A6F5)
 
 // Region accents, carried over from the original web front-end.
 val RegionSewers = Color(0xFF7FE2B8)

@@ -82,11 +82,14 @@ class ArcaneResinSheetTest {
             compose.onNodeWithText(invalid).assertIsDisplayed()
         }
         compose.captureResinScreenshot("sheet-error", requireNotNull(ShadowDialog.getLatestDialog().window))
+        compose.onNodeWithText("Minimum resin").performTextReplacement("65535")
+        compose.onNodeWithContentDescription("Arcane Resin, at least 65535,", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Save").assertIsEnabled()
         compose.onNodeWithText("Minimum resin").performTextReplacement("3")
         compose.onNodeWithText(invalid).assertDoesNotExist()
         compose.onNodeWithText("Save").performClick()
         compose.runOnIdle { assertEquals(SavedResin.Set(ResinCondition(3, auto = false, filter)), saved) }
-        compose.onNodeWithText("Remove").performClick()
+        compose.onNodeWithContentDescription("Remove Arcane Resin").performClick()
         compose.runOnIdle { assertTrue(removed) }
     }
 
@@ -108,7 +111,7 @@ class ArcaneResinSheetTest {
         val auto = "Upgrade each kept wand to +3. Excluded wands and extra copies reserved for reforging need no resin."
         compose.onNodeWithText(auto).assertIsDisplayed()
         compose.onNodeWithText("Minimum resin").assertDoesNotExist()
-        compose.onNodeWithText("Remove").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Remove Arcane Resin").assertIsDisplayed()
         compose.onNodeWithText("Amount").performClick()
         compose.onNodeWithText(auto).assertDoesNotExist()
         compose.onNodeWithText("Minimum resin").performTextReplacement("1.5")
@@ -119,6 +122,8 @@ class ArcaneResinSheetTest {
         compose.runOnIdle { assertEquals(listOf<SavedResin?>(null), saved) }
         compose.captureResinScreenshot("sheet-auto", requireNotNull(ShadowDialog.getLatestDialog().window))
         compose.onNodeWithText("Amount").performClick()
+        compose.onNodeWithText("Minimum resin").assert(hasText("1.5"))
+        compose.onNodeWithText("Save").assertIsNotEnabled()
         compose.onNodeWithText("Minimum resin").performTextReplacement("3")
         compose.onNodeWithText("Save").performClick()
         compose.runOnIdle { assertEquals(SavedResin.Set(ResinCondition(3, auto = false, filter)), saved.last()) }
@@ -129,18 +134,60 @@ class ArcaneResinSheetTest {
         // A query without resin adds one: amount 2, uncursed donors. The
         // editor opens it as new, so there is nothing to remove.
         showResinSheet(null) { saved = it }
-        compose.onNodeWithText("Remove").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Remove Arcane Resin").assertDoesNotExist()
         compose.onNodeWithText("Save").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Include Mage’s starting wand")
+        compose.onNodeWithText("Include Mage’s starting wand")
             .performScrollTo().assertIsOff().performClick().assertIsOn()
-        compose.onNodeWithText("Add 2 resin from the Magic Missile wand recovered with Wand Preservation", substring = true)
-            .performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Add").performScrollTo().performClick()
+        val explanation = compose.onNodeWithText("Add 2 resin from the Magic Missile wand recovered", substring = true)
+        explanation.assertDoesNotExist()
+        compose.onNodeWithText("Wand rules").performScrollTo().performClick()
+        explanation.performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Wand rules").performClick()
+        compose.onNodeWithText("Add").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(SavedResin.Set(ResinCondition(2, auto = false, ArcaneResinFilter(includeMageWand = true))), saved) }
         compose.onNodeWithText("Auto").performScrollTo().performClick()
-        compose.onNodeWithText("Add").performScrollTo().performClick()
+        compose.onNodeWithText("Add").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(SavedResin.Set(ResinCondition(0, auto = true, ArcaneResinFilter(includeMageWand = true))), saved) }
         compose.captureResinScreenshot("sheet-mage", requireNotNull(ShadowDialog.getLatestDialog().window))
+    }
+
+    @Test fun previewFollowsAmountShortcutsAndDonorRulesBeforeSaving() {
+        var saved: SavedResin? = null
+        showResinSheet(null) { saved = it }
+        compose.onNodeWithContentDescription("Arcane Resin, at least 2, uncursed wands").assertIsDisplayed()
+        compose.onNodeWithContentDescription("6 resin").performClick().assertIsSelected()
+        compose.onNodeWithText("Require uncursed wands").performClick().assertIsOff()
+        compose.onNodeWithText("Wand source").performClick()
+        compose.onNodeWithText("Locked chest").performClick()
+        compose.onNodeWithText("Limit wands to a floor").performClick()
+        compose.onNodeWithText("Include Mage’s starting wand").performScrollTo().performClick()
+        val details = "starting Magic Missile contributes 2 resin, any wands, Locked chest, floors 1–4"
+        compose.onNodeWithContentDescription("Arcane Resin, at least 6, $details").assertIsDisplayed()
+        compose.onNodeWithText("Auto").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Arcane Resin, Auto, $details").assertIsDisplayed()
+        compose.runOnIdle { assertNull(saved) }
+        compose.onNodeWithText("Add").performClick()
+        compose.runOnIdle {
+            val filter = ArcaneResinFilter(false, 4, ScoutItemSource.LOCKED_CHEST, includeMageWand = true)
+            assertEquals(SavedResin.Set(ResinCondition(0, true, filter)), saved)
+        }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.8f)
+    fun largeTextKeepsTheResinActionsReachable() {
+        var saved: SavedResin? = null
+        val filter = ArcaneResinFilter(false, 12, ScoutItemSource.WANDMAKER_REWARD)
+        showResinSheet(ResinCondition(6, false, filter)) { saved = it }
+        compose.onNodeWithContentDescription("9 resin").performScrollTo().performClick()
+        compose.onNodeWithText("Wand source").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Include Mage’s starting wand").performScrollTo().performClick().assertIsOn()
+        compose.onNodeWithContentDescription("Remove Arcane Resin").assertIsDisplayed()
+        compose.onNodeWithText("Include Mage’s starting wand").performScrollTo().assertIsDisplayed()
+        compose.captureResinScreenshot("sheet-large", requireNotNull(ShadowDialog.getLatestDialog().window))
+        compose.onNodeWithText("Save").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(SavedResin.Set(ResinCondition(9, false, filter.copy(includeMageWand = true))), saved)
+        }
     }
 
     @Test fun wandExclusionSavesWithoutChangingOtherFilters() {
@@ -150,8 +197,10 @@ class ArcaneResinSheetTest {
         compose.setContent { SeedSeekerTheme {
             RequirementSheet(sheet, rows, onDismiss = {}, onSaved = { saved = it })
         } }
-        compose.onNodeWithText("Keep this wand without budgeting resin to upgrade it.", substring = true)
-            .performScrollTo().assertIsDisplayed()
+        val explanation = compose.onNodeWithText("Keep this wand without budgeting resin to upgrade it.", substring = true)
+        explanation.assertDoesNotExist()
+        compose.onNodeWithText("Wand rules").performScrollTo().performClick()
+        explanation.performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Exclude from Auto resin").performScrollTo().performClick()
         compose.onNodeWithText("Save").performClick()
         compose.runOnIdle {

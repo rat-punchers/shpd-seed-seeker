@@ -40,45 +40,46 @@ rustup target add aarch64-linux-android x86_64-linux-android
 If a newer JDK is your shell default, set `JAVA_HOME` to JDK 21 before invoking
 the wrapper. `ANDROID_HOME` or `android/local.properties` must identify the SDK.
 
-The app targets API 36, supports API 23+, opts into edge-to-edge drawing, and uses AndroidX's predictive-back handler for in-app navigation. It uses Internet access for update checks and cluster connections, foreground-service and wake-lock permissions for local background searches and background cluster helping, and requests notification permission on Android 13+ when the first search or helper session starts. Declining notification permission still allows searching and helping. Android lists active services in its active-apps controls.
+The app targets API 36, supports API 23+, keeps the original dark slate, Shattered green and yellow theme in both system modes, opts into edge-to-edge drawing, and uses AndroidX's predictive-back handler for in-app navigation. It uses Internet access for update checks and cluster connections, foreground-service and wake-lock permissions for local background searches and background cluster helping, and requests notification permission on Android 13+ when the first search or helper session starts. Declining notification permission still allows searching and helping. Android lists active services in its active-apps controls.
 
 ## Environments
 
-Host directly via the embedded Rust hub or join another native app, CLI host, or the optional [Bun web host](../docs/cluster.md) on a trusted LAN or tailnet. In **Finder → More options → Environments**, choose one role. External controller `/#host=` links are read from the clipboard only on a tap and never saved.
+Host directly via the embedded Rust hub or join another native app, CLI host, or the optional [Bun web host](../docs/cluster.md) on a trusted LAN or tailnet. In **Finder → More options → Environments** or **Community → Environments**, choose one role. External controller `/#host=` links are read from the clipboard only on a tap and never saved.
 
-**Control** — Stop any local search first. Under **Host on this device**, **Start hosting** defaults to `0.0.0.0` (port `46003`) so helpers on your LAN and tailnet can discover this device automatically, or you can override the bind IPv4/port. You can also **Paste controller link** from an external Bun web host and tap **Connect** (anyone with that `/#host=` link can replace the controller). While active, copy the non-secret host address from **Helpers** if a helper needs to connect manually.
+**Control** — Stop any local search first. Under **Host on this device**, **Start hosting** defaults to `0.0.0.0` (port `46003`) so helpers on your LAN and tailnet can discover this device automatically, or open **Network settings** to override the bind address and port. Binding to a loopback address (127.0.0.0/8) restricts connections to this device and turns discovery off. You can also **Paste controller link** from an external Bun web host and tap **Connect** (anyone with that `/#host=` link can replace the controller). While active, copy the non-secret host address from **Helpers** if a helper needs to connect manually.
 
 Choose **Back to Finder** and start or resume **Search** as usual. Canary and release preserve local GPU Stage-A screening alongside CPU workers when **This device** is enabled (leaving the local GPU idle when **This device** is off), while helpers run CPU workers. The debug demo keeps sample searches local. Tap **Environments** above the search controls to see rates, tested seeds and matches, switch off **This device**, pause a helper, or edit/forget helpers (including offline ones).
 
 **Help** — Open **Help** to scan for nearby controllers on your LAN automatically, tap **Refresh** to re-scan, and tap **Join** on a compatible host—or enter a LAN/tailnet IP (`192.168.1.20:46003` or `100.x.y.z:46003`; Android does not enumerate tailnet peers automatically) or HTTPS origin in **Host address**, set a device name and CPU worker limit, and tap **Join as helper**. Helping belongs to the application and runs under a `specialUse` foreground service (`HelperService`) with a partial CPU wake lock (and a high-performance Wi-Fi lock on Android < 14; on Android 14+, exempting the app in battery settings is recommended) plus an ongoing **Cluster helper** notification with a **Stop** action. The screen does not need to stay awake: closing the sheet, switching apps, removing Seed Seeker from recents, or locking the phone keeps helping—and keeps reconnecting across temporary drops—until you tap **Stop helping**, tap **Stop** in the notification, or the controller removes the helper or restarts its session. Unexpected stops post a dismissible **Helping stopped** notification. Stop helping before starting a local search.
 
+**Community** lists public searches. Pull down to refresh and use **Searching now** to filter out waiting rooms. Tap the worker count (or **Helper settings** on small screens) to set your device name and CPU limit. Tap **Paste link** or **Scan QR** to review an invitation before connecting. The scanner accepts a camera image or a saved screenshot.
+
 **Control** keeps the screen awake and survives rotation, while locking the phone, backgrounding the app, or exiting disconnects the controller and stops a distributed search (Finder keeps the results and can resume later). Standalone searches and cluster helping both continue in the background.
 
-## Motion and screenshots
+## Navigation, motion and screenshots
 
-The UI follows Material 3 Expressive: shapes morph, controls spring when
-pressed, counts pop as they change, matches throw a small burst of sparkles and
-new rows spring into place. The shared kit lives in `ui/Expressive.kt`. Every
-looping or celebratory effect settles on its resting frame when Android's
-animator duration scale is 0 (Developer options, or **Remove animations** in
-Accessibility), and all of it is layered on in the draw and layer phases, so
-layouts measure the same with or without motion.
+Finder opens on the requirement board for a fresh search. Use the **Max floor** slider under **Search settings → Dungeon** to set the search limit. The settings row shows the saved limit when you return. In **Add requirement**, use **Find an item** across categories. Use **Presets** in the toolbar (the star on narrow screens) to search by name or item and preview a query before applying it. Confirm **Clear results** to remove all saved seeds, including hidden matches.
 
-To review every screen without a device, render them to PNGs under
-`app/build/outputs/showcase/`:
+Scroll through Scout to see loot by floor. Tap a floor heading to open its map. Returning to Finder keeps your position in the list of results.
+
+Wider windows use a navigation rail. When the remaining space fits two panes, Finder shows the board and results side by side. On phones, tap either collapsed heading to switch views.
+
+The Material 3 Expressive motion helpers in `ui/Expressive.kt` run during drawing so layouts measure the same with or without motion. Looping effects stop when you enable **Remove animations** in Android accessibility settings.
+
+To render the app and individual screens to `app/build/outputs/showcase/` without a device, run
 
 ```shell
-SEEDSEEKER_SHOWCASE=1 ./gradlew :app:testDebugUnitTest --tests '*ExpressiveShowcaseTest*'
+SEEDSEEKER_SHOWCASE=1 ./gradlew :app:testDebugUnitTest --tests '*AdaptiveFinderTest*' --tests '*ExpressiveShowcaseTest*' --tests '*NativeSurfacesTest*'
 ```
 
 ## Background searches and recovery
 
-**Search** checks every seed in the saved pool against the current query,
-shows its matches, and then looks for more toward 1,024 unique results. All
+**Search** checks the saved pool, then looks for more toward 1,024 unique results. All
 loaded and discovered seeds stay in the pool until **Clear results**. Imports
 add to it. Query changes and non-matches never discard seeds, so any later
 search can bring hidden matches back.
 
+In **App settings**, check battery limits and search notifications.
 In the Finder's **More options** menu, **Import results…** opens a JSON file and
 **Import from clipboard** reads copied JSON in the same results-export format.
 Both restore the saved query and add its seeds to the pool, using the same
@@ -140,13 +141,12 @@ Shattered Pixel Dungeon is copyright © 2014–2026 Evan Debenham. Pixel Dungeon
 
 ## Scout scrolling
 
-The seed form scrolls out beneath the app bar. During the last part of that
-scroll, the summary reduces to one line: counts move right and fade, the seed
-becomes slightly smaller, and the requirements capsule wipes its label from
-the right while shrinking into a status circle. Complete matches show a check;
-partial matches keep an info indicator and the full count for accessibility.
-Pagination and trinket controls stay beneath the summary, above sticky floor
-headings. Scrolling back to the top reverses the transition.
+The seed form scrolls out beneath the app bar. The item and floor counts share
+a caption. At larger font sizes, the requirement count moves below it. As you
+scroll, the caption fades and the seed scales to fit beside the copy and info
+actions. The compact badge shows a check for a complete match or the current
+count for a partial match. Four trinket icons appear on the right when the catalyst scrolls
+out of view. Tap the strip to expand the choices. Scrolling back to the top reverses the transition.
 
 `./gradlew :app:testDebugUnitTest :app:lintDebug` runs the Android checks without
 an emulator. The Scout Compose tests use Robolectric's native renderer and save
@@ -160,19 +160,30 @@ next launch. Empty drafts are saved too. Fireblast +3 is only the default when
 there is no readable saved draft. Named presets remain separate; search results
 and running searches are not restored.
 
+## Requirement details
+
+After choosing an item, tap **Next**. Search results open the details directly.
+The preview shows the item and its current Finder badges. Choose **Exactly** or
+**At least**, then tap or drag the slider. Its handle shows the current upgrade
+and snaps to levels available for that item and mode. **Any** hides the slider.
+Use **Total item count** separately to change the number of copies.
+Tap **Source** to pick a location or reward. Use the back arrow to change the
+item or the close button to discard the draft. Only **Add** or **Save** applies
+the changes.
+
 ## Trinkets
 
 The requirement picker has a named Trinket category, including either/or groups.
 Trinkets use a second details page for the matching-trinket switch and the
 shared save and trash controls, without equipment filters. Scout shows
 four square choices beneath the catalyst on its actual floor, highlights matching
-choices with a flat green fill, and keeps the remaining thirteen icons
-in one row. Sprite drawing uses nearest-neighbor filtering.
+choices with a flat green fill, and shows the remaining trinkets in
+transmutation order. The icons wrap when space is tight. TalkBack announces
+the position, name and match status of each trinket. Sprite drawing uses nearest-neighbor filtering.
 
 **Allow transmutations** adds an **At most N** limit from 1–13, including the
-initial offers. Scout labels the remaining deck positions and uses rounded
-square match borders. Drafts, presets, exports and share links retain the limit;
-probability estimates and AutoTrinket use the shared engine policy. AutoTrinket
+initial offers. Drafts, presets, exports and share links retain the limit.
+Probability estimates and AutoTrinket use the shared engine policy. AutoTrinket
 still retains a helper only when the other requirements need it.
 
 With transmutations disabled, the requirement editor can choose matching trinkets at +3. The engine applies
@@ -188,10 +199,10 @@ the same generated world.
 Scout requests use SSQ5 (little-endian challenge mask and length-prefixed seed
 and override, followed by canonical query JSON). SSC8 responses include floor room summaries after the SSC7 item mappings.
 SSC7 extends SSC6 with all 36 [item mappings](../docs/item-mappings.md). The info button beside
-the scouted seed opens potion, scroll, and ring grids with six columns and two
-full rows per category, in game class order. The seed's actual appearance is
+the scouted seed opens potion, scroll, and ring grids with up to six columns
+per category, in game class order. The seed's actual appearance is
 centered in each tile, with its identity glyph at the top right, using the game's
-journal frame geometry. Tap a tile to show its name and appearance; screen
+journal frame geometry. Tap a tile to reveal and copy its identity. Screen
 readers announce the same description. The dialog scrolls independently of the
 Scout floors. Older packets omit this button.
 
@@ -204,10 +215,8 @@ count and UTF-8 IDs with unsigned 16-bit lengths. After the deck, SSC5 carries a
 feeling count (0..20), followed by depth/feeling byte pairs in strictly ascending
 regular-floor order (1..24, excluding boss floors). Feeling IDs are none=0,
 chasm=1, water=2, grass=3, dark=4, large=5, traps=6, secrets=7.
-The deck ordering is independent of item sorting. Scout floor headings show the
-feeling sprite without visible text; normal floors have no icon. The unmodified
-`dungeon-icons.png` atlas and its upstream attribution are packaged beside the
-item artwork.
+The deck ordering is independent of item sorting. Scout floor headings show an icon with an accessible label for unusual floor
+conditions. Normal floors omit the icon.
 
 ## Floor maps and reward choices
 
@@ -216,10 +225,11 @@ to close it. Maps start closed, with one floor open at a time; empty floors and
 boss floors 5 and 15 are included. Tap **Expand map** for a full-screen Material dialog. Pinch
 or double-tap to zoom, and drag to pan; double-tap again to return to fit zoom.
 The rounded previous/next control at the bottom and horizontal swipes at fit zoom
-browse floors. The dialog shares the item list’s floor heading, quest badge, and
-compact trinket shortcuts, retaining the current floor, zoom, pan and available quest area
-when a selection changes. Inline and expanded maps keep independent viewports. Quest-area
-chips open the Blacksmith Mine or Imp Vault; **Secrets** switches the complete
+browse floors. Tap the trinket icons to
+see all four offers by name. Choose **No trinket** to clear the selection. Changing
+trinkets keeps the floor, zoom, pan and available quest area. Inline and expanded
+maps keep independent viewports. **Mine** and **Vault** open the quest areas.
+The Vault selector replaces the matching heading label. **Secrets** switches the
 concealed/revealed scene without generating another map.
 
 Map requests use the completed scout's challenges and resolved trinket. JNI map
@@ -248,17 +258,18 @@ and supported empty/boss-floor navigation.
 
 Add **Wand of Disintegration** at +4 with a count of 3. Add **Any wand**
 as a separate ordinary requirement. Choose **At least** and set the
-upgrade to +1. Check **Allow matching extra copies** and save. The chip
-shows **Copies OK**.
+upgrade to +1. Turn on **Allow matching extra copies** and save. The chip
+shows **Copies OK**. Tap **Wand rules** to show or hide the explanations
+for extra copies and Auto resin.
 
 Either extra Disintegration wand can satisfy the +1 requirement. If both
 are +0, the search requires another qualifying wand. The main +4 wand
-cannot fill that slot. The checkbox is off by default and appears on
+cannot fill that slot. The switch is off by default and appears on
 single wand requirements outside stacks, either/or groups and blankets.
 
 ## Blanket requirements
 
-The collapsed **Blanket Requirements** section adds conditions on items already
+The collapsed **Blanket requirements** section adds conditions on items already
 chosen to fulfill ordinary requirements or supply Arcane Resin. Expand it to
 add or edit filters, including either/or alternatives. Each blanket applies all
 its filters to one chosen item; separate blankets may use the same or different chosen items.
@@ -270,6 +281,10 @@ files, and version 9 share links preserve blankets.
 
 Choose **Arcane Resin** when adding a Wand requirement. Set a minimum amount or
 choose **Auto** to find enough resin to upgrade each kept wand to +3.
+In **Amount**, tap a resin shortcut or enter a whole number from 1 to 65,535.
+The preview updates as you change the amount, donor filters and Mage credit.
+Tap **Wand rules** for details about the Mage’s starting wand. **Add** or
+**Save** applies the condition.
 Extra stack copies are reserved for Blacksmith reforging: they need no resin
 upgrades and cannot also be consumed as resin donors.
 Auto counts each kept wand once. In a wand’s editor, **Exclude from Auto resin**

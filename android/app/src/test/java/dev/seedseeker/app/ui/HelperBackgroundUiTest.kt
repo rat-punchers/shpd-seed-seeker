@@ -130,7 +130,7 @@ class HelperBackgroundUiTest {
 
         compose.onNodeWithText("Helping").assertIsDisplayed()
         compose.onNodeWithText("Searching · 250.5/s").assertIsDisplayed()
-        compose.onNodeWithText("Requirements").performClick()
+        compose.onNodeWithText("Requirements").assertIsDisplayed()
         compose.onNodeWithText("Stop helping before starting a local search.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Search").assertIsNotEnabled()
 

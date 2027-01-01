@@ -5,16 +5,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -79,23 +74,32 @@ internal fun CommunityScreen(
     var loadError by remember { mutableStateOf<String?>(null) }
     val pendingLink = remember { PendingShareLink() }
     var showQrScanner by remember { mutableStateOf(false) }
-
+    var showSettings by remember { mutableStateOf(false) }
+    var manualRefresh by remember { mutableStateOf(false) }
+    var onlyActive by remember { mutableStateOf(false) }
+    val visible = if (onlyActive) listings.filter { it.searching } else listings
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { pendingLink.clear() }
     DisposableEffect(Unit) { onDispose { pendingLink.clear() } }
     LaunchedEffect(status.helping, status.state, controllerActive) {
         if (status.helping || status.state == HelperState.ERROR || controllerActive) pendingLink.clear()
     }
 
-    suspend fun refresh() {
+    suspend fun refresh(manual: Boolean = false) {
+        if (refreshing || status.helping) return
         refreshing = true
-        fetchLobby(origin).onSuccess {
-            listings = it
-            loadError = null
-        }.onFailure { failure ->
-            loadError = failure.message ?: "Could not load active public searches."
+        manualRefresh = manual
+        try {
+            fetchLobby(origin).onSuccess {
+                listings = it
+                loadError = null
+            }.onFailure { failure ->
+                loadError = failure.message ?: "Could not load active public searches."
+            }
+            loading = false
+        } finally {
+            refreshing = false
+            manualRefresh = false
         }
-        loading = false
-        refreshing = false
     }
 
     if (manageLifecycle) {
@@ -115,115 +119,75 @@ internal fun CommunityScreen(
         }
     }
 
-    val canJoin = !isSearching && !controllerActive && helperSession.validName && helperSession.capacity in 1..helperSession.ceiling
+    val blocked = when {
+        controllerActive -> "Disconnect in Environments before helping."
+        isSearching -> "Stop your local search before helping."
+        !helperSession.validName -> "Name this device to start helping"
+        helperSession.capacity !in 1..helperSession.ceiling -> "Choose a worker limit in Helper settings."
+        else -> null
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            if (status.helping) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                FilledTonalButton(
+                    onClick = { pendingLink.clear(); helperSession.stop() }, shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.widthIn(max = 648.dp).fillMaxWidth().heightIn(min = 52.dp),
+                ) { Text("Stop helping", style = MaterialTheme.typography.titleMedium) }
+            }
+        },
         topBar = {
-            TopAppBar(
-                title = { Text("Community", fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false) },
-                actions = {
-                    if (!status.helping) {
-                        FilledTonalButton(
-                            onClick = { showQrScanner = true },
-                            shapes = ButtonDefaults.shapes(),
-                            contentPadding = PaddingValues(horizontal = 12.dp),
-                            modifier = Modifier.height(36.dp),
-                        ) { Text("Scan QR") }
-                    }
-                    IconButton(
-                        onClick = { scope.launch { refresh() } },
-                        enabled = !status.helping && !refreshing,
-                        shapes = IconButtonDefaults.shapes(),
-                    ) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh") }
-                    IconButton(onClick = onOpenEnvironments, shapes = IconButtonDefaults.shapes()) {
-                        Icon(Icons.Filled.Share, contentDescription = "Environments")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            CommunityBar(
+                helperSession, onSettings = { showSettings = true }, onEnvironments = onOpenEnvironments,
+                onRefresh = { scope.launch { refresh(manual = true) } }, refreshing = refreshing,
             )
         },
     ) { scaffoldPadding ->
-        Box(Modifier.fillMaxSize().padding(scaffoldPadding), contentAlignment = Alignment.TopCenter) {
+        PullToRefreshBox(
+            isRefreshing = manualRefresh && !status.helping,
+            onRefresh = { scope.launch { refresh(manual = true) } },
+            enabled = !status.helping,
+            modifier = Modifier.fillMaxSize().padding(scaffoldPadding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().widthIn(max = 680.dp),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.widthIn(max = 680.dp).fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (status.helping) {
                     item(key = "active-helper") { ActiveHelperCard(helperSession) }
-                    item(key = "stop-helping") {
-                        FilledTonalButton(
-                            onClick = { pendingLink.clear(); helperSession.stop() },
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                        ) { Text("Stop helping", style = MaterialTheme.typography.titleMedium) }
-                    }
                 } else {
-                    pendingLink.origin?.let { pendingOrigin ->
-                        item(key = "pending-share-link") {
-                            PendingShareLinkCard(
-                                origin = pendingOrigin,
-                                canJoin = canJoin,
-                                onConnect = {
-                                    val link = pendingLink.take() ?: return@PendingShareLinkCard
-                                    helperSession.join(link, helperSession.name, helperSession.capacity)
-                                },
-                                onCancel = pendingLink::clear,
-                            )
-                        }
+                    item(key = "invitations") {
+                        CommunityActions(
+                            onPaste = { pendingLink.set(it) },
+                            onScan = { pendingLink.clear(); showQrScanner = true },
+                            onEnvironments = { pendingLink.clear(); onOpenEnvironments() },
+                        )
                     }
-                    item(key = "intro") { CommunityIntroCard() }
-                    if (controllerActive) {
-                        item(key = "controller-active-notice") {
-                            CommunityNoticeCard(
-                                "Disconnect from your cluster controller in Environments before helping a community hunt.",
-                                error = false,
-                            )
-                        }
-                    } else if (isSearching) {
-                        item(key = "local-search-notice") {
-                            CommunityNoticeCard("Stop the local search in Finder before helping a community hunt.", error = false)
+                    pendingLink.error?.let { message ->
+                        item(key = "invalid-invite") { CommunityNoticeCard(message, error = true) }
+                    }
+                    if (blocked != null) {
+                        item(key = "join-unavailable") {
+                            if (controllerActive || isSearching) {
+                                CommunityNoticeCard(blocked, error = false)
+                            } else {
+                                TextButton(onClick = { showSettings = true }) { Text(blocked) }
+                            }
                         }
                     }
                     status.error?.let { errorText ->
                         item(key = "helper-error") { CommunityNoticeCard(errorText, error = true) }
                     }
-                    listings.firstOrNull()?.let { top ->
-                        item(key = "auto-join") {
-                            Button(
-                                onClick = {
-                                    pendingLink.clear()
-                                    helperSession.join(CommunityLobby.joinLink(origin, top), helperSession.name, helperSession.capacity)
-                                },
-                                enabled = canJoin,
-                                shapes = ButtonDefaults.shapes(),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                            ) {
-                                Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    "Auto-join · ${top.title}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                    item(key = "helper-controls") { HelperControlsCard(helperSession) }
-                    item(key = "lobby-header") {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Active public searches", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                            if (refreshing && !loading) {
-                                Text("Updating…", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
+                    if (listings.isNotEmpty()) item(key = "lobby-header") {
+                        LobbyFilter(onlyActive) { onlyActive = !onlyActive }
                     }
                     loadError?.let { errorText ->
                         item(key = "lobby-error") {
-                            CommunityNoticeCard(errorText, error = true, onRetry = { scope.launch { refresh() } })
+                            CommunityNoticeCard(errorText, error = true, onRetry = { scope.launch { refresh(manual = true) } })
                         }
                     }
                     if (loading && listings.isEmpty()) {
@@ -238,12 +202,15 @@ internal fun CommunityScreen(
                             }
                         }
                     } else if (listings.isEmpty() && loadError == null) {
-                        item(key = "lobby-empty") { EmptyLobbyCard() }
+                        item(key = "lobby-empty") { EmptyLobby(Modifier.fillParentMaxHeight(0.50f)) }
                     } else {
-                        items(listings, key = { it.room }) { listing ->
+                        if (visible.isEmpty() && onlyActive && listings.isNotEmpty()) item {
+                            TextButton(onClick = { onlyActive = false }) { Text("Show waiting searches") }
+                        }
+                        items(visible, key = { it.room }) { listing ->
                             PublicSearchCard(
                                 listing = listing,
-                                canJoin = canJoin,
+                                canJoin = blocked == null,
                                 onHelp = {
                                     pendingLink.clear()
                                     helperSession.join(CommunityLobby.joinLink(origin, listing), helperSession.name, helperSession.capacity)
@@ -251,32 +218,25 @@ internal fun CommunityScreen(
                             )
                         }
                     }
-                    item(key = "share-link") {
-                        ShareLinkCard(
-                            pendingOrigin = pendingLink.origin,
-                            error = pendingLink.error,
-                            onPaste = { pasted ->
-                                if (pendingLink.set(pasted)) {
-                                    scope.launch { listState.animateScrollToItem(0) }
-                                }
-                            },
-                            onScanQr = { showQrScanner = true },
-                        )
-                    }
                 }
             }
         }
     }
 
-    if (showQrScanner) {
-        QrScannerSheet(
-            onScanned = { scannedLink ->
-                showQrScanner = false
-                if (pendingLink.set(scannedLink)) {
-                    scope.launch { listState.animateScrollToItem(0) }
-                }
-            },
-            onDismiss = { showQrScanner = false },
-        )
+    if (!status.helping) {
+        if (showSettings) HelperSettingsSheet(helperSession) { showSettings = false }
+        if (showQrScanner) {
+            QrScannerSheet(
+                onScanned = { link -> showQrScanner = false; pendingLink.set(link) },
+                onDismiss = { showQrScanner = false },
+            )
+        }
+        pendingLink.origin?.let { pendingOrigin ->
+            JoinInvitationSheet(
+                origin = pendingOrigin, blocked = blocked,
+                onConnect = { pendingLink.take()?.let { helperSession.join(it, helperSession.name, helperSession.capacity) } },
+                onCancel = pendingLink::clear,
+            )
+        }
     }
 }

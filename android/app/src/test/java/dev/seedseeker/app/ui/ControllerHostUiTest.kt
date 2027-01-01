@@ -49,6 +49,7 @@ class ControllerHostUiTest {
         openSheet()
         compose.onNodeWithText("Host on this device").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Or connect to an external host").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Network settings").performScrollTo().performClick()
         compose.onNodeWithText("0.0.0.0").assertExists()
         compose.onNodeWithText("46003").assertExists()
 
@@ -75,8 +76,43 @@ class ControllerHostUiTest {
         compose.runOnIdle { assertFalse(session.status.hosting) }
     }
 
+    @Test fun loopbackHostingDisablesDiscoveryAndDoesNotOfferALocalAddressToHelpers() {
+        openSheet()
+        compose.onNodeWithText("Network settings").performScrollTo().performClick()
+        for (host in listOf("127.0.0.1", "127.42.1.9")) {
+            compose.onNodeWithText("Bind IPv4").performScrollTo().performTextReplacement(host)
+            compose.onNodeWithText("Only this device can connect. Nearby discovery is off.").assertExists()
+            compose.onNodeWithText("Start hosting").performScrollTo().performClick()
+            compose.runOnIdle { session.poll() }
+            compose.onNodeWithText("This device only").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("http://$host:46003").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Discovery is off.", substring = true).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Copy address").assertDoesNotExist()
+            compose.onNodeWithText("Broadcasting on LAN and tailnet").assertDoesNotExist()
+            compose.onNodeWithText("Stop hosting").performClick()
+            compose.onNodeWithText("Network settings").performScrollTo().performClick()
+        }
+        compose.onNodeWithText("Restore defaults").performScrollTo().performClick()
+        compose.onNodeWithText("Start hosting").performScrollTo().performClick()
+        compose.onNodeWithText("Broadcasting on LAN and tailnet").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Copy address").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun wildcardHostWithLoopbackFallbackDoesNotClaimItsListenerIsDeviceOnly() {
+        openSheet()
+        compose.onNodeWithText("Start hosting").performScrollTo().performClick()
+        compose.runOnIdle {
+            fake.origin = "http://127.0.0.1:46003"
+            session.poll()
+        }
+        compose.onNodeWithText("No network address available").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("This device only").assertDoesNotExist()
+        compose.onNodeWithText("Copy address").assertDoesNotExist()
+    }
+
     @Test fun blankBindAddressStillHostsOnAllInterfaces() {
         openSheet()
+        compose.onNodeWithText("Network settings").performScrollTo().performClick()
         compose.onNodeWithText("0.0.0.0").performScrollTo().performTextReplacement("")
         compose.onNodeWithText("Start hosting").performScrollTo().assertIsEnabled().performClick()
         compose.onNodeWithText("Hosting cluster").assertIsDisplayed()

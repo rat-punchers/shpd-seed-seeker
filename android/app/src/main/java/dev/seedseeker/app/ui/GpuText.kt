@@ -8,7 +8,7 @@ import dev.seedseeker.app.engine.GpuState
 import dev.seedseeker.app.engine.GpuStatus
 
 internal const val GPU_SETTING_TITLE = "GPU acceleration"
-internal const val GPU_SETTING_HELP = "Speeds up searches your graphics chip can help with. Results stay the same."
+internal const val GPU_SETTING_HELP = "Speeds up searches with the GPU."
 internal const val GPU_RETRY_LABEL = "Try Again"
 internal const val GPU_INTRO_MESSAGE = "Sped up by your GPU. Results stay the same."
 internal const val GPU_INTRO_ACTION = "Settings"

@@ -50,6 +50,26 @@ class SearchSettingsUiTest {
         }
     }
 
+    @Test fun slidersAdjustOnlyTheRelevantSettings() {
+        show()
+        compose.onNodeWithContentDescription("Max floor")
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(floorLimitIndex(12).toFloat()) }
+        compose.runOnIdle { assertEquals(12, query.maximumDepth) }
+        val slider = compose.onNodeWithContentDescription("Workers").performScrollTo()
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(8f) }
+        compose.runOnIdle { assertEquals(8, workers) }
+        compose.onNodeWithText("8 / 8").assertExists()
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(3f) }
+        compose.runOnIdle { assertEquals(3, workers) }
+        compose.onNodeWithText("3 / 8").assertExists()
+        compose.onNodeWithText(Challenge.entries.first().displayName).performScrollTo().performClick()
+        compose.onNodeWithText("Clear challenges").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(0, query.challenges)
+            assertEquals(12, query.maximumDepth)
+        }
+    }
+
     @Test fun settingsEditOneQueryAndKeepImportedFloors() {
         val imported = FloorRequirement(3, FloorFeeling.GRASS)
         query = query.copy(floorRequirements = listOf(imported))
@@ -112,7 +132,7 @@ class SearchSettingsUiTest {
         gpu = GpuSetting(checked = true, status = "Adreno 640 · speeding up this search")
         show(enabled = false, challengesEnabled = false)
         // One control for screen readers: its name, the help text and what it is doing now.
-        val row = compose.onNode(hasText(GPU_SETTING_TITLE) and hasText(GPU_SETTING_HELP) and
+        val row = compose.onNode(hasText(GPU_SETTING_TITLE) and hasText("Speeds up searches with the GPU.") and
             hasText("Adreno 640 · speeding up this search") and isToggleable())
         row.performScrollTo().assertIsDisplayed().assertIsEnabled().assertIsOn().performClick()
         compose.runOnIdle { assertEquals(listOf(false), gpuChanges) }
@@ -212,7 +232,7 @@ class SearchSettingsUiTest {
             }
             SeedSeekerTheme { SeedFinderApp(engine, controller, fakeLatestVersion = BuildConfig.VERSION_NAME) }
         }
-        compose.onNodeWithContentDescription("Show requirements").performClick()
+        compose.onNodeWithText("Requirements").assertIsDisplayed()
         compose.onNodeWithText("Scope").assertDoesNotExist()
         compose.onNodeWithText("Search settings").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Floor 22").performScrollTo().performClick()
@@ -231,6 +251,9 @@ class SearchSettingsUiTest {
         compose.onNodeWithText("Search settings").assertDoesNotExist()
         compose.onNodeWithText("Appearance").assertIsDisplayed()
         screenshot("app-settings")
+        compose.onNodeWithText("Search notifications").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Battery settings").assertIsDisplayed()
+        screenshot("android-background")
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Search settings").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Floor 22").performScrollTo().assertIsOn()

@@ -58,6 +58,7 @@ internal fun PeerCard(controller: ControllerSession, peer: ClusterPeer) {
         }
         Text("$connection · ${peer.kind} · ${peer.active} active · ${peer.workers} / ${peer.capacity} workers",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        WorkerMeter(peer.active, peer.capacity)
         ScanCounts(peer.metrics)
         peer.error?.let { ClusterError(it) }
         if (editing) PeerEditor(controller, peer) { editing = false }

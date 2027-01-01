@@ -5,10 +5,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.drawBehind
@@ -24,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,7 +47,7 @@ internal fun mappingLabel(entry: ScoutItemMapping) = "${entry.appearance} — ${
 
 private data class MappingArt(val spriteSize: IntSize, val iconBase: Int, val iconSizes: List<IntSize>)
 
-/** Six columns use the journal's shared frame sizes and one game-pixel gutters. */
+/** Wrap the journal at the largest column count with accessible touch targets. */
 @Composable
 internal fun ItemMappingGrid(
     mappings: ScoutItemMappings,
@@ -84,13 +81,15 @@ internal fun ItemMappingGrid(
                         color = MaterialTheme.colorScheme.tertiary)
                 }
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val pixel = maxWidth / (6 * slotSize + 5 * slotGap)
-                    Column(Modifier.semantics { collectionInfo = CollectionInfo(2, 6) },
+                    val columns = (maxWidth / 51.dp).toInt().coerceIn(1, 6)
+                    val pixel = maxWidth / (columns * slotSize + (columns - 1) * slotGap)
+                    val rows = entries.chunked(columns)
+                    Column(Modifier.semantics { collectionInfo = CollectionInfo(rows.size, columns) },
                         verticalArrangement = Arrangement.spacedBy(pixel * slotGap)) {
-                        entries.chunked(6).forEachIndexed { row, rowEntries ->
+                        rows.forEachIndexed { row, rowEntries ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(pixel * slotGap)) {
                                 rowEntries.forEachIndexed { column, entry ->
-                                    val classIndex = row * 6 + column
+                                    val classIndex = row * columns + column
                                     val label = mappingLabel(entry)
                                     val isSelected = selectedLabel == label
                                     val interaction = remember { MutableInteractionSource() }
@@ -103,7 +102,7 @@ internal fun ItemMappingGrid(
                                     val pad = MaterialTheme.colorScheme.surfaceContainerHighest
                                     val seal = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f)
                                     MappingTile(entry, art, classIndex, slotSize,
-                                        Modifier.weight(1f).aspectRatio(1f).testTag("mapping-$category-$classIndex")
+                                        Modifier.width(pixel * slotSize).aspectRatio(1f).testTag("mapping-$category-$classIndex")
                                             .pressScale(interaction, pressed = 0.88f)
                                             .drawBehind {
                                                 drawRoundRect(pad.copy(alpha = 0.55f * (1f - lift)), cornerRadius = CornerRadius(size.minDimension * 0.22f))

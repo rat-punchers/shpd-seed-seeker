@@ -13,6 +13,8 @@ internal class FakeController {
     var origin = ORIGIN
     var searching = false
     var waiting = false
+    var total = ScanMetrics(5_429_503_679_476L, 4_000_000_001L, 442.75)
+    var device = ScanMetrics(500, 1, 120.25)
     var local = true
     var error: String? = null
     var discoveredHosts = JSONArray()
@@ -62,8 +64,8 @@ internal class FakeController {
             .put("origin", if (state == "idle") JSONObject.NULL else origin)
             .put("error", error ?: JSONObject.NULL)
             .put("local", local).put("searching", searching).put("waiting", waiting)
-            .put("tested", 5429503679476L).put("matches", 4000000001L).put("rate", 442.75)
-            .put("localTested", 500).put("localMatches", 1).put("localRate", 120.25)
+            .put("tested", total.tested).put("matches", total.matches).put("rate", total.rate)
+            .put("localTested", device.tested).put("localMatches", device.matches).put("localRate", device.rate)
             .put("peers", JSONArray().apply { if (state == "online") peer?.let { put(it) } })
             .toString().encodeToByteArray()
     }
