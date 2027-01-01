@@ -87,6 +87,70 @@ pub(super) fn cached_floor_alive(pf: &SeedPreflight<'_>, p: &RequirementPlan, de
     }
 }
 
+pub(super) fn slot_open_cheap(
+    pf: &SeedPreflight<'_>,
+    slot: &[RequirementPlan],
+    completed_depth: u8,
+    generator: &crate::run::GeneratorState,
+) -> bool {
+    let check_prizes = pf.plan.preflight_config.check_prize_rooms;
+    slot.iter().any(|p| {
+        if is_transmuted(p) {
+            return false;
+        }
+        let Some(deadline) = p.open_deadline.filter(|&d| completed_depth < d) else {
+            return false;
+        };
+        if !open_deck_reachable(&pf.preview, p, completed_depth, deadline, generator) {
+            return false;
+        }
+        if !check_prizes
+            || required_rooms(&p.requirement).is_none()
+            || deadline > pf.preview.preview_depth
+        {
+            return true;
+        }
+        (completed_depth + 1..=deadline).any(|d| {
+            floor_can_supply(&pf.preview, &p.requirement, d) && cached_floor_alive(pf, p, d)
+        })
+    })
+}
+
+pub(super) fn open_floor_count_hint(
+    pf: &SeedPreflight<'_>,
+    slot: &[RequirementPlan],
+    completed: u8,
+) -> u8 {
+    let mut mask = 0_u32;
+    for p in slot {
+        if is_transmuted(p) {
+            continue;
+        }
+        let Some(deadline) = p.open_deadline.filter(|&d| completed < d) else {
+            continue;
+        };
+        if required_rooms(&p.requirement).is_none() || deadline > pf.preview.preview_depth {
+            return u8::MAX;
+        }
+        for d in completed + 1..=deadline {
+            if floor_can_supply(&pf.preview, &p.requirement, d) && cached_floor_alive(pf, p, d) {
+                mask |= 1_u32 << d;
+            }
+        }
+    }
+    #[allow(clippy::cast_possible_truncation)]
+    {
+        mask.count_ones() as u8
+    }
+}
+
+pub(super) fn can_probe(pf: &SeedPreflight<'_>, allow_probing: bool, has_pool: bool) -> bool {
+    allow_probing
+        && has_pool
+        && pf.plan.preflight_config.check_prize_rooms
+        && is_probe_safe_trinket(pf.selected_trinket)
+}
+
 /// Lazily probes candidate prize-room floors in reverse depth order when all
 /// non-open sources for `slot` are dead. Stops on the first `Inconclusive` or
 /// matching floor and never probes any floor twice per seed.
@@ -101,10 +165,7 @@ pub(super) fn lazy_open_viable(
     pool: Option<&mut Tier1Pool>,
     allow_probing: bool,
 ) -> bool {
-    if !allow_probing
-        || !pf.plan.preflight_config.check_prize_rooms
-        || !is_probe_safe_trinket(pf.selected_trinket)
-    {
+    if !can_probe(pf, allow_probing, pool.is_some()) {
         return true;
     }
     let (Some(pool), Some(selected)) = (pool, pf.selected_trinket) else {
