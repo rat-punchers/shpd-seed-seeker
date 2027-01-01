@@ -450,6 +450,12 @@ impl ResultsPane {
         if self.is_running() {
             return;
         }
+        if crate::environments::guild_active() {
+            self.toasts.add_toast(adw::Toast::new(
+                "Stop Seed Guild volunteering in Community before starting a search.",
+            ));
+            return;
+        }
         if let Some(reason) = QueryPlan::analyze(&query).unsatisfiable_reason() {
             self.show_message("action-unavailable-symbolic", "Impossible Query", reason);
             return;

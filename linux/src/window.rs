@@ -77,7 +77,7 @@ pub fn present(app: &adw::Application) {
         .build();
     let view_stack = adw::ViewStack::new();
     let finder_view = crate::environments::finder(app, &outer_split, &results, &view_stack);
-    let community_view = crate::environments::community();
+    let community_view = crate::environments::community(&results);
     view_stack.add_titled_with_icon(
         &finder_view,
         Some("finder"),

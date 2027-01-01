@@ -4,7 +4,7 @@
 
 use adw::prelude::*;
 use gtk::glib;
-use shpd_seedfinder_cluster::{MAX_WORKERS, Snapshot};
+use shpd_seedfinder_cluster::{DayOfWeek, MAX_WORKERS, Snapshot, VolunteerSchedule};
 use shpd_seedfinder_session::available_workers;
 
 use super::super::lobby::PublicSearchListing;
@@ -16,7 +16,6 @@ pub(super) struct SettingsWidgets {
     pub expander: adw::ExpanderRow,
     pub name_row: adw::EntryRow,
     pub cpu_row: adw::SpinRow,
-    pub max_workers: u16,
 }
 
 pub(super) struct LiveStatus {
@@ -71,18 +70,23 @@ impl LiveStatus {
     }
 }
 
+pub(super) fn worker_row() -> adw::SpinRow {
+    let max = u16::try_from(available_workers().clamp(1, MAX_WORKERS)).unwrap_or(1);
+    let row = adw::SpinRow::with_range(1.0, f64::from(max), 1.0);
+    row.set_title("CPU workers");
+    row.set_sensitive(max > 1);
+    row
+}
+
 pub(super) fn build_settings(page: &adw::PreferencesPage) -> SettingsWidgets {
     let group = adw::PreferencesGroup::builder().build();
     let name_row = adw::EntryRow::builder()
         .title("Device name")
         .text("Linux PC")
         .build();
-    let max_workers = u16::try_from(available_workers().clamp(1, MAX_WORKERS)).unwrap_or(1);
-    let cpu_row = adw::SpinRow::with_range(1.0, f64::from(max_workers), 1.0);
-    cpu_row.set_title("CPU workers");
+    let cpu_row = worker_row();
     cpu_row.set_subtitle("Maximum number of workers");
     cpu_row.set_value(1.0);
-    cpu_row.set_sensitive(max_workers > 1);
     let expander = adw::ExpanderRow::builder()
         .title("This Computer")
         .use_markup(false)
@@ -123,7 +127,6 @@ pub(super) fn build_settings(page: &adw::PreferencesPage) -> SettingsWidgets {
         expander,
         name_row,
         cpu_row,
-        max_workers,
     }
 }
 
@@ -172,5 +175,124 @@ fn state_label(state: &str) -> &'static str {
         "reconnecting" => "Reconnecting…",
         "error" => "Unable to help",
         _ => "Helping",
+    }
+}
+
+pub(super) struct ScheduleRows {
+    pub enabled: adw::SwitchRow,
+    pub presets: [gtk::Button; 3],
+    pub days: [gtk::ToggleButton; 7],
+    pub start: adw::EntryRow,
+    pub end: adw::EntryRow,
+    note: adw::ActionRow,
+}
+
+impl ScheduleRows {
+    pub(super) fn new(expander: &adw::ExpanderRow) -> Self {
+        let enabled = adw::SwitchRow::new();
+        enabled.set_title("Limit to a schedule");
+        expander.add_row(&enabled);
+        let choices = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(8)
+            .margin_top(12)
+            .margin_bottom(12)
+            .margin_start(12)
+            .margin_end(12)
+            .build();
+        let wrap = || {
+            let buttons = adw::WrapBox::builder()
+                .child_spacing(4)
+                .line_spacing(4)
+                .justify(adw::JustifyMode::Fill)
+                .justify_last_line(true)
+                .build();
+            choices.append(&buttons);
+            buttons
+        };
+        let shortcuts = wrap();
+        let presets = ["Every day", "Weekdays", "Weekends"].map(|label| {
+            let button = gtk::Button::with_label(label);
+            button.add_css_class("flat");
+            shortcuts.append(&button);
+            button
+        });
+        let toggles = wrap();
+        let days = DayOfWeek::ALL.map(|day| {
+            let button = gtk::ToggleButton::with_label(day.short_label());
+            toggles.append(&button);
+            button
+        });
+        let row = gtk::ListBoxRow::builder()
+            .child(&choices)
+            .activatable(false)
+            .selectable(false)
+            .focusable(false)
+            .build();
+        let time = |title: &str| adw::EntryRow::builder().title(title).build();
+        let start = time("Start · local time (HH:MM)");
+        let end = time("End · local time (HH:MM)");
+        for child in [
+            row.upcast_ref::<gtk::Widget>(),
+            start.upcast_ref(),
+            end.upcast_ref(),
+        ] {
+            enabled
+                .bind_property("active", child, "visible")
+                .sync_create()
+                .build();
+            expander.add_row(child);
+        }
+        let note = adw::ActionRow::new();
+        note.add_css_class("caption");
+        expander.add_row(&note);
+        Self {
+            enabled,
+            presets,
+            days,
+            start,
+            end,
+            note,
+        }
+    }
+
+    pub(super) fn select_days(&self, days: &[DayOfWeek]) {
+        for (day, button) in DayOfWeek::ALL.into_iter().zip(&self.days) {
+            button.set_active(days.contains(&day));
+        }
+    }
+
+    pub(super) fn set(&self, schedule: &VolunteerSchedule) {
+        self.enabled.set_active(schedule.enabled);
+        self.select_days(&schedule.days);
+        self.start.set_text(&schedule.start);
+        self.end.set_text(&schedule.end);
+    }
+
+    pub(super) fn validate(&self) -> Result<VolunteerSchedule, String> {
+        let schedule = VolunteerSchedule {
+            enabled: self.enabled.is_active(),
+            days: DayOfWeek::ALL
+                .into_iter()
+                .filter(|day| self.days[day.index()].is_active())
+                .collect(),
+            start: self.start.text().into(),
+            end: self.end.text().into(),
+        }
+        .validated();
+        let message = match &schedule {
+            Err(error) => error.as_str(),
+            Ok(s) if s.enabled && s.start > s.end => "Overnight — ends next day",
+            Ok(s) if s.enabled && s.start == s.end => "All day on selected days",
+            Ok(_) => "",
+        };
+        if schedule.is_err() {
+            self.note.add_css_class("error");
+        } else {
+            self.note.remove_css_class("error");
+        }
+        self.note.set_title(message);
+        self.note.set_visible(!message.is_empty());
+        schedule
     }
 }

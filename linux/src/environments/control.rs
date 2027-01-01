@@ -175,7 +175,8 @@ impl Panel {
     }
 
     pub(super) fn update_lock(&self) {
-        self.setup.update_lock(self.monitor.finding());
+        self.setup
+            .update_lock(self.monitor.finding() || super::guild::active());
     }
 
     pub(super) fn show_form(&self, message: Option<&str>) {

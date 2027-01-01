@@ -196,6 +196,12 @@ impl Panel {
     }
 
     fn join_address(&self, address: &str) {
+        if super::guild::active() {
+            self.show_form(Some(
+                "Stop volunteering for Seed Guild before joining a cluster.",
+            ));
+            return;
+        }
         let name = self.name.text();
         if !valid_name(&name) {
             self.show_form(Some(
