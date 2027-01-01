@@ -8,30 +8,12 @@
   --enchant-color: #1d7a70;
   --curse-color: var(--error-color);
   --secret-color: #7a4fc2;
-  --spd-yellow-color: #8a6d00;
-  --sewers-color: #1f8a5c;
-  --prison-color: #3d6ea8;
-  --caves-color: #9a5f22;
-  --city-color: #7d4fa8;
-  --halls-color: #b03a3a;
 }
 
 /* The upgrade green of +N, wherever an upgrade is written. */
 .upgrade {
   color: var(--upgrade-color);
 }
-
-/* Section headings in the game's yellow, as the web writes them. */
-.spd-heading {
-  color: var(--spd-yellow-color);
-}
-
-/* Each region names itself in its own colour, as on the web. */
-.region-sewers { color: var(--sewers-color); }
-.region-prison { color: var(--prison-color); }
-.region-caves { color: var(--caves-color); }
-.region-city { color: var(--city-color); }
-.region-halls { color: var(--halls-color); }
 
 /* Seed codes are always monospace, everywhere they appear. */
 .seed-code,
@@ -132,58 +114,6 @@ row.item-matched label.title {
   font-weight: bold;
 }
 
-/* The actual daily trinket choices sit on the desktop's accent colour. */
-.daily-card {
-  padding: 28px 12px;
-  background-image: linear-gradient(
-    150deg, alpha(var(--accent-bg-color), 0.20),
-    alpha(var(--accent-bg-color), 0.04) 55%, transparent
-  );
-}
-.daily-offer {
-  padding: 8px;
-  border-radius: 12px;
-  background: var(--card-bg-color);
-  border: 1px solid var(--border-color);
-}
-
-/* The four starting trinkets: rounded square cards on the catalyst's row.
-   Green marks one the requirements want; the accent marks the one applied. */
-button.trinket-choice {
-  padding: 0;
-  border: 1px solid alpha(currentColor, 0.16);
-  border-radius: 8px;
-  box-shadow: none;
-  background-image: none;
-  background-color: alpha(currentColor, 0.03);
-  font-weight: normal;
-}
-
-button.trinket-choice:hover {
-  background-color: alpha(currentColor, 0.07);
-}
-
-button.trinket-choice.trinket-match {
-  border-color: var(--success-color);
-  background-color: alpha(var(--success-color), 0.1);
-  color: var(--success-color);
-}
-
-button.trinket-choice:checked {
-  border-color: var(--accent-color);
-  box-shadow: inset 0 0 0 1px var(--accent-color);
-  background-color: alpha(var(--accent-color), 0.1);
-}
-
-.trinket-applied-badge {
-  padding: 0 6px;
-  border-radius: 999px;
-  color: var(--accent-fg-color);
-  background-color: var(--accent-bg-color);
-  font-size: 10px;
-  font-weight: bold;
-}
-
 /* The catalyst's list row holds its own header row; the row itself stays
    flat, with room below the deck. */
 row.catalyst-row {
@@ -192,23 +122,6 @@ row.catalyst-row {
 
 row.catalyst-row:hover {
   background-color: transparent;
-}
-
-/* The compact choices the seed header docks while the cards are scrolled
-   away. Selection alone carries the applied highlight; hover must not
-   mimic it. */
-.trinket-shortcut {
-  min-width: 20px;
-  min-height: 20px;
-  padding: 4px;
-  border: 1px solid alpha(currentColor, 0.16);
-  border-radius: 6px;
-}
-
-.trinket-shortcut:checked {
-  border-color: var(--accent-color);
-  box-shadow: inset 0 0 0 1px var(--accent-color);
-  background: alpha(var(--accent-color), 0.12);
 }
 
 /* Mapping sprites float on the dialog, retaining keyboard focus indication. */
@@ -243,17 +156,6 @@ tooltip.map-item-tooltip {
   font-weight: bold;
 }
 
-.cluster-intro {
-  padding: 16px;
-  border-radius: 16px;
-  background-image: linear-gradient(115deg, alpha(var(--accent-bg-color), .17), alpha(var(--accent-bg-color), .035));
-}
-.cluster-symbol {
-  color: var(--accent-color);
-  border-radius: 50%;
-  padding: 10px;
-  background-color: alpha(var(--accent-bg-color), .14);
-}
 .cluster-counter {
   padding: 12px 2px;
   border-radius: 12px;

@@ -30,9 +30,9 @@ mod result_navigation;
 mod results_pane;
 mod sheet;
 mod sprites;
-mod square;
 mod starters;
 mod state;
+mod trinket_picker;
 mod update;
 mod window;
 

@@ -273,27 +273,23 @@ fn exercise_peer(
 // here so opening and closing the private form does not query the lobby.
 fn exercise_community() {
     let view = super::community();
-    let invite =
-        find::<gtk::ToggleButton>(&view, &|b| b.label().as_deref() == Some("Join by Link"))
-            .unwrap();
+    let invite = find::<adw::ExpanderRow>(&view, &|row| row.title() == "Join by Link").unwrap();
     let entry =
         find::<adw::PasswordEntryRow>(&view, &|e| e.title() == "Share link or local address")
             .unwrap();
     let join = button(&view, "Join");
-    let section = entry
-        .ancestor(adw::PreferencesGroup::static_type())
-        .unwrap();
-    assert!(!section.get_visible());
+    assert!(find::<adw::ActionRow>(&view, &|row| row.title() == "No public searches").is_some());
+    assert!(!invite.is_expanded());
     assert!(!join.is_sensitive());
-    invite.set_active(true);
-    assert!(section.get_visible());
+    invite.set_expanded(true);
+    assert!(invite.is_expanded());
     entry.set_text("https://example.test/#host=private");
     assert!(!join.is_sensitive());
     entry.set_text("https://example.test/join#join=private");
     assert!(join.is_sensitive());
     assert!(find::<gtk::Label>(&view, &|l| l.label() == "Host · https://example.test").is_some());
-    invite.set_active(false);
-    assert!(!section.get_visible());
+    invite.set_expanded(false);
+    assert!(!invite.is_expanded());
     assert!(entry.text().is_empty());
     assert!(!join.is_sensitive());
 }

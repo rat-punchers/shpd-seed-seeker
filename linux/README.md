@@ -73,10 +73,12 @@ or rune. Press **Enter** to inspect the first match.
 - **Seed** scouts one seed — typed in, or selected from the results — and lists every
   searchable item through depth 24, grouped by floor with region names, upgrade and
   enchantment tags, cursed state, source, and choice constraints. Items that jointly
-  satisfy the current requirements are highlighted. Special floor feelings appear as
-  game sprites beside the floor heading; normal floors have no icon. The magical catalyst appears on its
-  generated floor with its source, four square trinket choices, and a single smaller row
-  preserving the remaining deck order. Matched choices use a flat green fill and border.
+  satisfy the current requirements are highlighted. Each floor heading names the region
+  and any special feeling, such as Dark or Water. The magical catalyst lists its source,
+  four named trinket choices and the remaining deck in transmutation order. A check
+  marks a choice that meets a requirement. Select a trinket to apply it at +3. Select
+  it again to remove it. As you scroll past the catalyst, a trinket menu appears in
+  the seed toolbar. Choose **No trinket** there to clear the selection.
 - **Environments** in the Search sidebar or main menu lets this computer control
   a distributed search or contribute CPU workers to another controller.
 
@@ -93,19 +95,20 @@ Generation runs off the GTK thread with a bounded scene cache; hidden maps stop
 painting, and disabling system animations samples the complete scene at time zero.
 
 Drag to pan, scroll or pinch to zoom, and use the fit button (or `0`) to reset.
-The expanded dialog shows the seed and zoom level. Use its grid button to
-jump directly to a floor, step through floors with `K` and `J`, or choose a
-trinket shortcut. Switching trinkets refreshes the map and loot while keeping the
-dialog's floor, zoom, pan and selected area when it remains available. Native branch tabs open the
-Blacksmith mine or Imp vault; the Secrets toggle reveals the alternative scene.
+The expanded dialog shows the seed and zoom level. Click the floor title to
+jump directly to a floor or step through floors with `K` and `J`. The trinket
+menu updates the map and loot while keeping the current floor, zoom, pan and
+selected area when it remains available. Use the area buttons to visit the
+Blacksmith Mine or Imp Vault. Turn on **Secrets** to reveal hidden areas.
 Load failures offer Retry. Choice-group letter chips sit beside match badges;
 only alternatives conflicting with a matched choice are dimmed.
 
 ## Community
 
 Open **Community** to see public searches asking for help. Expand **This
-Computer** to set a device name and CPU limit before joining. **Join by Link**
-also accepts a local address. The host preview omits the invitation token.
+Computer** to set a device name and CPU limit before joining. Under **Private
+Searches**, expand **Join by Link** and paste a link or local address. The host
+preview omits the invitation token. Collapse the row to clear the entry.
 Only connect to a host you trust. **Stop Helping** disconnects the worker.
 
 **Host a Search** opens Environments to set up local hosting. Hosting on your
@@ -153,8 +156,8 @@ new search explicitly to continue locally or with a different controller.
 
 ### Help
 
-Switching to **Help a Device** automatically scans your LAN and Tailnet in the
-background and lists discovered controllers under **Nearby controllers** (use
+Switching to **Help** automatically scans your LAN and Tailnet in the
+background and lists discovered controllers under **Nearby Controllers** (use
 **Refresh** to scan again). Choose a device name and CPU limit (one worker by
 default), then click **Join** beside a compatible controller, or enter a host
 address (such as `192.168.1.20:46003` or a Tailnet IP) and click

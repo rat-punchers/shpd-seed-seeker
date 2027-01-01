@@ -27,11 +27,11 @@ pub(super) fn preview(link: &adw::PasswordEntryRow, label: &gtk::Label, button: 
 }
 
 pub(super) fn toast(widget: &impl IsA<gtk::Widget>, title: &str) {
-    if let Some(dialog) = widget
-        .ancestor(adw::PreferencesDialog::static_type())
-        .and_downcast::<adw::PreferencesDialog>()
+    if let Some(overlay) = widget
+        .ancestor(adw::ToastOverlay::static_type())
+        .and_downcast::<adw::ToastOverlay>()
     {
-        dialog.add_toast(adw::Toast::new(title));
+        overlay.add_toast(adw::Toast::new(title));
     }
 }
 
@@ -87,40 +87,6 @@ pub(super) fn button(label: &str, style: &str) -> gtk::Button {
         .halign(gtk::Align::Center)
         .margin_top(18)
         .build()
-}
-
-/// A compact role description that wraps down to phone-width dialogs.
-pub(super) fn intro(icon: &str, title: &str, explanation: &str) -> gtk::Box {
-    let root = gtk::Box::builder()
-        .css_classes(["cluster-intro"])
-        .spacing(14)
-        .build();
-    let symbol = gtk::Image::builder()
-        .icon_name(icon)
-        .pixel_size(28)
-        .css_classes(["cluster-symbol"])
-        .valign(gtk::Align::Center)
-        .build();
-    root.append(&symbol);
-    let words = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    words.append(
-        &gtk::Label::builder()
-            .label(title)
-            .xalign(0.0)
-            .wrap(true)
-            .css_classes(["title-2"])
-            .build(),
-    );
-    words.append(
-        &gtk::Label::builder()
-            .label(explanation)
-            .xalign(0.0)
-            .wrap(true)
-            .wrap_mode(gtk::pango::WrapMode::WordChar)
-            .build(),
-    );
-    root.append(&words);
-    root
 }
 
 pub(super) fn paste_button(entry: &impl IsA<gtk::Editable>) -> gtk::Button {

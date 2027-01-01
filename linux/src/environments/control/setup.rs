@@ -9,11 +9,10 @@ use gtk::glib;
 
 use super::super::controller::{DEFAULT_HOST, DEFAULT_PORT, Request, normalize_host, parse_port};
 use super::super::helper::valid_name;
-use super::super::ui::{intro, paste_button};
+use super::super::ui::paste_button;
 use super::super::{Monitor, button, note, preview};
 
-const HOST_DESCRIPTION: &str =
-    "Devices on your LAN or Tailnet can discover and join automatically.";
+const HOST_DESCRIPTION: &str = "Nearby devices can discover this host on your LAN or Tailnet.";
 const CONNECT_DESCRIPTION: &str = "Connecting replaces any other controller.";
 const HOST_LOCKED: &str =
     "Stop the current search or wait for it to finish before hosting or connecting.";
@@ -21,7 +20,6 @@ const CONNECT_LOCKED: &str = "Stop the current search or wait for it to finish b
 
 pub(super) struct Setup {
     host_group: adw::PreferencesGroup,
-    heading: adw::PreferencesGroup,
     connect_group: adw::PreferencesGroup,
     link: adw::PasswordEntryRow,
     error: gtk::Label,
@@ -29,15 +27,8 @@ pub(super) struct Setup {
 
 impl Setup {
     pub(super) fn new(page: &adw::PreferencesPage, monitor: &Rc<Monitor>) -> Self {
-        let heading = adw::PreferencesGroup::new();
-        heading.add(&intro(
-            "network-workgroup-symbolic",
-            "Search together",
-            "Run a search here and let other devices share the work.",
-        ));
-        page.add(&heading);
         let host_group = adw::PreferencesGroup::builder()
-            .title("Host on this computer")
+            .title("Host on This Computer")
             .description(HOST_DESCRIPTION)
             .build();
         let bind_host = adw::EntryRow::builder()
@@ -79,7 +70,7 @@ impl Setup {
         wire_host_form(&bind_host, &port, &name, &start_hosting, monitor);
 
         let connect_group = adw::PreferencesGroup::builder()
-            .title("Connect to external host")
+            .title("External Host")
             .description(CONNECT_DESCRIPTION)
             .build();
         let link = adw::PasswordEntryRow::builder()
@@ -96,7 +87,7 @@ impl Setup {
         let destination = note("");
         connect_group.add(&destination);
         connect_group.add(&note(
-            "The host and helpers see your search. Only use a trusted network and keep the controller link private.",
+            "Only use a trusted network. Keep your controller link private.",
         ));
         preview(&link, &destination, &connect);
         link.connect_entry_activated(glib::clone!(
@@ -124,7 +115,6 @@ impl Setup {
 
         Self {
             host_group,
-            heading,
             connect_group,
             link,
             error,
@@ -136,7 +126,6 @@ impl Setup {
     }
 
     pub(super) fn set_visible(&self, visible: bool) {
-        self.heading.set_visible(visible);
         self.host_group.set_visible(visible);
         self.connect_group.set_visible(visible);
     }

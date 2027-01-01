@@ -10,11 +10,11 @@ use gtk::glib;
 
 use crate::persist::UserPreset;
 use crate::state::AppState;
-use crate::{persist, presets, sprites};
+use crate::{persist, presets};
 use shpd_seedfinder_core::catalog::item;
 
 fn preview(name: &str, state: &AppState) -> adw::ActionRow {
-    let row = adw::ActionRow::builder()
+    adw::ActionRow::builder()
         .title(name)
         .use_markup(false)
         .subtitle(format!(
@@ -23,22 +23,7 @@ fn preview(name: &str, state: &AppState) -> adw::ActionRow {
             state.max_depth
         ))
         .subtitle_lines(2)
-        .build();
-    if let Some(first) = state.requirements.first() {
-        let req = &first.requirement;
-        let icon = match req.item {
-            Some(id) => {
-                sprites::item_image_sized(sprites::ItemSprite::from_catalog(item(id)), None, 36)
-            }
-            None => sprites::wildcard_image(req.kind, req.weapon_category),
-        };
-        row.add_prefix(&icon);
-    } else if state.needs_resin() {
-        row.add_prefix(&sprites::arcane_resin_image());
-    } else {
-        row.add_prefix(&gtk::Image::from_icon_name("starred-symbolic"));
-    }
-    row
+        .build()
 }
 
 fn description(state: &AppState) -> String {

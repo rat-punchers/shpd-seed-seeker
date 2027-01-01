@@ -50,7 +50,7 @@ pub fn present(parent: &impl IsA<gtk::Widget>, seed: DungeonSeed) -> adw::Dialog
         &gtk::Label::builder()
             .label(seed.to_code())
             .xalign(0.0)
-            .css_classes(["title-3", "monospace", "spd-heading"])
+            .css_classes(["title-3", "monospace"])
             .build(),
     );
     let search = gtk::SearchEntry::builder()
@@ -78,7 +78,7 @@ pub fn present(parent: &impl IsA<gtk::Widget>, seed: DungeonSeed) -> adw::Dialog
             &gtk::Label::builder()
                 .label(title)
                 .xalign(0.0)
-                .css_classes(["heading", "spd-heading"])
+                .css_classes(["heading"])
                 .build(),
         );
         let gap = ARTWORK.slot_gap * 3;

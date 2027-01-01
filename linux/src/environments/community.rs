@@ -28,7 +28,7 @@ pub(super) fn view() -> gtk::Widget {
     let page = adw::PreferencesPage::new();
     let lobby = Lobby::new(&page);
     let (live, stop_button) = LiveStatus::new(&page);
-    let share = build_share(&page, &lobby.invite);
+    let share = build_share(&page);
     let settings = build_settings(&page);
 
     let toolbar = adw::ToolbarView::new();
@@ -221,13 +221,14 @@ impl CommunityPanel {
         let changed = self.helping.replace(helping) != helping;
         self.live.group.set_visible(helping);
         self.lobby.group.set_visible(!helping);
+        self.share.group.set_visible(!helping);
         self.settings.group.set_visible(!helping);
         self.settings.name_row.set_sensitive(!helping);
         self.settings
             .cpu_row
             .set_sensitive(!helping && self.settings.max_workers > 1);
         if helping {
-            self.lobby.invite.set_active(false);
+            self.share.invite.set_expanded(false);
         }
         self.update_join_sensitivity();
 

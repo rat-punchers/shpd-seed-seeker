@@ -12,8 +12,6 @@ use shpd_seedfinder_core::{
 };
 use std::hash::{BuildHasher, RandomState};
 
-use crate::sprites::{ItemSprite, item_image_sized};
-
 pub(super) fn today() -> Option<DungeonSeed> {
     let seconds = glib::DateTime::now_utc().ok()?.to_unix();
     DungeonSeed::daily_at_unix_seconds(seconds.try_into().ok()?).ok()
@@ -45,10 +43,9 @@ fn action(icon: &str, caption: &str) -> gtk::Button {
         .build()
 }
 
-fn daily_card(entry: &gtk::Entry) -> gtk::Box {
+fn daily_run(entry: &gtk::Entry) -> gtk::Box {
     let card = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .css_classes(["card", "daily-card"])
         .spacing(6)
         .build();
     let heading = gtk::Label::builder()
@@ -62,19 +59,16 @@ fn daily_card(entry: &gtk::Entry) -> gtk::Box {
         .wrap(true)
         .build();
     card.append(&date);
-    let offers = gtk::Box::builder()
-        .spacing(8)
-        .halign(gtk::Align::Center)
-        .margin_top(14)
+    let offers = adw::ActionRow::builder()
+        .title("Starting trinkets")
+        .use_markup(false)
         .build();
-    card.append(&offers);
-    card.append(
-        &gtk::Label::builder()
-            .label("Starting trinket choices")
-            .css_classes(["caption", "dim-label"])
-            .margin_bottom(14)
-            .build(),
-    );
+    let group = adw::PreferencesGroup::builder()
+        .margin_top(12)
+        .margin_bottom(12)
+        .build();
+    group.add(&offers);
+    card.append(&group);
     let scout = gtk::Button::builder()
         .label("Scout Today’s Run")
         .halign(gtk::Align::Center)
@@ -106,21 +100,11 @@ fn daily_card(entry: &gtk::Entry) -> gtk::Box {
                     .and_then(|day| day.format("%A, %e %B %Y"))
                     .map_or_else(|_| seed.to_code(), |text| text.to_string());
                 date.set_label(&format!("{label} · UTC"));
-                while let Some(child) = offers.first_child() {
-                    offers.remove(&child);
-                }
-                for &id in &trinket_order(seed)[..4] {
-                    let tile = gtk::Box::builder()
-                        .css_classes(["daily-offer"])
-                        .tooltip_text(item(id).name)
-                        .build();
-                    tile.append(&item_image_sized(
-                        ItemSprite::from_catalog(item(id)),
-                        None,
-                        38,
-                    ));
-                    offers.append(&tile);
-                }
+                let names = trinket_order(seed)[..4]
+                    .iter()
+                    .map(|&id| item(id).name)
+                    .collect::<Vec<_>>();
+                offers.set_subtitle(&names.join(" · "));
             }
             glib::ControlFlow::Continue
         }
@@ -144,7 +128,7 @@ pub(super) fn page(entry: &gtk::Entry, toasts: &adw::ToastOverlay) -> gtk::Scrol
         .margin_top(18)
         .margin_bottom(18)
         .build();
-    stack.append(&daily_card(entry));
+    stack.append(&daily_run(entry));
 
     let paste = action("edit-paste-symbolic", "Paste Seed");
     paste.connect_clicked({

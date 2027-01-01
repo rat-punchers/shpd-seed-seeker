@@ -58,9 +58,43 @@ pub(super) fn add_to(view: &Rc<FloorMapView>) {
         }
     ));
     let choice = gtk::MenuButton::builder()
-        .icon_name("view-grid-symbolic")
+        .child(&view.title)
+        .always_show_arrow(true)
+        .css_classes(["flat"])
         .tooltip_text("Jump to Floor")
         .popover(&popover)
         .build();
-    view.toolbar.insert_child_after(&choice, Some(&view.title));
+    view.toolbar
+        .insert_child_after(&choice, Some(&view.previous));
+}
+
+pub(super) fn branches(view: &Rc<FloorMapView>, areas: &[super::level_map::MapBranch]) {
+    let areas = areas.iter().map(|area| {
+        let label = if area.kind == super::level_map::MapKind::ImpVault {
+            "Imp Vault"
+        } else {
+            "Blacksmith Mine"
+        };
+        (area.branch, label)
+    });
+    let mut first = None;
+    for (branch, label) in std::iter::once((0, "Main")).chain(areas) {
+        let button = gtk::ToggleButton::with_label(label);
+        if let Some(group) = &first {
+            button.set_group(Some(group));
+        } else {
+            first = Some(button.clone());
+        }
+        button.set_active(branch == view.branch.get());
+        button.connect_clicked(glib::clone!(
+            #[weak]
+            view,
+            move |_| {
+                if view.branch.replace(branch) != branch {
+                    view.request();
+                }
+            }
+        ));
+        view.branches.append(&button);
+    }
 }

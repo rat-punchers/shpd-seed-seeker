@@ -13,11 +13,7 @@ use shpd_seedfinder_core::{
     query::{Requirement, UpgradeRequirement},
 };
 
-use crate::{
-    results_pane::ResultsPane,
-    sprites::{ItemSprite, item_image_sized},
-    state::AppState,
-};
+use crate::{results_pane::ResultsPane, state::AppState};
 
 const STARTERS: [(ItemId, u8); 4] = [
     (ItemId::WandDisintegration, 4),
@@ -66,11 +62,6 @@ pub fn page() -> adw::PreferencesPage {
             .build();
         row.set_action_target_value(Some(&definition.name.to_variant()));
         row.set_action_name(Some("win.load-starter"));
-        row.add_prefix(&item_image_sized(
-            ItemSprite::from_catalog(definition),
-            None,
-            32,
-        ));
         row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
         starters.add(&row);
     }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Nearby controllers discovered over LAN broadcast and Tailnet.
+//! Nearby Controllers discovered over LAN broadcast and Tailnet.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -10,7 +10,6 @@ use adw::prelude::*;
 use super::super::helper::{DiscoveredHost, discovered_subtitle};
 
 pub(super) struct DiscoveredGroup {
-    intro: adw::PreferencesGroup,
     group: adw::PreferencesGroup,
     refresh: gtk::Button,
     rows: RefCell<Vec<adw::ActionRow>>,
@@ -20,26 +19,18 @@ pub(super) struct DiscoveredGroup {
 
 impl DiscoveredGroup {
     pub(super) fn new(page: &adw::PreferencesPage) -> Self {
-        let intro = adw::PreferencesGroup::builder().visible(false).build();
-        intro.add(&super::super::ui::intro(
-            "computer-symbolic",
-            "Lend CPU Time",
-            "Choose a trusted controller on your LAN or Tailnet.",
-        ));
-        page.add(&intro);
         let refresh = gtk::Button::builder()
             .icon_name("view-refresh-symbolic")
             .tooltip_text("Refresh Nearby Controllers")
             .css_classes(["flat"])
             .build();
         let group = adw::PreferencesGroup::builder()
-            .title("Nearby controllers")
+            .title("Nearby Controllers")
             .header_suffix(&refresh)
             .visible(false)
             .build();
         page.add(&group);
         let section = Self {
-            intro,
             group,
             refresh,
             rows: RefCell::default(),
@@ -55,7 +46,6 @@ impl DiscoveredGroup {
     }
 
     pub(super) fn set_visible(&self, visible: bool) {
-        self.intro.set_visible(visible);
         self.group.set_visible(visible);
     }
 
@@ -120,10 +110,10 @@ impl DiscoveredGroup {
         let empty = self.hosts.borrow().is_empty();
         let discovering = self.discovering.get();
         let text = match (empty, discovering) {
-            (true, true) => "Searching LAN and Tailnet for open Seed Seeker clusters…",
+            (true, true) => "Searching your LAN and Tailnet…",
             (true, false) => "No controllers found. Refresh or enter an address below.",
             (false, true) => "Refreshing nearby controllers…",
-            (false, false) => "Choose Join to start helping with the CPU limit below.",
+            (false, false) => "Join a trusted device to help with its search.",
         };
         self.group.set_description(Some(text));
     }

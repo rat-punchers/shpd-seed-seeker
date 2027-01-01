@@ -17,14 +17,13 @@ use std::time::{Duration, Instant};
 
 use adw::prelude::*;
 use gtk::{gdk, glib};
-use shpd_seedfinder_core::catalog::{ItemId, item};
+use shpd_seedfinder_core::catalog::ItemId;
 use shpd_seedfinder_core::challenges::Challenges;
 use shpd_seedfinder_core::level_map::{self, LevelMap, MapItemTooltip};
 use shpd_seedfinder_core::seed::DungeonSeed;
-use shpd_seedfinder_core::trinkets::trinket_order;
 
 use crate::level_map_render::Renderer;
-use crate::sprites::{self, ItemSprite};
+use crate::sprites;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MapProfile {
@@ -76,7 +75,7 @@ pub struct FloorMapView {
     stack: gtk::Stack,
     status: gtk::Label,
     retry: gtk::Button,
-    title: gtk::Label,
+    title: adw::WindowTitle,
     toolbar: gtk::Box,
     zoom_label: gtk::Label,
     branches: gtk::Box,
@@ -104,7 +103,7 @@ pub struct FloorMapView {
     dialog: RefCell<Option<adw::Dialog>>,
     /// The item card a click pinned, until it is dismissed.
     inspected: RefCell<Option<gtk::Popover>>,
-    on_trinket: RefCell<Rc<dyn Fn(ItemId)>>,
+    on_trinket: RefCell<Rc<dyn Fn(Option<ItemId>)>>,
     on_close: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
@@ -114,49 +113,43 @@ impl FloorMapView {
         profile: MapProfile,
         depth: u8,
         floors: Vec<u8>,
-        on_trinket: impl Fn(ItemId) + 'static,
+        on_trinket: impl Fn(Option<ItemId>) + 'static,
     ) -> Rc<Self> {
         let widget = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
         widget.append(&content);
         let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        let title = gtk::Label::builder()
-            .hexpand(true)
-            .xalign(0.0)
-            .valign(gtk::Align::Center)
-            .css_classes(["map-item-title"])
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .build();
+        let title = adw::WindowTitle::new("", &profile.seed.to_code());
         let previous = button("go-previous-symbolic", "Previous floor (K)");
         let next = button("go-next-symbolic", "Next floor (J)");
         previous.set_visible(false);
         next.set_visible(false);
         let expand = button("view-fullscreen-symbolic", "Expand map");
-        toolbar.append(&title);
         let zoom_label = gtk::Label::builder()
             .label("100%")
             .css_classes(["numeric", "dim-label"])
             .tooltip_text("Zoom relative to a fitted map")
             .build();
-        toolbar.append(&zoom_label);
+        zoom_label.set_visible(false);
         toolbar.append(&previous);
         toolbar.append(&next);
         // Inline, the floor's own heading already names the map, so the
         // title row only shows in the expanded dialog.
         toolbar.set_visible(false);
-        content.append(&toolbar);
         let trinkets = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
             .spacing(6)
             .halign(gtk::Align::Center)
             .visible(false)
             .build();
-        content.append(&trinkets);
-        let controls = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        let controls = adw::WrapBox::builder()
+            .child_spacing(6)
+            .line_spacing(6)
+            .build();
         let branches = gtk::Box::builder()
             .orientation(gtk::Orientation::Horizontal)
             .css_classes(["linked"])
-            .hexpand(true)
+            .visible(false)
             .build();
         let secrets_button = gtk::ToggleButton::builder()
             .label("Secrets")
@@ -165,7 +158,8 @@ impl FloorMapView {
         let minus = button("zoom-out-symbolic", "Zoom out (−)");
         let plus = button("zoom-in-symbolic", "Zoom in (+)");
         let fit = button("zoom-fit-best-symbolic", "Fit map (0)");
-        content.append(&branches);
+        controls.append(&trinkets);
+        controls.append(&branches);
         secrets_button.set_hexpand(true);
         secrets_button.set_halign(gtk::Align::Start);
         controls.append(&secrets_button);
@@ -173,6 +167,7 @@ impl FloorMapView {
         zoom_group.append(&minus);
         zoom_group.append(&plus);
         zoom_group.append(&fit);
+        controls.append(&zoom_label);
         controls.append(&zoom_group);
         controls.append(&expand);
         content.append(&controls);
@@ -686,7 +681,7 @@ impl FloorMapView {
         self.profile.get()
     }
 
-    pub fn set_trinket_handler(&self, handler: impl Fn(ItemId) + 'static) {
+    pub fn set_trinket_handler(&self, handler: impl Fn(Option<ItemId>) + 'static) {
         self.on_trinket.replace(Rc::new(handler));
     }
 
@@ -713,30 +708,15 @@ impl FloorMapView {
         while let Some(child) = self.trinkets.first_child() {
             self.trinkets.remove(&child);
         }
-        for id in &trinket_order(self.profile.get().seed)[..4] {
-            let button = gtk::ToggleButton::builder()
-                .active(self.profile.get().trinket == Some(*id))
-                .child(&sprites::item_image_sized(
-                    ItemSprite::from_catalog(item(*id)),
-                    None,
-                    24,
-                ))
-                .tooltip_text(item(*id).name)
-                .css_classes(["flat", "trinket-shortcut"])
-                .build();
-            button.update_property(&[gtk::accessible::Property::Label(item(*id).name)]);
-            button.connect_clicked({
-                let weak = Rc::downgrade(self);
-                let id = *id;
-                move |_| {
-                    if let Some(view) = weak.upgrade() {
-                        let handler = Rc::clone(&view.on_trinket.borrow());
-                        handler(id);
-                    }
-                }
-            });
-            self.trinkets.append(&button);
-        }
+        let profile = self.profile.get();
+        let weak = Rc::downgrade(self);
+        let picker = crate::trinket_picker::picker(profile.seed, profile.trinket, move |id| {
+            if let Some(view) = weak.upgrade() {
+                let handler = Rc::clone(&view.on_trinket.borrow());
+                handler(id);
+            }
+        });
+        self.trinkets.append(&picker);
     }
 
     fn navigate(self: &Rc<Self>, delta: isize) {
@@ -779,11 +759,13 @@ impl FloorMapView {
         self.stack.set_visible_child_name("status");
         self.secrets_button.set_sensitive(false);
         if self.branch.get() == 0 {
+            self.branches.set_visible(false);
             while let Some(child) = self.branches.first_child() {
                 self.branches.remove(&child);
             }
         }
-        self.title.set_label(&format!(
+        self.title.set_subtitle(&profile.seed.to_code());
+        self.title.set_title(&format!(
             "Floor {} · {}",
             self.depth.get(),
             crate::state::region(self.depth.get())
@@ -845,47 +827,9 @@ impl FloorMapView {
                     while let Some(child) = view.branches.first_child() {
                         view.branches.remove(&child);
                     }
-                    {
-                        for (branch, label) in
-                            std::iter::once((0, "Main")).chain(main.branches.iter().map(|b| {
-                                (
-                                    b.branch,
-                                    if b.kind == level_map::MapKind::ImpVault {
-                                        "Imp Vault"
-                                    } else {
-                                        "Blacksmith Mine"
-                                    },
-                                )
-                            }))
-                        {
-                            if main.branches.is_empty() {
-                                break;
-                            }
-                            let button = gtk::ToggleButton::builder()
-                                .label(label)
-                                .active(branch == 0)
-                                .build();
-                            button.connect_clicked({
-                                let weak = Rc::downgrade(&view);
-                                move |_| {
-                                    if let Some(view) = weak.upgrade() {
-                                        view.branch.set(branch);
-                                        view.request();
-                                    }
-                                }
-                            });
-                            view.branches.append(&button);
-                        }
-                    }
-                    // Keep branch toggles coherent after loading either side.
-                    let mut child = view.branches.first_child();
-                    let mut index = 0;
-                    while let Some(widget) = child {
-                        child = widget.next_sibling();
-                        if let Ok(button) = widget.downcast::<gtk::ToggleButton>() {
-                            button.set_active(index == view.branch.get());
-                        }
-                        index += 1;
+                    view.branches.set_visible(!main.branches.is_empty());
+                    if !main.branches.is_empty() {
+                        chooser::branches(&view, &main.branches);
                     }
                     view.map.replace(Some(map));
                     view.renderer.replace(Some(renderer));
@@ -914,10 +858,7 @@ impl FloorMapView {
             .build();
         let toolbar = adw::ToolbarView::new();
         let header = adw::HeaderBar::new();
-        header.set_title_widget(Some(&adw::WindowTitle::new(
-            "Floor Map",
-            &self.profile.get().seed.to_code(),
-        )));
+        header.set_title_widget(Some(&self.toolbar));
         toolbar.add_top_bar(&header);
         self.widget.remove(&self.content);
         toolbar.set_content(Some(&self.content));
@@ -927,12 +868,14 @@ impl FloorMapView {
         self.previous.set_visible(true);
         self.next.set_visible(true);
         self.trinkets.set_visible(true);
+        self.zoom_label.set_visible(true);
         self.content.add_css_class("map-expanded");
         dialog.connect_closed({
             let weak = Rc::downgrade(self);
             move |_| {
                 if let Some(view) = weak.upgrade() {
                     toolbar.set_content(gtk::Widget::NONE);
+                    header.set_title_widget(gtk::Widget::NONE);
                     view.widget.append(&view.content);
                     view.expand.set_visible(true);
                     view.content.remove_css_class("map-expanded");
@@ -940,6 +883,7 @@ impl FloorMapView {
                     view.previous.set_visible(false);
                     view.next.set_visible(false);
                     view.trinkets.set_visible(false);
+                    view.zoom_label.set_visible(false);
                     view.dialog.replace(None);
                     if view.depth.get() != view.initial_depth {
                         view.depth.set(view.initial_depth);
@@ -1066,112 +1010,4 @@ fn button(icon: &str, label: &str) -> gtk::Button {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[ignore = "requires a GTK display"]
-    #[allow(clippy::float_cmp)] // Exact viewport state must survive scene reloads unchanged.
-    fn maps_load_expand_navigate_and_keep_the_floor_after_a_trinket_change() {
-        adw::init().unwrap();
-        gtk::gio::resources_register_include!("dev.seedseeker.SeedSeeker.gresource").unwrap();
-        crate::load_stylesheet();
-        let seed = DungeonSeed::from_code("AAA-AAA-AAA").unwrap();
-        let profile = MapProfile {
-            seed,
-            challenges: Challenges::NONE,
-            trinket: None,
-        };
-        let view = FloorMapView::new(profile, 9, level_map::SUPPORTED_DEPTHS.to_vec(), |_| {});
-        let window = gtk::Window::builder()
-            .default_width(480)
-            .default_height(650)
-            .child(&view.widget)
-            .build();
-        window.present();
-        let settle = || {
-            let context = glib::MainContext::default();
-            let deadline = Instant::now() + Duration::from_secs(15);
-            while view.map.borrow().is_none() && Instant::now() < deadline {
-                while context.pending() {
-                    context.iteration(false);
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            for _ in 0..25 {
-                while context.pending() {
-                    context.iteration(false);
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            assert_eq!(
-                view.stack.visible_child_name().as_deref(),
-                Some("map"),
-                "{}",
-                view.status.text()
-            );
-        };
-        settle();
-        assert!(!view.previous.is_visible());
-        assert!(!view.next.is_visible());
-        view.expand();
-        assert!(view.previous.is_visible());
-        view.navigate(1);
-        settle();
-        assert_eq!(view.depth.get(), 11); // Unsupported floor 10 is skipped.
-        assert!(view.dialog.borrow().is_some());
-        view.zoom.set(2.0);
-        view.pan.set((10.0, -10.0));
-        view.update_profile(MapProfile {
-            trinket: Some(trinket_order(seed)[0]),
-            ..profile
-        });
-        settle();
-        assert_eq!(view.depth.get(), 11);
-        assert_eq!(
-            view.map.borrow().as_ref().unwrap().selected_trinket,
-            Some(trinket_order(seed)[0])
-        );
-        assert!(view.dialog.borrow().is_some());
-        assert_eq!(view.zoom.get(), 2.0);
-        assert_eq!(view.pan.get(), (10.0, -10.0));
-        view.request(); // Retrying the same location also retains the viewport.
-        settle();
-        assert_eq!(view.zoom.get(), 2.0);
-        assert_eq!(view.pan.get(), (10.0, -10.0));
-        view.secrets_button.set_active(true);
-        view.zoom.set(2.0);
-        view.pan.set((10.0, -10.0));
-        view.zoom_at(2.0, (40.0, 20.0));
-        assert_eq!(view.pan.get(), (-20.0, -40.0)); // Keep the anchor's map point fixed.
-        view.zoom_by(2.0);
-        view.pan.set((10_000.0, -10_000.0));
-        settle();
-        assert!(view.pan.get().0 < 10_000.0);
-        view.close();
-        settle();
-        assert_eq!(view.depth.get(), 9);
-        assert_eq!(view.zoom.get(), 1.0);
-        assert_eq!(view.pan.get(), (0.0, 0.0));
-        assert!(view.dialog.borrow().is_none());
-        assert_eq!(
-            view.content.parent().as_ref(),
-            Some(view.widget.upcast_ref())
-        );
-        // Exercise complete v3 art, emitters and native controls in a saved review image.
-        let snapshot = gtk::Snapshot::new();
-        gtk::WidgetPaintable::new(Some(&window)).snapshot(
-            &snapshot,
-            f64::from(window.width()),
-            f64::from(window.height()),
-        );
-        if let Some(node) = snapshot.to_node() {
-            let texture = window.renderer().unwrap().render_texture(&node, None);
-            let output = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../target/gtk-native/map-previews");
-            std::fs::create_dir_all(&output).unwrap();
-            texture.save_to_png(output.join("inline-map.png")).unwrap();
-        }
-        window.close();
-    }
-}
+mod tests;

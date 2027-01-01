@@ -135,22 +135,28 @@ impl Monitor {
     }
 
     fn present(self: &Rc<Self>, parent: &adw::ApplicationWindow) {
-        let dialog = adw::PreferencesDialog::builder()
+        // PreferencesDialog enforces a 360px minimum inside the window frame.
+        // A single preferences page can also fit smaller bottom sheets.
+        let dialog = adw::Dialog::builder()
             .title("Environments")
-            .search_enabled(false)
-            .content_width(540)
-            .content_height(690)
+            .content_width(480)
+            .content_height(610)
             .build();
         let page = adw::PreferencesPage::new();
         let role = adw::ToggleGroup::builder().homogeneous(true).build();
-        role.add(adw::Toggle::builder().label("Control a Search").build());
-        role.add(adw::Toggle::builder().label("Help a Device").build());
+        role.add(adw::Toggle::builder().label("Control").build());
+        role.add(adw::Toggle::builder().label("Help").build());
         let group = adw::PreferencesGroup::new();
         group.add(&role);
         page.add(&group);
         let control = control::Panel::new(&page, &role, self);
         let help = help::Panel::new(&page, &role);
-        dialog.add(&page);
+        let toolbar = adw::ToolbarView::new();
+        toolbar.add_top_bar(&adw::HeaderBar::new());
+        toolbar.set_content(Some(&page));
+        let toasts = adw::ToastOverlay::new();
+        toasts.set_child(Some(&toolbar));
+        dialog.set_child(Some(&toasts));
         self.panel.replace(Rc::downgrade(&control));
         self.send(Request::Controller);
         role.connect_active_notify(glib::clone!(

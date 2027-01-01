@@ -6,16 +6,28 @@ use gtk::glib;
 use super::super::ui::{note, paste_button};
 
 pub(super) struct ShareWidgets {
+    pub group: adw::PreferencesGroup,
+    pub invite: adw::ExpanderRow,
     pub entry: adw::PasswordEntryRow,
     pub join_button: gtk::Button,
     pub destination: gtk::Label,
 }
 
-pub(super) fn build_share(page: &adw::PreferencesPage, invite: &gtk::ToggleButton) -> ShareWidgets {
+pub(super) fn build_share(page: &adw::PreferencesPage) -> ShareWidgets {
     let group = adw::PreferencesGroup::builder()
-        .title("Join by Invitation")
-        .description("Only connect to a host you trust. The host can see your IP address.")
+        .title("Private Searches")
         .build();
+    let host = adw::ActionRow::builder()
+        .title("Host a Search")
+        .action_name("app.environments")
+        .activatable(true)
+        .build();
+    host.add_prefix(&gtk::Image::from_icon_name("network-workgroup-symbolic"));
+    host.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    group.add(&host);
+    let invite = adw::ExpanderRow::builder().title("Join by Link").build();
+    invite.add_prefix(&gtk::Image::from_icon_name("insert-link-symbolic"));
+    group.add(&invite);
     let entry = adw::PasswordEntryRow::builder()
         .title("Share link or local address")
         .enable_undo(false)
@@ -27,22 +39,36 @@ pub(super) fn build_share(page: &adw::PreferencesPage, invite: &gtk::ToggleButto
         .sensitive(false)
         .build();
     entry.add_suffix(&paste_button(&entry));
-    group.set_header_suffix(Some(&join_button));
-    group.add(&entry);
+    invite.add_row(&entry);
+    let review = adw::ActionRow::builder()
+        .title("Only join trusted hosts")
+        .subtitle("The host can see your IP address.")
+        .build();
     let destination = note("");
     destination.set_visible(false);
     destination.set_selectable(true);
-    group.add(&destination);
+    destination.set_margin_start(12);
+    destination.set_margin_end(12);
+    destination.set_margin_bottom(12);
+    let preview = gtk::ListBoxRow::builder()
+        .child(&destination)
+        .activatable(false)
+        .selectable(false)
+        .focusable(false)
+        .build();
+    destination
+        .bind_property("visible", &preview, "visible")
+        .sync_create()
+        .build();
+    invite.add_row(&preview);
+    review.add_suffix(&join_button);
+    invite.add_row(&review);
     page.add(&group);
-    group.set_visible(false);
-    invite.connect_toggled(glib::clone!(
-        #[weak]
-        group,
+    invite.connect_expanded_notify(glib::clone!(
         #[weak]
         entry,
         move |invite| {
-            group.set_visible(invite.is_active());
-            if invite.is_active() {
+            if invite.is_expanded() {
                 entry.grab_focus();
             } else {
                 entry.set_text("");
@@ -50,6 +76,8 @@ pub(super) fn build_share(page: &adw::PreferencesPage, invite: &gtk::ToggleButto
         }
     ));
     ShareWidgets {
+        group,
+        invite,
         entry,
         join_button,
         destination,
