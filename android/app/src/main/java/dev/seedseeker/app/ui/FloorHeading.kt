@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.seedseeker.app.ui
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
@@ -77,7 +87,7 @@ internal fun FloorHeading(
                 )
                 Text(floorRegion(depth), style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                 if (feeling != null && feeling != FloorFeeling.NONE) {
-                    Text(feeling.label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                    FloorFeelingSprite(feeling)
                 }
                 questLabel?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = region) }
                 if (farming) Text("Garden", style = MaterialTheme.typography.labelMedium, color = colors.primary)
@@ -101,5 +111,25 @@ internal fun FloorHeading(
                     tint = if (mapExpanded) region else colors.onSurfaceVariant)
             }
         }
+    }
+}
+
+@Composable
+private fun FloorFeelingSprite(feeling: FloorFeeling) {
+    val context = LocalContext.current
+    val atlas = remember(context) {
+        context.assets.open("third_party/shattered-pixel-dungeon/dungeon-icons.png")
+            .use(BitmapFactory::decodeStream)!!.asImageBitmap()
+    }
+    Canvas(Modifier.size(width = 19.dp, height = 20.dp).semantics {
+        contentDescription = "${feeling.label} floor"
+    }) {
+        drawImage(
+            image = atlas,
+            srcOffset = IntOffset(16 * feeling.ordinal, 64),
+            srcSize = IntSize(15, 16),
+            dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+            filterQuality = FilterQuality.None,
+        )
     }
 }

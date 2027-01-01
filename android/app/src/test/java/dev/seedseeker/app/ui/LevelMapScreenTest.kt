@@ -19,6 +19,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -133,7 +136,7 @@ class LevelMapScreenTest {
         compose.onNodeWithText(offer.name).performClick()
         compose.onNodeWithText("FLOOR 19").assertIsDisplayed()
         compose.runOnIdle { assertEquals(offer.id, world.value.selectedTrinket) }
-        compose.onNodeWithText(offer.name).assertIsDisplayed()
+        picker.assert(hasStateDescription("${offer.name}, applied +3"))
         compose.onNodeWithText("+3").assertDoesNotExist()
         compose.onNodeWithText("Fit").assertDoesNotExist()
         compose.onNodeWithContentDescription("Zoom in").assertDoesNotExist()
@@ -154,13 +157,12 @@ class LevelMapScreenTest {
         compose.onNode(hasText(offer.name) and hasAnyAncestor(isPopup())).assertIsSelected()
         compose.onNodeWithText("No trinket").performClick()
         compose.runOnIdle { assertEquals(null, world.value.selectedTrinket) }
-        compose.onNodeWithText("No trinket").assertIsDisplayed()
+        picker.assert(hasStateDescription("No trinket"))
         compose.onNodeWithText("FLOOR 19").assertIsDisplayed()
         assertSame(expanded, mapView(requireNotNull(ShadowDialog.getLatestDialog().window).decorView))
         assertEquals(transform, listOf(expanded.zoom, expanded.panX, expanded.panY))
-        compose.onNodeWithText("Floor 19").performClick()
-        compose.onNodeWithText("Jump to floor").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Floor 18").performClick()
+        compose.onNodeWithText("Floor 19").assertHasNoClickAction()
+        compose.onNodeWithContentDescription("Previous floor").performClick()
         compose.onNodeWithText("FLOOR 18").assertIsDisplayed()
         compose.onNodeWithContentDescription("Previous floor").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Next floor").performClick()

@@ -48,7 +48,6 @@ internal fun SearchSettingsScreen(
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var chooseQuest by remember { mutableStateOf(false) }
-    var chooseFloor by remember { mutableStateOf(false) }
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.background,
@@ -86,10 +85,7 @@ internal fun SearchSettingsScreen(
 
                 SettingsGroupTitle("Dungeon", MaterialShapes.Gem, Icons.Filled.Place)
                 SearchSettingsCard {
-                    SearchSliderHeading("Max floor", "${query.maximumDepth}")
-                    FilledTonalButton(onClick = { chooseFloor = true }, enabled = enabled) {
-                        Text("Choose floor · ${floorRegion(query.maximumDepth)}")
-                    }
+                    SearchSliderHeading("Max floor", query.maximumDepth)
                     Slider(
                         value = floorLimitIndex(query.maximumDepth).toFloat(),
                         onValueChange = {
@@ -160,18 +156,9 @@ internal fun SearchSettingsScreen(
                 }
                 if (workerCeiling > 1) {
                     SearchSettingsCard {
-                        val shown = workerCount.coerceIn(1, workerCeiling)
-                        SearchSliderHeading("Workers", "$shown / $workerCeiling")
-                        WorkerShortcuts(shown, workerCeiling, enabled, onWorkerCountChange)
-                        Slider(
-                            value = shown.toFloat(),
-                            onValueChange = { onWorkerCountChange(it.roundToInt().coerceIn(1, workerCeiling)) },
-                            valueRange = 1f..workerCeiling.toFloat(), steps = workerCeiling - 2, enabled = enabled,
-                            colors = searchSliderColors(),
-                            modifier = Modifier.semantics {
-                                contentDescription = "Workers"
-                                stateDescription = "$shown of $workerCeiling cores"
-                            },
+                        WorkerSlider(
+                            "Workers", workerCount, workerCeiling, enabled = enabled,
+                            colors = searchSliderColors(), onChange = onWorkerCountChange,
                         )
                     }
                 }
@@ -214,11 +201,6 @@ internal fun SearchSettingsScreen(
             }
         }
     }
-    if (chooseFloor && enabled) FloorSheet(
-        title = "Search through floor", floors = FLOOR_LIMIT_OPTIONS, current = query.maximumDepth,
-        onSelect = { chooseFloor = false; onQueryChange(query.copy(maximumDepth = it)) },
-        onDismiss = { chooseFloor = false },
-    )
     if (chooseQuest) AlertDialog(
         onDismissRequest = { chooseQuest = false },
         icon = {

@@ -38,33 +38,6 @@ internal fun NetworkDisclosure(draft: HostDraft, expanded: Boolean, toggle: () -
     }
 }
 
-/** Keep presets distinct on small handsets. The slider provides all intermediate counts. */
-internal fun workerOptions(ceiling: Int) = buildList {
-    if (ceiling <= 1) return@buildList
-    add("One" to 1)
-    if (ceiling >= 3) add("Balanced" to ((ceiling + 1) / 2))
-    add("All" to ceiling)
-}
-
-@Composable
-internal fun WorkerShortcuts(workers: Int, ceiling: Int, enabled: Boolean, change: (Int) -> Unit) {
-    val options = workerOptions(ceiling)
-    if (options.isEmpty()) return
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { (name, count) ->
-            FilterChip(
-                selected = workers == count, enabled = enabled, onClick = { change(count) },
-                label = { Text(name) },
-                modifier = Modifier.semantics { stateDescription = if (count == 1) "1 worker" else "$count workers" },
-            )
-        }
-    }
-    if (workers == ceiling) Text(
-        "All cores can drain the battery quickly and warm up this device.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
 @Composable
 internal fun WorkerMeter(active: Int, capacity: Int) {
     if (capacity < 1) return
@@ -85,17 +58,10 @@ internal fun WorkerMeter(active: Int, capacity: Int) {
 internal fun ClusterBalance(status: ControllerStatus) {
     val local = status.device.rate.coerceAtLeast(0.0)
     val others = status.peers.sumOf { it.metrics.rate.coerceAtLeast(0.0) }
-    val online = status.peers.count { it.online }
-    if (local + others == 0.0) {
-        Text(
-            if (status.searching) "Waiting for scan rates" else "Start a search in Finder when you’re ready.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        return
-    }
+    if (local + others == 0.0) return
     val fraction = (local / (local + others)).toFloat()
     val localPercent = (fraction * 100 + 0.5f).toInt()
-    Text("Scan speed by source", style = MaterialTheme.typography.titleSmall)
+    Text("Scan speed by source", style = MaterialTheme.typography.labelLarge)
     Box(Modifier.fillMaxWidth().height(10.dp).clip(MaterialTheme.shapes.small)
         .background(MaterialTheme.colorScheme.tertiary)) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(MaterialTheme.colorScheme.secondary))
@@ -103,7 +69,7 @@ internal fun ClusterBalance(status: ControllerStatus) {
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text("This device · $localPercent%", style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSecondaryContainer)
-        Text("$online online · ${100 - localPercent}%", style = MaterialTheme.typography.labelMedium,
+        Text("Helpers · ${100 - localPercent}%", style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.tertiary)
     }
 }

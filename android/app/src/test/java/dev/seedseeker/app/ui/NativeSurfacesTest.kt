@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import dev.seedseeker.app.update.UpdateInfo
 import dev.seedseeker.app.update.UpdateChecker
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import dev.seedseeker.app.ui.theme.SeedSeekerTheme
@@ -60,11 +61,16 @@ class NativeSurfacesTest {
         output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    @Test fun workerChoicesAlwaysOfferDistinctInRangeCounts() {
-        assertEquals(emptyList<Int>(), workerOptions(1).map { it.second })
-        assertEquals(listOf(1, 2), workerOptions(2).map { it.second })
-        assertEquals(listOf(1, 2, 3), workerOptions(3).map { it.second })
-        assertEquals(listOf(1, 4, 8), workerOptions(8).map { it.second })
+    private fun setWorkers(label: String, count: Int) {
+        compose.onNodeWithContentDescription(label).performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(count.toFloat()) }
+    }
+
+    @Test fun aSingleCoreNeedsNoWorkerControls() {
+        compose.setContent { SeedSeekerTheme { WorkerSlider("Workers", 1, 1) { fail() } } }
+        compose.onNodeWithText("1 / 1").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Workers").assertDoesNotExist()
+        compose.onAllNodes(hasClickAction()).assertCountEquals(0)
     }
 
     @Test fun controlHasSafeDefaultsAndCollapsibleAdvancedFields() {
@@ -84,7 +90,7 @@ class NativeSurfacesTest {
         compose.onNodeWithText("Scan speed by source").assertIsDisplayed()
         capture("hosting", true)
         compose.onNodeWithContentDescription("Edit Kitchen").performScrollTo().performClick()
-        compose.onNodeWithText("Balanced").performScrollTo().performClick()
+        setWorkers("Workers", 2)
         compose.onNodeWithText("2 / 4").assertExists()
         capture("peer", true)
     }
@@ -96,7 +102,7 @@ class NativeSurfacesTest {
         compose.onNodeWithText("Help").performClick()
         compose.onNodeWithText("Loft").assertIsDisplayed()
         capture("help", true)
-        compose.onNodeWithText("Balanced").performScrollTo().performClick()
+        setWorkers("Worker limit", 4)
         compose.onNodeWithText("4 / 8").assertExists()
         compose.onNodeWithText("Join").performScrollTo().performClick()
         compose.onNodeWithText("Stop helping").assertIsDisplayed()
@@ -122,7 +128,7 @@ class NativeSurfacesTest {
         compose.onNodeWithText("Searching now").performClick()
         compose.onNodeWithText("The Wandmaker").assertDoesNotExist()
         compose.onNodeWithText("1 worker").performClick()
-        compose.onNodeWithText("Balanced").performScrollTo().performClick()
+        setWorkers("CPU workers", 4)
         capture("workers", true)
         compose.runOnIdle { assertEquals(1, helper.capacity) }
         compose.onNodeWithText("Done").performClick()

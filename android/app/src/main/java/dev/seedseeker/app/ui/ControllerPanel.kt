@@ -13,12 +13,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.seedseeker.app.BuildConfig
-import java.text.NumberFormat
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -152,14 +150,7 @@ internal fun ControllerActions(controller: ControllerSession, searching: Boolean
 internal fun ControllerPanel(controller: ControllerSession) {
     val status = controller.status
     val colors = MaterialTheme.colorScheme
-    Text(status.summary, style = MaterialTheme.typography.titleLarge)
-    Surface(shape = MaterialTheme.shapes.large, color = colors.secondaryContainer) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ClusterBalance(status)
-            if (status.waiting) Text("Enable this device or an online helper to continue.")
-            ScanCounts(status.total)
-        }
-    }
+    ClusterSummary(status)
     status.error?.let { ClusterError(it) }
     Text(
         "Leaving the app stops distributed searches.",
@@ -173,10 +164,10 @@ internal fun ControllerPanel(controller: ControllerSession) {
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
         )
-        ScanCounts(status.device)
+        if (status.searching || status.device != ScanMetrics()) ScanCounts(status.device)
     }
     val peers = status.peers
-    Text("Helpers (${peers.size})", style = MaterialTheme.typography.titleMedium)
+    Text("Helpers (${peers.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
     BroadcastInfoCard(status, controller.loopbackOnly)
     peers.forEach { peer -> key(peer.id) { PeerCard(controller, peer) } }
 }
@@ -231,32 +222,6 @@ private fun BroadcastInfoCard(status: ControllerStatus, loopbackOnly: Boolean) {
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun ScanCounts(metrics: ScanMetrics) {
-    val numbers = remember { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 } }
-    FlowRow(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        for ((label, count) in listOf(
-            "Seeds/s" to numbers.format(metrics.rate),
-            "Tested" to numbers.format(metrics.tested),
-            "Matches" to numbers.format(metrics.matches),
-        )) {
-            Column(Modifier.semantics(mergeDescendants = true) {}) {
-                Text(label, style = MaterialTheme.typography.labelSmall)
-                Text(
-                    count,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                )
             }
         }
     }

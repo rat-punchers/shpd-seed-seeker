@@ -31,6 +31,7 @@ class FarmingFloorsUiTest {
                     mapExpanded = expanded, onMapToggle = { expanded = !expanded })
             }
         }
+        compose.onNodeWithContentDescription("Dark floor", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Garden", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Elemental Embers", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("FLOOR 7").performClick()
@@ -39,7 +40,7 @@ class FarmingFloorsUiTest {
         compose.onNodeWithText("Elemental Embers", useUnmergedTree = true).assertIsDisplayed()
     }
 
-    @Test fun segmentedControlSelectsIndependentFloorsAndExplainsTheRequirement() {
+    @Test fun numberedButtonsSelectIndependentFarmingFloors() {
         var query by mutableStateOf(PresetQuery(emptyList(), maximumDepth = 4))
         compose.setContent {
             SeedSeekerTheme {
@@ -55,7 +56,8 @@ class FarmingFloorsUiTest {
             assertEquals(listOf(22), query.floorRequirements.map { it.depth })
             assertTrue(query.requirements.isEmpty())
         }
-        compose.onNodeWithText("dark and have a garden or secret garden", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("raises the search limit", substring = true).assertIsDisplayed()
+        for (depth in FARMING_FLOORS) {
+            compose.onNodeWithContentDescription("Floor $depth").assertTextEquals("$depth").assertIsDisplayed()
+        }
     }
 }

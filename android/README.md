@@ -58,9 +58,9 @@ Choose **Back to Finder** and start or resume **Search** as usual. Canary and re
 
 ## Navigation, motion and screenshots
 
-Finder opens on the requirement board for a fresh search. Open **Search settings → Dungeon** to set the maximum floor. Drag the slider or tap **Choose floor** to pick a floor by region. The settings row shows the saved limit when you return. In **Add requirement**, use **Find an item** across categories. Use **Presets** in the toolbar (the star on narrow screens) to search by name or item and preview a query before applying it. Confirm **Clear results** to remove all saved seeds, including hidden matches.
+Finder opens on the requirement board for a fresh search. Use the **Max floor** slider under **Search settings → Dungeon** to set the search limit. The settings row shows the saved limit when you return. In **Add requirement**, use **Find an item** across categories. Use **Presets** in the toolbar (the star on narrow screens) to search by name or item and preview a query before applying it. Confirm **Clear results** to remove all saved seeds, including hidden matches.
 
-Tap **Floors** in Scout to jump directly to a floor. Stars mark floors containing items that satisfy your query. Returning to Finder keeps your position in the list of results.
+Scroll through Scout to see loot by floor. Tap a floor heading to open its map. Returning to Finder keeps your position in the list of results.
 
 Wider windows use a navigation rail. When the remaining space fits two panes, Finder shows the board and results side by side. On phones, tap either collapsed heading to switch views.
 
@@ -145,8 +145,8 @@ The seed form scrolls out beneath the app bar. The item and floor counts share
 a caption. At larger font sizes, the requirement count moves below it. As you
 scroll, the caption fades and the seed scales to fit beside the copy and info
 actions. The compact badge shows a check for a complete match or the current
-count for a partial match. The trinket menu appears when the catalyst scrolls
-out of view. Scrolling back to the top reverses the transition.
+count for a partial match. Four trinket icons appear on the right when the catalyst scrolls
+out of view. Tap the strip to expand the choices. Scrolling back to the top reverses the transition.
 
 `./gradlew :app:testDebugUnitTest :app:lintDebug` runs the Android checks without
 an emulator. The Scout Compose tests use Robolectric's native renderer and save
@@ -204,8 +204,8 @@ count and UTF-8 IDs with unsigned 16-bit lengths. After the deck, SSC5 carries a
 feeling count (0..20), followed by depth/feeling byte pairs in strictly ascending
 regular-floor order (1..24, excluding boss floors). Feeling IDs are none=0,
 chasm=1, water=2, grass=3, dark=4, large=5, traps=6, secrets=7.
-The deck ordering is independent of item sorting. Scout floor headings name
-unusual floor conditions in text. Normal floors omit the condition.
+The deck ordering is independent of item sorting. Scout floor headings show an icon with an accessible label for unusual floor
+conditions. Normal floors omit the icon.
 
 ## Floor maps and reward choices
 
@@ -214,8 +214,8 @@ to close it. Maps start closed, with one floor open at a time; empty floors and
 boss floors 5 and 15 are included. Tap **Expand map** for a full-screen Material dialog. Pinch
 or double-tap to zoom, and drag to pan; double-tap again to return to fit zoom.
 The rounded previous/next control at the bottom and horizontal swipes at fit zoom
-browse floors. Tap the floor number to jump directly. The trinket menu lists
-the four offers by name. Choose **No trinket** to clear the selection. Changing
+browse floors. Tap the trinket icons to
+see all four offers by name. Choose **No trinket** to clear the selection. Changing
 trinkets keeps the floor, zoom, pan and available quest area. Inline and expanded
 maps keep independent viewports. **Mine** and **Vault** open the quest areas.
 The Vault selector replaces the matching heading label. **Secrets** switches the

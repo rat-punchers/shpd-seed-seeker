@@ -1,19 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.seedseeker.app.ui
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,36 +16,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.seedseeker.app.ui.theme.RegionPrison
-
-/** A slider's name and its value, which rolls like an odometer as the thumb moves. */
-@Composable
-internal fun SearchSliderHeading(title: String, value: String) {
-    val headingStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, style = headingStyle, modifier = Modifier.weight(1f))
-        AnimatedContent(
-            targetState = value,
-            transitionSpec = {
-                val up = (targetState.substringBefore(' ').toIntOrNull() ?: 0) >
-                    (initialState.substringBefore(' ').toIntOrNull() ?: 0)
-                (slideInVertically { if (up) it else -it } + fadeIn())
-                    .togetherWith(slideOutVertically { if (up) -it else it } + fadeOut())
-                    .using(SizeTransform(clip = false))
-            },
-            label = "slider-value",
-        ) { shown ->
-            Text(shown, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold,
-                color = MaterialTheme.colorScheme.tertiary)
-        }
-    }
-}
 
 @Composable
 internal fun SettingsGroupTitle(title: String, polygon: androidx.graphics.shapes.RoundedPolygon, icon: androidx.compose.ui.graphics.vector.ImageVector) {

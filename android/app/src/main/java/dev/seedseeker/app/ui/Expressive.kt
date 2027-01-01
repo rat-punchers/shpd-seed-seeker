@@ -89,7 +89,7 @@ fun Modifier.pressScale(interactionSource: InteractionSource, pressed: Float = 0
  * "Shouts" when [key] changes after the first composition: a quick swell
  * past full size and a bouncy settle back.
  */
-fun Modifier.popOnChange(key: Any?, peak: Float = 1.22f, fireIf: Boolean = true): Modifier = composed {
+fun Modifier.popOnChange(key: Any?, peak: Float = 1.22f): Modifier = composed {
     val motion = LocalMotionEnabled.current
     val scale = remember { Animatable(1f) }
     var seen by remember { mutableStateOf(false) }
@@ -98,7 +98,7 @@ fun Modifier.popOnChange(key: Any?, peak: Float = 1.22f, fireIf: Boolean = true)
             seen = true
             return@LaunchedEffect
         }
-        if (!motion || !fireIf) return@LaunchedEffect
+        if (!motion) return@LaunchedEffect
         scale.animateTo(peak, tween(90))
         scale.animateTo(1f, spring(dampingRatio = 0.32f, stiffness = 420f))
     }

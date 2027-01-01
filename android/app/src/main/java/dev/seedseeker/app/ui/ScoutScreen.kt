@@ -280,9 +280,6 @@ fun ScoutScreen(
                 title = { Text("Scout", fontWeight = FontWeight.ExtraBold, fontSize = 26.sp) },
                 modifier = Modifier.testTag("scout-app-bar"),
                 actions = {
-                    if (result != null) {
-                        ScoutFloorPicker(result, rows, matches, listState, headerScroll, enabled = !isScouting)
-                    }
                     IconButton(onClick = onSettings, shapes = IconButtonDefaults.shapes()) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings")
                     }
@@ -490,9 +487,7 @@ private fun SeedInputCard(
             val compact = maxWidth < 340.dp
             Row(
                 modifier = Modifier.onFocusChanged { entryFocused = it.hasFocus }.focusGroup()
-                    .background(colors.surfaceContainerHigh, inputShape)
-                    .border(if (entryFocused) 2.dp else 1.dp,
-                        if (entryFocused) RegionPrison else colors.outline, inputShape),
+                    .background(if (entryFocused) colors.surfaceVariant else colors.surfaceContainerHigh, inputShape),
                 verticalAlignment = Alignment.Bottom,
             ) {
                 TextField(
@@ -559,7 +554,7 @@ private fun SeedInputCard(
             enabled = seedIsReady && !isScouting,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 52.dp)
+                .heightIn(min = 64.dp)
                 .pressScale(scoutInteraction, pressed = 0.97f)
                 // A complete seed makes the button perk up.
                 .popOnChange(seedIsReady, peak = 1.05f),
@@ -726,7 +721,7 @@ internal fun ScoutItemCard(
             },
         ),
     ) {
-        BoxWithConstraints(Modifier.padding(start = 10.dp, end = 14.dp, top = 10.dp, bottom = 10.dp)) {
+        BoxWithConstraints(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             val measurer = rememberTextMeasurer()
             val typography = MaterialTheme.typography
             val density = LocalDensity.current
@@ -747,27 +742,22 @@ internal fun ScoutItemCard(
                     textWidth(scoutGroupLetter(it.group).toString(), typography.labelSmall) + 28.dp.roundToPx()
                 } ?: 0
                 // Reserve the sprite, gaps, title badges, and the wider trailing chip.
-                val titleAndBadges = titleWidth + upgradeWidth + curseWidth + secretWidth + 68.dp.roundToPx()
+                val titleAndBadges = titleWidth + upgradeWidth + curseWidth + secretWidth + 64.dp.roundToPx()
                 val trailingWidth = maxOf(if (matches) matchWidth else 0, choiceWidth)
                 titleAndBadges + trailingWidth > constraints.maxWidth
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    Modifier.size(48.dp).background(MaterialTheme.colorScheme.surfaceContainerLowest, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ItemSprite(
-                        item = scoutItem.item,
-                        spriteIndex = ringGems.spriteIndexFor(scoutItem.item),
-                        glows = listOfNotNull(ItemGlows.forItem(
-                            kind = scoutItem.item.kind, effect = scoutItem.effect, cursed = scoutItem.cursed,
-                        )),
-                        modifier = Modifier.size(40.dp),
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
+                ItemSprite(
+                    item = scoutItem.item,
+                    spriteIndex = ringGems.spriteIndexFor(scoutItem.item),
+                    glows = listOfNotNull(ItemGlows.forItem(
+                        kind = scoutItem.item.kind, effect = scoutItem.effect, cursed = scoutItem.cursed,
+                    )),
+                    modifier = Modifier.size(40.dp),
+                )
+                Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ScoutItemTitle(scoutItem.item.name, Modifier.weight(1f, fill = false))

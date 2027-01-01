@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.seedseeker.app.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -24,11 +21,7 @@ internal fun FarmingFloorsSection(
     onRemove: (Int) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Ring of Wealth farming floors", style = MaterialTheme.typography.titleMedium)
-            Text("Each selected floor must be dark and have a garden or secret garden. Selecting a deeper floor raises the search limit.", style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Text("Ring of Wealth farming floors", style = MaterialTheme.typography.titleMedium)
         // A connected button group: a chosen floor rounds out into a pill
         // and fills, its neighbours keep their squared shoulders.
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
@@ -49,7 +42,6 @@ internal fun FarmingFloorsSection(
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "Floor $depth" },
                 ) {
-                    AnimatedVisibility(checked) { Icon(Icons.Filled.Check, null, modifier = Modifier.size(18.dp)) }
                     Text("$depth", style = MaterialTheme.typography.titleMedium)
                 }
             }

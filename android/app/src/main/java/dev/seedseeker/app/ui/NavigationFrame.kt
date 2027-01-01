@@ -2,6 +2,9 @@
 package dev.seedseeker.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
@@ -15,6 +18,8 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -114,6 +119,11 @@ internal fun NavigationFrame(
 @Composable
 private fun TabIcon(tab: Tab, current: Destination, searching: Boolean, found: Int, helping: Boolean) {
     val selected = current == tab.destination
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1.1f else 1f,
+        animationSpec = if (LocalMotionEnabled.current) tween(160) else snap(),
+        label = "tab-icon-size",
+    )
     val colors = MaterialTheme.colorScheme
     BadgedBox(
         badge = {
@@ -128,7 +138,10 @@ private fun TabIcon(tab: Tab, current: Destination, searching: Boolean, found: I
     ) {
         Icon(
             if (selected) tab.active else tab.inactive, contentDescription = null,
-            modifier = Modifier.popOnChange(selected, peak = 1.3f, fireIf = selected),
+            modifier = Modifier.graphicsLayer {
+                scaleX = iconScale
+                scaleY = iconScale
+            },
         )
     }
 }

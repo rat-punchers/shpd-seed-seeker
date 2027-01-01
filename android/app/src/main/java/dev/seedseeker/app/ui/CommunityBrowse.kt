@@ -40,7 +40,7 @@ internal fun CommunityBar(
     refreshing: Boolean,
 ) {
     val count = session.capacity
-    val workers = if (count == 1) "1 worker" else "$count workers"
+    val suffix = if (count == 1) " worker" else " workers"
     BoxWithConstraints {
         val compact = maxWidth < 340.dp || LocalDensity.current.fontScale > 1.2f
         TopAppBar(
@@ -57,7 +57,7 @@ internal fun CommunityBar(
                     if (compact) {
                         FilledTonalIconButton(
                             onClick = onSettings,
-                            modifier = Modifier.semantics { stateDescription = workers },
+                            modifier = Modifier.semantics { stateDescription = "$count$suffix" },
                         ) { Icon(Icons.Filled.Settings, "Helper settings") }
                     } else {
                         FilledTonalButton(
@@ -66,7 +66,7 @@ internal fun CommunityBar(
                             contentPadding = PaddingValues(start = 14.dp, end = 8.dp),
                             modifier = Modifier.semantics { onClick(label = "Adjust helper settings", action = null) },
                         ) {
-                            Text(workers, Modifier.popOnChange(count))
+                            RollingCount(count, suffix)
                             Spacer(Modifier.width(4.dp))
                             Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp))
                         }

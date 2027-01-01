@@ -5,13 +5,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.view.Window
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.remember
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.core.view.WindowCompat
@@ -145,14 +143,11 @@ class AdaptiveFinderTest {
         compose.onNodeWithText("Search through").assertDoesNotExist()
         compose.onNodeWithText("Sewers").assertDoesNotExist()
         compose.onNodeWithText("Search settings").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Choose floor", substring = true).performClick()
-        compose.onNodeWithContentDescription("Floor 20").performClick()
+        val slider = compose.onNodeWithContentDescription("Max floor").assertIsDisplayed()
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(floorLimitIndex(20).toFloat()) }
         compose.runOnIdle { assertEquals(20, PresetStorage(preferences).loadCurrentQuery()!!.maximumDepth) }
-        compose.onNodeWithText("Choose floor", substring = true).performClick()
-        compose.onNodeWithContentDescription("Floor 20").assertIsSelected()
-        for (boss in EMPTY_BOSS_FLOORS) compose.onNodeWithContentDescription("Floor $boss").assertDoesNotExist()
-        capture("finder-depths", requireNotNull(ShadowDialog.getLatestDialog().window))
-        compose.onNodeWithContentDescription("Floor 12").performClick()
+        capture("finder-depths")
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(floorLimitIndex(12).toFloat()) }
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("≤ floor 12", substring = true).assertIsDisplayed()
         compose.runOnIdle { assertEquals(12, PresetStorage(preferences).loadCurrentQuery()!!.maximumDepth) }
@@ -172,11 +167,10 @@ class AdaptiveFinderTest {
         show()
         capture("finder-dark")
         compose.onNodeWithText("Search settings").performClick()
-        compose.onNodeWithText("Choose floor", substring = true).performClick()
-        compose.onNodeWithContentDescription("Floor 4").performClick()
-        compose.onNodeWithText("Choose floor · Sewers").performClick()
-        compose.onNodeWithContentDescription("Floor 4").assertIsSelected()
-        capture("finder-depths-dark", requireNotNull(ShadowDialog.getLatestDialog().window))
+        compose.onNodeWithContentDescription("Max floor")
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(floorLimitIndex(4).toFloat()) }
+        compose.onNodeWithText("≤ floor 4", substring = true).assertIsDisplayed()
+        capture("finder-depths-dark")
     }
 
     @Test @Config(qualifiers = "w360dp-h640dp-notnight-xhdpi")
@@ -201,25 +195,18 @@ class AdaptiveFinderTest {
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.6f)
-    fun largeTypePreservesTheOriginalPaletteAndAccessibleFloorTargets() {
-        val depth = mutableIntStateOf(12)
+    fun largeTypePreservesTheOriginalPaletteAndAccessibleFloorHeading() {
         compose.setContent {
             SeedSeekerTheme {
                 assertEquals(Color(0xFF1B1D23), MaterialTheme.colorScheme.background)
                 assertEquals(Color(0xFFFFFF55), MaterialTheme.colorScheme.tertiary)
                 assertEquals(Color(0xFF56BD52), MaterialTheme.colorScheme.primary)
-                FloorSheet("Search through floor", FLOOR_LIMIT_OPTIONS, depth.intValue,
-                    onSelect = { depth.intValue = it }, onDismiss = {})
+                FloorHeading(depth = 16, itemCount = 6, feeling = FloorFeeling.DARK, onMapToggle = {})
             }
         }
-        for ((region, last) in listOf("Demon Halls" to 24, "Sewers" to 4)) {
-            compose.onNodeWithText(region).assertExists()
-            val button = compose.onNodeWithContentDescription("Floor $last")
-            button.performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
-            val bounds = button.getUnclippedBoundsInRoot()
-            assertTrue(bounds.right - bounds.left >= 48.dp && bounds.bottom - bounds.top >= 48.dp)
-            compose.runOnIdle { assertEquals(last, depth.intValue) }
-        }
+        compose.onNodeWithText("FLOOR 16").assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithText("Dwarven City").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Dark floor").assertIsDisplayed()
     }
 
     @Test fun previewDoesNotReplaceADraftUntilConfirmed() {
@@ -276,7 +263,7 @@ class AdaptiveFinderTest {
         compose.runOnIdle { assertTrue(controller.snapshot.results.isEmpty()) }
     }
 
-    @Test fun scoutFloorsFindsTheRealListHeadingAndReturnsToFinder() {
+    @Test fun scoutScrollsToFloorHeadingsAndReturnsToFinder() {
         val seed = "AAA-AAA-AAA"
         val query = PresetQuery(listOf(ItemRequirement(1, null, 0, kind = ItemKind.WAND, upgradeMatch = UpgradeMatch.ANY)))
         show(SearchSnapshot(results = listOf(SeedResult(seed, 1)), query = query))
@@ -285,13 +272,15 @@ class AdaptiveFinderTest {
             compose.onNodeWithContentDescription("Show results").performClick()
         }
         compose.onNodeWithText(seed).performClick()
-        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Floors").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Floors").performClick()
-        compose.onNodeWithText("Jump to floor").assertIsDisplayed()
-        capture("scout-floor-index", requireNotNull(ShadowDialog.getLatestDialog().window))
-        compose.onNodeWithContentDescription("Floor 15", substring = true).performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("FLOOR 1").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Floors").assertDoesNotExist()
+        compose.onNodeWithTag("scout-floors").performScrollToKey("floor-15")
         compose.onNodeWithText("FLOOR 15").assertIsDisplayed()
-        capture("scout-jump")
+        capture("scout-scroll")
+        compose.onNodeWithText("FLOOR 15").performClick()
+        compose.onNodeWithText("Expand map").assertIsDisplayed()
         compose.onNodeWithText("Finder").performClick()
         compose.onNodeWithText(seed).assertIsDisplayed()
     }

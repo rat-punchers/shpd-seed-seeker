@@ -205,6 +205,8 @@ class ScoutScreenScrollTest {
         compose.onNodeWithTag("scout-date-picker").assertDoesNotExist()
         compose.onNodeWithTag("scout-today").assertDoesNotExist()
         val restingField = bounds("scout-run-field")
+        val action = compose.onNodeWithText("Scout seed").fetchSemanticsNode().boundsInRoot
+        assertTrue(action.top > restingField.bottom)
         val form = bounds("scout-input")
         compose.onNodeWithTag("scout-run-field").performClick()
         val field = bounds("scout-run-field")

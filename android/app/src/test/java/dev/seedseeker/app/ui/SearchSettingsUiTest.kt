@@ -50,15 +50,18 @@ class SearchSettingsUiTest {
         }
     }
 
-    @Test fun shortcutsAdjustOnlyTheRelevantSettings() {
+    @Test fun slidersAdjustOnlyTheRelevantSettings() {
         show()
-        compose.onNodeWithText("Choose floor", substring = true).performClick()
-        compose.onNodeWithContentDescription("Floor 12").performClick()
+        compose.onNodeWithContentDescription("Max floor")
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(floorLimitIndex(12).toFloat()) }
         compose.runOnIdle { assertEquals(12, query.maximumDepth) }
-        compose.onNodeWithText("All").performScrollTo().performClick()
+        val slider = compose.onNodeWithContentDescription("Workers").performScrollTo()
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(8f) }
         compose.runOnIdle { assertEquals(8, workers) }
-        compose.onNodeWithText("Balanced").performClick()
-        compose.runOnIdle { assertEquals(4, workers) }
+        compose.onNodeWithText("8 / 8").assertExists()
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(3f) }
+        compose.runOnIdle { assertEquals(3, workers) }
+        compose.onNodeWithText("3 / 8").assertExists()
         compose.onNodeWithText(Challenge.entries.first().displayName).performScrollTo().performClick()
         compose.onNodeWithText("Clear challenges").performScrollTo().performClick()
         compose.runOnIdle {
@@ -129,7 +132,7 @@ class SearchSettingsUiTest {
         gpu = GpuSetting(checked = true, status = "Adreno 640 · speeding up this search")
         show(enabled = false, challengesEnabled = false)
         // One control for screen readers: its name, the help text and what it is doing now.
-        val row = compose.onNode(hasText(GPU_SETTING_TITLE) and hasText(GPU_SETTING_HELP) and
+        val row = compose.onNode(hasText(GPU_SETTING_TITLE) and hasText("Speeds up searches with the GPU.") and
             hasText("Adreno 640 · speeding up this search") and isToggleable())
         row.performScrollTo().assertIsDisplayed().assertIsEnabled().assertIsOn().performClick()
         compose.runOnIdle { assertEquals(listOf(false), gpuChanges) }

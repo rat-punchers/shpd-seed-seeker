@@ -22,14 +22,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 // Keep the live native session across activity recreation, never in saved state.
@@ -163,34 +158,6 @@ internal fun EnvironmentsSheet(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 ) { Text("Join as helper", style = MaterialTheme.typography.titleMedium) }
             }
-        }
-    }
-}
-
-@Composable
-internal fun WorkerSlider(label: String, workers: Int, ceiling: Int, onChange: (Int) -> Unit) {
-    Column {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Text(
-                "$workers / $ceiling",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.tertiary,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        if (ceiling > 1) {
-            WorkerShortcuts(workers, ceiling, true, onChange)
-            Slider(
-                value = workers.toFloat(),
-                onValueChange = { onChange(it.roundToInt()) },
-                valueRange = 1f..ceiling.toFloat(),
-                steps = ceiling - 2,
-                modifier = Modifier.semantics {
-                    contentDescription = label
-                    stateDescription = "$workers of $ceiling cores"
-                },
-            )
         }
     }
 }
