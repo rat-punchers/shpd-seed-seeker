@@ -4,17 +4,20 @@ mod api;
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::TcpStream;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStderr, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-pub(crate) struct Server(Child);
+pub(crate) struct Server {
+    child: Child,
+    _stderr: Option<BufReader<ChildStderr>>,
+}
 
 impl Drop for Server {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
@@ -31,19 +34,30 @@ pub(crate) fn spawn_serve(extra: &[&str]) -> (Server, String, String) {
     ])
     .args(extra)
     .stderr(Stdio::piped());
-    let mut server = Server(cmd.spawn().unwrap());
-    let stderr = BufReader::new(server.0.stderr.take().unwrap());
-    let url = stderr
-        .lines()
-        .map(Result::unwrap)
-        .find(|s| s.contains("http://"))
-        .unwrap();
+    let mut child = cmd.spawn().unwrap();
+    let mut stderr = BufReader::new(child.stderr.take().unwrap());
+    let mut url = None;
+    let mut line = String::new();
+    while stderr.read_line(&mut line).unwrap() > 0 {
+        if url.is_none() && line.contains("http://") {
+            url = Some(line.trim().to_owned());
+        }
+        if line.contains("Ctrl+C") {
+            break;
+        }
+        line.clear();
+    }
+    let url = url.expect("serve banner URL");
     let (address, token) = url
         .split_once("http://")
         .unwrap()
         .1
         .split_once("/#")
         .unwrap();
+    let server = Server {
+        child,
+        _stderr: Some(stderr),
+    };
     (server, address.to_owned(), token.to_owned())
 }
 
@@ -139,21 +153,28 @@ fn serves_a_private_native_search_and_keeps_stopped_results() {
 
 #[test]
 fn unattended_start_uses_one_private_token_and_port_across_interfaces() {
-    let mut server = Server(
-        Command::new(env!("CARGO_BIN_EXE_seed-seeker"))
-            .args(["serve", "--no-cluster", "--port", "0", "--no-gpu"])
-            .stdin(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap(),
-    );
-    let stderr = BufReader::new(server.0.stderr.take().unwrap());
-    let links: Vec<_> = stderr
-        .lines()
-        .map(Result::unwrap)
-        .take_while(|line| !line.contains("Ctrl+C"))
-        .filter_map(|line| line.split_once("http://").map(|(_, url)| url.to_owned()))
-        .collect();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_seed-seeker"))
+        .args(["serve", "--no-cluster", "--port", "0", "--no-gpu"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stderr = BufReader::new(child.stderr.take().unwrap());
+    let mut links = Vec::new();
+    let mut line = String::new();
+    while stderr.read_line(&mut line).unwrap() > 0 {
+        if let Some((_, url)) = line.split_once("http://") {
+            links.push(url.trim().to_owned());
+        }
+        if line.contains("Ctrl+C") {
+            break;
+        }
+        line.clear();
+    }
+    let _server = Server {
+        child,
+        _stderr: Some(stderr),
+    };
     let (local, token) = links.first().unwrap().split_once("/#").unwrap();
     assert!(local.starts_with("127.0.0.1:"));
     let port = local.parse::<std::net::SocketAddr>().unwrap().port();

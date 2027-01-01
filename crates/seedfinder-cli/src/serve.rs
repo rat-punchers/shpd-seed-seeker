@@ -14,6 +14,7 @@ mod relay;
 mod web_meta;
 
 use crate::picker::{self, Choice};
+use std::io::Write as _;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
@@ -162,7 +163,7 @@ async fn listen(options: Options, choice: Choice, guided: bool) -> std::io::Resu
         token,
         crate::Palette::stderr(),
     );
-    eprintln!("{banner}");
+    let _ = std::io::stderr().write_all(format!("{banner}\n").as_bytes());
     let app = routes(Arc::clone(&host));
     // Keep draining bounded native result queues even with no browser connected.
     tokio::spawn(async move {
