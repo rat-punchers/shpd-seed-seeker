@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Nearby controllers discovered over LAN broadcast and Tailnet.
+//! Nearby Controllers discovered over LAN broadcast and Tailnet.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -19,9 +19,13 @@ pub(super) struct DiscoveredGroup {
 
 impl DiscoveredGroup {
     pub(super) fn new(page: &adw::PreferencesPage) -> Self {
-        let refresh = gtk::Button::builder().label("Refresh").build();
+        let refresh = gtk::Button::builder()
+            .icon_name("view-refresh-symbolic")
+            .tooltip_text("Refresh Nearby Controllers")
+            .css_classes(["flat"])
+            .build();
         let group = adw::PreferencesGroup::builder()
-            .title("Nearby controllers")
+            .title("Nearby Controllers")
             .header_suffix(&refresh)
             .visible(false)
             .build();
@@ -74,6 +78,7 @@ impl DiscoveredGroup {
                 .subtitle(discovered_subtitle(host))
                 .use_markup(false)
                 .build();
+            row.add_prefix(&gtk::Image::from_icon_name("network-server-symbolic"));
             if host.compatible {
                 let join = gtk::Button::builder()
                     .label("Join")
@@ -105,15 +110,10 @@ impl DiscoveredGroup {
         let empty = self.hosts.borrow().is_empty();
         let discovering = self.discovering.get();
         let text = match (empty, discovering) {
-            (true, true) => "Searching LAN and Tailnet for open Seed Seeker clusters…",
-            (true, false) => {
-                "No nearby controllers found. Start hosting on another device or enter its \
-                 address below."
-            }
+            (true, true) => "Searching your LAN and Tailnet…",
+            (true, false) => "No controllers found. Refresh or enter an address below.",
             (false, true) => "Refreshing nearby controllers…",
-            (false, false) => {
-                "Select a discovered controller on your LAN or Tailnet to join immediately."
-            }
+            (false, false) => "Join a trusted device to help with its search.",
         };
         self.group.set_description(Some(text));
     }

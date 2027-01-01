@@ -74,16 +74,26 @@ pub fn present(
     apply_form(&editor);
     connect(&editor);
 
-    let group = adw::PreferencesGroup::new();
-    group.add(&editor.mode);
-    group.add(&editor.explanation);
-    group.add(&editor.amount);
+    let amount = adw::PreferencesGroup::builder()
+        .title("Resin Target")
+        .build();
+    editor
+        .mode
+        .add_prefix(&crate::sprites::arcane_resin_image());
+    amount.add(&editor.mode);
+    amount.add(&editor.explanation);
+    amount.add(&editor.amount);
+    let group = adw::PreferencesGroup::builder()
+        .title("Wands to Melt")
+        .description("Choose which spare wands can contribute resin.")
+        .build();
     group.add(&editor.mage_wand);
     group.add(&editor.uncursed);
     group.add(&editor.limited);
     group.add(&editor.depth);
     group.add(&editor.source);
     let page = adw::PreferencesPage::new();
+    page.add(&amount);
     page.add(&group);
     let header = adw::HeaderBar::builder()
         .show_start_title_buttons(false)
@@ -101,7 +111,7 @@ pub fn present(
     let dialog = adw::Dialog::builder()
         .title(title)
         .content_width(440)
-        .content_height(590)
+        .content_height(650)
         .child(&view)
         .build();
     dialog.set_default_widget(Some(&save));

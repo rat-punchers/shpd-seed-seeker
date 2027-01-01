@@ -313,6 +313,20 @@ pub const fn kind_icon(kind: ItemKind, weapon_category: Option<WeaponCategory>) 
     }
 }
 
+/// A normal floor has no extra descriptor.
+pub const fn feeling_label(feeling: Feeling) -> Option<&'static str> {
+    match feeling {
+        Feeling::None => None,
+        Feeling::Chasm => Some("Chasms"),
+        Feeling::Water => Some("Water"),
+        Feeling::Grass => Some("Grass"),
+        Feeling::Dark => Some("Dark"),
+        Feeling::Large => Some("Large"),
+        Feeling::Traps => Some("Traps"),
+        Feeling::Secrets => Some("Secrets"),
+    }
+}
+
 /// Dungeon region name for one depth.
 pub const fn region(depth: u8) -> &'static str {
     match depth {

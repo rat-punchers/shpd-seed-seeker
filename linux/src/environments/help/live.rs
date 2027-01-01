@@ -5,7 +5,7 @@
 use adw::prelude::*;
 
 use super::super::helper::Snapshot;
-use super::super::{button, speed};
+use super::super::{button, speed, ui::counters};
 use crate::format::group_digits;
 
 pub(super) struct LiveGroup {
@@ -21,6 +21,7 @@ pub(super) struct LiveGroup {
 impl LiveGroup {
     pub(super) fn new(page: &adw::PreferencesPage) -> Self {
         let group = adw::PreferencesGroup::builder()
+            .title("Helping a Device")
             .description("The controller assigns work. Closing this panel stops helping.")
             .visible(false)
             .build();
@@ -28,9 +29,10 @@ impl LiveGroup {
         let workers = adw::ActionRow::builder().title("Workers").build();
         group.add(&device);
         group.add(&workers);
-        let tested = metric(&group, "Seeds tested");
-        let matches = metric(&group, "Matches");
-        let speed = metric(&group, "Seeds per second");
+        device.add_prefix(&gtk::Image::from_icon_name("computer-symbolic"));
+        workers.add_prefix(&gtk::Image::from_icon_name("system-run-symbolic"));
+        let (strip, [speed, tested, matches]) = counters();
+        group.add(&strip);
         let stop = button("Stop Helping", "destructive-action");
         group.add(&stop);
         page.add(&group);
@@ -69,13 +71,4 @@ impl LiveGroup {
         self.matches.set_label(&group_digits(view.matches));
         self.speed.set_label(&speed(view.rate));
     }
-}
-
-fn metric(group: &adw::PreferencesGroup, title: &str) -> gtk::Label {
-    let row = adw::ActionRow::builder().title(title).build();
-    let value = gtk::Label::new(None);
-    value.add_css_class("numeric");
-    row.add_suffix(&value);
-    group.add(&row);
-    value
 }

@@ -29,7 +29,6 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::{cairo, gdk, gio, glib};
 use shpd_seedfinder_core::catalog::{ItemDefinition, ItemKind, WeaponCategory};
-use shpd_seedfinder_core::level_prelude::Feeling;
 use shpd_seedfinder_core::run::RingGems;
 
 use crate::config::RESOURCE_BASE_PATH;
@@ -383,53 +382,10 @@ fn scaled_extent(extent: i32, size: i32) -> i32 {
 
 thread_local! {
     static ATLAS: Option<Rc<Atlas>> = Atlas::load();
-    static FEELINGS: Option<Rc<Pixels>> = Pixels::decode(&format!(
-        "{RESOURCE_BASE_PATH}/third_party/shattered-pixel-dungeon/dungeon-icons.png"
-    )).map(Rc::new);
 }
 
 fn atlas() -> Option<Rc<Atlas>> {
     ATLAS.with(|atlas| atlas.as_ref().map(Rc::clone))
-}
-
-/// The game's floor feeling frame, with an accessible name and no visible text.
-/// Normal floors have no icon.
-pub fn feeling_image(feeling: Feeling) -> Option<gtk::Widget> {
-    let (index, name) = match feeling {
-        Feeling::None => return None,
-        Feeling::Chasm => (1, "Chasms"),
-        Feeling::Water => (2, "Water"),
-        Feeling::Grass => (3, "Grass"),
-        Feeling::Dark => (4, "Dark"),
-        Feeling::Large => (5, "Large"),
-        Feeling::Traps => (6, "Traps"),
-        Feeling::Secrets => (7, "Secrets"),
-    };
-    let pixels = FEELINGS.with(|pixels| pixels.as_ref().map(Rc::clone))?;
-    let area = gtk::DrawingArea::builder()
-        .content_width(15)
-        .content_height(16)
-        .valign(gtk::Align::Center)
-        .accessible_role(gtk::AccessibleRole::Img)
-        .build();
-    area.update_property(&[gtk::accessible::Property::Label(name)]);
-    area.set_draw_func(move |area, context, width, height| {
-        let factor = area.scale_factor().max(1);
-        let source = Rect {
-            x: 16 * index,
-            y: 64,
-            width: 15,
-            height: 16,
-        };
-        if let Some(surface) = scale_nearest(&pixels, source, 15 * factor, 16 * factor) {
-            let scale = 1.0 / f64::from(factor);
-            context.scale(scale, scale);
-            let x = f64::from((width - 15) * factor) / 2.0;
-            let y = f64::from((height - 16) * factor) / 2.0;
-            let _ = blit(context, &surface, x, y);
-        }
-    });
-    Some(area.upcast())
 }
 
 /// Journal tile using full frames, with its identity glyph flush top right.
@@ -814,20 +770,12 @@ fn draw_trinket_match(context: &cairo::Context, width: i32, height: i32) {
     let _ = context.restore();
 }
 
-/// A trinket's artwork. A primary tile — one of the four starting choices —
-/// also draws the name beneath the art, so the name can shrink with the tile
-/// instead of imposing a minimum width on the pane; the caller frames it.
-/// A deck tile is a 24px sprite, ringed green when it matches. Artwork uses
-/// the same nearest-neighbour atlas as items.
+/// Compact deck entries retain the in-game appearance for identification.
 #[must_use]
-pub fn trinket_tile(
-    definition: &'static ItemDefinition,
-    matched: bool,
-    primary: bool,
-) -> gtk::Widget {
+pub fn deck_tile(definition: &'static ItemDefinition, matched: bool) -> gtk::Widget {
     let area = gtk::DrawingArea::builder()
         .content_width(0)
-        .content_height(if primary { 0 } else { 32 })
+        .content_height(32)
         .hexpand(true)
         .accessible_role(gtk::AccessibleRole::Img)
         .tooltip_text(definition.name)
@@ -839,58 +787,21 @@ pub fn trinket_tile(
     };
     area.update_property(&[gtk::accessible::Property::Label(&description)]);
     area.set_draw_func(move |area, context, width, height| {
-        if !primary && matched {
+        if matched {
             draw_trinket_match(context, width, height);
         }
-        // A primary tile draws its art in the band between the "Applied"
-        // badge across its top and the name in its lower quarter.
-        let art_top = if primary { height * 18 / 100 } else { 0 };
-        let art_height = if primary {
-            height * 3 / 4 - art_top
-        } else {
-            height
-        };
-        let size = if primary {
-            (width - 16).min(art_height).min(48)
-        } else {
-            (width - 8).min(art_height - 8).min(24)
-        }
-        .max(1);
+        let size = (width - 8).min(height - 8).clamp(1, 24);
         if let Some(atlas) = atlas() {
-            let _ = context.save();
-            context.translate(0.0, f64::from(art_top));
             draw(
                 &atlas,
                 area,
                 context,
                 width,
-                art_height,
+                height,
                 ItemSprite::from_catalog(definition),
                 None,
                 size,
             );
-            let _ = context.restore();
-        }
-        if primary {
-            let color = area.color();
-            context.set_source_rgba(
-                f64::from(color.red()),
-                f64::from(color.green()),
-                f64::from(color.blue()),
-                f64::from(color.alpha()),
-            );
-            context.select_font_face("Sans", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            context.set_font_size(11.0);
-            if let Ok(extents) = context.text_extents(definition.name) {
-                let available = f64::from((width - 10).max(1));
-                let scale = (available / extents.x_advance().max(1.0)).min(1.0);
-                context.set_font_size(11.0 * scale);
-                context.move_to(
-                    (f64::from(width) - extents.x_advance() * scale) / 2.0,
-                    f64::from(height) * 0.88,
-                );
-                let _ = context.show_text(definition.name);
-            }
         }
     });
     area.upcast()

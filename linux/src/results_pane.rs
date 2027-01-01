@@ -26,17 +26,10 @@ use shpd_seedfinder_session::{
 use crate::format::{duration, group_digits, search_statistics};
 use crate::gpu::GpuIndicator;
 use crate::rate::RateMeter;
-use crate::result_navigation;
+use crate::result_navigation::{self, DISPLAY_CAP};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const DRAIN_BATCH: usize = 256;
-
-/// Most rows the seed list ever holds (docs/search-semantics.md). The
-/// collection behind the list is uncapped — every find still reaches the
-/// Target Set, refine filters, and export — but appending thousands of GTK
-/// rows stalls the main loop, so only the first `DISPLAY_CAP` seeds are
-/// listed. Deliberately equal to the engine's per-session accept cap.
-const DISPLAY_CAP: usize = MAX_RESULTS;
 
 struct ActiveSearch {
     replay_failed: bool,
@@ -99,6 +92,9 @@ pub struct ResultsPane {
     pub page: adw::NavigationPage,
     /// Opens the seed page while the window is too narrow to show it.
     pub seed_button: gtk::Button,
+    /// On a phone-sized window the query pane with Stop Search is hidden.
+    pub compact_actions: gtk::Box,
+    activity: gtk::Spinner,
     title: adw::WindowTitle,
     stack: gtk::Stack,
     message_page: adw::StatusPage,
@@ -136,23 +132,24 @@ type SelectHandler = Box<dyn Fn(&str)>;
 impl ResultsPane {
     #[allow(clippy::too_many_lines)] // Widget assembly is declarative and linear.
     pub fn new(toasts: &adw::ToastOverlay) -> Rc<Self> {
-        let empty_page = adw::StatusPage::builder()
-            .icon_name("system-search-symbolic")
-            .title("Find Seeds")
-            .description(
-                "Add requirements, then start a search. \
-                 Matching seeds appear here as they are found.",
-            )
-            .build();
+        let empty_page = crate::starters::page();
         let message_page = adw::StatusPage::new();
 
         let stats_line = caption_label();
+        let activity = gtk::Spinner::builder()
+            .valign(gtk::Align::Center)
+            .visible(false)
+            .build();
+        activity
+            .bind_property("spinning", &activity, "visible")
+            .build();
         let progress_line = caption_label();
         // The statistics wrap in a narrow pane, which leaves the tag beside
         // their first line.
         let gpu = GpuIndicator::new(toasts);
         stats_line.set_hexpand(true);
         let stats_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        stats_row.append(&activity);
         stats_row.append(&stats_line);
         stats_row.append(&gpu.tag);
         let status_area = gtk::Box::builder()
@@ -165,6 +162,21 @@ impl ResultsPane {
             .build();
         status_area.append(&stats_row);
         status_area.append(&progress_line);
+        let compact_actions = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        compact_actions.set_visible(false);
+        let stop = gtk::Button::builder()
+            .label("Stop Search")
+            .css_classes(["destructive-action", "pill"])
+            .action_name("win.start-search")
+            .hexpand(true)
+            .margin_top(6)
+            .build();
+        activity
+            .bind_property("spinning", &stop, "visible")
+            .sync_create()
+            .build();
+        compact_actions.append(&stop);
+        status_area.append(&compact_actions);
 
         let list = gtk::ListBox::builder()
             .css_classes(["navigation-sidebar"])
@@ -236,6 +248,8 @@ impl ResultsPane {
         let pane = Rc::new(Self {
             page: nav_page,
             seed_button,
+            compact_actions,
+            activity,
             title,
             stack,
             message_page,
@@ -272,6 +286,10 @@ impl ResultsPane {
             }
         });
         pane
+    }
+
+    pub fn unselect(&self) {
+        self.list.unselect_all();
     }
 
     /// Runs when the user selects a found seed.
@@ -336,8 +354,7 @@ impl ResultsPane {
         self.notify_results_changed();
     }
 
-    /// 0-based position of `seed` among the found seeds with the total count,
-    /// or `None` when it is not a search result.
+    /// Position in the selectable rows, excluding any retained overflow.
     pub fn position_of(&self, seed: &str) -> Option<(usize, usize)> {
         result_navigation::position(&self.seeds.borrow(), seed)
     }
@@ -349,8 +366,6 @@ impl ResultsPane {
         let Some(target) = result_navigation::step(&self.seeds.borrow(), seed, delta) else {
             return false;
         };
-        // Rows exist only for the first DISPLAY_CAP seeds of the collection;
-        // a step landing past the listed prefix leaves the selection alone.
         let Some(row) = self
             .list
             .row_at_index(i32::try_from(target).unwrap_or(i32::MAX))
@@ -415,11 +430,7 @@ impl ResultsPane {
         }
         self.progress_line.set_visible(false);
         let count = imported.len() as u64;
-        self.title.set_subtitle(&match count {
-            0 => String::new(),
-            1 => "1 seed".to_owned(),
-            count => format!("{} seeds", group_digits(count)),
-        });
+        self.title.set_subtitle(&list_count(count, ""));
         self.stats_line.set_label(&format!(
             "Imported · {} seed{}",
             group_digits(count),
@@ -431,11 +442,7 @@ impl ResultsPane {
 
     fn restore_count_subtitle(&self) {
         let count = self.seeds.borrow().len() as u64;
-        self.title.set_subtitle(&match count {
-            0 => String::new(),
-            1 => "1 seed".to_owned(),
-            count => format!("{} seeds", group_digits(count)),
-        });
+        self.title.set_subtitle(&list_count(count, ""));
     }
 
     /// Every search checks the entire pool; only an identical query resumes coverage.
@@ -448,6 +455,7 @@ impl ResultsPane {
             return;
         }
         self.begin_run();
+        self.activity.start();
         self.gpu.begin_search();
         let seeds = self.target.borrow().as_ref().map(|pool| pool.seeds.clone());
         if let Some(seeds) = seeds {
@@ -760,11 +768,8 @@ impl ResultsPane {
             Run::Idle | Run::Stopping => "Stopping…".to_owned(),
         };
 
-        self.title.set_subtitle(&match active.matches {
-            0 => "Searching…".to_owned(),
-            1 => "1 seed".to_owned(),
-            count => format!("{} seeds", group_digits(count)),
-        });
+        self.title
+            .set_subtitle(&list_count(active.matches, "Searching…"));
 
         let goal = active.result_goal();
         if search_state == STATE_RUNNING {
@@ -847,11 +852,7 @@ impl ResultsPane {
         impossible_reason: Option<&str>,
         diagnostic: &str,
     ) {
-        self.title.set_subtitle(&match matches {
-            0 => String::new(),
-            1 => "1 seed".to_owned(),
-            count => format!("{} seeds", group_digits(count)),
-        });
+        self.title.set_subtitle(&list_count(matches, ""));
         match search_state {
             STATE_FAILED => {
                 self.show_message(
@@ -936,6 +937,7 @@ impl ResultsPane {
     /// Every search ends here, however it went.
     fn finish(&self) {
         self.run.set(Run::Idle);
+        self.activity.stop();
         self.gpu.end_search();
         if let Some(handler) = self.on_finished.borrow().as_ref() {
             handler();
@@ -1010,7 +1012,7 @@ impl ResultsPane {
         code.append(
             &gtk::Label::builder()
                 .label(seed_code)
-                .css_classes(["monospace"])
+                .css_classes(["seed-code"])
                 .build(),
         );
         if let Some(id) = self.recipe(seed_code).and_then(|r| r.trinket) {
@@ -1033,6 +1035,19 @@ impl ResultsPane {
             toasts.add_toast(adw::Toast::new(&format!("Copied {seed}")));
         });
         self.list.append(&row);
+    }
+}
+
+/// Workers may finish an already claimed chunk past the goal. The status
+/// line reports the whole collection and the header describes visible rows.
+fn list_count(matches: u64, empty: &str) -> String {
+    match matches {
+        0 => empty.to_owned(),
+        1 => "1 seed".to_owned(),
+        count if count > DISPLAY_CAP as u64 => {
+            format!("{} listed", group_digits(DISPLAY_CAP as u64))
+        }
+        count => format!("{} seeds", group_digits(count)),
     }
 }
 
@@ -1095,9 +1110,17 @@ fn caption_label() -> gtk::Label {
 
 #[cfg(test)]
 mod tests {
-    use super::{DISPLAY_CAP, conclusion_toast};
+    use super::{DISPLAY_CAP, conclusion_toast, list_count};
 
     const CAP: u64 = DISPLAY_CAP as u64;
+
+    #[test]
+    fn title_counts_visible_rows_when_workers_finish_after_the_goal() {
+        assert_eq!(list_count(0, "Searching…"), "Searching…");
+        assert_eq!(list_count(1, ""), "1 seed");
+        assert_eq!(list_count(CAP, ""), "1\u{202f}024 seeds");
+        assert_eq!(list_count(CAP + 1, ""), "1\u{202f}024 listed");
+    }
 
     #[test]
     fn quiet_run_shows_no_toast() {

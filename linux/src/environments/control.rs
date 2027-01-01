@@ -3,13 +3,16 @@
 mod setup;
 
 use std::cell::{Cell, RefCell};
+use std::net::Ipv4Addr;
 use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::glib;
 
 use super::controller::{Request, Snapshot, State};
+use super::ui::{counters, speed};
 use super::{Monitor, confirm, metrics, note, peers, toast};
+use crate::format::group_digits;
 use setup::Setup;
 
 pub(super) struct Panel {
@@ -20,6 +23,7 @@ pub(super) struct Panel {
     host: adw::ActionRow,
     disconnect: gtk::Button,
     summary: adw::ActionRow,
+    counters: [gtk::Label; 3],
     local: adw::SwitchRow,
     updating: Cell<bool>,
     searching: Cell<bool>,
@@ -53,12 +57,19 @@ impl Panel {
             .valign(gtk::Align::Center)
             .build();
         host.add_suffix(&disconnect);
+        host.add_prefix(&gtk::Image::from_icon_name("network-server-symbolic"));
         live.add(&host);
         let summary = adw::ActionRow::new();
+        let (strip, counters) = counters();
+        summary.add_prefix(&gtk::Image::from_icon_name(
+            "network-transmit-receive-symbolic",
+        ));
         live.add(&summary);
+        live.add(&strip);
         let local = adw::SwitchRow::builder()
             .title("Scan on this computer")
             .build();
+        local.add_prefix(&gtk::Image::from_icon_name("computer-symbolic"));
         live.add(&local);
         let issue = note("");
         issue.add_css_class("error");
@@ -66,10 +77,7 @@ impl Panel {
         page.add(&live);
 
         let helpers = adw::PreferencesGroup::builder().title("Helpers").build();
-        let broadcast = adw::ActionRow::builder()
-            .title("Broadcasting on LAN & Tailnet")
-            .use_markup(false)
-            .build();
+        let broadcast = adw::ActionRow::builder().use_markup(false).build();
         let copy = gtk::Button::builder()
             .label("Copy Address")
             .valign(gtk::Align::Center)
@@ -86,6 +94,7 @@ impl Panel {
             host,
             disconnect,
             summary,
+            counters,
             local,
             updating: Cell::default(),
             searching: Cell::default(),
@@ -211,9 +220,11 @@ impl Panel {
         } else {
             "Disconnect"
         });
-        self.summary.set_title(view.status());
-        self.summary
-            .set_subtitle(&metrics(view.live_rate(), view.tested, view.matches));
+        self.summary.set_title(&view.banner_title());
+        let [rate, tested, matches] = &self.counters;
+        rate.set_label(&speed(view.live_rate()));
+        tested.set_label(&group_digits(view.tested));
+        matches.set_label(&group_digits(view.matches));
         self.updating.set(true);
         self.local.set_active(view.local);
         self.updating.set(false);
@@ -228,7 +239,20 @@ impl Panel {
 
         let online = view.state == State::Online;
         self.helpers.set_sensitive(online);
-        self.broadcast.set_title(if view.hosting {
+        self.helpers
+            .set_title(&format!("Helpers ({})", view.peers.len()));
+        // An all-interfaces host can also report loopback when no route is available.
+        let loopback = view.hosting
+            && view.origin.as_deref().is_some_and(|origin| {
+                glib::Uri::parse(origin, glib::UriFlags::NONE)
+                    .ok()
+                    .and_then(|uri| uri.host())
+                    .and_then(|host| host.parse::<Ipv4Addr>().ok())
+                    .is_some_and(|ip| ip.is_loopback())
+            });
+        self.broadcast.set_title(if loopback {
+            "Address for this computer only"
+        } else if view.hosting {
             "Broadcasting on LAN & Tailnet"
         } else {
             "Cluster address"
@@ -238,7 +262,9 @@ impl Panel {
         self.broadcast.set_visible(view.origin.is_some());
         self.copy.set_sensitive(online && view.origin.is_some());
         self.helpers.set_description(Some(if view.peers.is_empty() {
-            if view.hosting {
+            if loopback {
+                "Use a LAN or Tailnet address to connect helpers on other devices."
+            } else if view.hosting {
                 "Other Seed Seeker devices on your LAN or Tailnet discover this host \
                  automatically, or can join by address."
             } else {
