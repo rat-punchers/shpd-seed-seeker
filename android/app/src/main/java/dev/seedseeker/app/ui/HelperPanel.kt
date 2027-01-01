@@ -21,11 +21,15 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PairHelper(session: HelperSession, searching: Boolean) {
+    Beacon(
+        "Join a search", "Let the controller run searches on this device and receive its matches.", night = false,
+    )
     Text(
-        "Only join a trusted controller on your LAN or tailnet. The controller starts searches and receives matches.",
+        "Only join a trusted controller on your LAN or tailnet.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.tertiary,
     )
+    if (searching) ClusterError("Stop the local search before joining.")
     NearbyControllers(session, searching)
     OutlinedTextField(
         value = session.address,
@@ -37,7 +41,6 @@ internal fun PairHelper(session: HelperSession, searching: Boolean) {
         modifier = Modifier.fillMaxWidth(),
     )
     HelperDestination(session)
-    if (searching) Text("Stop the local search before joining.", style = MaterialTheme.typography.bodyMedium)
     OutlinedTextField(
         value = session.name,
         onValueChange = { session.name = it },
@@ -47,7 +50,9 @@ internal fun PairHelper(session: HelperSession, searching: Boolean) {
         isError = !session.validName,
         supportingText = if (session.validName) null else ({ Text("Use 1–40 characters on one line.") }),
     )
-    WorkerSlider("Worker limit", session.capacity, session.ceiling) { session.capacity = it }
+    DeviceCard {
+        WorkerSlider("Worker limit", session.capacity, session.ceiling) { session.capacity = it }
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -165,15 +170,10 @@ internal fun HelperProgress(status: HelperStatus) {
         HelperState.IDLE, HelperState.ERROR -> return
     }
     val numbers = remember { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 } }
+    Beacon(status.name, label, night = false, eyebrow = "HELPING")
     Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(status.name, style = MaterialTheme.typography.titleLarge)
-            Text(
-                label,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
+            WorkerMeter(status.active, status.capacity)
             Text(
                 "Workers · ${status.active} active · ${status.workers} assigned · ${status.capacity} max",
                 style = MaterialTheme.typography.bodyMedium,

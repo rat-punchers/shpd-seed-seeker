@@ -2,13 +2,15 @@
 package dev.seedseeker.app.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -79,6 +81,13 @@ internal fun CommunityScreen(
     var loadError by remember { mutableStateOf<String?>(null) }
     val pendingLink = remember { PendingShareLink() }
     var showQrScanner by remember { mutableStateOf(false) }
+    var privateHunt by remember { mutableStateOf(false) }
+    var onlyActive by remember { mutableStateOf(false) }
+    val visible = if (onlyActive) listings.filter { it.searching } else listings
+    fun choosePrivate(next: Boolean) {
+        if (!next) pendingLink.clear()
+        privateHunt = next
+    }
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { pendingLink.clear() }
     DisposableEffect(Unit) { onDispose { pendingLink.clear() } }
@@ -87,6 +96,7 @@ internal fun CommunityScreen(
     }
 
     suspend fun refresh() {
+        if (refreshing || privateHunt || status.helping) return
         refreshing = true
         fetchLobby(origin).onSuccess {
             listings = it
@@ -107,11 +117,15 @@ internal fun CommunityScreen(
             }
         }
     }
-    LaunchedEffect(origin, status.helping) {
-        if (status.helping) return@LaunchedEffect
-        while (true) {
-            refresh()
-            delay(LOBBY_POLL_MILLIS)
+    LaunchedEffect(origin, status.helping, privateHunt) {
+        if (status.helping || privateHunt) return@LaunchedEffect
+        try {
+            while (true) {
+                refresh()
+                delay(LOBBY_POLL_MILLIS)
+            }
+        } finally {
+            refreshing = false
         }
     }
 
@@ -119,48 +133,49 @@ internal fun CommunityScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            if (status.helping) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                FilledTonalButton(
+                    onClick = { pendingLink.clear(); helperSession.stop() }, shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.widthIn(max = 648.dp).fillMaxWidth().heightIn(min = 52.dp),
+                ) { Text("Stop helping", style = MaterialTheme.typography.titleMedium) }
+            }
+        },
         topBar = {
             TopAppBar(
-                title = { Text("Community", fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false) },
+                title = { Text("Community", fontWeight = FontWeight.ExtraBold, maxLines = 1, autoSize = TextAutoSize.StepBased(12.sp, 22.sp)) },
                 actions = {
-                    if (!status.helping) {
-                        FilledTonalButton(
-                            onClick = { showQrScanner = true },
-                            shapes = ButtonDefaults.shapes(),
-                            contentPadding = PaddingValues(horizontal = 12.dp),
-                            modifier = Modifier.height(36.dp),
-                        ) { Text("Scan QR") }
-                    }
-                    IconButton(
-                        onClick = { scope.launch { refresh() } },
-                        enabled = !status.helping && !refreshing,
+                    if (!status.helping && !privateHunt) IconButton(
+                        onClick = { scope.launch { refresh() } }, enabled = !refreshing,
                         shapes = IconButtonDefaults.shapes(),
                     ) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh") }
-                    IconButton(onClick = onOpenEnvironments, shapes = IconButtonDefaults.shapes()) {
-                        Icon(Icons.Filled.Share, contentDescription = "Environments")
+                    FilledTonalButton(onClick = onOpenEnvironments, shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 12.dp)) {
+                        Text("Environments")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
     ) { scaffoldPadding ->
-        Box(Modifier.fillMaxSize().padding(scaffoldPadding), contentAlignment = Alignment.TopCenter) {
+        PullToRefreshBox(
+            isRefreshing = refreshing && !loading && !privateHunt && !status.helping,
+            onRefresh = { scope.launch { refresh() } },
+            enabled = !status.helping && !privateHunt,
+            modifier = Modifier.fillMaxSize().padding(scaffoldPadding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().widthIn(max = 680.dp),
+                modifier = Modifier.widthIn(max = 680.dp).fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (status.helping) {
                     item(key = "active-helper") { ActiveHelperCard(helperSession) }
-                    item(key = "stop-helping") {
-                        FilledTonalButton(
-                            onClick = { pendingLink.clear(); helperSession.stop() },
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                        ) { Text("Stop helping", style = MaterialTheme.typography.titleMedium) }
-                    }
                 } else {
+                    if (!privateHunt) item(key = "intro") { CommunityIntroCard(listings.size, loading, loadError != null) }
+                    item(key = "lobby-mode") { CommunityMode(privateHunt, ::choosePrivate) }
                     pendingLink.origin?.let { pendingOrigin ->
                         item(key = "pending-share-link") {
                             PendingShareLinkCard(
@@ -174,7 +189,6 @@ internal fun CommunityScreen(
                             )
                         }
                     }
-                    item(key = "intro") { CommunityIntroCard() }
                     if (controllerActive) {
                         item(key = "controller-active-notice") {
                             CommunityNoticeCard(
@@ -190,7 +204,20 @@ internal fun CommunityScreen(
                     status.error?.let { errorText ->
                         item(key = "helper-error") { CommunityNoticeCard(errorText, error = true) }
                     }
-                    listings.firstOrNull()?.let { top ->
+                    item(key = "helper-controls") { HelperControlsCard(helperSession) }
+                    if (privateHunt) {
+                        item(key = "share-link") {
+                            ShareLinkCard(
+                                pendingOrigin = pendingLink.origin, error = pendingLink.error,
+                                onPaste = { pasted ->
+                                    if (pendingLink.set(pasted)) scope.launch { listState.animateScrollToItem(0) }
+                                },
+                                onScanQr = { showQrScanner = true },
+                            )
+                        }
+                        return@LazyColumn
+                    }
+                    visible.firstOrNull()?.let { top ->
                         item(key = "auto-join") {
                             Button(
                                 onClick = {
@@ -206,20 +233,14 @@ internal fun CommunityScreen(
                                 Text(
                                     "Auto-join · ${top.title}",
                                     style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
                     }
-                    item(key = "helper-controls") { HelperControlsCard(helperSession) }
                     item(key = "lobby-header") {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Active public searches", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                            if (refreshing && !loading) {
-                                Text("Updating…", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
+                        LobbyCount(listings.size, onlyActive) { onlyActive = !onlyActive }
                     }
                     loadError?.let { errorText ->
                         item(key = "lobby-error") {
@@ -240,7 +261,10 @@ internal fun CommunityScreen(
                     } else if (listings.isEmpty() && loadError == null) {
                         item(key = "lobby-empty") { EmptyLobbyCard() }
                     } else {
-                        items(listings, key = { it.room }) { listing ->
+                        if (visible.isEmpty() && onlyActive && listings.isNotEmpty()) item {
+                            TextButton(onClick = { onlyActive = false }) { Text("Show waiting searches") }
+                        }
+                        items(visible, key = { it.room }) { listing ->
                             PublicSearchCard(
                                 listing = listing,
                                 canJoin = canJoin,
@@ -250,18 +274,6 @@ internal fun CommunityScreen(
                                 },
                             )
                         }
-                    }
-                    item(key = "share-link") {
-                        ShareLinkCard(
-                            pendingOrigin = pendingLink.origin,
-                            error = pendingLink.error,
-                            onPaste = { pasted ->
-                                if (pendingLink.set(pasted)) {
-                                    scope.launch { listState.animateScrollToItem(0) }
-                                }
-                            },
-                            onScanQr = { showQrScanner = true },
-                        )
                     }
                 }
             }

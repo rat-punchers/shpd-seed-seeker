@@ -82,7 +82,7 @@ internal fun PresetShelf(
 }
 
 @Composable
-private fun PresetPreview(preset: QueryPreset, onApply: () -> Unit, onDismiss: () -> Unit) {
+internal fun PresetPreview(preset: QueryPreset, onApply: () -> Unit, onDismiss: () -> Unit) {
     val query = preset.query
     val board = remember(query) {
         RequirementEditor.view(

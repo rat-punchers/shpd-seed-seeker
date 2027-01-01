@@ -49,6 +49,7 @@ class ControllerHostUiTest {
         openSheet()
         compose.onNodeWithText("Host on this device").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Or connect to an external host").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Network settings").performScrollTo().performClick()
         compose.onNodeWithText("0.0.0.0").assertExists()
         compose.onNodeWithText("46003").assertExists()
 
@@ -77,6 +78,7 @@ class ControllerHostUiTest {
 
     @Test fun blankBindAddressStillHostsOnAllInterfaces() {
         openSheet()
+        compose.onNodeWithText("Network settings").performScrollTo().performClick()
         compose.onNodeWithText("0.0.0.0").performScrollTo().performTextReplacement("")
         compose.onNodeWithText("Start hosting").performScrollTo().assertIsEnabled().performClick()
         compose.onNodeWithText("Hosting cluster").assertIsDisplayed()

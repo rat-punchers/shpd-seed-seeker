@@ -60,6 +60,77 @@ class AdaptiveFinderTest {
         output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    @Test fun catalogSearchCrossesFamiliesAndChangesTheBoardOnlyOnSave() {
+        show()
+        val prior = PresetStorage(preferences).loadCurrentQuery()
+        fun choose() {
+            compose.onNodeWithContentDescription("Add requirement").performClick()
+            compose.onNodeWithContentDescription("Find an item").performClick()
+            compose.onNodeWithText("Search all items").performTextInput("wealth ring")
+            capture("catalog-global", requireNotNull(ShadowDialog.getLatestDialog().window))
+            compose.onNodeWithText("Ring of Wealth", ignoreCase = true).performClick()
+            compose.onNodeWithText("Details").assertIsDisplayed()
+        }
+        choose()
+        compose.onNodeWithText("Close").performClick()
+        compose.runOnIdle { assertEquals(prior, PresetStorage(preferences).loadCurrentQuery()) }
+        choose()
+        compose.onNode(hasText("Add") and hasAnyAncestor(isDialog())).performClick()
+        compose.runOnIdle { assertEquals("ring_wealth", PresetStorage(preferences).loadCurrentQuery()!!.requirements.last().item?.id) }
+    }
+
+    @Test fun catalogSearchAlsoOffersThrownWeaponsWhileBrowsingMelee() {
+        val initial = RequirementEditor.open(emptyList(), offerResin = true)
+        val weapon = RequirementEditor.change(initial.draft, SheetChange.category("weapon"))
+        val melee = RequirementEditor.change(weapon.draft, SheetChange.weaponType("melee"))
+        val options = CatalogSearch(melee).matching("")
+        assertTrue(options.any { it.item.weaponClass == WeaponClass.MELEE })
+        assertTrue(options.any { it.item.weaponClass == WeaponClass.THROWN })
+        assertEquals(options.size, options.map { it.item.id }.distinct().size)
+        assertEquals("melee", melee.form.weaponType.value)
+    }
+
+    @Test fun presetsFindItemsAndProtectUserSaves() {
+        show()
+        fun tap(label: String) = compose.onNodeWithText(label).performClick()
+        fun delete() = compose.onNodeWithContentDescription("Delete Wand run").assertIsDisplayed().performClick()
+        tap("Presets")
+        compose.onNodeWithText("Name or item").performTextInput("disintegration")
+        tap("DISINTEGRATE")
+        tap("Cancel")
+        fun save() {
+            tap("Save current query")
+            compose.onNodeWithText("New preset name").performTextInput("Wand run")
+            tap("Save")
+        }
+        save()
+        save()
+        compose.onNodeWithText("Replace preset?").assertIsDisplayed()
+        compose.onAllNodesWithText("Cancel").onLast().performClick()
+        tap("Cancel")
+        delete()
+        tap("Cancel")
+        delete()
+        tap("Delete")
+        compose.onNodeWithContentDescription("Delete Wand run").assertDoesNotExist()
+        tap("Done")
+    }
+
+    @Test fun licenseSearchPreservesTheAttributionsAndFullLicense() {
+        show()
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("About & licenses").performClick()
+        compose.onNodeWithText("Copy build details").assertIsDisplayed()
+        compose.onNodeWithText("Read full license").performScrollTo().performClick()
+        compose.onNodeWithText("Find in license").performTextInput("warranty")
+        compose.onNodeWithText("matching paragraph", substring = true).assertIsDisplayed()
+        capture("license", requireNotNull(ShadowDialog.getLatestDialog().window))
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        compose.onNodeWithText("GNU GENERAL PUBLIC LICENSE", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close license").performClick()
+        compose.onNodeWithText("Read full license").assertIsDisplayed()
+    }
+
     @Test fun aColdStartShowsTheBoardAndDepthShortcutsPersistExactLimits() {
         show()
         compose.onNodeWithContentDescription("Add requirement").assertIsDisplayed()

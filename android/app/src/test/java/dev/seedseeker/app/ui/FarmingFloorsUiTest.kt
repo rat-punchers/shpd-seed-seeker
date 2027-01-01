@@ -55,6 +55,7 @@ class FarmingFloorsUiTest {
             assertEquals(listOf(22), query.floorRequirements.map { it.depth })
             assertTrue(query.requirements.isEmpty())
         }
-        compose.onNodeWithText("Dark floor with a garden.").assertIsDisplayed()
+        compose.onNodeWithText("dark and have a garden or secret garden", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("raises the search limit", substring = true).assertIsDisplayed()
     }
 }

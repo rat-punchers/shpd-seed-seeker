@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.seedseeker.app.ui
 
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,14 +40,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
-import dev.seedseeker.app.R
 import dev.seedseeker.app.catalog.ItemCatalog
 import dev.seedseeker.app.model.ItemKind
 import dev.seedseeker.app.model.ItemRequirement
@@ -65,7 +58,6 @@ fun SettingsScreen(
     onCompactChipsChange: (Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
-    val context = LocalContext.current
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -90,8 +82,8 @@ fun SettingsScreen(
         ) {
             LazyColumn(
                 modifier = Modifier
-                    .fillMaxWidth()
                     .widthIn(max = 680.dp)
+                    .fillMaxWidth()
                     .navigationBarsPadding(),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -148,57 +140,7 @@ fun SettingsScreen(
                         modifier = Modifier.padding(top = 14.dp),
                     )
                 }
-                item {
-                    Text(
-                        "Local searches continue with the screen locked. If battery optimization pauses them, " +
-                            "allow unrestricted battery use for Seed Seeker in Android settings. " +
-                            "This uses more battery. Interrupted searches continue when you reopen the app.",
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                item {
-                    val interaction = remember { MutableInteractionSource() }
-                    Surface(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                            }.onFailure {
-                                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    Uri.parse("package:${context.packageName}")))
-                            }
-                        },
-                        interactionSource = interaction,
-                        modifier = Modifier.fillMaxWidth().pressScale(interaction, pressed = 0.97f),
-                        shape = MaterialTheme.shapes.extraLarge,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Battery settings", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    "Opens Android's battery optimization controls",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
-                                )
-                            }
-                            ShapeBackdrop(MaterialShapes.Cookie4Sided, MaterialTheme.colorScheme.secondary, Modifier.size(40.dp)) {
-                                Icon(
-                                    painterResource(R.drawable.ic_open_in_new),
-                                    contentDescription = "Opens Android settings",
-                                    modifier = Modifier.size(20.dp),
-                                    tint = MaterialTheme.colorScheme.onSecondary,
-                                )
-                            }
-                        }
-                    }
-                }
+                item { BackgroundSettings() }
             }
         }
     }

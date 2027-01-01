@@ -64,6 +64,7 @@ internal fun SearchSettingsScreen(
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var chooseQuest by remember { mutableStateOf(false) }
+    var chooseFloor by remember { mutableStateOf(false) }
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.background,
@@ -102,6 +103,11 @@ internal fun SearchSettingsScreen(
                 SettingsGroupTitle("Dungeon", MaterialShapes.Gem, Icons.Filled.Place)
                 SearchSettingsCard {
                     SearchSliderHeading("Max floor", "${query.maximumDepth}")
+                    FilledTonalButton(onClick = { chooseFloor = true }, enabled = enabled) {
+                        RegionArt(query.maximumDepth, floorRegionColor(query.maximumDepth), Modifier.size(28.dp, 22.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Choose floor · ${floorRegion(query.maximumDepth)}")
+                    }
                     Slider(
                         value = floorLimitIndex(query.maximumDepth).toFloat(),
                         onValueChange = {
@@ -174,6 +180,7 @@ internal fun SearchSettingsScreen(
                     SearchSettingsCard {
                         val shown = workerCount.coerceIn(1, workerCeiling)
                         SearchSliderHeading("Workers", "$shown / $workerCeiling")
+                        WorkerShortcuts(shown, workerCeiling, enabled, onWorkerCountChange)
                         Slider(
                             value = shown.toFloat(),
                             onValueChange = { onWorkerCountChange(it.roundToInt().coerceIn(1, workerCeiling)) },
@@ -184,8 +191,6 @@ internal fun SearchSettingsScreen(
                                 stateDescription = "$shown of $workerCeiling cores"
                             },
                         )
-                        Text("More workers search faster and use more battery.",
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 if (gpu.visible) {
@@ -208,6 +213,9 @@ internal fun SearchSettingsScreen(
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 8.dp, bottom = 8.dp))
                 if (!challengesEnabled) SettingsNotice("Challenges can be changed after the current search or scout stops.")
+                if (query.challenges != 0) TextButton(
+                    enabled = enabled && challengesEnabled, onClick = { onQueryChange(query.copy(challenges = 0)) },
+                ) { Text("Clear challenges") }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Challenge.entries.forEachIndexed { index, challenge ->
                         SearchSettingSwitch(
@@ -224,6 +232,11 @@ internal fun SearchSettingsScreen(
             }
         }
     }
+    if (chooseFloor && enabled) FloorSheet(
+        title = "Search through floor", floors = FLOOR_LIMIT_OPTIONS, current = query.maximumDepth,
+        onSelect = { chooseFloor = false; onQueryChange(query.copy(maximumDepth = it)) },
+        onDismiss = { chooseFloor = false },
+    )
     if (chooseQuest) AlertDialog(
         onDismissRequest = { chooseQuest = false },
         icon = {

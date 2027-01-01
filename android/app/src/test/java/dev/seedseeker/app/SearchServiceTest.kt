@@ -2,6 +2,7 @@
 package dev.seedseeker.app
 
 import android.Manifest
+import android.app.Notification
 import android.app.Service
 import android.content.Intent
 import android.os.Build
@@ -69,6 +70,7 @@ class SearchServiceTest {
         val shadow = shadowOf(running)
         assertNotNull(shadow.lastForegroundNotification)
         assertEquals("Stop", shadow.lastForegroundNotification.actions.single().title)
+        assertTrue(shadow.lastForegroundNotification.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE))
         val lock = ShadowPowerManager.getLatestWakeLock()
         assertTrue(lock.isHeld)
         running.onTaskRemoved(Intent())

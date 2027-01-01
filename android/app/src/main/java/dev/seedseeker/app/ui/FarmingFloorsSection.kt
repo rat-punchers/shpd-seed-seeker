@@ -27,7 +27,7 @@ internal fun FarmingFloorsSection(
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Ring of Wealth farming floors", style = MaterialTheme.typography.titleMedium)
-            Text("Dark floor with a garden.", style = MaterialTheme.typography.bodyMedium,
+            Text("Each selected floor must be dark and have a garden or secret garden. Selecting a deeper floor raises the search limit.", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         // A connected button group: a chosen floor rounds out into a pill
@@ -47,15 +47,17 @@ internal fun FarmingFloorsSection(
                     colors = ToggleButtonDefaults.toggleButtonColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     ),
-                    modifier = Modifier.weight(1f).heightIn(min = 52.dp).semantics { contentDescription = "Floor $depth" },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 68.dp).semantics { contentDescription = "Floor $depth" },
                 ) {
-                    AnimatedVisibility(checked) {
-                        Row {
-                            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        RegionArt(depth, if (checked) MaterialTheme.colorScheme.onPrimary else floorRegionColor(depth),
+                            Modifier.size(34.dp, 22.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AnimatedVisibility(checked) { Icon(Icons.Filled.Check, null, modifier = Modifier.size(18.dp)) }
+                            Text("$depth", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Text("$depth", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
             }
         }

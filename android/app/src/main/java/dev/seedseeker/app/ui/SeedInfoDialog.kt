@@ -9,10 +9,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
@@ -27,7 +26,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -37,14 +35,11 @@ import dev.seedseeker.app.model.ScoutItemMappings
 
 @Composable
 internal fun SeedInfoDialog(seed: String, mappings: ScoutItemMappings, onDismiss: () -> Unit) {
-    var selected by remember(seed) { mutableStateOf<String?>(null) }
+    var selected by rememberSaveable(seed) { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = {
-            ShapeBackdrop(SeekerShapes.Seed, MaterialTheme.colorScheme.tertiaryContainer, Modifier.size(52.dp)) {
-                Icon(Icons.Filled.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
-            }
-        },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 458.dp).fillMaxWidth(),
         title = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Seed information")
@@ -87,6 +82,7 @@ internal fun SeedInfoDialog(seed: String, mappings: ScoutItemMappings, onDismiss
                     modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).testTag("seed-mappings"))
             }
         },
+        dismissButton = { CopyTextButton(if (selected == null) "Copy seed" else "Copy identity", selected ?: seed) },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }

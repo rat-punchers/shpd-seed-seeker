@@ -34,9 +34,11 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ReplacementSpan
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,6 +49,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
@@ -92,6 +95,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -158,6 +162,17 @@ private fun LevelMapPanel(
     navigate: (Int) -> Unit = {},
 ) {
     var secrets by remember(world.seed, challenges) { mutableStateOf(initialSecrets) }
+    var jumping by remember(world.seed) { mutableStateOf(false) }
+    if (full && jumping) {
+        FloorSheet(
+            title = "Jump to floor", floors = floors, current = depth,
+            onSelect = { chosen ->
+                jumping = false
+                navigate(floors.indexOf(chosen) - floors.indexOf(depth))
+            },
+            onDismiss = { jumping = false },
+        )
+    }
     val profile = LevelMapRequest(world.seed, depth, challenges, world.selectedTrinket)
     val location = profile.copy(trinket = null)
     // Initial branch applies only when opening the panel, not when navigating floors.
@@ -319,10 +334,14 @@ private fun LevelMapPanel(
                                 },
                                 label = "map-floor",
                             ) { shown ->
-                                Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(width = 3.dp, height = 14.dp).background(floorRegionColor(shown), RoundedCornerShape(2.dp)))
+                                Row(Modifier.clip(CircleShape)
+                                    .clickable(onClickLabel = "Jump to floor") { jumping = true }
+                                    .heightIn(min = 48.dp).padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    RegionArt(shown, floorRegionColor(shown), Modifier.size(24.dp, 18.dp))
                                     Spacer(Modifier.width(8.dp))
                                     Text("Floor $shown", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(18.dp))
                                 }
                             }
                             FilledTonalIconButton(onClick = { navigate(1) }, enabled = floors.indexOf(depth) < floors.lastIndex,

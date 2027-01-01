@@ -42,8 +42,8 @@ import dev.seedseeker.app.model.FloorFeeling
 internal fun FloorHeading(
     depth: Int,
     itemCount: Int,
-    feeling: FloorFeeling? = null,
     modifier: Modifier = Modifier,
+    feeling: FloorFeeling? = null,
     questLabel: String? = null,
     farming: Boolean = false,
     mapExpanded: Boolean = false,
@@ -70,7 +70,7 @@ internal fun FloorHeading(
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(width = 3.dp, height = 14.dp).background(region, RoundedCornerShape(2.dp)))
+                    RegionArt(depth, region, Modifier.size(24.dp, 18.dp))
                     Text("FLOOR $depth", style = MaterialTheme.typography.labelLarge,
                         letterSpacing = 1.1.sp, color = MaterialTheme.colorScheme.onSurface)
                     if (feeling != null && feeling != FloorFeeling.NONE) FloorFeelingSprite(feeling)
@@ -97,7 +97,7 @@ internal fun FloorHeading(
             }
             if (onCloseMap != null) {
                 Spacer(Modifier.width(8.dp))
-                IconButton(onClick = onCloseMap, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onCloseMap, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Filled.Close, "Close map", Modifier.size(20.dp))
                 }
             } else if (onMapToggle != null) {

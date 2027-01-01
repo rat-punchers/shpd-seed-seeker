@@ -153,6 +153,7 @@ class ClipboardImportUiTest {
             compose.runOnIdle { clipboard.setPrimaryClip(ClipData.newPlainText("Results", text)) }
             importClipboard()
             waitForText("Results transfer")
+            compose.onNodeWithText("Choose file…").assertIsDisplayed()
             compose.runOnIdle {
                 assertEquals(before, controller.snapshot)
                 assertEquals(draft, PresetStorage(preferences).loadCurrentQuery())

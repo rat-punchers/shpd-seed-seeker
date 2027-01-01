@@ -15,6 +15,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.foundation.Canvas
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
@@ -146,6 +155,7 @@ internal fun FinderTopBar(
                         HorizontalDivider(Modifier.padding(vertical = 4.dp))
                         DropdownMenuItem(
                             text = { Text("Share search…") },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Send, null) },
                             enabled = hasQuery,
                             onClick = {
                                 showOverflowMenu = false
@@ -154,14 +164,17 @@ internal fun FinderTopBar(
                         )
                         DropdownMenuItem(
                             text = { Text("Copy search") },
+                            leadingIcon = { DocumentGlyph(copy = true) },
                             enabled = hasQuery,
                             onClick = {
                                 showOverflowMenu = false
                                 searchCopied = onCopyQuery()
                             },
                         )
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
                         DropdownMenuItem(
                             text = { Text("Import results…") },
+                            leadingIcon = { DocumentGlyph(importing = true) },
                             enabled = !locked,
                             onClick = {
                                 showOverflowMenu = false
@@ -170,6 +183,7 @@ internal fun FinderTopBar(
                         )
                         DropdownMenuItem(
                             text = { Text("Import from clipboard") },
+                            leadingIcon = { DocumentGlyph(clipboard = true) },
                             enabled = !locked,
                             onClick = {
                                 showOverflowMenu = false
@@ -178,14 +192,17 @@ internal fun FinderTopBar(
                         )
                         DropdownMenuItem(
                             text = { Text("Export results…") },
+                            leadingIcon = { DocumentGlyph() },
                             enabled = !locked && canExportResults,
                             onClick = {
                                 showOverflowMenu = false
                                 onExportResults()
                             },
                         )
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
                         DropdownMenuItem(
                             text = { Text("Clear results") },
+                            leadingIcon = { Icon(Icons.Filled.Delete, null) },
                             enabled = !locked && canClearResults,
                             onClick = {
                                 showOverflowMenu = false
@@ -213,5 +230,42 @@ internal fun FinderTopBar(
             },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/** Document and clipboard outlines in the menu's own disabled/active tint. */
+@Composable
+private fun DocumentGlyph(copy: Boolean = false, clipboard: Boolean = false, importing: Boolean = false) {
+    val ink = LocalContentColor.current
+    Canvas(Modifier.size(24.dp)) {
+        val unit = size.minDimension / 24
+        val stroke = 1.8f * unit
+        fun line(x: Int, y: Int, endX: Int, endY: Int) =
+            drawLine(ink, Offset(x * unit, y * unit), Offset(endX * unit, endY * unit), stroke, StrokeCap.Round)
+        fun box(x: Int, y: Int, w: Int, h: Int) =
+            drawRoundRect(ink, Offset(x * unit, y * unit), Size(w * unit, h * unit), CornerRadius(unit * 1.5f), Stroke(stroke))
+        when {
+            copy -> {
+                box(8, 6, 12, 15)
+                line(4, 17, 4, 3)
+                line(4, 3, 15, 3)
+            }
+            clipboard -> {
+                box(5, 5, 14, 16)
+                box(9, 2, 6, 3)
+                line(9, 11, 15, 11)
+                line(9, 15, 13, 15)
+            }
+            else -> {
+                val head = if (importing) 15 else 4
+                val tail = if (importing) 10 else 9
+                line(12, 4, 12, 15)
+                line(7, tail, 12, head)
+                line(17, tail, 12, head)
+                line(4, 16, 4, 20)
+                line(4, 20, 20, 20)
+                line(20, 20, 20, 16)
+            }
+        }
     }
 }

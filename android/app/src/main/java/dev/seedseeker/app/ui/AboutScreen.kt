@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Card
@@ -44,7 +43,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -52,10 +50,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.seedseeker.app.BuildConfig
@@ -67,11 +65,13 @@ private const val LICENSE_PATH = "third_party/shattered-pixel-dungeon/LICENSE.tx
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    var showLicense by remember { mutableStateOf(false) }
-    val licenseText = remember(context) {
-        runCatching {
-            context.assets.open(LICENSE_PATH).bufferedReader().use { it.readText() }
-        }.getOrElse { "License text could not be loaded: ${it.message}" }
+    var showLicense by rememberSaveable { mutableStateOf(false) }
+    if (showLicense) {
+        val licenseText = remember(context) {
+            runCatching { context.assets.open(LICENSE_PATH).bufferedReader().use { it.readText() } }
+                .getOrElse { "License text could not be loaded: ${it.message}" }
+        }
+        LicenseReader(licenseText) { showLicense = false }
     }
 
     Scaffold(
@@ -149,30 +149,8 @@ fun AboutScreen(onBack: () -> Unit) {
                         AttributionLine("Atlas SHA-256", "4774791518f960a4…7e8e7b5706")
                         AttributionLine("Icon SHA-256", "38df728d32842d9f…24d7eb9b72")
                         Spacer(Modifier.height(8.dp))
-                        FilledTonalButton(onClick = { showLicense = !showLicense }, shapes = ButtonDefaults.shapes()) {
-                            Text(if (showLicense) "Hide full license" else "Read full license")
-                        }
-                    }
-                }
-
-                if (showLicense) {
-                    item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.large,
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                            ),
-                        ) {
-                            SelectionContainer {
-                                Text(
-                                    licenseText,
-                                    modifier = Modifier.padding(16.dp),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                        FilledTonalButton(onClick = { showLicense = true }, shapes = ButtonDefaults.shapes()) {
+                            Text("Read full license")
                         }
                     }
                 }
@@ -255,6 +233,11 @@ private fun AboutHero() {
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
             )
         }
+        CopyTextButton(
+            "Copy build details",
+            "Seed Seeker ${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_TYPE})\n" +
+                "Shattered Pixel Dungeon v${EngineInfo.shpdVersion}\n${EngineInfo.shpdCommit}",
+        )
     }
 }
 

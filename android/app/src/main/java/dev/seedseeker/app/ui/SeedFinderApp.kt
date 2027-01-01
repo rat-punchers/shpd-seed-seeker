@@ -12,10 +12,6 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material.icons.Icons
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
@@ -34,18 +30,10 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.material3.rememberTopAppBarState
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -61,7 +49,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.toClipEntry
 import dev.seedseeker.app.BuildConfig
 import dev.seedseeker.app.catalog.ItemCatalog
@@ -257,7 +244,7 @@ internal fun SeedFinderApp(
     var availableUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
     // Survives the activity recreation a document picker can trigger.
     var pendingExport by rememberSaveable { mutableStateOf<String?>(null) }
-    var transferError by remember { mutableStateOf<String?>(null) }
+    var transferError by remember { mutableStateOf<TransferFailure?>(null) }
     var linkError by remember { mutableStateOf<String?>(null) }
     var importNotice by remember { mutableStateOf<String?>(null) }
     val searchedQuery = search.query
@@ -309,7 +296,7 @@ internal fun SeedFinderApp(
                             ?: error("Could not open the selected file.")
                     }
                 }.onFailure { failure ->
-                    transferError = "Export failed: ${failure.message}"
+                    transferError = TransferFailure("Export failed: ${failure.message}")
                 }
             }
         }
@@ -324,7 +311,7 @@ internal fun SeedFinderApp(
                 // A search may have started while the import was being read
                 // or decoded (or while the file picker was open).
                 if (controller.isSearching || !controller.ready) {
-                    transferError = "Stop the search before importing results."
+                    transferError = TransferFailure("Stop the search before importing results.")
                     return@onSuccess
                 }
                 requirements = load(imported.query.requirements)
@@ -387,7 +374,7 @@ internal fun SeedFinderApp(
                 }
             }.onFailure { failure ->
                 if (failure is CancellationException) throw failure
-                transferError = failure.message ?: "The results could not be imported from $source."
+                transferError = TransferFailure(failure.message ?: "The results could not be imported from $source.", canRetryImport = true)
             }
         }
     }
@@ -401,6 +388,10 @@ internal fun SeedFinderApp(
                     ?: error("Could not read the selected file.")
             }
         }
+    }
+
+    fun chooseResultsFile() {
+        importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
     }
 
     // Declared after the board restore above, so in the first ready
@@ -793,7 +784,7 @@ internal fun SeedFinderApp(
                     // never the live editor state.
                     val query = searchedQuery
                     if (query == null || results.isEmpty()) {
-                        transferError = "Run a search first — there are no results to export yet."
+                        transferError = TransferFailure("Run a search first — there are no results to export yet.")
                     } else {
                         runCatching {
                             ResultsExport.encode(query, results.map { it.seed }, BuildConfig.VERSION_NAME, results.map { it.selectedTrinket })
@@ -801,15 +792,11 @@ internal fun SeedFinderApp(
                             pendingExport = contents
                             exportLauncher.launch(ResultsExport.SUGGESTED_FILE_NAME)
                         }.onFailure { failure ->
-                            transferError = "Export failed: ${failure.message}"
+                            transferError = TransferFailure("Export failed: ${failure.message}")
                         }
                     }
                 },
-                onImportResults = {
-                    importLauncher.launch(
-                        arrayOf("application/json", "text/plain", "application/octet-stream"),
-                    )
-                },
+                onImportResults = ::chooseResultsFile,
                 onImportClipboard = {
                     importResults("clipboard") {
                         val clip = clipboard.getClipEntry()?.clipData
@@ -999,66 +986,17 @@ internal fun SeedFinderApp(
             )
         }
 
-        transferError?.let { message ->
-            AlertDialog(
-                onDismissRequest = { transferError = null },
-                icon = { DialogSeal(MaterialShapes.SoftBoom, MaterialTheme.colorScheme.errorContainer, Icons.Filled.Warning, MaterialTheme.colorScheme.onErrorContainer) },
-                title = { Text("Results transfer") },
-                text = { Text(message) },
-                confirmButton = {
-                    TextButton(onClick = { transferError = null }) { Text("OK") }
-                },
-            )
+        transferError?.let { problem ->
+            SearchIssue(problem.message, isTransfer = true, onDismiss = { transferError = null },
+                chooseFile = if (problem.canRetryImport && !isSearching) ::chooseResultsFile else null)
         }
-
         linkError?.let { message ->
-            AlertDialog(
-                onDismissRequest = { linkError = null },
-                icon = { DialogSeal(MaterialShapes.SoftBoom, MaterialTheme.colorScheme.errorContainer, Icons.Filled.Share, MaterialTheme.colorScheme.onErrorContainer) },
-                title = { Text("Shared search") },
-                text = { Text(message) },
-                confirmButton = {
-                    TextButton(onClick = { linkError = null }) { Text("OK") }
-                },
-            )
+            SearchIssue(message, isTransfer = false, onDismiss = { linkError = null })
         }
-
         availableUpdate?.let { update ->
-            val uriHandler = LocalUriHandler.current
-            AlertDialog(
-                onDismissRequest = { availableUpdate = null },
-                // News worth a little fanfare: a sunburst that throws sparkles as it lands.
-                icon = {
-                    DialogSeal(
-                        MaterialShapes.Sunny, MaterialTheme.colorScheme.tertiaryContainer, Icons.Filled.Star,
-                        MaterialTheme.colorScheme.onTertiaryContainer, celebrate = true,
-                    )
-                },
-                title = { Text("Update available") },
-                text = {
-                    Text(
-                        "Seed Seeker ${update.version} is available on GitHub. " +
-                            "You have ${BuildConfig.VERSION_NAME}.",
-                    )
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            availableUpdate = null
-                            runCatching { uriHandler.openUri(update.url) }
-                        },
-                    ) { Text("Download") }
-                },
-                dismissButton = {
-                    TextButton(
-                        onClick = {
-                            preferences.edit().putString(UPDATE_SKIPPED_KEY, update.version).apply()
-                            availableUpdate = null
-                        },
-                    ) { Text("Skip") }
-                    TextButton(onClick = { availableUpdate = null }) { Text("Not now") }
-                },
-            )
+            UpdatePrompt(update, onDismiss = { availableUpdate = null }) {
+                preferences.edit().putString(UPDATE_SKIPPED_KEY, update.version).apply()
+            }
         }
     }
 }
@@ -1087,28 +1025,4 @@ private fun AnimatedContentTransitionScope<Destination>.destinationTransition(
             (fadeIn(tween(240, delayMillis = 60)) + scaleIn(spring(0.7f, 380f), initialScale = 0.94f))
                 .togetherWith(fadeOut(tween(110)))
     }.using(SizeTransform(clip = false))
-}
-
-/** A dialog's headline icon, set on an expressive shape; optionally bursting as it appears. */
-@Composable
-private fun DialogSeal(
-    polygon: androidx.graphics.shapes.RoundedPolygon,
-    container: androidx.compose.ui.graphics.Color,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    tint: androidx.compose.ui.graphics.Color,
-    celebrate: Boolean = false,
-) {
-    var landed by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { landed = true }
-    ShapeBackdrop(
-        polygon,
-        container,
-        Modifier
-            .size(56.dp)
-            .springEntrance(rise = 0f)
-            // A short reach keeps the burst inside the dialog's padding.
-            .then(if (celebrate) Modifier.celebrate(if (landed) 1 else 0, CelebrationColors, count = 14, reach = 26f) else Modifier),
-    ) {
-        Icon(icon, contentDescription = null, tint = tint)
-    }
 }

@@ -50,6 +50,23 @@ class SearchSettingsUiTest {
         }
     }
 
+    @Test fun shortcutsAdjustOnlyTheRelevantSettings() {
+        show()
+        compose.onNodeWithText("Choose floor", substring = true).performClick()
+        compose.onNodeWithContentDescription("Floor 12").performClick()
+        compose.runOnIdle { assertEquals(12, query.maximumDepth) }
+        compose.onNodeWithText("All").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(8, workers) }
+        compose.onNodeWithText("Balanced").performClick()
+        compose.runOnIdle { assertEquals(4, workers) }
+        compose.onNodeWithText(Challenge.entries.first().displayName).performScrollTo().performClick()
+        compose.onNodeWithText("Clear challenges").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(0, query.challenges)
+            assertEquals(12, query.maximumDepth)
+        }
+    }
+
     @Test fun settingsEditOneQueryAndKeepImportedFloors() {
         val imported = FloorRequirement(3, FloorFeeling.GRASS)
         query = query.copy(floorRequirements = listOf(imported))
@@ -231,6 +248,9 @@ class SearchSettingsUiTest {
         compose.onNodeWithText("Search settings").assertDoesNotExist()
         compose.onNodeWithText("Appearance").assertIsDisplayed()
         screenshot("app-settings")
+        compose.onNodeWithText("Search notifications").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Battery settings").assertIsDisplayed()
+        screenshot("android-background")
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Search settings").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Floor 22").performScrollTo().assertIsOn()

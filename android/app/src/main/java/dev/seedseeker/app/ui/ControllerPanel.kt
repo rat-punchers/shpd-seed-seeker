@@ -24,38 +24,47 @@ import java.text.NumberFormat
 @Composable
 internal fun ConnectPanel(controller: ControllerSession, hostDraft: HostDraft, draft: HostLink, searching: Boolean) {
     val status = controller.status
-    Text(
-        "Use a trusted LAN or tailnet. Hosting or connecting replaces any other controller.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.tertiary,
+    Beacon(
+        "Host on this device",
+        "Let nearby devices help with searches you start in Finder.",
     )
+    if (searching) ClusterError("Stop the local search before hosting or connecting.")
     DeviceCard {
-        Text("Host on this device", style = MaterialTheme.typography.titleMedium)
+        var showNetwork by remember { mutableStateOf(false) }
+        NetworkDisclosure(hostDraft, showNetwork) { showNetwork = !showNetwork }
+        if (showNetwork) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = hostDraft.host,
+                    onValueChange = { hostDraft.host = it },
+                    label = { Text("Bind IPv4") },
+                    placeholder = { Text(ControllerSession.DEFAULT_HOST) },
+                    singleLine = true,
+                    isError = !hostDraft.validHost,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = hostDraft.portText,
+                    onValueChange = { hostDraft.portText = it },
+                    label = { Text("Port") },
+                    singleLine = true,
+                    isError = !hostDraft.validPort,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.width(108.dp),
+                )
+            }
+            if (!hostDraft.validPort) ClusterError("Enter a port from 1 to 65535.")
+            if (!hostDraft.validHost) ClusterError("Enter a single IPv4 address.")
+            TextButton(onClick = {
+                hostDraft.host = ControllerSession.DEFAULT_HOST
+                hostDraft.portText = ControllerSession.DEFAULT_PORT.toString()
+            }) { Text("Restore defaults") }
+        }
         Text(
-            "Defaults to 0.0.0.0 so helpers on your LAN and tailnet can discover this host automatically.",
+            "Use a trusted LAN or tailnet. Hosting or connecting replaces any other controller.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = hostDraft.host,
-                onValueChange = { hostDraft.host = it },
-                label = { Text("Bind IPv4") },
-                placeholder = { Text(ControllerSession.DEFAULT_HOST) },
-                singleLine = true,
-                isError = !hostDraft.validHost,
-                modifier = Modifier.weight(1f),
-            )
-            OutlinedTextField(
-                value = hostDraft.portText,
-                onValueChange = { hostDraft.portText = it },
-                label = { Text("Port") },
-                singleLine = true,
-                isError = !hostDraft.validPort,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.width(108.dp),
-            )
-        }
         Button(
             onClick = {
                 hostDraft.port?.let { port ->
@@ -76,8 +85,10 @@ internal fun ConnectPanel(controller: ControllerSession, hostDraft: HostDraft, d
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         PasteLinkButton("Paste controller link", draft.origin == null, draft::paste)
+        if (draft.invalid) ClusterError("Copy the private controller link from the host terminal and paste it here.")
         draft.origin?.let {
             Text("Host · $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
+            TextButton(onClick = { draft.take() }) { Text("Clear link") }
         }
         Button(
             onClick = { controller.connect(draft) },
@@ -87,13 +98,12 @@ internal fun ConnectPanel(controller: ControllerSession, hostDraft: HostDraft, d
         ) { Text("Connect", style = MaterialTheme.typography.titleMedium) }
     }
     val error = when {
-        draft.invalid -> "Copy the private controller link from the host terminal and paste it here."
+        draft.invalid -> null
         draft.origin != null -> null
         status.state == ControllerState.ERROR -> status.error ?: "Disconnected. Start hosting or paste a controller link."
         else -> null
     }
     error?.let { ClusterError(it) }
-    if (searching) Text("Stop the local search before hosting or connecting.", style = MaterialTheme.typography.bodyMedium)
     if (BuildConfig.USE_DEMO_ENGINE) {
         Text(
             "Demo searches stay local. Use Canary or release to search with helpers.",
@@ -144,14 +154,14 @@ internal fun ControllerActions(controller: ControllerSession, searching: Boolean
 internal fun ControllerPanel(controller: ControllerSession) {
     val status = controller.status
     val colors = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.secondaryContainer) {
+    Beacon(
+        status.summary,
+        status.origin ?: "Keep Seed Seeker in the foreground.",
+        eyebrow = if (status.searching) "SEARCH IN PROGRESS" else "CONTROLLER",
+    )
+    Surface(shape = MaterialTheme.shapes.large, color = colors.secondaryContainer) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                status.summary,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            status.origin?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            ClusterBalance(status)
             if (status.waiting) Text("Enable this device or an online helper to continue.")
             ScanCounts(status.total)
         }

@@ -8,6 +8,9 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -20,34 +23,37 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun CommunityIntroCard() {
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Row(
-            Modifier.fillMaxWidth().padding(18.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ShapeBackdrop(MaterialShapes.Cookie6Sided, MaterialTheme.colorScheme.primaryContainer, Modifier.size(48.dp)) {
-                Icon(Icons.Filled.Share, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Lend CPU to an active hunt", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "Volunteer spare CPU cores like Folding@home to help other players find rare Shattered Pixel Dungeon seeds. Runs locally on the native engine — stop anytime.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+internal fun CommunityIntroCard(count: Int, loading: Boolean, failed: Boolean) {
+    Beacon(
+        "Help a hunt", "Lend spare cores to other players. No account needed. Stop anytime.",
+        night = false, scene = Scene.CAMP,
+        eyebrow = when {
+            loading -> "LOOKING FOR HUNTS"
+            failed -> "LOBBY UNAVAILABLE"
+            count == 1 -> "1 PUBLIC HUNT"
+            else -> "$count PUBLIC HUNTS"
+        },
+    )
 }
 
 @Composable
 internal fun HelperControlsCard(session: HelperSession) {
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var expanded by remember { mutableStateOf(false) }
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(session.name.ifBlank { "Name this device" }, style = MaterialTheme.typography.titleMedium)
+                    Text("${session.capacity} of ${session.ceiling} CPU workers", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary)
+                }
+                TextButton(onClick = { expanded = !expanded }, enabled = session.validName) {
+                    Text(if (expanded) "Done" else "Adjust")
+                }
+            }
+            if (!expanded && session.validName) return@Column
             OutlinedTextField(
                 value = session.name,
                 onValueChange = { session.name = it },
@@ -109,7 +115,7 @@ internal fun EmptyLobbyCard() {
             }
             Text("No active public searches", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                "No one is listing a public hunt right now. Check back shortly, refresh, or paste a private share link below.",
+                "Pull down to refresh, or open Share link to join someone you know.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -139,7 +145,8 @@ internal fun PendingShareLinkCard(origin: String, canJoin: Boolean, onConnect: (
             Text("Host · $origin", style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace, color = content)
             Text(warning, style = MaterialTheme.typography.bodySmall, color = content)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onCancel, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Text("Cancel") }
+                OutlinedButton(onClick = onCancel, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = content)) { Text("Cancel") }
                 Button(onClick = onConnect, enabled = canJoin, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) { Text("Connect") }
             }
         }
@@ -152,15 +159,12 @@ internal fun ShareLinkCard(pendingOrigin: String?, error: String?, onPaste: (Str
     val context = LocalContext.current
     Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Have a share link?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(if (pendingOrigin == null) "Join by link" else "Use another invitation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
                 "Paste a helper link or scan a QR code. Only the host origin is shown before you confirm.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            pendingOrigin?.let { host ->
-                Text("Host · $host", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
-            }
             error?.let { msg ->
                 Text(msg, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -241,7 +245,7 @@ internal fun ActiveHelperCard(session: HelperSession) {
             session.origin?.let { host ->
                 Text("Host · $host", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
             }
-            HorizontalDivider()
+            WorkerMeter(status.active, status.capacity)
             CommunityMetricRow("Rate", "${numbers.format(status.rate)} seeds/s")
             CommunityMetricRow("Tested seeds", numbers.format(status.tested))
             CommunityMetricRow("Matches sent", numbers.format(status.matches))
@@ -251,7 +255,7 @@ internal fun ActiveHelperCard(session: HelperSession) {
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
             Text(
-                "The screen stays awake while helping. Leaving the app stops helping. More workers use more battery.",
+                "Keep Seed Seeker open to stay connected. More workers use more battery.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

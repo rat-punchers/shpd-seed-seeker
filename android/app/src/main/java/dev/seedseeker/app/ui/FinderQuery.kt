@@ -215,11 +215,23 @@ internal fun QueryPage(
                     }
                 },
                 title = { Text("Blanket Requirements") },
-                text = { Text("Each blanket must match at least one item fulfilling your ordinary requirements or contributing Arcane Resin. " +
-                    "It does not ask for an additional item. All filters in one blanket apply to the same item; " +
-                    "separate blankets can match the same or different chosen items.\n\n" +
-                    "For example, require Lightning, Disintegration, and Frost at +2 or higher, then add an " +
-                    "Any wand blanket at exactly +3 from the Wandmaker.") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Text("A blanket adds a rule to items already matched by your search, including wands contributing Arcane Resin.")
+                        Spacer(Modifier.height(12.dp))
+                        Text("Each blanket needs one item that meets all its rules. Different blankets may share a match.")
+                        Spacer(Modifier.height(12.dp))
+                        Text("Example", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
+                        Text("Require Lightning, Disintegration and Frost at +2 or higher. Add an Any wand blanket at exactly +3 from the Wandmaker. One of those three wands must qualify.")
+                    }
+                },
+                dismissButton = {
+                    if (!isSearching) TextButton(onClick = {
+                        showBlanketHelp = false
+                        blanketsExpanded = true
+                        onAdd(true)
+                    }) { Text("Add blanket") }
+                },
                 confirmButton = { TextButton(onClick = { showBlanketHelp = false }) { Text("Got it") } },
             )
         }

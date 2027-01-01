@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,6 +47,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -164,6 +167,7 @@ fun RequirementSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val edited = rememberEditedSheet(sheet)
     val form = edited.sheet.form
+    var searching by rememberSaveable(sheet.draft) { mutableStateOf(false) }
     var step by rememberSaveable(sheet.draft) {
         mutableStateOf(if (sheet.form.adding) SheetStep.ITEM else SheetStep.DETAILS)
     }
@@ -200,6 +204,10 @@ fun RequirementSheet(
                     )
                     StepIndicator(step)
                 }
+                if (step == SheetStep.ITEM && !form.blanket) {
+                    if (searching) TextButton(onClick = { searching = false }) { Text("Browse") }
+                    else IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Find an item") }
+                }
                 TextButton(onClick = onDismiss) { Text("Close") }
             }
 
@@ -218,7 +226,12 @@ fun RequirementSheet(
             ) { shownStep ->
             Column(Modifier.fillMaxSize()) {
             when (shownStep) {
-                SheetStep.ITEM -> ItemStep(form, edited::change, onPickResin, onNext = { step = SheetStep.DETAILS })
+                SheetStep.ITEM -> if (searching) {
+                    SearchCatalog(edited) {
+                        searching = false
+                        step = SheetStep.DETAILS
+                    }
+                } else ItemStep(form, edited::change, onPickResin, onNext = { step = SheetStep.DETAILS })
 
                 SheetStep.DETAILS -> {
                     // Details — a single scrollable column.
@@ -310,6 +323,12 @@ internal class EditedSheet(opened: EditorSheet) {
     /** Why the editor could not answer the last request; null once it does. */
     var notice by mutableStateOf<String?>(null)
         private set
+
+    fun choose(match: CatalogSearch.Match): Boolean =
+        runCatching { RequirementEditor.change(match.family.draft, SheetChange.item(match.item.id)) }
+            .onSuccess { sheet = it; notice = null }
+            .onFailure { notice = "This item is unavailable. Choose a different item." }
+            .isSuccess
 
     fun change(change: SheetChange) {
         runCatching { RequirementEditor.change(sheet.draft, change) }
@@ -443,7 +462,7 @@ private fun ColumnScope.ItemStep(
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
             .padding(top = 10.dp)
-            .height(56.dp)
+            .heightIn(min = 56.dp)
             .pressScale(nextInteraction, pressed = 0.95f),
         shapes = ButtonDefaults.shapes(),
         interactionSource = nextInteraction,
@@ -505,7 +524,7 @@ private fun DetailControls(form: SheetForm, onChange: (SheetChange) -> Unit) {
 
     val upgrade = form.upgrade
     if (upgrade.visible) {
-        Text("Upgrade", style = MaterialTheme.typography.titleSmall)
+        Text("Upgrade", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.secondary)
         Spacer(Modifier.height(8.dp))
         ModeButtons(upgrade.modes, upgrade.mode) { onChange(SheetChange.upgradeMode(it)) }
         if (upgrade.valueVisible) {
@@ -520,7 +539,7 @@ private fun DetailControls(form: SheetForm, onChange: (SheetChange) -> Unit) {
     val effect = form.effect
     if (effect.visible) {
         Spacer(Modifier.height(18.dp))
-        Text(effect.label, style = MaterialTheme.typography.titleSmall)
+        Text(effect.label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.secondary)
         Spacer(Modifier.height(8.dp))
         ModeButtons(effect.modes, effect.mode) { onChange(SheetChange.effectMode(it)) }
         if (effect.choicesVisible) {
@@ -906,7 +925,7 @@ private fun Color.luminanceLow(): Boolean = (red * 0.299f + green * 0.587f + blu
  * sprite, springs the tile and tints it in the primary colours.
  */
 @Composable
-private fun ItemTile(item: CatalogItem, label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun ItemTile(item: CatalogItem, label: String, selected: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val seal by animateFloatAsState(
         if (selected) 1f else 0f,
@@ -920,7 +939,7 @@ private fun ItemTile(item: CatalogItem, label: String, selected: Boolean, onClic
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(118.dp)
+            .heightIn(min = 118.dp)
             .pressScale(interaction)
             .selectable(selected = selected, interactionSource = interaction, indication = ripple(), onClick = onClick),
         shape = MaterialTheme.shapes.large,
@@ -960,7 +979,7 @@ private fun ItemTile(item: CatalogItem, label: String, selected: Boolean, onClic
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
+                maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
             item.tier?.let {

@@ -99,6 +99,20 @@ fun ArcaneResinSheet(
                 // The resin section's one error is its amount's.
                 isError = form.errors.isNotEmpty(),
                 supportingText = form.errors.firstOrNull()?.let { error -> { Text(error) } })
+            if (!resin.auto) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(resin.min, 3, 6, 9).distinct().filter { it in resin.min..resin.max }.forEach { count ->
+                        FilterChip(
+                            selected = resin.amount == count.toDouble(),
+                            onClick = {
+                                typed = count.toString()
+                                edited.change(SheetChange.resinAmount(count.toDouble()))
+                            },
+                            label = { Text("$count resin") },
+                        )
+                    }
+                }
+            }
             if (form.uncursed.visible) ResinSwitch(form.uncursed) { edited.change(SheetChange.uncursed(it)) }
             if (form.floorLimit.visible) Column {
                 FloorLimit(

@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,8 +93,8 @@ internal fun EnvironmentsSheet(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ShapeBackdrop(MaterialShapes.Cookie6Sided, MaterialTheme.colorScheme.primaryContainer, Modifier.size(44.dp)) {
@@ -104,41 +105,43 @@ internal fun EnvironmentsSheet(
                     Icon(Icons.Filled.Close, contentDescription = "Close")
                 }
             }
-            Column(
-                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                if (!controller.status.active && !status.helping) {
-                    RolePicker(control) { next ->
-                        if (control != next) {
-                            session.stop()
-                            if (controller.status.state == ControllerState.ERROR) controller.disconnect()
-                            hostLink.take()
-                            control = next
+            key(control, controller.status.active, status.helping) {
+                Column(
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    if (!controller.status.active && !status.helping) {
+                        RolePicker(control) { next ->
+                            if (control != next) {
+                                session.stop()
+                                if (controller.status.state == ControllerState.ERROR) controller.disconnect()
+                                hostLink.take()
+                                control = next
+                            }
                         }
                     }
-                }
-                if (control) {
-                    if (controller.status.active) ControllerPanel(controller)
-                    else ConnectPanel(controller, hostDraft, hostLink, searching)
-                } else {
-                    if (status.helping) {
-                        HelperProgress(status)
-                        HelperDestination(session)
+                    if (control) {
+                        if (controller.status.active) ControllerPanel(controller)
+                        else ConnectPanel(controller, hostDraft, hostLink, searching)
                     } else {
-                        PairHelper(session, searching)
-                    }
-                    Text(
-                        if (ownsHelper) {
-                            "The screen stays awake while helping. Closing this panel or leaving the app stops helping. " +
-                                "More workers use more battery."
+                        if (status.helping) {
+                            HelperProgress(status)
+                            HelperDestination(session)
                         } else {
-                            "The screen stays awake while helping. Leaving the app stops helping. " +
-                                "More workers use more battery."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                            PairHelper(session, searching)
+                        }
+                        Text(
+                            if (ownsHelper) {
+                                "The screen stays awake while helping. Closing this panel or leaving the app stops helping. " +
+                                    "More workers use more battery."
+                            } else {
+                                "The screen stays awake while helping. Leaving the app stops helping. " +
+                                    "More workers use more battery."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
             if (control) {
@@ -174,6 +177,7 @@ internal fun WorkerSlider(label: String, workers: Int, ceiling: Int, onChange: (
             )
         }
         if (ceiling > 1) {
+            WorkerShortcuts(workers, ceiling, true, onChange)
             Slider(
                 value = workers.toFloat(),
                 onValueChange = { onChange(it.roundToInt()) },

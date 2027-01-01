@@ -14,6 +14,9 @@ import android.view.Surface
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.border
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
@@ -75,7 +78,7 @@ internal fun QrScannerSheet(onScanned: (String) -> Unit, onDismiss: () -> Unit) 
             handleDecoded(decoded)
         }
     }
-    LaunchedEffect(Unit) { if (!hasPermission) permissionLauncher.launch(Manifest.permission.CAMERA) }
+
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -83,7 +86,7 @@ internal fun QrScannerSheet(onScanned: (String) -> Unit, onDismiss: () -> Unit) 
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -92,19 +95,26 @@ internal fun QrScannerSheet(onScanned: (String) -> Unit, onDismiss: () -> Unit) 
                     Icon(Icons.Filled.Close, contentDescription = "Close")
                 }
             }
+            Text(
+                if (hasPermission) "Center the code in the frame. You’ll review the host before connecting."
+                else "Scan a code or pick an image without camera access. You’ll review the host before connecting.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             if (hasPermission) {
-                CameraQrPreview(
-                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.extraLarge),
-                    onDecoded = ::handleDecoded,
-                    onCameraError = { scanError = it },
-                )
-            } else {
-                Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Camera permission is needed for live scanning.", style = MaterialTheme.typography.bodyMedium)
-                        Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }, shapes = ButtonDefaults.shapes()) { Text("Allow camera") }
-                    }
+                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.extraLarge),
+                    contentAlignment = Alignment.Center) {
+                    CameraQrPreview(
+                        modifier = Modifier.matchParentSize(),
+                        onDecoded = ::handleDecoded,
+                        onCameraError = { scanError = it },
+                    )
+                    Box(Modifier.fillMaxSize(.72f).border(2.dp, MaterialTheme.colorScheme.secondary, MaterialTheme.shapes.large))
                 }
+            } else {
+                Button(
+                    onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                    shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) { Text("Allow camera") }
             }
             scanError?.let { msg ->
                 Text(msg, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,

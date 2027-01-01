@@ -44,19 +44,21 @@ The app targets API 36, supports API 23+, opts into edge-to-edge drawing, and us
 
 ## Environments
 
-Host directly via the embedded Rust hub or join another native app, CLI host, or the optional [Bun web host](../docs/cluster.md) on a trusted LAN or tailnet. In **Finder → More options → Environments**, choose one role. External controller `/#host=` links are read from the clipboard only on a tap and never saved.
+Host directly via the embedded Rust hub or join another native app, CLI host, or the optional [Bun web host](../docs/cluster.md) on a trusted LAN or tailnet. In **Finder → More options → Environments** or **Community → Environments**, choose one role. External controller `/#host=` links are read from the clipboard only on a tap and never saved.
 
-**Control** — Stop any local search first. Under **Host on this device**, **Start hosting** defaults to `0.0.0.0` (port `46003`) so helpers on your LAN and tailnet can discover this device automatically, or you can override the bind IPv4/port. You can also **Paste controller link** from an external Bun web host and tap **Connect** (anyone with that `/#host=` link can replace the controller). While active, copy the non-secret host address from **Helpers** if a helper needs to connect manually.
+**Control** — Stop any local search first. Under **Host on this device**, **Start hosting** defaults to `0.0.0.0` (port `46003`) so helpers on your LAN and tailnet can discover this device automatically, or open **Network settings** to override the bind address and port. You can also **Paste controller link** from an external Bun web host and tap **Connect** (anyone with that `/#host=` link can replace the controller). While active, copy the non-secret host address from **Helpers** if a helper needs to connect manually.
 
 Choose **Back to Finder** and start or resume **Search** as usual. Canary and release preserve local GPU Stage-A screening alongside CPU workers when **This device** is enabled (leaving the local GPU idle when **This device** is off), while helpers run CPU workers. The debug demo keeps sample searches local. Tap **Environments** above the search controls to see rates, tested seeds and matches, switch off **This device**, pause a helper, or edit/forget helpers (including offline ones).
 
 **Help** — Open **Help** to scan for nearby controllers on your LAN and tailnet automatically, tap **Refresh** to re-scan, and tap **Join** on a compatible host—or enter a LAN/tailnet IP (`192.168.1.20:46003`) or HTTPS origin in **Host address**, set a device name and CPU worker limit, and tap **Join as helper**. Keep the panel open; closing it or choosing **Stop helping** ends the helper session.
 
+**Community** lists public searches. Pull down to refresh and use **Searching now** to filter out waiting rooms. **Adjust** sets the local worker limit. Under **Share link**, paste a link or scan a QR code with the camera or gallery. Review the host before connecting.
+
 Both roles keep the screen awake and survive rotation. Locking the phone, backgrounding the app or exiting ends either connection. **Disconnect** or leaving the app stops a distributed search. Finder keeps the results and can resume later. Standalone searches continue in the background.
 
 ## Navigation, motion and screenshots
 
-Finder opens on the requirement board for a fresh search. Tap a region to search through its last available floor, or tap **Search through** for an exact floor. **Quick presets** previews a build before replacing your draft. Confirm **Clear results** to remove all saved seeds, including hidden matches.
+Finder opens on the requirement board for a fresh search. Tap a region to search through its last available floor, or tap **Search through** for an exact floor. In **Add requirement**, use **Find an item** across categories. **Presets** searches by name or item and previews a query before you apply it. Confirm **Clear results** to remove all saved seeds, including hidden matches.
 
 Tap **Floors** in Scout to jump directly to a floor. Stars mark floors containing items that satisfy your query. Returning to Finder keeps your position in the list of results.
 
@@ -67,17 +69,17 @@ The Material 3 Expressive motion helpers in `ui/Expressive.kt` run during drawin
 To render the app and individual screens to `app/build/outputs/showcase/` without a device, run
 
 ```shell
-SEEDSEEKER_SHOWCASE=1 ./gradlew :app:testDebugUnitTest --tests '*AdaptiveFinderTest*' --tests '*ExpressiveShowcaseTest*'
+SEEDSEEKER_SHOWCASE=1 ./gradlew :app:testDebugUnitTest --tests '*AdaptiveFinderTest*' --tests '*ExpressiveShowcaseTest*' --tests '*NativeSurfacesTest*'
 ```
 
 ## Background searches and recovery
 
-**Search** checks every seed in the saved pool against the current query,
-shows its matches, and then looks for more toward 1,024 unique results. All
+**Search** checks the saved pool, then looks for more toward 1,024 unique results. All
 loaded and discovered seeds stay in the pool until **Clear results**. Imports
 add to it. Query changes and non-matches never discard seeds, so any later
 search can bring hidden matches back.
 
+In **App settings**, check battery limits and search notifications.
 In the Finder's **More options** menu, **Import results…** opens a JSON file and
 **Import from clipboard** reads copied JSON in the same results-export format.
 Both restore the saved query and add its seeds to the pool, using the same
@@ -187,10 +189,10 @@ the same generated world.
 Scout requests use SSQ5 (little-endian challenge mask and length-prefixed seed
 and override, followed by canonical query JSON). SSC8 responses include floor room summaries after the SSC7 item mappings.
 SSC7 extends SSC6 with all 36 [item mappings](../docs/item-mappings.md). The info button beside
-the scouted seed opens potion, scroll, and ring grids with six columns and two
-full rows per category, in game class order. The seed's actual appearance is
+the scouted seed opens potion, scroll, and ring grids with up to six columns
+per category, in game class order. The seed's actual appearance is
 centered in each tile, with its identity glyph at the top right, using the game's
-journal frame geometry. Tap a tile to show its name and appearance; screen
+journal frame geometry. Tap a tile to reveal and copy its identity. Screen
 readers announce the same description. The dialog scrolls independently of the
 Scout floors. Older packets omit this button.
 
@@ -215,7 +217,7 @@ to close it. Maps start closed, with one floor open at a time; empty floors and
 boss floors 5 and 15 are included. Tap **Expand map** for a full-screen Material dialog. Pinch
 or double-tap to zoom, and drag to pan; double-tap again to return to fit zoom.
 The rounded previous/next control at the bottom and horizontal swipes at fit zoom
-browse floors. The dialog shares the item list’s floor heading, quest badge, and
+browse floors. Tap the floor number to jump directly. The dialog shares the item list’s floor heading, quest badge, and
 compact trinket shortcuts, retaining the current floor, zoom, pan and available quest area
 when a selection changes. Inline and expanded maps keep independent viewports. Quest-area
 chips open the Blacksmith Mine or Imp Vault; **Secrets** switches the complete

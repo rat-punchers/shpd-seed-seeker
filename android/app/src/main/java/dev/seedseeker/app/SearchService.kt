@@ -123,7 +123,17 @@ class SearchService : Service() {
         val stop = PendingIntent.getService(this, 1, Intent(this, SearchService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val snapshot = controller.snapshot
+        val refining = controller.refineProgress
         return NotificationCompat.Builder(this, CHANNEL_ID)
+            .apply {
+                // Only a refinement has a known denominator. A fresh scan may
+                // complete at any seed, so leave its progress indeterminate.
+                if (refining != null && refining.total > 0) {
+                    setProgress(refining.total, refining.checked, false)
+                } else {
+                    setProgress(0, 0, true)
+                }
+            }
             .setSmallIcon(R.drawable.ic_search_notification)
             .setContentTitle(if (controller.refinePhase != null) "Refining seeds" else "Searching for seeds")
             .setContentText(controller.refineProgress?.let { "${it.checked} of ${it.total} saved seeds checked" }
