@@ -235,6 +235,42 @@ impl QueryPlan {
                 ));
             }
         }
+        // Combined-level members are optional individually, so a dead member
+        // only dooms the query when the remaining reachable members cannot
+        // reach the group's total even at their upgrade ceilings.
+        for group in &self.level_sum_groups {
+            let reachable: u16 = group
+                .slots
+                .iter()
+                .map(|&slot_index| {
+                    self.slots[slot_index]
+                        .iter()
+                        .filter(|p| {
+                            p.requirement
+                                .level_sum
+                                .is_some_and(|sum| sum.group == group.group)
+                                && (p.open_deadline.is_some()
+                                    || p.quests != 0
+                                    || p.requirement.trinket_transmutations > 0
+                                    || p.requirement.artifact_transmutations > 0)
+                        })
+                        .map(|p| u16::from(p.requirement.maximum_level()))
+                        .max()
+                        .unwrap_or(0)
+                })
+                .fold(0_u16, u16::saturating_add);
+            if reachable < group.minimum_total {
+                let label = crate::query::group_label(group.group);
+                return Some(if reachable == 0 {
+                    format!("Combined level group {label} has no reachable items.")
+                } else {
+                    format!(
+                        "Combined level group {label} needs {} levels, but its reachable items can supply at most {reachable}.",
+                        group.minimum_total
+                    )
+                });
+            }
+        }
         None
     }
 }

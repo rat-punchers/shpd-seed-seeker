@@ -518,12 +518,21 @@ impl ClosedResinSupply {
     }
 }
 
+/// Combined-level group tracked as a unit so optional members are never pruned
+/// individually while closed or dead groups still prune soundly.
+#[derive(Clone, Debug)]
+pub(crate) struct LevelSumPlan {
+    pub(crate) group: u8,
+    pub(crate) minimum_total: u16,
+    pub(crate) slots: Vec<usize>,
+}
+
 /// Query-derived generation plan: how deep worlds must be generated and when
 /// a partial world can be abandoned. Built once per search.
 ///
-/// Combined-upgrade groups are not modelled here: they only add constraints
-/// on top of their members' own predicates, so ignoring them keeps every
-/// `false` answer sound and merely forgoes some early exits.
+/// Combined-level members are optional individually — the rest of their group
+/// can carry the total — so per-slot pruning waives them and the planner
+/// instead bounds each group's combined reachable levels.
 #[derive(Clone, Debug)]
 pub struct QueryPlan {
     pub(crate) floor_requirements: [Option<crate::floor_filters::CompiledFloorRequirement>; 25],
@@ -545,9 +554,12 @@ pub struct QueryPlan {
     /// One entry per query slot: a plain requirement alone, or every member
     /// of an alternative group, any one of which satisfies the slot.
     pub(crate) slots: Vec<Vec<RequirementPlan>>,
-    /// Slots omitted from pruning: conditional stack copies and blankets
-    /// whose witnesses exceeded the plan budget. Empty if none are waived.
+    /// Slots omitted from per-slot pruning: conditional stack copies,
+    /// combined-level group members, and blankets whose witnesses exceeded
+    /// the plan budget. Empty if none are waived.
     waivable: Vec<bool>,
+    /// Combined-level groups pruned by summing per-member level upper bounds.
+    pub(crate) level_sum_groups: Vec<LevelSumPlan>,
     /// Equal mandatory ordinary-only slots that need distinct item indices.
     /// Each entry stores the first slot and the number of required instances.
     closed_multiplicities: Vec<(usize, usize)>,
@@ -923,6 +935,8 @@ impl QueryPlan {
         let mut slots: Vec<Vec<RequirementPlan>> = Vec::new();
         let gates = crate::query::stack_gates(&query.requirements);
         let mut waivable = Vec::new();
+        let mut sum_groups: std::collections::BTreeMap<u8, (u16, Vec<usize>)> =
+            std::collections::BTreeMap::new();
         let mut remaining_witnesses = MAX_BLANKET_WITNESSES;
         let shareable = query
             .requirements
@@ -932,7 +946,28 @@ impl QueryPlan {
         for slot in query.slots() {
             let distinct_reward = !query.requirements[slot[0]].blanket
                 && !shareable.as_ref().is_some_and(|copies| copies[slot[0]]);
-            let mut skip_pruning = crate::query::gate_of(&gates, slot[0]).is_some();
+            let optional_level_sum = !slot.is_empty()
+                && slot
+                    .iter()
+                    .all(|&index| query.requirements[index].level_sum.is_some());
+            let mut skip_pruning =
+                crate::query::gate_of(&gates, slot[0]).is_some() || optional_level_sum;
+            let slot_index = slots.len();
+            if !slot.iter().any(|&index| query.requirements[index].blanket) {
+                for &index in &slot {
+                    if let Some(sum) = query.requirements[index].level_sum {
+                        sum_groups
+                            .entry(sum.group)
+                            .and_modify(|(minimum, indices)| {
+                                *minimum = (*minimum).min(u16::from(sum.minimum_total));
+                                if indices.last() != Some(&slot_index) {
+                                    indices.push(slot_index);
+                                }
+                            })
+                            .or_insert_with(|| (u16::from(sum.minimum_total), vec![slot_index]));
+                    }
+                }
+            }
             let mut members = Vec::with_capacity(slot.len());
             let requirements = slot.into_iter().flat_map(|index| {
                 let requirement = query.requirements[index];
@@ -1112,6 +1147,14 @@ impl QueryPlan {
             feeling_start,
             last_feeling_depth,
         );
+        let level_sum_groups: Vec<LevelSumPlan> = sum_groups
+            .into_iter()
+            .map(|(group, (minimum_total, slots))| LevelSumPlan {
+                group,
+                minimum_total,
+                slots,
+            })
+            .collect();
         let mut plan = Self {
             floor_requirements,
             feeling_start,
@@ -1126,6 +1169,7 @@ impl QueryPlan {
             closed_resin_supply,
             slots,
             waivable,
+            level_sum_groups,
             generation_depth,
             blacksmith_deadline,
             wandmaker_deadline,
@@ -1336,6 +1380,12 @@ impl QueryPlan {
             }
         }
 
+        if !self.level_sum_groups.is_empty()
+            && !self.level_sum_groups_viable(completed_depth, items, pending_depth)
+        {
+            return false;
+        }
+
         if let Some(deadline) = self.blacksmith_deadline {
             let present = items
                 .iter()
@@ -1345,6 +1395,79 @@ impl QueryPlan {
             }
         }
         true
+    }
+
+    /// Whether every combined-level group can still reach its target total
+    /// using already-generated items for closed members and per-member caps
+    /// for members whose sources remain open.
+    fn level_sum_groups_viable(
+        &self,
+        completed_depth: u8,
+        items: &[WorldItem],
+        pending_depth: Option<u8>,
+    ) -> bool {
+        self.level_sum_groups.iter().all(|group| {
+            let mut reachable = 0_u16;
+            for &slot_index in &group.slots {
+                let contribution = self.slots[slot_index]
+                    .iter()
+                    .filter(|plan| {
+                        plan.requirement
+                            .level_sum
+                            .is_some_and(|sum| sum.group == group.group)
+                    })
+                    .map(|plan| {
+                        Self::level_sum_member_upper_bound(
+                            plan,
+                            completed_depth,
+                            items,
+                            pending_depth,
+                        )
+                    })
+                    .max()
+                    .unwrap_or(0);
+                reachable = reachable.saturating_add(contribution);
+                if reachable >= group.minimum_total {
+                    return true;
+                }
+            }
+            reachable >= group.minimum_total
+        })
+    }
+
+    /// Conservative upper bound on the levels (`upgrade + 1`) one optional
+    /// combined-level member can still contribute to its group.
+    fn level_sum_member_upper_bound(
+        plan: &RequirementPlan,
+        completed_depth: u8,
+        items: &[WorldItem],
+        pending_depth: Option<u8>,
+    ) -> u16 {
+        let future_open = plan.requirement.trinket_transmutations > 0
+            || plan.requirement.artifact_transmutations > 0
+            || plan
+                .open_deadline
+                .is_some_and(|deadline| completed_depth < deadline)
+            || QUESTS.into_iter().any(|quest| {
+                plan.quests & quest.bit() != 0
+                    && ((quest == Quest::Imp
+                        && plan.vault
+                        && pending_depth.is_some_and(|depth| depth <= plan.max_depth))
+                        || (completed_depth < quest.window().1.min(plan.max_depth)
+                            && !items
+                                .iter()
+                                .any(|item| quest_for_source(item.source) == Some(quest))))
+            });
+        if future_open {
+            u16::from(plan.requirement.maximum_level())
+        } else {
+            items
+                .iter()
+                .filter(|item| item.depth <= plan.max_depth && plan.requirement.matches(item))
+                .map(|item| u16::from(item.upgrade).saturating_add(1))
+                .max()
+                .unwrap_or(0)
+        }
     }
 
     /// Whether `quest` could still supply an item matching `requirement`.
