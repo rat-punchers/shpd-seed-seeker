@@ -2,31 +2,37 @@
 
 //! Top-level Community view for lending CPU to public or shared searches.
 
+mod guild_widgets;
 mod listings;
 mod share;
 mod widgets;
-use share::{ShareWidgets, build_share};
 
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use adw::prelude::*;
 use gtk::{gio, glib};
-use shpd_seedfinder_cluster::{Snapshot, join, leave, status};
+use shpd_seedfinder_cluster::{GuildSnapshot, Snapshot, join, leave, status};
 
+use super::guild::{self, GuildState};
 use super::helper::valid_name;
 use super::lobby::{self, PublicSearchListing};
+use crate::results_pane::ResultsPane;
+use guild_widgets::{GuildInvite, GuildLive};
 use listings::Lobby;
+use share::{ShareWidgets, build_share};
 use widgets::{LiveStatus, SettingsWidgets, build_settings};
 
-pub(super) fn view() -> gtk::Widget {
+pub(super) fn view(results: Weak<ResultsPane>) -> gtk::Widget {
     let error_banner = adw::Banner::builder()
         .button_label("Retry")
         .use_markup(false)
         .build();
     let page = adw::PreferencesPage::new();
     let lobby = Lobby::new(&page);
+    let invite = GuildInvite::new(&page);
+    let guild_live = GuildLive::new(&page);
     let (live, stop_button) = LiveStatus::new(&page);
     let share = build_share(&page);
     let settings = build_settings(&page);
@@ -37,8 +43,11 @@ pub(super) fn view() -> gtk::Widget {
 
     let panel = Rc::new(CommunityPanel {
         origin: lobby::origin(),
+        results,
         error_banner,
         lobby,
+        invite,
+        guild_live,
         live,
         settings,
         share,
@@ -50,7 +59,7 @@ pub(super) fn view() -> gtk::Widget {
     });
 
     panel.wire(&stop_button, &toolbar);
-    panel.apply_snapshot(&status());
+    panel.apply_snapshot(&status(), &guild::status());
     panel.render_listings();
 
     toolbar.upcast()
@@ -58,8 +67,11 @@ pub(super) fn view() -> gtk::Widget {
 
 struct CommunityPanel {
     origin: String,
+    results: Weak<ResultsPane>,
     error_banner: adw::Banner,
     lobby: Lobby,
+    invite: GuildInvite,
+    guild_live: GuildLive,
     live: LiveStatus,
     settings: SettingsWidgets,
     share: ShareWidgets,
@@ -111,8 +123,26 @@ impl CommunityPanel {
             self,
             move |_| {
                 panel.active_title.replace(None);
-                panel.apply_snapshot(&leave());
+                panel.apply_snapshot(&leave(), &guild::status());
             }
+        ));
+        self.invite.start.connect_clicked(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            move |_| {
+                if panel.results.upgrade().is_some_and(|r| r.is_running()) {
+                    let err = &panel.invite.error;
+                    err.set_label("Stop the current search before volunteering.");
+                    err.set_visible(true);
+                } else if let Some(snap) = panel.invite.volunteer(&panel.origin) {
+                    panel.apply_snapshot(&status(), &snap);
+                }
+            }
+        ));
+        self.guild_live.stop.connect_clicked(glib::clone!(
+            #[weak(rename_to = panel)]
+            self,
+            move |_| panel.apply_snapshot(&status(), &guild::stop())
         ));
 
         // The toolbar owns the panel. The widgets and async callbacks above
@@ -136,7 +166,7 @@ impl CommunityPanel {
                     }
                     return glib::ControlFlow::Break;
                 };
-                panel.apply_snapshot(&status());
+                panel.apply_snapshot(&status(), &guild::status());
                 glib::ControlFlow::Continue
             }
         })));
@@ -210,24 +240,30 @@ impl CommunityPanel {
         let capacity = self.settings.cpu_row.value().round().max(1.0) as usize;
         self.active_title.replace(title);
         let snap = join(link, name.trim(), capacity);
-        if clear_entry && is_helping(snap.state) {
+        if clear_entry && !matches!(snap.state, "idle" | "error") {
             self.share.entry.set_text("");
         }
-        self.apply_snapshot(&snap);
+        self.apply_snapshot(&snap, &guild::status());
     }
 
-    fn apply_snapshot(self: &Rc<Self>, snap: &Snapshot) {
-        let helping = is_helping(snap.state);
-        let changed = self.helping.replace(helping) != helping;
+    fn apply_snapshot(self: &Rc<Self>, snap: &Snapshot, pool: &GuildSnapshot) {
+        let volunteering = GuildState::parse(pool.state).is_active();
+        let helping = !volunteering && !matches!(snap.state, "idle" | "error");
+        let busy = helping || volunteering;
+        let changed = self.helping.replace(busy) != busy;
+        self.invite
+            .update(pool, !busy, self.guild_live.group.get_visible());
+        if volunteering {
+            self.guild_live.update(pool);
+        }
+        self.guild_live.group.set_visible(volunteering);
         self.live.group.set_visible(helping);
-        self.lobby.group.set_visible(!helping);
-        self.share.group.set_visible(!helping);
-        self.settings.group.set_visible(!helping);
-        self.settings.name_row.set_sensitive(!helping);
-        self.settings
-            .cpu_row
-            .set_sensitive(!helping && self.settings.max_workers > 1);
-        if helping {
+        self.error_banner.set_visible(!busy);
+        self.lobby.group.set_visible(!busy);
+        self.share.group.set_visible(!busy);
+        self.settings.group.set_visible(!busy);
+        self.settings.group.set_sensitive(!busy);
+        if busy {
             self.share.invite.set_expanded(false);
         }
         self.update_join_sensitivity();
@@ -259,8 +295,4 @@ impl CommunityPanel {
     fn update_join_sensitivity(&self) {
         self.share.update(self.helping.get());
     }
-}
-
-fn is_helping(state: &str) -> bool {
-    !matches!(state, "idle" | "error")
 }

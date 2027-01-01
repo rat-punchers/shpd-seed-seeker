@@ -6,6 +6,7 @@
 mod community;
 mod control;
 mod controller;
+pub mod guild;
 mod help;
 mod helper;
 pub mod lobby;
@@ -35,6 +36,11 @@ pub fn controller_active() -> Option<bool> {
 /// Whether an active controller is currently set to scan on this computer.
 pub fn controller_local() -> bool {
     controller::send(Request::Controller).is_ok_and(|view| view.state.active() && view.local)
+}
+
+/// Whether Seed Guild volunteering is currently active (connected or scheduled).
+pub fn guild_active() -> bool {
+    guild::active()
 }
 
 /// Keep the way back into Environments visible on all three panes, even
@@ -76,13 +82,14 @@ pub fn finder(
     // Quit can bypass the dialog's closed signal.
     app.connect_shutdown(|_| {
         let _ = helper::Request::Shutdown.send();
+        let _ = guild::stop();
     });
     finder
 }
 
 /// Top-level Community view for lending CPU to public or shared searches.
-pub fn community() -> gtk::Widget {
-    community::view()
+pub fn community(results: &Rc<ResultsPane>) -> gtk::Widget {
+    community::view(Rc::downgrade(results))
 }
 
 pub fn sidebar_group() -> adw::PreferencesGroup {

@@ -76,11 +76,11 @@ fn fake_monitor(
 fn control_and_help() {
     adw::init().unwrap();
     gtk::gio::resources_register_include!("dev.seedseeker.SeedSeeker.gresource").unwrap();
-    exercise_community();
+    let results = ResultsPane::new(&adw::ToastOverlay::new());
+    exercise_community(&results);
     help::tests::exercise_joining();
     let view = Rc::new(RefCell::new(fixture()));
     let commands = Rc::new(RefCell::new(Vec::new()));
-    let results = ResultsPane::new(&adw::ToastOverlay::new());
     let monitor = fake_monitor(&results, &view, &commands);
     let window = adw::ApplicationWindow::builder()
         .content(&monitor.banner)
@@ -271,8 +271,8 @@ fn exercise_peer(
 
 // The view owns its callbacks even after construction. Leave it unmapped
 // here so opening and closing the private form does not query the lobby.
-fn exercise_community() {
-    let view = super::community();
+fn exercise_community(results: &Rc<ResultsPane>) {
+    let view = super::community(results);
     let invite = find::<adw::ExpanderRow>(&view, &|row| row.title() == "Join by Link").unwrap();
     let entry =
         find::<adw::PasswordEntryRow>(&view, &|e| e.title() == "Share link or local address")
