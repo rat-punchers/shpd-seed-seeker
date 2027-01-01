@@ -65,7 +65,6 @@ struct ScreenshotShortcutRecipe {
 
 struct ShortcutsGuideView: View {
     @Environment(\.openURL) private var openURL
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var recipe = ScreenshotShortcutRecipe()
     @State private var unavailable = false
 
@@ -111,6 +110,16 @@ struct ShortcutsGuideView: View {
                     .padding(.vertical, 4)
                     .accessibilityElement(children: .combine)
                 }
+                Button {
+                    openURL(URL(string: "shortcuts://create-shortcut")!) { accepted in
+                        if !accepted { unavailable = true }
+                    }
+                } label: {
+                    Label("Create in Shortcuts", systemImage: "arrow.up.forward.app")
+                        .font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
             } header: {
                 Text("Add these actions in order")
             } footer: {
@@ -123,20 +132,6 @@ struct ShortcutsGuideView: View {
             } footer: {
                 Text("Try it with Dungeon Seed visible on the hero stats screen. You can also copy an image and run the Seed Seeker action without an input.")
             }
-        }
-        .safeAreaInset(edge: .bottom) {
-            Button {
-                openURL(URL(string: "shortcuts://create-shortcut")!) { accepted in
-                    if !accepted { unavailable = true }
-                }
-            } label: {
-                Label("Create in Shortcuts", systemImage: "arrow.up.forward.app")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 40)
-            }
-            .buttonStyle(.glassProminent)
-            .padding(.horizontal, typeSize.isAccessibilitySize ? 12 : 20)
-            .padding(.vertical, 8)
         }
         .alert("Couldn’t open Shortcuts", isPresented: $unavailable) {
             Button("OK", role: .cancel) {}
