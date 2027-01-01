@@ -8,14 +8,19 @@ namespace SeedSeeker;
 
 internal static partial class EnvironmentsDialog
 {
-    public static async Task ShowAsync(Window owner, ClusterController controller, ClusterHelper helper)
+    public static async Task ShowAsync(Window owner, ClusterController controller, ClusterHelper helper,
+        GuildVolunteer? guild = null)
     {
+        bool Volunteering() => guild?.Status.IsActive == true;
+        bool CanStart() => !Volunteering() && helper.Status.CanJoin && controller.CanConnect;
+
         controller.Poll();
         helper.Poll();
+        guild?.Poll();
         var initial = NetworkPresentation.InitialRole(controller.Status, helper.Status);
         var role = RoleSelector(initial);
         var control = new ControllerPanel(controller);
-        var controlSetup = new ControlSetupPanel(controller, () => helper.Status.CanJoin && controller.CanConnect);
+        var controlSetup = new ControlSetupPanel(controller, CanStart);
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
 
         var device = new TextBlock { Style = ResourceStyle("BodyStrongTextBlockStyle"), TextWrapping = TextWrapping.Wrap };
@@ -55,17 +60,38 @@ internal static partial class EnvironmentsDialog
             var status = helper.Status;
             var host = controller.Status;
             var controlling = Controlling();
-            role.IsEnabled = status.CanJoin && !host.Active;
+            var volunteering = Volunteering();
+            role.IsEnabled = !volunteering && status.CanJoin && !host.Active;
             role.Visibility = Shown(role.IsEnabled);
-            var showControl = controlling && host.Active;
+            var showControl = !volunteering && controlling && host.Active;
             scroll.MaxHeight = Math.Clamp(dialog.XamlRoot.Size.Height - (role.IsEnabled ? 290 : 235), 220, 520);
             if (!showControl) control.ClosePopups();
             controlSetup.Root.Visibility = Shown(controlling && role.IsEnabled);
             control.Root.Visibility = Shown(showControl);
-            if (helpSetup is not null) helpSetup.Root.Visibility = Shown(!controlling && status.CanJoin);
-            live.Visibility = Shown(!controlling && !status.CanJoin);
+            if (helpSetup is not null) helpSetup.Root.Visibility = Shown(!controlling && role.IsEnabled);
+            live.Visibility = Shown(!volunteering && !controlling && !status.CanJoin);
             helpNote.Visibility = live.Visibility;
             dialog.CloseButtonText = showControl ? "Back to search" : "Close";
+            dialog.DefaultButton = ContentDialogButton.None;
+            dialog.PrimaryButtonText = live.Visibility == Visibility.Visible ? "Stop helping" : "";
+            dialog.IsPrimaryButtonEnabled = !volunteering;
+            if (volunteering || live.Visibility == Visibility.Visible)
+            {
+                if (!timer.IsEnabled) timer.Start();
+            }
+            else timer.Stop();
+
+            if (controlling || volunteering) controlSetup.Render(Selection(), volunteering);
+            if ((!controlling && status.CanJoin) || volunteering) helpSetup?.Render(controller.CanConnect, volunteering);
+            if (volunteering)
+            {
+                notice.Severity = InfoBarSeverity.Informational;
+                notice.Title = "Seed Guild";
+                notice.Message = "Stop volunteering for Seed Guild before hosting or joining a cluster.";
+                notice.IsOpen = true;
+                notice.Visibility = Visibility.Visible;
+                return;
+            }
             if (controlling)
             {
                 notice.Severity = InfoBarSeverity.Error;
@@ -73,9 +99,6 @@ internal static partial class EnvironmentsDialog
                 notice.Message = host.Error ?? "Check the host and try again.";
                 notice.IsOpen = host.State == "error" || !string.IsNullOrEmpty(host.Error);
                 notice.Visibility = Shown(notice.IsOpen);
-                dialog.PrimaryButtonText = "";
-                dialog.DefaultButton = ContentDialogButton.None;
-                controlSetup.Render(Selection(), status.CanJoin && controller.CanConnect, controller.CanConnect);
                 control.Render(host);
                 return;
             }
@@ -86,16 +109,8 @@ internal static partial class EnvironmentsDialog
             notice.Message = status.Error ?? "Select a nearby controller or enter a host address to join again.";
             notice.IsOpen = failed || (stopped && status.State == "idle");
             notice.Visibility = Shown(notice.IsOpen);
-            dialog.PrimaryButtonText = status.CanJoin ? "" : "Stop helping";
-            dialog.DefaultButton = ContentDialogButton.None;
-            if (status.CanJoin)
-            {
-                timer.Stop();
-                helpSetup?.Render(controller.CanConnect);
-                return;
-            }
+            if (status.CanJoin) return;
 
-            dialog.IsPrimaryButtonEnabled = true;
             device.Text = status.Name;
             state.Text = status.Description;
             workers.Text = $"{status.Active} active · {status.Workers} assigned · limit {status.Capacity}";
@@ -104,12 +119,11 @@ internal static partial class EnvironmentsDialog
             tested.Text = status.Tested.ToString("N0");
             matches.Text = status.Matches.ToString("N0");
             rate.Text = status.Rate.ToString("N1");
-            if (!timer.IsEnabled) timer.Start();
         }
 
         async Task RefreshNearbyAsync()
         {
-            if (dismissed || Controlling() || !helper.Status.CanJoin || helper.Discovering) return;
+            if (dismissed || Volunteering() || Controlling() || !helper.Status.CanJoin || helper.Discovering) return;
             discoveredOnce = true;
             var task = helper.DiscoverAsync();
             Render();
@@ -121,7 +135,7 @@ internal static partial class EnvironmentsDialog
             helper,
             addressOverride =>
             {
-                if (Controlling() || !controller.CanConnect || !helper.Status.CanJoin) return;
+                if (Controlling() || !CanStart()) return;
                 helper.Join(addressOverride);
                 Render();
             },
@@ -141,11 +155,11 @@ internal static partial class EnvironmentsDialog
         dialog.PrimaryButtonClick += (_, args) =>
         {
             args.Cancel = true;
-            if (Controlling() || controller.Status.Active || helper.Status.CanJoin) return;
+            if (Volunteering() || Controlling() || controller.Status.Active || helper.Status.CanJoin) return;
             helper.Stop();
             Render(stopped: true);
         };
-        timer.Tick += (_, _) => { helper.Poll(); Render(); };
+        timer.Tick += (_, _) => { helper.Poll(); guild?.Poll(); Render(); };
 
         void ControllerChanged() => Render();
         controller.Changed += ControllerChanged;

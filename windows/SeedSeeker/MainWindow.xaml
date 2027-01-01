@@ -643,6 +643,28 @@
           </Button>
         </Grid>
         <InfoBar x:Name="CommunityNotice" Severity="Error" IsClosable="False" IsOpen="False" Visibility="Collapsed"/>
+        <Border x:Name="CommunityGuildCard" Style="{StaticResource SettingsCard}" Visibility="Collapsed">
+          <StackPanel x:Name="CommunityGuildLive" Spacing="12">
+            <Grid ColumnSpacing="12">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="Seed Guild" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                <TextBlock x:Name="CommunityGuildState" Style="{StaticResource Caption}" AutomationProperties.LiveSetting="Polite"/>
+              </StackPanel>
+              <Button Grid.Column="1" Content="Stop volunteering" Click="CommunityGuildStop_Click" VerticalAlignment="Center"/>
+            </Grid>
+            <ProgressBar x:Name="CommunityGuildProgress" AutomationProperties.Name="Boosting searches" Visibility="Collapsed"/>
+            <Grid ColumnSpacing="14">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <StackPanel Spacing="4"><TextBlock Text="Seeds/s" Style="{StaticResource Caption}"/>
+                <TextBlock x:Name="CommunityGuildRate" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/></StackPanel>
+              <StackPanel Grid.Column="1" Spacing="4"><TextBlock Text="Tested" Style="{StaticResource Caption}"/>
+                <TextBlock x:Name="CommunityGuildTested" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/></StackPanel>
+              <StackPanel Grid.Column="2" Spacing="4"><TextBlock Text="Volunteers" Style="{StaticResource Caption}"/>
+                <TextBlock x:Name="CommunityGuildVolunteers" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/></StackPanel>
+            </Grid>
+          </StackPanel>
+        </Border>
         <Border x:Name="CommunityHelperCard" Style="{StaticResource SettingsCard}" Visibility="Collapsed">
           <StackPanel Spacing="12">
             <Grid ColumnSpacing="12">
@@ -674,6 +696,47 @@
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="CommunitySideWidth" Width="0"/></Grid.ColumnDefinitions>
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <StackPanel Spacing="12">
+            <Border x:Name="CommunityGuildInviteCard" Style="{StaticResource SettingsCard}">
+              <StackPanel x:Name="CommunityGuildIdle" Spacing="10">
+                <Grid ColumnSpacing="12">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="Seed Guild" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                    <TextBlock x:Name="CommunityGuildSummary" Style="{StaticResource Caption}"/>
+                  </StackPanel>
+                  <Button Grid.Column="1" x:Name="CommunityGuildStart" Content="Volunteer" Click="CommunityGuildStart_Click"
+                          Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center" IsEnabled="False"/>
+                </Grid>
+                <InfoBar x:Name="CommunityGuildError" Severity="Error" IsOpen="False" Visibility="Collapsed"/>
+                <Expander x:Name="CommunityGuildSettings" Header="Workers &amp; schedule" IsExpanded="False"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                  <StackPanel Spacing="10">
+                    <local:WrapPanel Spacing="20" LineSpacing="8">
+                      <NumberBox x:Name="CommunityGuildWorkers" Header="CPU workers" Minimum="1" Width="144"
+                                 SpinButtonPlacementMode="Inline" SmallChange="1" ValueChanged="CommunityGuildWorkers_ValueChanged"/>
+                      <ToggleSwitch x:Name="CommunityGuildLimit" Header="Limit to a schedule" Toggled="CommunityGuildLimit_Toggled"/>
+                    </local:WrapPanel>
+                    <StackPanel x:Name="CommunityGuildSchedule" Spacing="8" Visibility="Collapsed">
+                      <local:WrapPanel Spacing="6" LineSpacing="6">
+                        <Button Content="Every day" Tag="all" Click="CommunityGuildPreset_Click"/>
+                        <Button Content="Weekdays" Tag="weekdays" Click="CommunityGuildPreset_Click"/>
+                        <Button Content="Weekends" Tag="weekends" Click="CommunityGuildPreset_Click"/>
+                      </local:WrapPanel>
+                      <local:WrapPanel x:Name="CommunityGuildDays" Spacing="4" LineSpacing="4"/>
+                      <TextBlock x:Name="CommunityGuildValidation" Style="{StaticResource Caption}" Visibility="Collapsed"
+                                 AutomationProperties.LiveSetting="Polite"/>
+                      <local:WrapPanel Spacing="12" LineSpacing="8">
+                        <TimePicker x:Name="CommunityGuildFrom" Header="Start (local time)" ClockIdentifier="24HourClock"
+                                    SelectedTimeChanged="CommunityGuildTime_Changed"/>
+                        <TimePicker x:Name="CommunityGuildUntil" Header="End (local time)" ClockIdentifier="24HourClock"
+                                    SelectedTimeChanged="CommunityGuildTime_Changed"/>
+                      </local:WrapPanel>
+                      <TextBlock x:Name="CommunityGuildWindow" Style="{StaticResource Caption}" Visibility="Collapsed"/>
+                    </StackPanel>
+                  </StackPanel>
+                </Expander>
+              </StackPanel>
+            </Border>
             <Border Style="{StaticResource SettingsCard}">
               <StackPanel Spacing="10">
                 <TextBlock Text="Join privately" Style="{StaticResource BodyStrongTextBlockStyle}"/>

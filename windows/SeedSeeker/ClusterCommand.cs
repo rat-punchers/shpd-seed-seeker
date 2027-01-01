@@ -36,6 +36,24 @@ internal sealed class ClusterCommand(Func<byte[], byte[]?> send)
     public ControllerSnapshot? Host(string? host, int port, string? name = null) =>
         Read<ControllerSnapshot>(new { type = "host", host, port, name });
 
+    public GuildSnapshot? GuildStart(string? origin, int workers, VolunteerSchedule schedule) =>
+        origin is not null
+            ? Read<GuildSnapshot>(new { type = "guildStart", origin, workers, schedule })
+            : Read<GuildSnapshot>(new { type = "guildStart", workers, schedule });
+
+    public GuildSnapshot? GuildConfigure(int? workers = null, VolunteerSchedule? schedule = null) =>
+        (workers, schedule) switch
+        {
+            ({ } w, { } s) => Read<GuildSnapshot>(new { type = "guildConfigure", workers = w, schedule = s }),
+            ({ } w, null) => Read<GuildSnapshot>(new { type = "guildConfigure", workers = w }),
+            (null, { } s) => Read<GuildSnapshot>(new { type = "guildConfigure", schedule = s }),
+            _ => GuildStatus(),
+        };
+
+    public GuildSnapshot? GuildStatus() => Read<GuildSnapshot>(new { type = "guildStatus" });
+
+    public GuildSnapshot? GuildStop() => Read<GuildSnapshot>(new { type = "guildStop" });
+
     // Only the origin belongs in UI, even if the pasted link is malformed.
     // Mirrors Rust wire.rs, Android ControllerStatus.kt, and Apple ClusterLink.swift.
     public static string? HostLink(string link) => Destination(link, "/#host=");

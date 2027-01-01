@@ -10,6 +10,7 @@ public sealed partial class MainWindow
 {
     private void RenderCommunityLobby()
     {
+        if (IsGuildActive()) return;
         static Visibility Shown(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
         var canJoin = CanStartHelping();
         CommunityRefreshButton.IsEnabled = !communityLoading;
@@ -23,9 +24,9 @@ public sealed partial class MainWindow
         CommunityNotice.Title = showControllerNotice ? "Cluster controller active"
             : showSearchNotice ? "Local search running" : "Unable to reach lobby";
         CommunityNotice.Message = showControllerNotice
-            ? "Disconnect or stop your hosted cluster in Environments before helping a community search."
+            ? "Disconnect or stop your hosted cluster in Environments before volunteering or joining a search."
             : showSearchNotice
-                ? "Cancel the running search in Finder before helping a community search."
+                ? "Finish or cancel the search in Finder before volunteering or joining a search."
                 : communityLobbyError ?? "";
         CommunityNotice.IsOpen = showControllerNotice || showSearchNotice || showError;
         CommunityNotice.Visibility = Shown(CommunityNotice.IsOpen);
@@ -94,7 +95,7 @@ public sealed partial class MainWindow
     {
         var text = CommunityShareLink.Password.Trim();
         var host = ClusterHelper.Destination(text);
-        CommunityShareLink.IsEnabled = !IsHelping() && !controller.Status.Active && !searchRunning;
+        CommunityShareLink.IsEnabled = CanUseCommunity();
         CommunityShareLinkHint.Text = host switch
         {
             null => "Enter a valid share link or private network address.",
