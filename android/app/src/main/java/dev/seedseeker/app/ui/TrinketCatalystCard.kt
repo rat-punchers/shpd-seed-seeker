@@ -111,7 +111,7 @@ private fun CatalystStatus(applied: Boolean) {
     )
 }
 
-/** Number the actual sequence, keeping the same column widths if it wraps. */
+/** Show only the sprites. TalkBack also announces each position in the sequence. */
 @Composable
 private fun TransmutationOrder(order: List<CatalogItem>, matches: Set<Int>) {
     val colors = MaterialTheme.colorScheme
@@ -120,8 +120,8 @@ private fun TransmutationOrder(order: List<CatalogItem>, matches: Set<Int>) {
         style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
     )
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
-        val minimum = maxOf(22.dp, 18.dp * LocalDensity.current.fontScale)
-        val capacity = (maxWidth / minimum).toInt().coerceAtLeast(1)
+        val spriteSize = 22.dp
+        val capacity = (maxWidth / spriteSize).toInt().coerceAtLeast(1)
         val rows = (order.size + capacity - 1) / capacity
         val columns = (order.size + rows - 1) / rows
         Column(
@@ -135,19 +135,14 @@ private fun TransmutationOrder(order: List<CatalogItem>, matches: Set<Int>) {
                         val item = order[index]
                         val matched = index in matches
                         val fill = if (matched) Modifier.background(SpdGreen, MaterialTheme.shapes.small) else Modifier
-                        Column(
-                            Modifier.weight(1f).then(fill).padding(vertical = 4.dp).clearAndSetSemantics {
+                        Box(
+                            Modifier.weight(1f).then(fill).clearAndSetSemantics {
                                 contentDescription = "Transmutation #${index + 1}: ${item.name}" +
                                     if (matched) ", matches requirement" else ""
-                            },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            }.padding(vertical = 4.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            ItemSprite(item, modifier = Modifier.size(22.dp))
-                            Text(
-                                (index + 1).toString(), style = MaterialTheme.typography.labelSmall,
-                                color = if (matched) colors.surfaceContainerLowest else colors.onSurfaceVariant,
-                            )
+                            ItemSprite(item, modifier = Modifier.size(spriteSize))
                         }
                     }
                     if (indices.size < columns) Spacer(Modifier.weight((columns - indices.size).toFloat()))

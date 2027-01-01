@@ -109,8 +109,9 @@ class TrinketCatalystCardTest {
         salt.assertIsSelected().assert(hasStateDescription("Applied +3, matches requirement"))
         val order = deck.drop(4).mapIndexed { i, item ->
             val suffix = if (i == 2) ", matches requirement" else ""
+            compose.onNodeWithText((i + 1).toString(), useUnmergedTree = true).assertDoesNotExist()
             compose.onNodeWithContentDescription("Transmutation #${i + 1}: ${item.name}$suffix")
-                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                .assertIsDisplayed().assertHeightIsEqualTo(30.dp).fetchSemanticsNode().boundsInRoot
         }
         assertTrue(order.zipWithNext().all { (a, b) -> a.right <= b.left && a.top == b.top })
         capture("catalyst-matches")

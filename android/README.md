@@ -160,19 +160,28 @@ next launch. Empty drafts are saved too. Fireblast +3 is only the default when
 there is no readable saved draft. Named presets remain separate; search results
 and running searches are not restored.
 
+## Requirement details
+
+After choosing an item, tap **Next**. Search results open the details directly.
+The preview shows the item and its current Finder badges. Choose **Exactly** or
+**At least**, then tap a level. The available levels follow the item and mode.
+Tap **Source** to pick a location or reward. Use the back arrow to change the
+item or the close button to discard the draft. Only **Add** or **Save** applies
+the changes.
+
 ## Trinkets
 
 The requirement picker has a named Trinket category, including either/or groups.
 Trinkets use a second details page for the matching-trinket switch and the
 shared save and trash controls, without equipment filters. Scout shows
 four square choices beneath the catalyst on its actual floor, highlights matching
-choices with a flat green fill, and keeps the remaining thirteen icons
-in one row. Sprite drawing uses nearest-neighbor filtering.
+choices with a flat green fill, and shows the remaining trinkets in
+transmutation order. The icons wrap when space is tight. TalkBack announces
+the position, name and match status of each trinket. Sprite drawing uses nearest-neighbor filtering.
 
 **Allow transmutations** adds an **At most N** limit from 1–13, including the
-initial offers. Scout labels the remaining deck positions and uses rounded
-square match borders. Drafts, presets, exports and share links retain the limit;
-probability estimates and AutoTrinket use the shared engine policy. AutoTrinket
+initial offers. Drafts, presets, exports and share links retain the limit.
+Probability estimates and AutoTrinket use the shared engine policy. AutoTrinket
 still retains a helper only when the other requirements need it.
 
 With transmutations disabled, the requirement editor can choose matching trinkets at +3. The engine applies
@@ -247,12 +256,13 @@ and supported empty/boss-floor navigation.
 
 Add **Wand of Disintegration** at +4 with a count of 3. Add **Any wand**
 as a separate ordinary requirement. Choose **At least** and set the
-upgrade to +1. Check **Allow matching extra copies** and save. The chip
-shows **Copies OK**.
+upgrade to +1. Turn on **Allow matching extra copies** and save. The chip
+shows **Copies OK**. Tap **Wand rules** to show or hide the explanations
+for extra copies and Auto resin.
 
 Either extra Disintegration wand can satisfy the +1 requirement. If both
 are +0, the search requires another qualifying wand. The main +4 wand
-cannot fill that slot. The checkbox is off by default and appears on
+cannot fill that slot. The switch is off by default and appears on
 single wand requirements outside stacks, either/or groups and blankets.
 
 ## Blanket requirements

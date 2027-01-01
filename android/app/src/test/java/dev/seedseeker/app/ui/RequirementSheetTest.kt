@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -127,7 +128,7 @@ class RequirementSheetTest {
         val rows = listOf(ItemRequirement(1, starter, 1))
         var saved: SheetSave.Saved? = null
         show(RequirementEditor.open(rows, key = 1), rows) { saved = it }
-        compose.onNodeWithText("Back").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText(starter.name).assertIsSelected()
         compose.onNodeWithText("Next").performClick()
         compose.onNodeWithText("Save").performClick()
@@ -145,7 +146,7 @@ class RequirementSheetTest {
         compose.onNodeWithText("Edit alternative").assertIsDisplayed()
         // The member has a stack of its own, apart from the spear's ×2.
         compose.onNodeWithText("Total item count").assertIsDisplayed()
-        compose.onNodeWithText("Back").performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Trinket").performClick()
         compose.onNodeWithText("Next").performClick()
         // The spear's copies keep their own kind, so the mace may turn trinket.

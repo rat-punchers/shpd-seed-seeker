@@ -276,7 +276,7 @@ fun SpriteTile(
 
 /** Mirrors the web chip: faint grayscale art, a soft shadow, and an upgrade-green mark. */
 @Composable
-private fun WildcardSprite(kind: ItemKind?, spriteSize: Int) {
+internal fun WildcardSprite(kind: ItemKind?, spriteSize: Int) {
     val spriteIndex = when (kind) {
         ItemKind.WEAPON, ItemKind.MELEE_WEAPON -> 112
         ItemKind.THROWN_WEAPON -> 149

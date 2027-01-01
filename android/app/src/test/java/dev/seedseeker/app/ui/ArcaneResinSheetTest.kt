@@ -150,8 +150,10 @@ class ArcaneResinSheetTest {
         compose.setContent { SeedSeekerTheme {
             RequirementSheet(sheet, rows, onDismiss = {}, onSaved = { saved = it })
         } }
-        compose.onNodeWithText("Keep this wand without budgeting resin to upgrade it.", substring = true)
-            .performScrollTo().assertIsDisplayed()
+        val explanation = compose.onNodeWithText("Keep this wand without budgeting resin to upgrade it.", substring = true)
+        explanation.assertDoesNotExist()
+        compose.onNodeWithText("Wand rules").performScrollTo().performClick()
+        explanation.performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Exclude from Auto resin").performScrollTo().performClick()
         compose.onNodeWithText("Save").performClick()
         compose.runOnIdle {

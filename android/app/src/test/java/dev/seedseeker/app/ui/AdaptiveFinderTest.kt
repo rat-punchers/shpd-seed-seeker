@@ -72,10 +72,10 @@ class AdaptiveFinderTest {
             compose.onNodeWithText("Search all items").performTextInput("wealth ring")
             capture("catalog-global", requireNotNull(ShadowDialog.getLatestDialog().window))
             compose.onNodeWithText("Ring of Wealth", ignoreCase = true).performClick()
-            compose.onNodeWithText("Details").assertIsDisplayed()
+            compose.onNode(hasContentDescription("Ring of Wealth", substring = true) and hasAnyAncestor(isDialog())).assertIsDisplayed()
         }
         choose()
-        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithContentDescription("Close").performClick()
         compose.runOnIdle { assertEquals(prior, PresetStorage(preferences).loadCurrentQuery()) }
         choose()
         compose.onNode(hasText("Add") and hasAnyAncestor(isDialog())).performClick()

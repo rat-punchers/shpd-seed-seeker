@@ -987,7 +987,7 @@ private fun EffectBadge(effect: EffectView?, wildcard: Boolean) {
 
 /** Several effects: the count, ringed in the colours the item may arrive in. */
 @Composable
-private fun EffectCountBadge(glows: List<Glow>, description: String) {
+internal fun EffectCountBadge(glows: List<Glow>, description: String) {
     val middle = MaterialTheme.colorScheme.surfaceContainerHigh
     val ring = remember(glows) { effectRing(glows) }
     val badgeHeight = LocalChipMetrics.current.badgeHeight
@@ -1260,7 +1260,7 @@ private fun ChipTags(tags: List<TagView>) {
 
 /** Upgrades, ordinary filters and resin credits each keep their own color. */
 @Composable
-private fun ChipTag(tag: TagView, backgroundInset: Dp = 0.dp) {
+internal fun ChipTag(tag: TagView, backgroundInset: Dp = 0.dp) {
     val container = when (tag.style) {
         TagStyle.UPGRADE -> SpdUpgrade.copy(alpha = 0.85f).compositeOver(MaterialTheme.colorScheme.surface)
         TagStyle.PLAIN -> MaterialTheme.colorScheme.tertiaryContainer
@@ -1308,7 +1308,7 @@ private fun HoverTooltip(tooltip: String?, content: @Composable (Modifier) -> Un
 
 /** The parent chip already announces the uncursed requirement. */
 @Composable
-private fun UncursedTag() {
+internal fun UncursedTag() {
     val labelHeight = with(LocalDensity.current) { chipLabelStyle.lineHeight.toDp() }
     Icon(
         painterResource(R.drawable.ic_uncursed),
