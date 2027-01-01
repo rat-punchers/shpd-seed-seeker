@@ -2,6 +2,7 @@ import { validTime } from '../scripts/cluster/activity-snapshot'
 import type { Hub, Socket, SocketRole } from '../scripts/cluster/hub'
 import { HOST_GRACE_MS } from '../scripts/cluster/hub-state'
 import type { MemberState } from '../scripts/cluster/member-activity'
+import { LOBBY_REFRESH_MS } from '../src/features/environments/community'
 import {
   MAX_FRAME_BYTES,
   validPeerId,
@@ -18,10 +19,10 @@ import {
 
 export { parseRoomInit, readClientHash } from './room-control'
 export { pushLobbyUpdate } from './room-sync'
+export { LOBBY_REFRESH_MS }
 
 export const HANDSHAKE_MS = 5_000
 export const CLOSE_GRACE_MS = 250
-export const LOBBY_REFRESH_MS = 3 * 60_000
 export const IDLE_PROBE_MS = 5 * 60_000
 export const PROBE_GRACE_MS = 30_000
 export const LAST_SEEN_SYNC_MS = 60_000
