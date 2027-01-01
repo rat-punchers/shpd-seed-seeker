@@ -79,6 +79,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -108,6 +109,7 @@ import dev.seedseeker.app.model.EffectView
 import dev.seedseeker.app.model.ResinChipView
 import dev.seedseeker.app.model.TagStyle
 import dev.seedseeker.app.model.TagView
+import dev.seedseeker.app.ui.theme.RegionPrison
 import dev.seedseeker.app.ui.theme.SpdGreen
 import dev.seedseeker.app.ui.theme.SpdUpgrade
 import dev.seedseeker.app.ui.theme.SpdYellow
@@ -430,11 +432,11 @@ private class ChipMetrics(
     companion object {
         val Regular = ChipMetrics(
             compact = false,
-            tile = 34,
-            verticalPadding = 5.dp,
-            startPadding = 6.dp,
+            tile = 36,
+            verticalPadding = 6.dp,
+            startPadding = 5.dp,
             endPadding = 10.dp,
-            spriteGap = 8.dp,
+            spriteGap = 7.dp,
             spacing = 6.dp,
             tagPadding = 5.dp,
             badgeHeight = 19.dp,
@@ -767,10 +769,11 @@ private fun BoardChip(
     onDragCancel: () -> Unit,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
     val outline = when {
-        highlighted -> MaterialTheme.colorScheme.tertiary
-        faulty -> MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.outlineVariant
+        highlighted -> BorderStroke(2.dp, colors.tertiary)
+        faulty -> BorderStroke(1.dp, colors.error)
+        else -> null
     }
     val metrics = LocalChipMetrics.current
     // A drop target swells toward the chip in hand; the chip's own empty place shrinks back.
@@ -801,8 +804,13 @@ private fun BoardChip(
         // A capsule, not a rounded rectangle: the ends stay half circles
         // however tall the chip grows at a larger font scale.
         shape = CircleShape,
-        color = if (highlighted) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(if (highlighted) 2.dp else 1.dp, outline),
+        color = when {
+            highlighted -> colors.tertiaryContainer
+            faulty -> colors.errorContainer
+            else -> RegionPrison.copy(alpha = 0.18f).compositeOver(colors.surfaceContainerHigh)
+        },
+        contentColor = colors.onSurface,
+        border = outline,
         modifier = modifier
             // Position and drag deltas are read outside the scale below, so
             // a swelling or shrinking chip never skews where the finger is.
@@ -1023,6 +1031,8 @@ private fun AddChip(enabled: Boolean, onClick: () -> Unit) {
     val metrics = LocalChipMetrics.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val colors = MaterialTheme.colorScheme
+    val content = if (enabled) colors.surfaceContainerLowest else colors.onSurfaceVariant
     val turn by animateFloatAsState(
         if (pressed) 90f else 0f,
         MaterialTheme.motionScheme.fastSpatialSpec(),
@@ -1032,7 +1042,7 @@ private fun AddChip(enabled: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .pressScale(interaction)
             .clip(CircleShape)
-            .dashedOutline(MaterialTheme.colorScheme.outline, radius = metrics.radius)
+            .background(if (enabled) RegionPrison else colors.surfaceContainerHighest)
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(),
@@ -1048,14 +1058,14 @@ private fun AddChip(enabled: Boolean, onClick: () -> Unit) {
             Icons.Filled.Add,
             contentDescription = null,
             modifier = Modifier.size(metrics.addIconSize).rotate(turn),
-            tint = MaterialTheme.colorScheme.primary,
+            tint = content,
         )
         Spacer(Modifier.width(5.dp))
         Text(
             "Add",
             style = chipTitleStyle,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.Bold,
+            color = content,
         )
     }
 }
@@ -1171,15 +1181,15 @@ private fun ChipTags(tags: List<TagView>) {
 @Composable
 private fun ChipTag(tag: TagView) {
     val container = when (tag.style) {
-        TagStyle.UPGRADE -> SpdUpgrade.copy(alpha = 0.12f)
+        TagStyle.UPGRADE -> SpdUpgrade.copy(alpha = 0.85f).compositeOver(MaterialTheme.colorScheme.surface)
         TagStyle.PLAIN, TagStyle.CREDIT -> MaterialTheme.colorScheme.tertiaryContainer
     }
     val content = when (tag.style) {
-        TagStyle.UPGRADE -> SpdUpgrade
+        TagStyle.UPGRADE -> MaterialTheme.colorScheme.onPrimary
         TagStyle.PLAIN, TagStyle.CREDIT -> MaterialTheme.colorScheme.onTertiaryContainer
     }
     HoverTooltip(tag.tooltip) { modifier ->
-        Surface(shape = TagShape, color = container, modifier = modifier) {
+        Surface(shape = CircleShape, color = container, modifier = modifier) {
             Text(
                 tag.text,
                 modifier = Modifier.padding(tagInsets),

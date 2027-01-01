@@ -36,11 +36,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
@@ -56,9 +54,7 @@ import dev.seedseeker.app.model.BoardEdit
 import dev.seedseeker.app.model.BoardView
 import dev.seedseeker.app.model.FloorRequirement
 import dev.seedseeker.app.model.ItemRequirement
-import dev.seedseeker.app.model.QueryPreset
 import dev.seedseeker.app.model.WandmakerQuest
-import kotlinx.coroutines.launch
 
 /** The requirement board and a summary linking to the full search settings. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -67,9 +63,6 @@ internal fun QueryPage(
     requirements: List<ItemRequirement>,
     board: BoardView,
     maximumDepth: Int,
-    presets: List<QueryPreset>,
-    onApplyPreset: (QueryPreset) -> Unit,
-    onManagePresets: () -> Unit,
     autoApplyTrinket: Boolean,
     floorRequirements: List<FloorRequirement>,
     arcaneResin: Int,
@@ -81,7 +74,6 @@ internal fun QueryPage(
     isSearching: Boolean,
     validationMessage: String?,
     compactChips: Boolean,
-    shortBoard: Boolean,
     onEditResin: () -> Unit,
     onRemoveResin: () -> Unit,
     onAdd: (Boolean) -> Unit,
@@ -93,7 +85,6 @@ internal fun QueryPage(
     modifier: Modifier = Modifier,
 ) {
     val scroll = rememberScrollState()
-    val scope = rememberCoroutineScope()
     Column(
         modifier = modifier
             .boardScrollHint(scroll)
@@ -112,7 +103,7 @@ internal fun QueryPage(
             resin = board.resin,
             onEditResin = onEditResin,
             onRemoveResin = onRemoveResin,
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
         AnimatedVisibility(
             visible = validationMessage != null && (requirements.isNotEmpty() || floorRequirements.isNotEmpty() || (arcaneResinAuto || arcaneResin > 0)),
@@ -130,13 +121,13 @@ internal fun QueryPage(
                 modifier = Modifier.padding(top = 10.dp).shakeOnChange(shown),
             )
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(20.dp))
         var blanketsExpanded by remember { mutableStateOf(false) }
         var showBlanketHelp by remember { mutableStateOf(false) }
         val blanketCount = board.blanketCount
         Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = groupedRowShape(first = true),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column {
@@ -144,31 +135,31 @@ internal fun QueryPage(
                     Row(
                         Modifier
                             .weight(1f)
-                            .clip(MaterialTheme.shapes.extraLarge)
                             .clickable { blanketsExpanded = !blanketsExpanded }
                             .semantics {
                                 contentDescription = if (blanketsExpanded) "Collapse blankets" else "Expand blankets"
                             }
-                            .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
+                            .padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         ShapeBackdrop(
                             MaterialShapes.Puffy,
-                            if (blanketCount > 0) MaterialTheme.colorScheme.secondaryContainer
-                            else MaterialTheme.colorScheme.surfaceContainerHighest,
-                            Modifier.size(26.dp).popOnChange(blanketCount),
+                            if (blanketCount > 0) MaterialTheme.colorScheme.secondary
+                            else MaterialTheme.colorScheme.secondaryContainer,
+                            Modifier.size(32.dp).popOnChange(blanketCount),
                         ) {
                             Text(
                                 "$blanketCount",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                color = if (blanketCount > 0) MaterialTheme.colorScheme.onSecondary
+                                else MaterialTheme.colorScheme.onSecondaryContainer,
                             )
                         }
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(12.dp))
                         Text(
-                            "Blanket Requirements",
-                            style = MaterialTheme.typography.titleSmall,
+                            "Blanket requirements",
+                            style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.weight(1f),
                         )
                         val turn by animateFloatAsState(
@@ -214,7 +205,7 @@ internal fun QueryPage(
                         Icon(Icons.Filled.Info, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
                     }
                 },
-                title = { Text("Blanket Requirements") },
+                title = { Text("Blanket requirements") },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         Text("A blanket adds a rule to items already matched by your search, including wands contributing Arcane Resin.")
@@ -235,7 +226,7 @@ internal fun QueryPage(
                 confirmButton = { TextButton(onClick = { showBlanketHelp = false }) { Text("Got it") } },
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         SearchSettingsLink(
             summary = listOfNotNull(
                 scopeSummaryText(maximumDepth, requireBlacksmith, excludeBlacksmithRewards, wandmakerQuest, challenges),
@@ -244,18 +235,7 @@ internal fun QueryPage(
             ).joinToString(" · "),
             onClick = onSearchSettings,
         )
-        if (!isSearching) {
-            PresetShelf(
-                presets = presets,
-                compact = shortBoard,
-                onManage = onManagePresets,
-                onApply = { preset ->
-                    onApplyPreset(preset)
-                    scope.launch { scroll.animateScrollTo(0) }
-                },
-            )
-        }
-        Spacer(Modifier.height(if (shortBoard) 8.dp else 20.dp))
+        Spacer(Modifier.height(16.dp))
     }
 }
 

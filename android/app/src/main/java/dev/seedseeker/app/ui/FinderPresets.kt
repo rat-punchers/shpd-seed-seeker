@@ -2,6 +2,8 @@
 package dev.seedseeker.app.ui
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -29,6 +31,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
@@ -58,6 +61,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.seedseeker.app.model.QueryPreset
+import dev.seedseeker.app.model.RequirementEditor
+import dev.seedseeker.app.model.ResinCondition
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -215,7 +220,7 @@ private fun PresetRow(preset: QueryPreset, onApply: () -> Unit, onDelete: () -> 
 }
 
 @Composable
-internal fun PresetSprites(preset: QueryPreset) {
+private fun PresetSprites(preset: QueryPreset) {
     // The first few distinct items, fanned like a hand of cards, the
     // first on top. A repeat would draw the same sprite twice.
     Box(Modifier.width(56.dp).height(36.dp)) {
@@ -238,4 +243,39 @@ internal fun PresetSprites(preset: QueryPreset) {
                 )
             }
     }
+}
+
+@Composable
+private fun PresetPreview(preset: QueryPreset, onApply: () -> Unit, onDismiss: () -> Unit) {
+    val query = preset.query
+    val board = remember(query) {
+        RequirementEditor.view(
+            query.requirements, ResinCondition.of(query.arcaneResin, query.arcaneResinAuto, query.arcaneResinFilter),
+        )
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { PresetSprites(preset) },
+        title = { Text(preset.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    scopeSummaryText(query.maximumDepth, query.requireBlacksmith, query.excludeBlacksmithRewards,
+                        query.wandmakerQuest, query.challenges),
+                    style = MaterialTheme.typography.titleSmall, color = floorRegionColor(query.maximumDepth),
+                )
+                board.items.forEach { item ->
+                    val label = if (item.blanket) "Blanket · " else ""
+                    Text(label + item.chips.joinToString(" or ") { it.description })
+                }
+                board.resin?.let { Text(it.description) }
+                query.floorRequirements.forEach { Text(it.description) }
+                if (!query.autoApplyTrinket) Text("AutoTrinket off")
+                HorizontalDivider()
+                Text("This replaces your current search. Saved seeds stay in the pool.")
+            }
+        },
+        confirmButton = { Button(onClick = onApply) { Text("Use preset") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

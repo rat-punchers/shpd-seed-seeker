@@ -58,7 +58,7 @@ Choose **Back to Finder** and start or resume **Search** as usual. Canary and re
 
 ## Navigation, motion and screenshots
 
-Finder opens on the requirement board for a fresh search. Open **Search settings → Dungeon** to set the maximum floor. Drag the slider or tap **Choose floor** to pick a floor by region. The settings row shows the saved limit when you return. In **Add requirement**, use **Find an item** across categories. **Presets** searches by name or item and previews a query before you apply it. Confirm **Clear results** to remove all saved seeds, including hidden matches.
+Finder opens on the requirement board for a fresh search. Open **Search settings → Dungeon** to set the maximum floor. Drag the slider or tap **Choose floor** to pick a floor by region. The settings row shows the saved limit when you return. In **Add requirement**, use **Find an item** across categories. Use **Presets** in the toolbar (the star on narrow screens) to search by name or item and preview a query before applying it. Confirm **Clear results** to remove all saved seeds, including hidden matches.
 
 Tap **Floors** in Scout to jump directly to a floor. Stars mark floors containing items that satisfy your query. Returning to Finder keeps your position in the list of results.
 
@@ -257,7 +257,7 @@ single wand requirements outside stacks, either/or groups and blankets.
 
 ## Blanket requirements
 
-The collapsed **Blanket Requirements** section adds conditions on items already
+The collapsed **Blanket requirements** section adds conditions on items already
 chosen to fulfill ordinary requirements or supply Arcane Resin. Expand it to
 add or edit filters, including either/or alternatives. Each blanket applies all
 its filters to one chosen item; separate blankets may use the same or different chosen items.

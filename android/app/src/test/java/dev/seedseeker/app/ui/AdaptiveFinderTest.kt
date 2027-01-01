@@ -180,7 +180,7 @@ class AdaptiveFinderTest {
     }
 
     @Test @Config(qualifiers = "w360dp-h640dp-notnight-xhdpi")
-    fun lightSystemKeepsLightBarIconsAndAScrollableDarkBoard() {
+    fun lightSystemKeepsLightBarIconsAndOnlyTheToolbarPresetEntry() {
         compose.runOnUiThread {
             val window = compose.activity.window
             val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -192,12 +192,12 @@ class AdaptiveFinderTest {
         }
         show()
         capture("finder-compact")
-        val preset = compose.onNodeWithContentDescription("Preview DISINTEGRATE, through floor 19")
-        val bottom = preset.assertIsDisplayed().getUnclippedBoundsInRoot().bottom
-        assertTrue(bottom <= compose.onNodeWithText("Results").getUnclippedBoundsInRoot().top)
-        preset.performScrollTo()
+        compose.onNodeWithText("Quick presets").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Preview ", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Search settings").assertIsDisplayed()
         compose.onNodeWithText("Search").assertIsDisplayed()
-        capture("finder-compact-scrolled")
+        compose.onNodeWithContentDescription("Presets").performClick()
+        compose.onNodeWithText("DISINTEGRATE").assertIsDisplayed()
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 1.6f)
@@ -225,7 +225,9 @@ class AdaptiveFinderTest {
     @Test fun previewDoesNotReplaceADraftUntilConfirmed() {
         show()
         val original = PresetStorage(preferences).loadCurrentQuery()
-        val open = compose.onNodeWithContentDescription("Preview DISINTEGRATE, through floor 19")
+        compose.onNodeWithText("Quick presets").assertDoesNotExist()
+        compose.onNodeWithText("Presets").performClick()
+        val open = compose.onNodeWithText("DISINTEGRATE")
         open.performClick()
         compose.onNodeWithText("Cancel").performClick()
         compose.runOnIdle { assertEquals(original, PresetStorage(preferences).loadCurrentQuery()) }
@@ -262,6 +264,7 @@ class AdaptiveFinderTest {
         val rail = compose.onNodeWithText("Finder").assertIsSelected().fetchSemanticsNode().boundsInRoot
         assertTrue(rail.right <= board.left)
         assertTrue(board.right < result.left)
+        compose.onNodeWithText("Quick presets").assertDoesNotExist()
         capture("finder-tablet")
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Clear results").performClick()

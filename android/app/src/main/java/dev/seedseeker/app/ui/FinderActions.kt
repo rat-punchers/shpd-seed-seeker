@@ -112,6 +112,10 @@ internal fun SearchActionBar(
                     Button(
                         onClick = onSearch,
                         enabled = canSearch,
+                        colors = ButtonDefaults.buttonColors(
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
                         modifier = Modifier
                             .widthIn(max = 560.dp)
                             .fillMaxWidth()

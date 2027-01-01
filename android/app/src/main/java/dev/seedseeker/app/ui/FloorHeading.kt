@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.seedseeker.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
@@ -69,8 +71,11 @@ internal fun FloorHeading(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("FLOOR $depth", style = MaterialTheme.typography.labelLarge, color = colors.onSurface)
-                Text(floorRegion(depth), style = MaterialTheme.typography.labelLarge, color = region)
+                Text(
+                    "FLOOR $depth", style = MaterialTheme.typography.labelLarge, color = colors.surfaceContainerLowest,
+                    modifier = Modifier.background(region, CircleShape).padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+                Text(floorRegion(depth), style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                 if (feeling != null && feeling != FloorFeeling.NONE) {
                     Text(feeling.label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                 }

@@ -3,6 +3,7 @@ package dev.seedseeker.app.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -244,8 +245,7 @@ private fun ringCompositeShift(gem: IntSize, scale: Float): IntOffset {
 
 /**
  * Sprite inside a soft tonal tile; shows the category's wildcard art for "Any"
- * requirements. Used by the requirement editor and its pickers — scout rows show
- * bare sprites on the row background, as the web does.
+ * requirements. Used by the requirement editor and its pickers.
  */
 @Composable
 fun SpriteTile(
@@ -257,7 +257,7 @@ fun SpriteTile(
 ) {
     Surface(
         modifier = modifier.size(tileSize.dp),
-        shape = MaterialTheme.shapes.medium,
+        shape = if (tileSize <= 36) CircleShape else MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
     ) {
         Box(contentAlignment = Alignment.Center) {

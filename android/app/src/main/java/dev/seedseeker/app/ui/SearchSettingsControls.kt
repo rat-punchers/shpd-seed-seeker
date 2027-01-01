@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.seedseeker.app.ui.theme.RegionPrison
 
 /** A slider's name and its value, which rolls like an odometer as the thumb moves. */
 @Composable
@@ -66,11 +67,6 @@ internal fun SearchSettingsCard(content: @Composable ColumnScope.() -> Unit) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
-
-internal fun settingRowShape(first: Boolean = false, last: Boolean = false) = RoundedCornerShape(
-    topStart = if (first) 28.dp else 4.dp, topEnd = if (first) 28.dp else 4.dp,
-    bottomStart = if (last) 28.dp else 4.dp, bottomEnd = if (last) 28.dp else 4.dp,
-)
 
 @Composable
 internal fun SearchSettingSwitch(
@@ -126,20 +122,17 @@ internal fun SearchSettingsLink(summary: String, onClick: () -> Unit) {
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val turn by animateFloatAsState(if (pressed) 60f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "cog")
-    Surface(onClick = onClick, shape = MaterialTheme.shapes.extraLarge, interactionSource = interaction,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.pressScale(interaction, pressed = 0.97f)) {
+    Surface(onClick = onClick, shape = groupedRowShape(last = true), interactionSource = interaction,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.pressScale(interaction, pressed = 0.97f)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            ShapeBackdrop(MaterialShapes.Cookie9Sided, MaterialTheme.colorScheme.primaryContainer, Modifier.size(40.dp)) {
-                Icon(Icons.Filled.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp).rotate(turn))
-            }
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Filled.Settings, contentDescription = null, tint = RegionPrison,
+                modifier = Modifier.size(32.dp).padding(2.dp).rotate(turn))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Search settings", style = MaterialTheme.typography.titleMedium)
                 Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = RegionPrison)
         }
     }
 }

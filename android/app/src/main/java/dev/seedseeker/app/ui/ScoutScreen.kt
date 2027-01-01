@@ -88,7 +88,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Shape
+import dev.seedseeker.app.ui.theme.RegionPrison
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -138,7 +142,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import dev.seedseeker.app.model.ItemKind
 import dev.seedseeker.app.model.CatalogItem
-import androidx.compose.ui.unit.sp
 import dev.seedseeker.app.catalog.ItemCatalog
 import dev.seedseeker.app.engine.ScoutMatches
 import dev.seedseeker.app.engine.SeedCode
@@ -274,7 +277,7 @@ fun ScoutScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Scout", fontWeight = FontWeight.ExtraBold) },
+                title = { Text("Scout", fontWeight = FontWeight.ExtraBold, fontSize = 26.sp) },
                 modifier = Modifier.testTag("scout-app-bar"),
                 actions = {
                     if (result != null) {
@@ -381,7 +384,7 @@ fun ScoutScreen(
                 }
 
                 result?.let { world ->
-                    rows.forEach { row ->
+                    rows.forEachIndexed { index, row ->
                         // Distinct content types let Compose reuse cards without trying to
                         // recycle a map, floor heading or trinket grid into an item card.
                         if (row is ScoutListRow.Heading) {
@@ -415,7 +418,11 @@ fun ScoutScreen(
                                             matches = matches?.items?.contains(indexedItem.index) == true,
                                             resinDonor = matches?.resinDonors?.contains(indexedItem.index) == true,
                                             dimmed = isDimmedScoutItem(indexedItem.index, indexedItem.value.accessibility, matches, matchedChoices),
-                                            modifier = Modifier.padding(bottom = 8.dp))
+                                            shape = groupedRowShape(
+                                                first = rows.getOrNull(index - 1) !is ScoutListRow.Item,
+                                                last = rows.getOrNull(index + 1) !is ScoutListRow.Item,
+                                            ),
+                                            modifier = Modifier.padding(bottom = 4.dp))
                                     }
                                     is ScoutListRow.Heading -> Unit // Emitted as a sticky header above.
                                 }
@@ -476,128 +483,137 @@ private fun SeedInputCard(
         }
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth().testTag("scout-input"),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(Modifier.padding(start = 18.dp, top = 10.dp, end = 18.dp, bottom = 18.dp)) {
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val compact = maxWidth < 300.dp
-                Row(
-                    modifier = Modifier.onFocusChanged { entryFocused = it.hasFocus }.focusGroup(),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    OutlinedTextField(
-                        value = fieldValue,
-                        onValueChange = {
-                            val formattedValue = formatSeedFieldValue(it)
-                            fieldValue = formattedValue
-                            onSeedChange(formattedValue.text)
-                        },
-                        enabled = !isScouting,
-                        modifier = Modifier.weight(1f).heightIn(min = 64.dp).testTag("scout-run-field"),
-                        label = { Text("Seed / date", maxLines = 1) },
-                        placeholder = { Text("Seed / YYYY-MM-DD", maxLines = 1) },
-                        singleLine = true,
-                        shape = MaterialTheme.shapes.medium,
-                        textStyle = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = if (compact) 16.sp else 20.sp,
-                            letterSpacing = 0.6.sp,
-                        ),
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Characters,
-                            keyboardType = if (daily) KeyboardType.Number else KeyboardType.Ascii,
-                            imeAction = ImeAction.Search,
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onSearch = { if (seedIsReady && !isScouting) scout() },
-                        ),
-                    )
-                    // Keep the actions available when focus moves into them or the picker.
-                    AnimatedVisibility(
-                        visible = !isScouting && (entryFocused || showDatePicker),
-                        enter = expandHorizontally(tween(160), expandFrom = Alignment.End) + fadeIn(tween(120)),
-                        exit = shrinkHorizontally(tween(140), shrinkTowards = Alignment.End) + fadeOut(tween(100)),
-                    ) {
-                        Row(Modifier.padding(start = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            IconButton(
-                                onClick = { showDatePicker = true }, enabled = !isScouting,
-                                modifier = Modifier.width(48.dp).height(56.dp).testTag("scout-date-picker"),
-                            ) { Icon(Icons.Outlined.DateRange, contentDescription = "Choose daily run date") }
-                            TextButton(
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    onScoutSeed(DailyRunDate.today())
-                                }, enabled = !isScouting,
-                                modifier = Modifier.widthIn(min = 48.dp).height(56.dp).testTag("scout-today"),
-                                contentPadding = PaddingValues(horizontal = 4.dp),
-                            ) { Text("Today", maxLines = 1) }
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            val scoutInteraction = remember { MutableInteractionSource() }
-            Button(
-                onClick = scout,
-                enabled = seedIsReady && !isScouting,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .pressScale(scoutInteraction, pressed = 0.95f)
-                    // A complete seed makes the button perk up.
-                    .popOnChange(seedIsReady, peak = 1.05f),
-                shapes = ButtonDefaults.shapes(),
-                interactionSource = scoutInteraction,
+    val colors = MaterialTheme.colorScheme
+    val inputShape = groupedRowShape(first = true)
+    Column(Modifier.fillMaxWidth().testTag("scout-input").padding(top = 8.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val compact = maxWidth < 340.dp
+            Row(
+                modifier = Modifier.onFocusChanged { entryFocused = it.hasFocus }.focusGroup()
+                    .background(colors.surfaceContainerHigh, inputShape)
+                    .border(if (entryFocused) 2.dp else 1.dp,
+                        if (entryFocused) RegionPrison else colors.outline, inputShape),
+                verticalAlignment = Alignment.Bottom,
             ) {
-                AnimatedContent(
-                    targetState = when {
-                        isScouting -> 2
-                        daily -> 1
-                        else -> 0
+                TextField(
+                    value = fieldValue,
+                    onValueChange = {
+                        val formattedValue = formatSeedFieldValue(it)
+                        fieldValue = formattedValue
+                        onSeedChange(formattedValue.text)
                     },
-                    transitionSpec = {
-                        (slideInVertically { it } + fadeIn()).togetherWith(slideOutVertically { -it } + fadeOut())
-                            .using(SizeTransform(clip = false))
-                    },
-                    label = "scout-button",
-                ) { mode ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        when (mode) {
-                            2 -> {
-                                LoadingIndicator(modifier = Modifier.size(28.dp), color = LocalContentColor.current)
-                                Spacer(Modifier.width(10.dp))
-                                Text("Generating world…", style = MaterialTheme.typography.titleMedium)
-                            }
-                            else -> {
-                                Icon(
-                                    if (mode == 1) Icons.Outlined.DateRange else Icons.Filled.Place,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(if (mode == 1) "Scout daily run" else "Scout seed", style = MaterialTheme.typography.titleMedium)
-                            }
+                    enabled = !isScouting,
+                    modifier = Modifier.weight(1f).heightIn(min = 64.dp).testTag("scout-run-field"),
+                    label = { Text("Seed / date", maxLines = 1) },
+                    placeholder = { Text("Seed / YYYY-MM-DD", maxLines = 1) },
+                    singleLine = true,
+                    shape = inputShape,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent, disabledTextColor = colors.onSurfaceVariant,
+                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent, focusedLabelColor = RegionPrison,
+                        cursorColor = RegionPrison,
+                    ),
+                    textStyle = MaterialTheme.typography.titleLarge.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = if (compact) 16.sp else 20.sp,
+                        letterSpacing = 0.6.sp,
+                    ),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Characters,
+                        keyboardType = if (daily) KeyboardType.Number else KeyboardType.Ascii,
+                        imeAction = ImeAction.Search,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onSearch = { if (seedIsReady && !isScouting) scout() },
+                    ),
+                )
+                // Keep the actions available when focus moves into them or the picker.
+                AnimatedVisibility(
+                    visible = !isScouting && (entryFocused || showDatePicker),
+                    enter = expandHorizontally(tween(160), expandFrom = Alignment.End) + fadeIn(tween(120)),
+                    exit = shrinkHorizontally(tween(140), shrinkTowards = Alignment.End) + fadeOut(tween(100)),
+                ) {
+                    Row(Modifier.padding(end = 8.dp)) {
+                        IconButton(
+                            onClick = { showDatePicker = true }, enabled = !isScouting,
+                            modifier = Modifier.width(48.dp).height(64.dp).testTag("scout-date-picker"),
+                        ) { Icon(Icons.Outlined.DateRange, contentDescription = "Choose daily run date") }
+                        TextButton(
+                            onClick = {
+                                focusManager.clearFocus()
+                                onScoutSeed(DailyRunDate.today())
+                            }, enabled = !isScouting,
+                            modifier = Modifier.widthIn(min = 48.dp).height(64.dp).testTag("scout-today"),
+                            contentPadding = PaddingValues(horizontal = 4.dp),
+                        ) { Text("Today", maxLines = 1) }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        val scoutInteraction = remember { MutableInteractionSource() }
+        Button(
+            onClick = scout,
+            enabled = seedIsReady && !isScouting,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .pressScale(scoutInteraction, pressed = 0.97f)
+                // A complete seed makes the button perk up.
+                .popOnChange(seedIsReady, peak = 1.05f),
+            shape = groupedRowShape(last = true),
+            colors = ButtonDefaults.buttonColors(
+                disabledContainerColor = colors.surfaceContainerHighest, disabledContentColor = colors.onSurfaceVariant,
+            ),
+            interactionSource = scoutInteraction,
+        ) {
+            AnimatedContent(
+                targetState = when {
+                    isScouting -> 2
+                    daily -> 1
+                    else -> 0
+                },
+                transitionSpec = {
+                    (slideInVertically { it } + fadeIn()).togetherWith(slideOutVertically { -it } + fadeOut())
+                        .using(SizeTransform(clip = false))
+                },
+                label = "scout-button",
+            ) { mode ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    when (mode) {
+                        2 -> {
+                            LoadingIndicator(modifier = Modifier.size(28.dp), color = LocalContentColor.current)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Generating world…", style = MaterialTheme.typography.titleMedium)
+                        }
+                        else -> {
+                            Icon(
+                                if (mode == 1) Icons.Outlined.DateRange else Icons.Filled.Place,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (mode == 1) "Scout daily run" else "Scout seed", style = MaterialTheme.typography.titleMedium)
                         }
                     }
                 }
             }
-            error?.let {
-                Spacer(Modifier.height(10.dp))
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth().shakeOnChange(it),
-                ) {
-                    Text(
-                        it,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                    )
-                }
+        }
+        error?.let {
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.fillMaxWidth().shakeOnChange(it),
+            ) {
+                Text(
+                    it,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
             }
         }
     }
@@ -646,8 +662,6 @@ private fun ResultNavigationBar(
             }
         }
         Box(Modifier.weight(1f).height(48.dp).clipToBounds(), contentAlignment = Alignment.CenterEnd) {
-            if (index != null) Text("‹ swipe to browse ›", modifier = Modifier.graphicsLayer { alpha = 1f - reveal() },
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (showShortcuts) TrinketPicker(
                 offers = offers, selectedTrinket = selectedTrinket, enabled = enabled, onSelect = onSelect,
                 modifier = Modifier.graphicsLayer { val progress = reveal(); alpha = progress; translationY = (1f - progress) * size.height },
@@ -688,6 +702,7 @@ internal fun ScoutItemCard(
     resinDonor: Boolean = false,
     dimmed: Boolean = false,
     modifier: Modifier = Modifier,
+    shape: Shape = MaterialTheme.shapes.large,
 ) {
     val hasStatusBadges = scoutItem.cursed || scoutItem.secret
     val matchEdge = if (resinDonor) SpdResin else SpdGreen
@@ -698,7 +713,6 @@ internal fun ScoutItemCard(
             "Route group ${scoutGroupLetter(scoutItem.accessibility.group)} · access changes with room choices"
     }
 
-    val shape = MaterialTheme.shapes.small
     Card(
         modifier = modifier.fillMaxWidth().alpha(if (dimmed) 0.45f else 1f)
             // A quiet green (or resin violet) edge marks a match; the chip says the rest.
@@ -708,11 +722,11 @@ internal fun ScoutItemCard(
             containerColor = if (matches) {
                 MaterialTheme.colorScheme.surfaceContainerHighest
             } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
+                MaterialTheme.colorScheme.surfaceContainer
             },
         ),
     ) {
-        BoxWithConstraints(Modifier.padding(14.dp)) {
+        BoxWithConstraints(Modifier.padding(start = 10.dp, end = 14.dp, top = 10.dp, bottom = 10.dp)) {
             val measurer = rememberTextMeasurer()
             val typography = MaterialTheme.typography
             val density = LocalDensity.current
@@ -733,22 +747,27 @@ internal fun ScoutItemCard(
                     textWidth(scoutGroupLetter(it.group).toString(), typography.labelSmall) + 28.dp.roundToPx()
                 } ?: 0
                 // Reserve the sprite, gaps, title badges, and the wider trailing chip.
-                val titleAndBadges = titleWidth + upgradeWidth + curseWidth + secretWidth + 64.dp.roundToPx()
+                val titleAndBadges = titleWidth + upgradeWidth + curseWidth + secretWidth + 68.dp.roundToPx()
                 val trailingWidth = maxOf(if (matches) matchWidth else 0, choiceWidth)
                 titleAndBadges + trailingWidth > constraints.maxWidth
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Bare sprite on the row background, like the original web app's scout rows: the
-                // pulsing masked tint is the only modifier cue, no tile, no halo.
-                ItemSprite(
-                    item = scoutItem.item,
-                    spriteIndex = ringGems.spriteIndexFor(scoutItem.item),
-                    glows = listOfNotNull(ItemGlows.forItem(kind = scoutItem.item.kind, effect = scoutItem.effect, cursed = scoutItem.cursed)),
-                    modifier = Modifier.size(40.dp),
-                )
-                Spacer(Modifier.width(14.dp))
+                Box(
+                    Modifier.size(48.dp).background(MaterialTheme.colorScheme.surfaceContainerLowest, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ItemSprite(
+                        item = scoutItem.item,
+                        spriteIndex = ringGems.spriteIndexFor(scoutItem.item),
+                        glows = listOfNotNull(ItemGlows.forItem(
+                            kind = scoutItem.item.kind, effect = scoutItem.effect, cursed = scoutItem.cursed,
+                        )),
+                        modifier = Modifier.size(40.dp),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ScoutItemTitle(scoutItem.item.name, Modifier.weight(1f, fill = false))
@@ -835,7 +854,7 @@ private fun ScoutItemDetails(scoutItem: ScoutItem) {
             Text(
                 effect,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (effectIsCurse) SpdDanger else SpdTeal,
+                color = if (effectIsCurse) SpdCurse else SpdTeal,
                 modifier = Modifier.alignByBaseline(),
             )
         }
@@ -852,7 +871,7 @@ private fun ScoutItemDetails(scoutItem: ScoutItem) {
 /** Preserve the complete name even at narrow widths or enlarged system fonts. */
 @Composable
 private fun ScoutItemTitle(name: String, modifier: Modifier = Modifier) {
-    val style = MaterialTheme.typography.titleMedium.copy(color = LocalContentColor.current)
+    val style = MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.onSurface)
     BasicText(
         name,
         modifier = modifier,
@@ -866,7 +885,7 @@ private fun ScoutItemTitle(name: String, modifier: Modifier = Modifier) {
 private fun ScoutItemBadges(scoutItem: ScoutItem) {
     if (scoutItem.cursed) {
         Surface(
-            shape = TagShape,
+            shape = CircleShape,
             color = SpdDanger.copy(alpha = 0.16f),
         ) {
             Text(
@@ -879,7 +898,7 @@ private fun ScoutItemBadges(scoutItem: ScoutItem) {
     }
     if (scoutItem.secret) {
         Surface(
-            shape = TagShape,
+            shape = CircleShape,
             color = SpdSecret.copy(alpha = 0.16f),
         ) {
             Text(
@@ -900,7 +919,7 @@ private fun ScoutItemBadges(scoutItem: ScoutItem) {
 @Composable
 private fun ScoutItemMatchChip(resinDonor: Boolean = false) {
     Surface(
-        shape = TagShape,
+        shape = CircleShape,
         color = if (resinDonor) SpdResin.copy(alpha = 0.14f) else SpdGreen.copy(alpha = 0.16f),
         border = if (resinDonor) androidx.compose.foundation.BorderStroke(1.dp, SpdResin.copy(alpha = 0.40f)) else null,
         modifier = if (resinDonor) {
@@ -1079,56 +1098,53 @@ private fun ArtifactDeckRow(world: ScoutWorld, matches: ScoutMatches?) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ScoutPlaceholder(scouting: Boolean, onDaily: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(top = 20.dp).springEntrance(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 36.dp).springEntrance(),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        MorphingBackdrop(
+            shapes = if (scouting) SeekerShapes.Busy else SeekerShapes.Idle,
+            color = if (scouting) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.size(80.dp),
+            stepMillis = if (scouting) 600 else 2400,
+            turning = scouting,
         ) {
-            MorphingBackdrop(
-                shapes = if (scouting) SeekerShapes.Busy else SeekerShapes.Idle,
-                color = if (scouting) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(96.dp),
-                stepMillis = if (scouting) 600 else 2400,
-                turning = scouting,
+            Icon(
+                Icons.Filled.Place,
+                contentDescription = null,
+                modifier = Modifier.size(36.dp),
+                tint = if (scouting) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(
+            if (scouting) "Generating world…" else "Explore any seed",
+            style = MaterialTheme.typography.titleLarge,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            if (scouting) "Finding items through floor 24."
+            else "Enter a seed or date to see the items and maps on each floor.",
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (!scouting) {
+            Spacer(Modifier.height(16.dp))
+            val interaction = remember { MutableInteractionSource() }
+            FilledTonalButton(
+                onClick = onDaily,
+                shapes = ButtonDefaults.shapes(),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = RegionPrison, contentColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                ),
+                interactionSource = interaction,
+                modifier = Modifier.heightIn(min = 48.dp).pressScale(interaction),
             ) {
-                Icon(
-                    Icons.Filled.Place,
-                    contentDescription = null,
-                    modifier = Modifier.size(36.dp),
-                    tint = if (scouting) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            }
-            Spacer(Modifier.height(18.dp))
-            Text(
-                if (scouting) "Generating world…" else "Explore any seed",
-                style = MaterialTheme.typography.titleLarge,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                if (scouting) "Finding items through floor 24."
-                else "Enter a seed or pick one from Finder to see its items and maps.",
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (!scouting) {
-                Spacer(Modifier.height(16.dp))
-                val interaction = remember { MutableInteractionSource() }
-                FilledTonalButton(
-                    onClick = onDaily,
-                    shapes = ButtonDefaults.shapes(),
-                    interactionSource = interaction,
-                    modifier = Modifier.pressScale(interaction),
-                ) {
-                    Icon(Icons.Outlined.DateRange, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Scout today’s daily run")
-                }
+                Icon(Icons.Outlined.DateRange, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Scout today’s daily run")
             }
         }
     }

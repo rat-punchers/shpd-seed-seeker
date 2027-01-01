@@ -90,7 +90,7 @@ internal fun FinderTopBar(
         val compact = maxWidth < 380.dp || LocalDensity.current.fontScale > 1.15f
         TopAppBar(
             title = {
-                Text("Seed Seeker", fontWeight = FontWeight.ExtraBold, maxLines = 1, autoSize = TextAutoSize.StepBased(12.sp, 22.sp))
+                Text("Seed Seeker", fontWeight = FontWeight.ExtraBold, maxLines = 1, autoSize = TextAutoSize.StepBased(14.sp, 26.sp))
             },
             actions = {
                 if (compact) {

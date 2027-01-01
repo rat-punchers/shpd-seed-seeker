@@ -199,9 +199,8 @@ internal fun FinderScreen(
             showResults = showResults,
             onPage = { showResults = it },
             modifier = Modifier.fillMaxSize().padding(scaffoldPadding),
-            query = { modifier, shortBoard ->
+            query = { modifier ->
                 QueryPage(
-                    shortBoard = shortBoard,
                     floorRequirements = floorRequirements,
                     requirements = requirements,
                     board = board,
@@ -224,9 +223,6 @@ internal fun FinderScreen(
                     boardFocus = boardFocus,
                     onBoardFocused = onBoardFocused,
                     onSearchSettings = onSearchSettings,
-                    presets = presets,
-                    onApplyPreset = onApplyPreset,
-                    onManagePresets = { showPresets = true },
                     modifier = modifier,
                 )
             },

@@ -8,6 +8,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.runtime.Composable
@@ -28,6 +30,11 @@ import androidx.graphics.shapes.RoundedPolygon
 import androidx.graphics.shapes.toPath
 import kotlin.math.cos
 import kotlin.math.floor
+
+internal fun groupedRowShape(first: Boolean = false, last: Boolean = false) = RoundedCornerShape(
+    topStart = if (first) 28.dp else 4.dp, topEnd = if (first) 28.dp else 4.dp,
+    bottomStart = if (last) 28.dp else 4.dp, bottomEnd = if (last) 28.dp else 4.dp,
+)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 object SeekerShapes {

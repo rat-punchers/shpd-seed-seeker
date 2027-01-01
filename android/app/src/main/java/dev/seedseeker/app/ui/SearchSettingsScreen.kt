@@ -123,10 +123,10 @@ internal fun SearchSettingsScreen(
                         supporting = "Applies a helpful trinket at +3 at the first brewing opportunity. Keeps it only when the match needs it.",
                         checked = query.autoApplyTrinket, enabled = enabled,
                         onCheckedChange = { onQueryChange(query.copy(autoApplyTrinket = it)) },
-                        shape = settingRowShape(first = true),
+                        shape = groupedRowShape(first = true),
                     )
                     Surface(onClick = { chooseQuest = true }, enabled = enabled,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = settingRowShape()) {
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = groupedRowShape()) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("Wandmaker quest", style = MaterialTheme.typography.titleMedium)
@@ -144,14 +144,14 @@ internal fun SearchSettingsScreen(
                         checked = blacksmithGuaranteed || query.requireBlacksmith,
                         enabled = enabled && !blacksmithGuaranteed,
                         onCheckedChange = { onQueryChange(query.copy(requireBlacksmith = it)) },
-                        shape = settingRowShape(),
+                        shape = groupedRowShape(),
                     )
                     SearchSettingSwitch(
                         title = "Exclude smith rewards",
                         supporting = "Items may not come from the 2,000-favor Smith trade.",
                         checked = query.excludeBlacksmithRewards, enabled = enabled,
                         onCheckedChange = { onQueryChange(query.copy(excludeBlacksmithRewards = it)) },
-                        shape = settingRowShape(last = true),
+                        shape = groupedRowShape(last = true),
                     )
                 }
 
@@ -183,7 +183,7 @@ internal fun SearchSettingsScreen(
                         status = gpu.status,
                         checked = gpu.checked, enabled = gpu.available,
                         onCheckedChange = onGpuChange,
-                        shape = settingRowShape(first = true, last = true),
+                        shape = groupedRowShape(first = true, last = true),
                     )
                     if (gpu.canRetry) {
                         TextButton(onClick = onGpuRetry, modifier = Modifier.padding(start = 8.dp)) { Text(GPU_RETRY_LABEL) }
@@ -207,7 +207,7 @@ internal fun SearchSettingsScreen(
                             enabled = enabled && challengesEnabled,
                             onCheckedChange = { checked -> onQueryChange(query.copy(challenges =
                                 if (checked) query.challenges or challenge.bit else query.challenges and challenge.bit.inv())) },
-                            shape = settingRowShape(first = index == 0, last = index == Challenge.entries.lastIndex),
+                            shape = groupedRowShape(first = index == 0, last = index == Challenge.entries.lastIndex),
                         )
                     }
                 }

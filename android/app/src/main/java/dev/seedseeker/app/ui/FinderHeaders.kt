@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.graphics.shapes.RoundedPolygon
 import dev.seedseeker.app.model.BoardView
@@ -77,7 +78,10 @@ internal fun PageHeader(
             )
         }
         Spacer(Modifier.width(10.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(
+            title, style = MaterialTheme.typography.titleMedium,
+            fontSize = if (open) 20.sp else 16.sp, fontWeight = FontWeight.Bold,
+        )
         Spacer(Modifier.width(8.dp))
         if (!summary.isNullOrEmpty() && !open) {
             Text(
@@ -182,7 +186,8 @@ internal fun ResultsHeader(
             }
         }
         Spacer(Modifier.width(10.dp))
-        Text("Results", style = MaterialTheme.typography.titleMedium)
+        Text("Results", style = MaterialTheme.typography.titleMedium,
+            fontSize = if (open) 20.sp else 16.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.width(10.dp))
         AnimatedContent(
             targetState = stateLabel,

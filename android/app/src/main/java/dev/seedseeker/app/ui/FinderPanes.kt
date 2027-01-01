@@ -49,20 +49,18 @@ internal fun FinderPanes(
     showResults: Boolean,
     onPage: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    query: @Composable (Modifier, Boolean) -> Unit,
+    query: @Composable (Modifier) -> Unit,
     results: @Composable (Modifier) -> Unit,
 ) {
     BoxWithConstraints(modifier, contentAlignment = Alignment.TopCenter) {
         val wide = maxWidth >= 700.dp
-        // The board and its two headers share this space with the preset shelf.
-        val shortBoard = maxHeight < 460.dp
         val queryHeader: @Composable (() -> Float) -> Unit = { fraction ->
             PageHeader(
                 title = "Requirements",
                 count = board.ordinaryCount + if (board.resin != null) 1 else 0,
                 polygon = MaterialShapes.Clover4Leaf,
-                accent = MaterialTheme.colorScheme.primaryContainer,
-                onAccent = MaterialTheme.colorScheme.onPrimaryContainer,
+                accent = MaterialTheme.colorScheme.primary,
+                onAccent = MaterialTheme.colorScheme.onPrimary,
                 summary = requirementsSummaryText(board),
                 open = wide || !showResults,
                 openFraction = fraction,
@@ -97,7 +95,7 @@ internal fun FinderPanes(
             Row(Modifier.widthIn(max = 1360.dp).fillMaxSize()) {
                 Column(Modifier.weight(1f)) {
                     queryHeader { 1f }
-                    query(Modifier.fillMaxWidth().weight(1f), shortBoard)
+                    query(Modifier.fillMaxWidth().weight(1f))
                 }
                 VerticalDivider(Modifier.padding(vertical = 12.dp))
                 Column(Modifier.weight(1f)) {
@@ -106,7 +104,7 @@ internal fun FinderPanes(
                 }
             }
         } else {
-            CompactFinder(showResults, queryHeader, resultsHeader, { query(it, shortBoard) }, results)
+            CompactFinder(showResults, queryHeader, resultsHeader, query, results)
         }
     }
 }
