@@ -235,6 +235,7 @@ it('probes idle sockets, blocks self-helpers, throttles toggles, and guards race
     await tick(rh.LOBBY_REFRESH_MS + 1_000)
     expect((await readLobby()).leaders[0]?.tested).toBe(500)
     entry.room = new worker.ClusterRoom(entry.state, x.env)
+    await Promise.all([pong(hNow), pong(helper)])
     await tick(rh.LOBBY_REFRESH_MS + 1_000)
     expect((await readLobby()).leaders[0]?.tested).toBe(500)
     entry.room = new worker.ClusterRoom(entry.state, x.env)
@@ -243,8 +244,7 @@ it('probes idle sockets, blocks self-helpers, throttles toggles, and guards race
       undefined,
       true,
     ])
-    await pong(hNow)
-    await pong(helper)
+    await Promise.all([pong(hNow), pong(helper)])
     await tick(rh.PROBE_GRACE_MS + 1_000)
     expect(helper.closed).toBeUndefined()
     await tick(rh.IDLE_PROBE_MS)

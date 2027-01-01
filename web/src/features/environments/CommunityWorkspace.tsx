@@ -80,7 +80,10 @@ export function CommunityWorkspace() {
             <NetworkIcon aria-hidden /> LAN &amp; Tailnet
           </Button>
         </div>
-        <PoolVolunteerCard />
+        <PoolVolunteerCard
+          pool={state.data?.pool}
+          paused={Boolean(dialog) || (!state.data && !state.failed)}
+        />
         <LobbyPanel
           {...state}
           ownRoom={room}

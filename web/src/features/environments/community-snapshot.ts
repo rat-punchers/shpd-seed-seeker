@@ -7,6 +7,7 @@ import {
   MAX_SAMPLES,
   type SearchSummary,
 } from './community'
+import type { PoolStatusSnapshot } from './pool-protocol'
 import {
   MAX_WORKERS,
   validLabel,
@@ -99,6 +100,22 @@ function summary(raw: unknown): SearchSummary {
   }
 }
 
+function parsePoolStatus(raw: unknown): PoolStatusSnapshot | undefined {
+  if (!isRecord(raw) || !count(raw.volunteers)) return undefined
+  const activeHelpers = count(raw.activeHelpers) ? raw.activeHelpers : 0
+  const searches = count(raw.searches) ? raw.searches : 0
+  const rate = count(raw.rate, MAX_PUBLIC_RATE) ? raw.rate : 0
+  const packetMs =
+    count(raw.packetMs) && raw.packetMs > 0 ? raw.packetMs : 60_000
+  return {
+    volunteers: raw.volunteers,
+    activeHelpers,
+    searches,
+    rate,
+    packetMs,
+  }
+}
+
 /** Keep only fields the UI uses. Older lobbies only returned searches. */
 export function parseCommunitySnapshot(raw: unknown): CommunitySnapshot {
   check(isRecord(raw))
@@ -108,6 +125,7 @@ export function parseCommunitySnapshot(raw: unknown): CommunitySnapshot {
     finds = [],
     leaders = [],
     history = [],
+    pool,
     now = Date.now(),
   } = raw
   check(
@@ -116,10 +134,12 @@ export function parseCommunitySnapshot(raw: unknown): CommunitySnapshot {
       (shpdVersion === undefined || validTitle(shpdVersion)) &&
       Array.isArray(history)
   )
+  const parsedPool = parsePoolStatus(pool)
   return {
     now,
     before,
     shpdVersion: shpdVersion?.trim(),
+    ...(parsedPool ? { pool: parsedPool } : {}),
     searches: rows(raw.searches, 100).map((row) => {
       const {
         room,

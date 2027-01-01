@@ -260,6 +260,7 @@ mod tests {
             outbox: Vec::new(),
             stopped: false,
             error_observed: false,
+            is_cloud: false,
             hub: None,
         };
         for (err, next) in [

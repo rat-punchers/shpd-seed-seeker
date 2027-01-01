@@ -8,21 +8,15 @@ import { ClusterRoom } from '../../../worker/room'
 import type { StoredRoom } from '../../../worker/room-control'
 import { ACTIVITY_PERSIST_MS } from '../../../worker/room-sync'
 import { RoomTraffic } from '../../../worker/room-traffic'
-import {
-  FakeCfSocket,
-  FakeState,
-  makeWorkerHarness,
-  NATIVE_ENGINE,
-  WASM_HASH,
-} from './worker-harness'
+import * as h from './worker-harness'
 
 const original = globalThis.WebSocketPair
 let now = Date.now()
 let restoreClock: () => void
 beforeEach(() => {
   globalThis.WebSocketPair = class {
-    0 = new FakeCfSocket()
-    1 = new FakeCfSocket()
+    0 = new h.FakeCfSocket()
+    1 = new h.FakeCfSocket()
   }
   const clock = spyOn(Date, 'now').mockImplementation(() => now)
   restoreClock = () => clock.mockRestore()
@@ -33,21 +27,21 @@ afterEach(() => {
 })
 
 async function runningRoom() {
-  const state = new FakeState()
-  const { env } = makeWorkerHarness()
+  const state = new h.FakeState()
+  const { env, lobby } = h.makeWorkerHarness()
   let room = new ClusterRoom(state, env)
   const init = await room.fetch(
     new Request('https://room.internal/init', {
       method: 'POST',
       body: JSON.stringify({
         room: 'a'.repeat(24),
-        engine: WASM_HASH,
-        nativeEngine: NATIVE_ENGINE,
+        engine: h.WASM_HASH,
+        nativeEngine: h.NATIVE_ENGINE,
       }),
     })
   )
   const { token } = (await init.json()) as { token: string }
-  const send = (ws: FakeCfSocket, message: object) =>
+  const send = (ws: h.FakeCfSocket, message: object) =>
     room.webSocketMessage(ws, JSON.stringify(message))
   const open = (ip: string) =>
     room.fetch(
@@ -62,7 +56,7 @@ async function runningRoom() {
     await send(ws, {
       type: 'hello',
       version: VERSION,
-      engine: WASM_HASH,
+      engine: h.WASM_HASH,
       ...credentials,
     })
     return ws
@@ -84,7 +78,7 @@ async function runningRoom() {
   const join = (ip = 'helper') => connect(credentials, ip)
   const helper = await join()
   const id = helper.events()[0].peer.id as string
-  const dispatch = (ws: FakeCfSocket, slot = 0, stop = false) =>
+  const dispatch = (ws: h.FakeCfSocket, slot = 0, stop = false) =>
     send(ws, {
       type: 'send',
       id,
@@ -110,6 +104,7 @@ async function runningRoom() {
     dispatch,
     host,
     state,
+    lobby,
     send,
     saved,
     wake,
@@ -163,8 +158,7 @@ it('isolates noisy helpers, counts unknown frames and keeps budgets across wake'
     id: other.events()[0].peer.id,
     report: failed,
   })
-  expect(other.closed).toBeUndefined()
-  expect(r.first.closed).toBeUndefined()
+  expect(other.closed ?? r.first.closed).toBeUndefined()
 })
 
 it('bounds host and helper bytes separately and expires report windows', () => {
@@ -190,8 +184,7 @@ it('limits pending sockets per network and per room, including after wake', asyn
   for (let i = 0; i < 4; i++) expect((await r.open('one')).status).toBe(101)
   r.wake()
   expect((await r.open('one')).status).toBe(429)
-  for (let i = 0; i < 12; i++)
-    expect((await r.open(`other-${i}`)).status).toBe(101)
+  for (let i = 0; i < 12; i++) expect((await r.open(`o${i}`)).status).toBe(101)
   expect((await r.open('last')).status).toBe(429)
 })
 
@@ -211,27 +204,32 @@ it('propagates pending client hashes into the live roster and caps joins after w
 
 it('preserves pending activity until it can be written without more reports', async () => {
   const r = await runningRoom()
-  const puts = r.state.storage.puts
+  const prog = (from: number, to: number) =>
+    r.send(r.helper, { type: 'progress', job: -1, from, to, matches: [] })
+  const step = async (dt: number) => {
+    await r.room.webSocketMessage(r.first, 'pong')
+    await r.room.webSocketMessage(r.helper, 'pong')
+    now += dt
+    await r.room.alarm()
+  }
+  let puts = r.state.storage.puts
   await r.dispatch(r.first)
   now += 1_000
-  await r.send(r.helper, {
-    type: 'progress',
-    job: -1,
-    from: 0,
-    to: 42,
-    matches: [],
-  })
-  now += ACTIVITY_PERSIST_MS - 1_001
-  await r.room.alarm()
+  await prog(0, 42)
+  await step(ACTIVITY_PERSIST_MS - 1_001)
   expect(r.state.storage.puts).toBe(puts)
-  now++
-  await r.room.alarm()
-  expect(r.state.storage.puts).toBe(puts + 1)
-  expect(r.saved().hub.activity?.jobs?.[0]?.job.cursor).toBe(42)
+  await step(1)
+  expect(r.state.storage.puts).toBe(++puts)
+  now += 1_000
+  await prog(42, 84)
+  await step(ACTIVITY_PERSIST_MS)
+  expect(r.state.storage.puts).toBe(++puts)
+  expect(r.saved().hub.activity?.jobs?.[0]?.job.cursor).toBe(84)
   expect(r.saved().hub.activity?.credits?.[0]?.[1]).toBe(42)
-  now += ACTIVITY_PERSIST_MS
-  await r.room.alarm()
-  expect(r.state.storage.puts).toBe(puts + 1)
+  await step(ACTIVITY_PERSIST_MS)
+  expect(r.state.storage.puts).toBe(++puts)
+  await step(ACTIVITY_PERSIST_MS)
+  expect(r.state.storage.puts).toBe(puts)
 })
 
 it('fails closed on invalid room credentials and hibernated socket roles', async () => {
@@ -257,7 +255,7 @@ it('fails closed on invalid room credentials and hibernated socket roles', async
 it('keeps the controller settings budget separate and carries it across host replacement', async () => {
   const r = await runningRoom()
   const { id } = r.helper.events()[0].peer
-  const configure = (ws: FakeCfSocket, name: string) =>
+  const configure = (ws: h.FakeCfSocket, name: string) =>
     r.send(ws, { type: 'configure', id, name })
   // The initial community update consumed one control frame.
   for (let i = 1; i < 30; i++) await configure(r.first, `Device ${i}`)
@@ -289,6 +287,11 @@ it('reattaches a valid in-flight lease and credits a contiguous prefix after wak
     matches: [],
   })
   expect(r.first.events().at(-1).type).toBe('report')
+  now += ACTIVITY_PERSIST_MS
+  await r.room.alarm()
+  const snap = await r.lobby
+    .fetch(new Request('https://lobby.internal/lobby?view=community'))
+    .then((res) => res.json())
   expect(r.saved().hub.activity?.jobs?.[0]?.job.cursor).toBe(43)
-  expect(r.saved().hub.activity?.credits?.[0]?.[1]).toBe(43)
+  expect(snap.leaders?.[0]?.tested).toBe(43)
 })
