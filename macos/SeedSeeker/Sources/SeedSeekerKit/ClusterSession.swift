@@ -84,6 +84,9 @@ public final class ClusterSession {
     public var isDisconnected: Bool { connectionLost }
 
     public var finderTitle: String? {
+        #if os(macOS)
+        if let status = helper.status { return "Helping · " + status.state.title }
+        #endif
         if connectionLost { return "Environments · Disconnected" }
         guard let status else { return nil }
         return "Environments · \(status.finderSummary)"
@@ -156,6 +159,16 @@ public final class ClusterSession {
         error = pending == nil ? "Paste the private controller link printed by your host." : nil
         errorIsExternal = pending == nil
     }
+
+    #if os(macOS)
+    func discardControllerLink() {
+        pending = nil
+        if errorIsExternal && status == nil {
+            error = nil
+            errorIsExternal = false
+        }
+    }
+    #endif
 
     func connect() {
         guard canConnect, let pending else { return }

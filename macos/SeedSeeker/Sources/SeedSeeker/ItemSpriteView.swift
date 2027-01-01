@@ -1,49 +1,6 @@
 import SeedSeekerKit
 import SwiftUI
 
-/// The web's "Any" chip art: category silhouette under a shadowed green mark.
-/// It has no ring identity glyph or effect glow because it names no specific item.
-struct WildcardSpriteView: View {
-    var kind: ItemKind
-    var pointSize: Int = 16
-
-    private var spriteIndex: Int {
-        switch kind {
-        case .weapon, .meleeWeapon: 112
-        case .thrownWeapon: 149
-        case .armor: 178
-        case .wand: 209
-        case .ring: 224
-        case .trinket: 70
-        case .artifact: 6
-        }
-    }
-
-    var body: some View {
-        ZStack {
-            if let image = SpriteAtlas.bundled?.composedSprite(spriteIndex: spriteIndex,
-                                                             pointSize: pointSize, layer: .art) {
-                Image(decorative: image, scale: CGFloat(SpriteAtlas.pixelScale))
-                    .interpolation(.none)
-                    .antialiased(false)
-                    .grayscale(1)
-                    .opacity(0.3)
-            }
-            Circle().fill(RadialGradient(
-                stops: [.init(color: .black.opacity(0.4), location: 0),
-                        .init(color: .black.opacity(0.18), location: 0.45),
-                        .init(color: .clear, location: 1)],
-                center: .center, startRadius: 0, endRadius: CGFloat(pointSize) / 2))
-            Text("?")
-                .font(.system(size: CGFloat(pointSize) * 14 / 18, weight: .semibold))
-                .foregroundStyle(Color.shatteredGreen)
-                .shadow(color: Color(nsColor: .windowBackgroundColor), radius: 2, y: 1)
-        }
-        .frame(width: CGFloat(pointSize), height: CGFloat(pointSize))
-        .accessibilityHidden(true)
-    }
-}
-
 /// An item's real Shattered Pixel Dungeon sprite, pulsing with its
 /// enchantment/curse glow when it carries one.
 ///
@@ -54,8 +11,7 @@ struct WildcardSpriteView: View {
 /// reproduction of upstream's `texel*(1-v) + glow*v` shader the web app uses, so
 /// only the silhouette tints and there is no halo outside it.
 ///
-/// Falls back to a question mark when the item is missing or the atlas is not
-/// bundled, which is the case for a bare `swift run` outside the `.app`.
+/// Falls back to a question mark if the item or its atlas is missing.
 struct ItemSpriteView: View {
     /// The concrete item, or nil when it is unavailable.
     var item: CatalogItem?
@@ -98,8 +54,8 @@ struct ItemSpriteView: View {
             pixels(image)
         } else {
             Image(systemName: "questionmark")
-                .font(.system(size: CGFloat(pointSize) * 0.6, weight: .semibold))
-                .foregroundStyle(Color.shatteredGreen)
+                .font(.system(size: CGFloat(pointSize) * 0.6, weight: .medium))
+                .foregroundStyle(Color.seedAccent)
         }
     }
 
@@ -117,7 +73,7 @@ struct ItemSpriteView: View {
 
     private func sprite(_ layer: SpriteLayer) -> CGImage? {
         guard let item else { return nil }
-        return SpriteAtlas.bundled?.composedSprite(spriteIndex: item.spriteIndex(in: ringGems),
+        return GameArtwork.atlas?.composedSprite(spriteIndex: item.spriteIndex(in: ringGems),
                                                    typeIcon: item.typeIconIndex,
                                                    pointSize: pointSize, layer: layer)
     }
@@ -150,37 +106,6 @@ struct SpriteGlowLayer<Mask: View>: View {
     }
 }
 
-/// A bare, non-glowing sprite image for places that only accept an `Image`, such
-/// as the item picker. Renders nothing when the atlas is absent.
-///
-/// The picker sets its label hard against the icon, and a ring's type glyph runs
-/// to the very edge of its box, so ring sprites are drawn with a trailing margin
-/// baked in. It has to be in the bitmap rather than applied as padding: the
-/// popup button honours the icon's own width but drops its outer padding when it
-/// draws the selected row, so padding moves the open menu's rows and leaves the
-/// collapsed control untouched. Everything else keeps its square box, and the
-/// scout list — which asks for no margin — is unaffected either way.
-///
-/// The picker names item *classes*, not the contents of any one run, so a ring
-/// keeps the catalog's cell here — there is no seed to ask for a gem.
-struct ItemSpriteIcon: View {
-    var item: CatalogItem
-    var pointSize: Int = 16
-    /// Points of transparency added to the right of a ring's glyph.
-    var typeIconMargin: Int = 2
-
-    var body: some View {
-        if let image = SpriteAtlas.bundled?.composedSprite(spriteIndex: item.spriteIndex,
-                                                           typeIcon: item.typeIconIndex,
-                                                           pointSize: pointSize,
-                                                           typeIconMargin: typeIconMargin) {
-            Image(decorative: image, scale: CGFloat(SpriteAtlas.pixelScale))
-                .interpolation(.none)
-                .antialiased(false)
-        }
-    }
-}
-
 /// Seeded map artwork shares the item-list pulse while keeping identity glyphs solid.
 struct MapItemSpriteView: View {
     let item: LevelMapDocument.TooltipItem
@@ -195,12 +120,12 @@ struct MapItemSpriteView: View {
             }
             pixels(.typeIcon)
         }
-        .offset(x: -CGFloat(16 - (SpriteAtlas.bundled?.bounds(forSprite: item.image).width ?? 16)))
+        .offset(x: -CGFloat(16 - (GameArtwork.atlas?.bounds(forSprite: item.image).width ?? 16)))
         .frame(width: 32, height: 32).accessibilityHidden(true)
     }
 
     @ViewBuilder private func pixels(_ layer: SpriteLayer) -> some View {
-        if let image = SpriteAtlas.bundled?.inspectionSprite(spriteIndex: item.image, icon: item.icon, pointSize: 32, layer: layer) {
+        if let image = GameArtwork.atlas?.inspectionSprite(spriteIndex: item.image, icon: item.icon, pointSize: 32, layer: layer) {
             Image(decorative: image, scale: CGFloat(SpriteAtlas.pixelScale)).interpolation(.none).antialiased(false)
         }
     }

@@ -21,7 +21,7 @@ struct ClusterLinkPaste: View {
     }
 }
 
-/// Shared by the macOS Environments window and the iOS Finder sheet.
+#if !os(macOS)
 public struct EnvironmentsView: View {
     private let session: ClusterSession
     private var helper: ClusterHelper { session.helper }
@@ -236,6 +236,8 @@ public struct EnvironmentsView: View {
         .monospacedDigit()
     }
 }
+
+#endif
 
 extension ClusterStatus.State {
     var title: String {

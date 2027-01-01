@@ -10,7 +10,7 @@ struct GpuSettingRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(GpuCopy.title)
+                Label(GpuCopy.title, systemImage: "memorychip").fontWeight(.medium)
                 Spacer()
                 // Shows off without a usable GPU, but only the user's own
                 // change reaches the setter and the saved preference.
@@ -21,9 +21,13 @@ struct GpuSettingRow: View {
                     .disabled(!setting.isAvailable)
             }
             SettingsCaption(GpuCopy.help)
-            if let line = setting.statusLine { SettingsCaption(line) }
+            if let line = setting.statusLine {
+                Label(line, systemImage: setting.offersRetry ? "exclamationmark.triangle" : "info.circle")
+                    .font(.callout).foregroundStyle(setting.offersRetry ? Color.seedAccent : .secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if setting.offersRetry {
-                Button(GpuCopy.retry) { controller.retryGpu() }.controlSize(.small)
+                Button(GpuCopy.retry, systemImage: "arrow.clockwise") { controller.retryGpu() }.controlSize(.small)
             }
         }
     }
@@ -34,9 +38,10 @@ struct GpuTag: View {
     let info: GpuInfo
 
     var body: some View {
-        Text(GpuCopy.tag).font(.caption2.bold())
+        Text(GpuCopy.tag).font(.caption2.weight(.medium))
             .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(.quaternary, in: Capsule())
+            .foregroundStyle(Color.seedAccent)
+            .background(Color.seedAccent.opacity(0.13), in: Capsule())
             .fixedSize()
             .help(GpuCopy.tagHelp(info))
             .accessibilityLabel(GpuCopy.tagHelp(info))
@@ -52,9 +57,9 @@ struct GpuIntroNote: View {
     var body: some View {
         if controller.showsGpuIntro {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "cpu").foregroundStyle(.secondary).accessibilityHidden(true)
+                Image(systemName: "memorychip").foregroundStyle(Color.seedAccent).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(GpuCopy.introTitle).font(.caption.bold())
+                    Text(GpuCopy.introTitle).font(.caption.weight(.medium))
                     // No vertical `fixedSize`: a pane is measured at zero width, where
                     // it makes the text one word per line and the split view taller
                     // than the window, which hides the Stop button.
@@ -62,7 +67,7 @@ struct GpuIntroNote: View {
                 }
                 Spacer(minLength: 0)
                 Button { controller.dismissGpuIntro() } label: {
-                    Image(systemName: "xmark").font(.caption.bold()).foregroundStyle(.secondary)
+                    Image(systemName: "xmark").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                         .padding(4).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -70,7 +75,7 @@ struct GpuIntroNote: View {
                 .accessibilityLabel("Dismiss")
             }
             .padding(10)
-            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+            .background(Color.seedAccent.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
             .padding(.horizontal)
         }
     }

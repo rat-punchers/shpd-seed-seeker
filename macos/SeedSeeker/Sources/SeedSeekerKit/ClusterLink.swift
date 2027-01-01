@@ -88,7 +88,7 @@ struct ClusterLink: CustomStringConvertible, CustomDebugStringConvertible {
         ch.isASCII && (ch.isLetter || ch.isNumber || ch == "-" || ch == "_")
     }
 
-    private static func isLocalHttpIPv4(_ host: String) -> Bool {
+    static func isLocalHttpIPv4(_ host: String) -> Bool {
         let parts = host.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 4 else { return false }
         var octets: [Int] = []

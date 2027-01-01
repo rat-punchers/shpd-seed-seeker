@@ -47,6 +47,14 @@ struct ClusterPeerSection: View {
     @State private var enabled = true
     @State private var confirmForget = false
 
+    private var warning: Color {
+        #if os(macOS)
+        .secondary
+        #else
+        .orange
+        #endif
+    }
+
     private var icon: String {
         switch peer.kind {
         case "browser": "globe"
@@ -56,35 +64,50 @@ struct ClusterPeerSection: View {
     }
 
     var body: some View {
-        Section {
-            HStack {
-                Image(systemName: icon)
-                    .foregroundStyle(peer.online && peer.enabled ? Color.accentColor : .secondary)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: peer.name).font(.headline)
-                    Text("\(peer.activity) · \(peer.workers) of \(peer.capacity) workers")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button(editing ? "Cancel" : "Edit") {
-                    if !editing {
-                        name = peer.name
-                        workers = peer.workers
-                        enabled = peer.enabled
-                    }
-                    editing.toggle()
-                }
-                .buttonStyle(.bordered)
-                .accessibilityLabel(editing ? "Cancel editing \(peer.name)" : "Edit \(peer.name)")
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: 5) { controls }
+            .textFieldStyle(.roundedBorder)
+        #else
+        Section { controls }
+        #endif
+    }
+
+    @ViewBuilder private var controls: some View {
+        HStack {
+            Image(systemName: icon)
+                #if os(macOS)
+                .foregroundStyle(peer.online && peer.enabled ? Color.seedAccent : .secondary)
+                #else
+                .foregroundStyle(peer.online && peer.enabled ? Color.accentColor : .secondary)
+                #endif
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: peer.name).font(.headline)
+                Text("\(peer.activity) · \(peer.workers) of \(peer.capacity) workers")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            ClusterMetrics(rate: peer.rate, tested: peer.tested, matches: peer.matches)
-            if let error = peer.error {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button(editing ? "Cancel" : "Edit") {
+                if !editing {
+                    name = peer.name
+                    workers = peer.workers
+                    enabled = peer.enabled
+                }
+                editing.toggle()
             }
-            if editing { editor }
+            .buttonStyle(.bordered)
+            .accessibilityLabel(editing ? "Cancel editing \(peer.name)" : "Edit \(peer.name)")
         }
+        #if os(macOS)
+        DeviceMetrics(rate: peer.rate, tested: peer.tested, matches: peer.matches)
+        #else
+        ClusterMetrics(rate: peer.rate, tested: peer.tested, matches: peer.matches)
+        #endif
+        if let error = peer.error {
+            Label(error, systemImage: "exclamationmark.triangle")
+                .foregroundStyle(warning)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if editing { editor }
     }
 
     @ViewBuilder private var editor: some View {
@@ -96,7 +119,7 @@ struct ClusterPeerSection: View {
                 .autocorrectionDisabled()
         }
         if ClusterDeviceName.validated(name) == nil {
-            Text("Enter a device name of 1–40 characters.").foregroundStyle(.orange)
+            Text("Enter a device name of 1–40 characters.").foregroundStyle(warning)
         }
         Stepper(value: $workers, in: 1...max(1, peer.capacity)) {
             LabeledContent("Workers", value: "\(workers) of \(peer.capacity)")
