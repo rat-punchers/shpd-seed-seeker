@@ -11,6 +11,7 @@ pub mod device_name;
 #[cfg(target_arch = "wasm32")]
 pub mod device_wasm;
 pub mod preflight;
+pub mod routing;
 pub mod shader;
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod wasm_async;
@@ -21,12 +22,17 @@ pub use buffers::{
 };
 pub use device::{
     DEFAULT_DISCRETE_STAGE_A_BATCH, DEFAULT_INTEGRATED_STAGE_A_BATCH, DEFAULT_MOBILE_STAGE_A_BATCH,
-    GPU_BATCH_TIMEOUT, GPU_SETUP_TIMEOUT, GpuBackendPreference, GpuContext, GpuDeviceInfo,
-    GpuError, require_gpu_env,
+    GPU_BATCH_TIMEOUT, GPU_SETUP_TIMEOUT, GpuAdapterClass, GpuBackendPreference, GpuContext,
+    GpuDeviceInfo, GpuError, require_gpu_env,
 };
 pub use preflight::{
     GpuPreflightPipeline, GpuPreflightStream, PIPE_FAST, PIPE_QUESTS_COMPACT, PIPE_QUESTS_DIRECT,
     PIPE_VAULT, PendingPreflightBatch,
+};
+pub use routing::{
+    AutoRouteDecision, DEFAULT_MAX_SURVIVAL_PCT, IGPU_HIGH_CORE_FAST_MAX_SURVIVAL_PCT,
+    IGPU_HIGH_CORE_WORKER_THRESHOLD, analytical_fast_survival, has_post_run_init_filter,
+    max_auto_survival_ratio, passes_measured_gain_gate, static_auto_route,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use shader::validate_wgsl_source;

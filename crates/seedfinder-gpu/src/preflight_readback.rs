@@ -1,4 +1,4 @@
-//! Inline-prefix (`16 KiB`) and on-demand tail-copy GPU staging readback
+//! Inline-prefix (`128 KiB`) and on-demand tail-copy GPU staging readback
 //! helpers for Stage-A preflight (`SubmissionIndex`-scoped polling, zero
 //! `unsafe`).
 
@@ -16,10 +16,10 @@ use super::buffers::PreflightScratch;
 use super::plan::OutputSlot;
 
 /// Inline survivor prefix copied inside the compute command buffer:
-/// `1` count word + `4,095` compacted survivor offsets = exact `16 KiB`
-/// (`MAP_ALIGNMENT` and 4 KiB page aligned). Batches with `> 4,095` survivors
+/// `1` count word + `32,767` compacted survivor offsets = exact `128 KiB`
+/// (`MAP_ALIGNMENT` and 4 KiB page aligned). Batches with `> 32,767` survivors
 /// issue an exact on-demand second copy for only the remaining tail words.
-pub(crate) const FAST_INLINE_WORDS: usize = 4_096;
+pub(crate) const FAST_INLINE_WORDS: usize = 32_768;
 pub(crate) const FAST_INLINE_SURVIVORS: usize = FAST_INLINE_WORDS - 1;
 
 /// Polls until `sub_idx` (or all work when `None`) completes within `timeout`,
@@ -63,8 +63,8 @@ where
     out
 }
 
-/// Reads compacted survivors from a completed slot using the `16 KiB` inline
-/// prefix and, only when `n > 4,095`, an exact on-demand second tail copy.
+/// Reads compacted survivors from a completed slot using the `128 KiB` inline
+/// prefix and, only when `n > 32,767`, an exact on-demand second tail copy.
 pub(crate) fn read_survivors_from_slot(
     ctx: &GpuContext,
     scratch: &mut PreflightScratch,

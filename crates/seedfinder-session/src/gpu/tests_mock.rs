@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader};
 use shpd_seedfinder_core::json_query;
+use shpd_seedfinder_gpu::GpuAdapterClass;
 use shpd_seedfinder_gpu::device_name::clean_device_name;
 
 use super::driver::{DeviceIdentity, GpuBackendDriver, LiveGpuHandle};
@@ -56,6 +57,7 @@ pub(super) enum MockFault {
 
 pub(super) struct MockStats {
     pub(super) init_calls: AtomicUsize,
+    pub(super) warmup_calls: AtomicUsize,
     pub(super) real_batches: AtomicUsize,
     pub(super) entered_real_batch: (Mutex<bool>, Condvar),
 }
@@ -75,19 +77,29 @@ impl MockStats {
 
 pub(super) struct MockDriver {
     fault: MockFault,
+    adapter_class: GpuAdapterClass,
     stats: Arc<MockStats>,
 }
 
 struct MockLive {
     fault: MockFault,
+    adapter_class: GpuAdapterClass,
     stats: Arc<MockStats>,
     init_attempt: usize,
 }
 
 impl MockDriver {
     pub(super) fn factory(fault: MockFault) -> (Arc<MockStats>, DriverFactory) {
+        Self::factory_with_class(fault, GpuAdapterClass::Discrete)
+    }
+
+    pub(super) fn factory_with_class(
+        fault: MockFault,
+        adapter_class: GpuAdapterClass,
+    ) -> (Arc<MockStats>, DriverFactory) {
         let stats = Arc::new(MockStats {
             init_calls: AtomicUsize::new(0),
+            warmup_calls: AtomicUsize::new(0),
             real_batches: AtomicUsize::new(0),
             entered_real_batch: (Mutex::new(false), Condvar::new()),
         });
@@ -95,6 +107,7 @@ impl MockDriver {
         let factory = Arc::new(move || -> Box<dyn GpuBackendDriver> {
             Box::new(Self {
                 fault: fault.clone(),
+                adapter_class,
                 stats: Arc::clone(&s),
             })
         });
@@ -110,6 +123,7 @@ impl GpuBackendDriver for MockDriver {
         }
         Ok(Box::new(MockLive {
             fault: self.fault.clone(),
+            adapter_class: self.adapter_class,
             stats: Arc::clone(&self.stats),
             init_attempt: attempt,
         }))
@@ -122,10 +136,12 @@ impl LiveGpuHandle for MockLive {
             device_name: clean_device_name("Mock (TM) GPU (Driver 1.0)"),
             backend: Some("metal"),
             max_chunk_seeds: 16_384,
+            adapter_class: self.adapter_class,
         }
     }
 
     fn warmup(&mut self, _query: &FlatPreflightQuery) -> Result<(), WorkerErr> {
+        self.stats.warmup_calls.fetch_add(1, Ordering::AcqRel);
         assert!(
             !matches!(self.fault, MockFault::PanicOnWarmup),
             "injected warmup panic"
@@ -228,3 +244,6 @@ pub(super) fn temp_state_dir(tag: &str) -> PathBuf {
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
+
+#[path = "tests_routing.rs"]
+mod routing_tests;

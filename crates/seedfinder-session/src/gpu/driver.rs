@@ -3,7 +3,9 @@
 
 use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader};
 use shpd_seedfinder_gpu::device_name::clean_device_name;
-use shpd_seedfinder_gpu::{GpuBackendPreference, GpuContext, GpuError, GpuPreflightPipeline};
+use shpd_seedfinder_gpu::{
+    GpuAdapterClass, GpuBackendPreference, GpuContext, GpuError, GpuPreflightPipeline,
+};
 
 use super::worker::WorkerErr;
 
@@ -12,6 +14,7 @@ pub(super) struct DeviceIdentity {
     pub(super) device_name: Option<String>,
     pub(super) backend: Option<&'static str>,
     pub(super) max_chunk_seeds: u32,
+    pub(super) adapter_class: GpuAdapterClass,
 }
 
 pub(super) trait LiveGpuHandle: Send + 'static {
@@ -67,6 +70,7 @@ impl GpuBackendDriver for WgpuDriver {
             device_name: clean_device_name(&ctx.info.adapter_name),
             backend: canonical_backend_name(&ctx.info.backend),
             max_chunk_seeds: GpuPreflightPipeline::max_chunk_seeds(&ctx),
+            adapter_class: ctx.info.adapter_class(),
         };
         Ok(Box::new(LiveWgpuHandle {
             ctx,

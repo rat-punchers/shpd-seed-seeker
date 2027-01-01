@@ -6,10 +6,12 @@ use std::time::{Duration, Instant};
 /// Batches timed together, more than can be in flight at once, so a delayed
 /// readback followed by a finished one does not pass for a fast GPU.
 const BATCHES_PER_CHECK: u32 = 8;
-/// Submitting a batch costs about 0.1 ms whatever its size. Batches shorter
-/// than this spend a noticeable share of their time on it; an RTX 5090 gains
-/// 60% from larger ones, while an M4 Pro (about 1 ms or more) gains nothing.
-const FAST_BATCH: Duration = Duration::from_millis(1);
+/// Submitting and reading back a batch costs ~0.1–1.2 ms of fixed host/GPU
+/// synchronization overhead regardless of size. Fast Stage-A shaders (trinket
+/// jumps, early decks, deep feelings) finish a default batch well under 4 ms
+/// on both discrete GPUs and desktop iGPUs like Apple Silicon, gaining 20–130%
+/// by graduating to larger batches once 8 consecutive batches prove fast.
+const FAST_BATCH: Duration = Duration::from_millis(4);
 
 /// The size of the next batch, shared by the range iterator and the screener.
 pub(crate) struct BatchWindow {
@@ -83,7 +85,7 @@ mod tests {
     #[test]
     fn keeps_its_size_on_slower_gpus_and_when_fixed() {
         let slow = BatchWindow::new(100, Some(400));
-        run(&slow, Instant::now(), 100, Duration::from_millis(2));
+        run(&slow, Instant::now(), 100, Duration::from_millis(6));
         assert_eq!(slow.seeds(), 100);
         for fixed in [
             BatchWindow::new(100, None),

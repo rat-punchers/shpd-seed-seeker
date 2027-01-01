@@ -7,6 +7,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader};
+use shpd_seedfinder_gpu::GpuAdapterClass;
 
 pub(super) use super::manager_state::{ManagerInner, ManagerSnapshot, QueryDecision, QueryKey};
 use super::markers::{PersistedMarker, clear_crash_marker, inspect_state_dir};
@@ -51,10 +52,15 @@ impl GpuManager {
         ManagerSnapshot {
             mode: self.mode(),
             info: inner.cached_info.clone(),
+            adapter_class: inner.adapter_class,
             checked_pipelines: inner.checked_pipelines,
             allow_one_auto_retry: inner.allow_one_auto_retry,
             max_chunk_seeds: inner.max_chunk_seeds,
         }
+    }
+
+    pub(super) fn adapter_class(&self) -> GpuAdapterClass {
+        self.lock_inner().adapter_class.unwrap_or_default()
     }
 
     pub(super) fn query_decision(&self, key: &QueryKey) -> Option<QueryDecision> {
@@ -87,14 +93,16 @@ impl GpuManager {
     pub(super) fn ensure_probed(
         &self,
         stop: Option<&AtomicBool>,
-    ) -> Result<(), (GpuState, GpuReason)> {
+    ) -> Result<GpuAdapterClass, (GpuState, GpuReason)> {
         let (worker, timeout, used_retry) = {
             let mut inner = self.lock_inner();
             if self.mode() == GpuMode::Off {
                 return Err((GpuState::Off, GpuReason::None));
             }
-            if inner.cached_info.state == GpuState::Idle {
-                return Ok(());
+            if inner.cached_info.state == GpuState::Idle
+                && let Some(class) = inner.adapter_class
+            {
+                return Ok(class);
             }
             inner.begin_setup(&self.mode_off)?
         };
@@ -102,8 +110,9 @@ impl GpuManager {
         let mut inner = self.lock_inner();
         match res {
             Ok(id) => {
+                let class = id.adapter_class;
                 inner.apply_identity(id);
-                Ok(())
+                Ok(class)
             }
             Err(err) => Err(inner.record_error_with_retry(err, used_retry)),
         }
@@ -232,6 +241,7 @@ pub(super) fn retry() {
     inner.discard_worker();
     inner.transient_failures = 0;
     inner.allow_one_auto_retry = false;
+    inner.adapter_class = None;
     inner.cached_info = GpuInfo::default();
     mgr.mode_cv.notify_all();
 }
