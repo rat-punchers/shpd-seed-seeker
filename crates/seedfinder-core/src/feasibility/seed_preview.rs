@@ -3,19 +3,20 @@
 use crate::artifacts::ArtifactDeck;
 use crate::builder::RegularLevelBuilder;
 use crate::catalog::ItemId;
-use crate::floor_filters::{CompiledFloorRequirement, RoomSet, RoomType};
+use crate::flat_engine::init_rooms::visit_base_rooms;
+use crate::floor_filters::{CompiledFloorRequirement, RoomType};
 use crate::generator::deck_sequence_from_category;
-use crate::level_prelude::{Feeling, LimitedDrops, roll_feeling};
+use crate::level_prelude::{LimitedDrops, roll_feeling};
 use crate::quests::{BlacksmithQuest, ImpQuest, WandmakerQuest, WandmakerQuestType};
-use crate::regular_level::init_base_rooms_into;
 use crate::rng::{DepthSeedStream, RandomStack};
-use crate::room::{
-    QuestRoomKind, Room, RoomKind, SecretRoomKind, SpecialRoomKind, StandardRoomKind,
-    create_quest_room,
-};
+use crate::room::{QuestRoomKind, RoomKind, draw_size_category};
 use crate::run::{GeneratorCategory, RunState};
 
+mod budget;
+
 use super::quest_preview::{BlacksmithPreview, ImpPreview, preview_blacksmith, preview_imp};
+pub(crate) use budget::FloorDrawBudget;
+use budget::RoomCounts;
 
 const UNKNOWN_ROOMS: u128 = (1 << RoomType::ConnectionTunnel as u8)
     | (1 << RoomType::ConnectionBridge as u8)
@@ -35,6 +36,7 @@ const UNKNOWN_ROOMS: u128 = (1 << RoomType::ConnectionTunnel as u8)
 #[allow(clippy::struct_excessive_bools)]
 pub(crate) struct PreflightConfig {
     pub preview_depth: u8,
+    pub check_prize_rooms: bool,
     pub predict_blacksmith: bool,
     pub predict_imp: bool,
     pub need_artifact_deck: bool,
@@ -44,23 +46,16 @@ pub(crate) struct PreflightConfig {
 
 impl PreflightConfig {
     pub(crate) const fn active(self) -> bool {
-        self.preview_depth > 0
-            || self.predict_blacksmith
+        self.preview_depth > 0 || self.predict_blacksmith || self.needs_floor_checks()
+    }
+
+    pub(super) const fn needs_floor_checks(self) -> bool {
+        self.check_prize_rooms
             || self.predict_imp
             || self.need_artifact_deck
             || self.need_wand_deck
             || self.need_ring_deck
     }
-}
-
-/// Exact worst-case draw upper bounds on one regular floor (`1..=24`, `d % 5 != 0`).
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct FloorDrawBudget {
-    pub overall_max: u8,
-    pub direct_artifact_max: u8,
-    pub direct_wand_max: u8,
-    pub direct_ring_max: u8,
-    pub bypasses_ring_wand_deck: bool,
 }
 
 /// Seed-level preview computed once at `RunInit` and reused across floor callbacks.
@@ -78,7 +73,7 @@ pub(crate) struct SeedPreview {
 
 impl SeedPreview {
     /// Computes the preview through `config.preview_depth`. Returns `None` if
-    /// any floor-room requirement or Wandmaker-variant filter is already violated.
+    /// any floor requirement or Wandmaker variant is already ruled out.
     #[allow(clippy::too_many_lines, clippy::option_option)]
     pub(crate) fn compute(
         config: PreflightConfig,
@@ -102,37 +97,40 @@ impl SeedPreview {
         let mut wandmaker: Option<(WandmakerQuestType, u8)> = None;
         let mut blacksmith: Option<BlacksmithPreview> = None;
         let mut imp: Option<ImpPreview> = None;
-        let mut catalyst_depth: Option<u8> = None;
-        let mut lab_depth: Option<u8> = None;
-        let mut rooms = Vec::with_capacity(24);
+        let mut lab_seen = false;
 
         for depth in (1..=last_depth).filter(|depth| depth % 5 != 0) {
             random.push(depth_seeds.next_for_depth(u32::from(depth)));
-            let mandatory = limited.roll_for_floor(i32::from(depth), &mut random);
-            if mandatory.trinket_catalyst && catalyst_depth.is_none() {
-                catalyst_depth = Some(depth);
-            }
+            // Brewing only affects floors *after* the first opportunity.
+            let trinket_active = lab_seen && limited.trinket_catalyst_dropped;
+            limited.roll_for_floor(i32::from(depth), &mut random);
             let feeling = roll_feeling(i32::from(depth), &mut random);
+            let floor = floor_requirements[usize::from(depth)];
+            if let Some(wanted) = floor.and_then(|f| f.feeling)
+                && !super::future_feelings::possible(depth, feeling, wanted, selected_trinket)
+            {
+                return None;
+            }
             RegularLevelBuilder::skip_for_regular_level(&mut random);
-            let _ = init_base_rooms_into(
-                &mut rooms,
+            let mut counts = RoomCounts::default();
+            visit_base_rooms(
                 &mut special_rooms,
                 &mut secret_rooms,
                 &mut limited,
                 u32::from(depth),
                 feeling,
                 &mut random,
+                |kind, _| counts.observe(kind),
             );
-            if depth <= 4 && lab_depth.is_none() && has_alchemy_room(&rooms) {
-                lab_depth = Some(depth);
+            counts.rooms.0 |= UNKNOWN_ROOMS;
+            if depth <= 4 {
+                lab_seen |= counts.rooms.contains(RoomType::SpecialLaboratory)
+                    || counts.rooms.contains(RoomType::SecretLaboratory);
             }
-            let mut predicted = RoomSet::from_rooms(&rooms).0 | UNKNOWN_ROOMS;
             if depth >= 21 {
-                predicted |= 1 << RoomType::SpecialDemonSpawner as u8;
+                counts.rooms.0 |= 1 << RoomType::SpecialDemonSpawner as u8;
             }
-            if floor_requirements[usize::from(depth)]
-                .is_some_and(|requirement| !requirement.matches_rooms(RoomSet(predicted)))
-            {
+            if floor.is_some_and(|requirement| !requirement.matches_rooms(counts.rooms)) {
                 random.pop();
                 return None;
             }
@@ -161,7 +159,8 @@ impl SeedPreview {
                 && (12..=14).contains(&depth)
                 && blacksmith_quest.begin_room_schedule(&mut random, depth)
             {
-                let _ = create_quest_room(QuestRoomKind::Blacksmith, &mut random);
+                let kind = RoomKind::Quest(QuestRoomKind::Blacksmith);
+                draw_size_category(kind, 0, 2, &mut random).expect("blacksmith category");
                 blacksmith = Some(preview_blacksmith(&mut random, depth));
             } else if config.predict_imp
                 && (17..=19).contains(&depth)
@@ -176,13 +175,9 @@ impl SeedPreview {
             }
             random.pop();
 
-            let trinket_active = catalyst_depth
-                .zip(lab_depth)
-                .is_some_and(|(cat, lab)| depth > cat.max(lab));
-            budgets[usize::from(depth)] = floor_budget(
+            budgets[usize::from(depth)] = counts.budget(
                 depth,
                 feeling,
-                &rooms,
                 mass_grave_here,
                 trinket_active,
                 selected_trinket,
@@ -200,7 +195,7 @@ impl SeedPreview {
             Vec::new()
         };
         let ring_order = if config.need_ring_deck {
-            deck_sequence_from_category(run.generator.category(GeneratorCategory::Ring), 24)
+            deck_sequence_from_category(run.generator.category(GeneratorCategory::Ring), 36)
         } else {
             Vec::new()
         };
@@ -215,69 +210,5 @@ impl SeedPreview {
             wand_order,
             ring_order,
         })
-    }
-}
-
-fn has_alchemy_room(rooms: &[Room]) -> bool {
-    rooms.iter().any(|room| {
-        matches!(
-            room.kind,
-            RoomKind::Special(SpecialRoomKind::Laboratory)
-                | RoomKind::Secret(SecretRoomKind::Laboratory)
-        )
-    })
-}
-
-#[allow(clippy::option_option)]
-fn floor_budget(
-    depth: u8,
-    feeling: Feeling,
-    rooms: &[Room],
-    mass_grave_here: bool,
-    trinket_active: bool,
-    selected_trinket: Option<Option<ItemId>>,
-) -> FloorDrawBudget {
-    let regular_items_max: u8 = if feeling == Feeling::Large { 7 } else { 5 };
-    let (mut grave, mut sus, mut cv, mut cc, mut pit, mut shop, mut treas, mut chasm, mut summ) =
-        (0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8);
-    for room in rooms {
-        match room.kind {
-            RoomKind::Standard(StandardRoomKind::GrassyGrave) => grave += 1,
-            RoomKind::Standard(StandardRoomKind::SuspiciousChest) => sus += 1,
-            RoomKind::Special(SpecialRoomKind::CrystalVault) => cv += 1,
-            RoomKind::Special(SpecialRoomKind::CrystalChoice) => cc += 1,
-            RoomKind::Special(SpecialRoomKind::Pit) => pit += 1,
-            RoomKind::Special(SpecialRoomKind::Shop) => shop += 1,
-            RoomKind::Special(SpecialRoomKind::Treasury) => treas += 1,
-            RoomKind::Secret(SecretRoomKind::ChestChasm) => chasm += 1,
-            RoomKind::Secret(SecretRoomKind::Summoning) => summ += 1,
-            _ => {}
-        }
-    }
-    let mimic_tooth =
-        trinket_active && matches!(selected_trinket, None | Some(Some(ItemId::MimicTooth)));
-    let spyglass =
-        trinket_active && matches!(selected_trinket, None | Some(Some(ItemId::CrackedSpyglass)));
-
-    let overall_max = regular_items_max + grave + summ + u8::from(mass_grave_here);
-    let mut direct_artifact_max = cv + cc + pit + shop + 4 * chasm;
-    if mimic_tooth {
-        direct_artifact_max =
-            direct_artifact_max.saturating_add(regular_items_max + sus + 3 * treas + 2);
-    }
-    if spyglass {
-        direct_artifact_max = direct_artifact_max.saturating_add(2);
-    }
-    let direct_wand_max = cv + cc + shop;
-    let mut direct_ring_max = cv + cc + pit + shop + sus;
-    if depth > 1 {
-        direct_ring_max = direct_ring_max.saturating_add(regular_items_max + 3 * treas);
-    }
-    FloorDrawBudget {
-        overall_max,
-        direct_artifact_max,
-        direct_wand_max,
-        direct_ring_max,
-        bypasses_ring_wand_deck: chasm > 0 || mimic_tooth || spyglass,
     }
 }

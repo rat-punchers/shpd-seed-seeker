@@ -13,7 +13,7 @@ use std::fmt;
 
 use crate::catalog::ItemId;
 use crate::equipment::{EquipmentRoll, roll_armor, roll_wand, roll_weapon};
-use crate::rng::RandomStack;
+use crate::rng::{RandomStack, after_longs};
 use crate::run::{
     GENERATOR_CATEGORIES, GeneratorCategory, GeneratorState, PotionKind, RingKind, ScrollKind,
 };
@@ -743,7 +743,7 @@ pub fn random_category(
             Ok(random_gold(random, depth))
         }
         _ => {
-            let index = select_seeded_identity_index(random, generator, category)?;
+            let index = select_seeded_identity_index(generator, category)?;
             randomize_identity(random, category, index, true)
         }
     }
@@ -810,7 +810,7 @@ pub fn random_using_defaults_overall(
 
 /// Mirrors `Generator.randomUsingDefaults(category)` for every category.
 /// Decks remain unchanged except artifacts, which upstream always generates
-/// through their unique deck (and can fall back to a deck-backed ring).
+/// through their unique deck (and can fall back to a default ring).
 ///
 /// # Errors
 ///
@@ -919,7 +919,7 @@ pub fn random_wand(
     if use_defaults {
         return random_wand_using_defaults(random);
     }
-    let index = select_seeded_identity_index(random, generator, GeneratorCategory::Wand)?;
+    let index = select_seeded_identity_index(generator, GeneratorCategory::Wand)?;
     let item = wand_identity(index)?;
     Ok(GeneratedEquipment {
         item,
@@ -987,7 +987,7 @@ pub fn random_artifact(
     random: &mut RandomStack,
     generator: &mut GeneratorState,
 ) -> Result<Option<GeneratedArtifact>, GeneratorError> {
-    let Some(index) = select_artifact_identity_index(random, generator)? else {
+    let Some(index) = select_artifact_identity_index(generator)? else {
         return Ok(None);
     };
     let kind =
@@ -1088,15 +1088,14 @@ pub(crate) fn deck_sequence(
     count: usize,
 ) -> Result<Vec<Option<ItemId>>, GeneratorError> {
     let mut generator = initial.clone();
-    let mut random = RandomStack::with_base_seed(0);
     (0..count)
         .map(|_| {
             if category == GeneratorCategory::Artifact {
-                return Ok(select_artifact_identity_index(&mut random, &mut generator)?
+                return Ok(select_artifact_identity_index(&mut generator)?
                     .and_then(|index| ARTIFACT_ITEMS.get(index))
                     .and_then(|kind| kind.item_id()));
             }
-            let index = select_seeded_identity_index(&mut random, &mut generator, category)?;
+            let index = select_seeded_identity_index(&mut generator, category)?;
             Ok(match category {
                 GeneratorCategory::Wand => Some(wand_identity(index)?),
                 GeneratorCategory::Ring => Some(ring_identity(index)?.item_id()),
@@ -1123,12 +1122,10 @@ pub(crate) fn deck_sequence_from_category(
     count: usize,
 ) -> Vec<Option<ItemId>> {
     let mut category_state = *initial;
-    let mut random = RandomStack::with_base_seed(0);
     let reset_on_empty = category_state.category != GeneratorCategory::Artifact;
     (0..count)
         .map(|_| {
-            let index =
-                draw_seeded_index_from_category(&mut random, &mut category_state, reset_on_empty)?;
+            let index = draw_seeded_index_from_category(&mut category_state, reset_on_empty)?;
             match category_state.category {
                 GeneratorCategory::Artifact => {
                     ARTIFACT_ITEMS.get(index).and_then(|kind| kind.item_id())
@@ -1166,7 +1163,7 @@ fn random_weapon_from_tier(
     let index = if use_defaults {
         select_default_identity_index(random, category)?
     } else {
-        select_seeded_identity_index(random, generator, category)?
+        select_seeded_identity_index(generator, category)?
     };
     let item = weapon_identity(category, index)?;
     Ok(GeneratedEquipment {
@@ -1186,7 +1183,7 @@ fn random_missile_from_tier(
     let index = if use_defaults {
         select_default_identity_index(random, category)?
     } else {
-        select_seeded_identity_index(random, generator, category)?
+        select_seeded_identity_index(generator, category)?
     };
     randomize_missile(random, category, index)
 }
@@ -1207,92 +1204,41 @@ fn random_artifact_or_ring(
 }
 
 fn select_seeded_identity_index(
-    random: &mut RandomStack,
     generator: &mut GeneratorState,
     category: GeneratorCategory,
 ) -> Result<usize, GeneratorError> {
-    let category_state = generator.category(category);
-    let seed = category_state
-        .seed
-        .ok_or(GeneratorError::MissingCategorySeed(category))?;
-    let dropped = category_state.dropped;
-
-    random.push(seed);
-    if dropped > 0 {
-        random
-            .current_generator()
-            .advance(u64::try_from(dropped).unwrap_or(0).wrapping_mul(2));
+    let state = generator.category_mut(category);
+    if state.seed.is_none() {
+        return Err(GeneratorError::MissingCategorySeed(category));
     }
-
-    let selected = {
-        let category_state = generator.category_mut(category);
-        let mut selected = random.chances(category_state.probabilities.as_slice());
-        if selected.is_none() {
-            category_state.reset();
-            selected = random.chances(category_state.probabilities.as_slice());
-        }
-        if let Some(index) = selected {
-            category_state.probabilities.as_mut_slice()[index] -= 1.0;
-        }
-        selected
-    };
-    random.pop();
-
-    let index = selected.ok_or(GeneratorError::EmptyCategoryDeck(category))?;
-    let category_state = generator.category_mut(category);
-    category_state.dropped = category_state.dropped.wrapping_add(1);
-    Ok(index)
+    draw_seeded_index_from_category(state, true).ok_or(GeneratorError::EmptyCategoryDeck(category))
 }
 
-pub(crate) fn select_artifact_identity_index(
-    random: &mut RandomStack,
+fn select_artifact_identity_index(
     generator: &mut GeneratorState,
 ) -> Result<Option<usize>, GeneratorError> {
     let category = GeneratorCategory::Artifact;
-    let category_state = generator.category(category);
-    let seed = category_state
-        .seed
-        .ok_or(GeneratorError::MissingCategorySeed(category))?;
-    let dropped = category_state.dropped;
-
-    random.push(seed);
-    if dropped > 0 {
-        random
-            .current_generator()
-            .advance(u64::try_from(dropped).unwrap_or(0).wrapping_mul(2));
+    let state = generator.category_mut(category);
+    if state.seed.is_none() {
+        return Err(GeneratorError::MissingCategorySeed(category));
     }
-    let selected = random.chances(generator.category(category).probabilities.as_slice());
-    random.pop();
-
-    let category_state = generator.category_mut(category);
-    category_state.dropped = category_state.dropped.wrapping_add(1);
-    if let Some(index) = selected {
-        category_state.probabilities.as_mut_slice()[index] -= 1.0;
-    }
-    Ok(selected)
+    Ok(draw_seeded_index_from_category(state, false))
 }
 
-/// Draws the next identity index from an isolated copy of a single category's
-/// deck state without cloning the entire [`GeneratorState`].
+/// A private identity draw never touches the caller's RNG. Keep the generator
+/// local rather than saving and restoring the outer stack for every single card.
 pub(crate) fn draw_seeded_index_from_category(
-    random: &mut RandomStack,
     category_state: &mut crate::run::GeneratorCategoryState,
     reset_on_empty: bool,
 ) -> Option<usize> {
-    let seed = category_state.seed?;
-    let dropped = category_state.dropped;
-    random.push(seed);
-    if dropped > 0 {
-        random
-            .current_generator()
-            .advance(u64::try_from(dropped).unwrap_or(0).wrapping_mul(2));
-    }
+    let dropped = u64::try_from(category_state.dropped).unwrap_or_default();
+    let mut random = after_longs(category_state.seed?, dropped);
     let mut selected = random.chances(category_state.probabilities.as_slice());
     if selected.is_none() && reset_on_empty {
         category_state.reset();
-        selected = random.chances(category_state.probabilities.as_slice());
+        selected = Some(random.chances(category_state.probabilities.as_slice())?);
     }
-    random.pop();
+    // An exhausted artifact still counts as a draw before the ring fallback.
     category_state.dropped = category_state.dropped.wrapping_add(1);
     if let Some(index) = selected {
         category_state.probabilities.as_mut_slice()[index] -= 1.0;

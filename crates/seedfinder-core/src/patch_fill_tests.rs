@@ -64,7 +64,7 @@ fn batched_correct_fill_matches_scalar_including_max_tries_and_rejections() {
         }
         let near_reject = (((1_u64 << 31) - 1) << 17) | 0x3333;
         let reject_diff = -total.min(12);
-        for back in [1_usize, 3, 7] {
+        for back in [1_usize, 2, 3, 4, 7] {
             let mut prev = near_reject;
             for _ in 0..back {
                 prev = prev.wrapping_sub(0xB).wrapping_mul(0xDFE0_5BCB_1365) & LCG_MASK;
@@ -83,18 +83,34 @@ fn batched_correct_fill_matches_scalar_including_max_tries_and_rejections() {
     }
 }
 
+#[test]
+fn partial_and_full_flips_at_right_edge_preserve_row_order() {
+    for growing in [true, false] {
+        let initial = if growing { 0 } else { u64::MAX };
+        for remaining in 1..=10 {
+            let mut rows = [initial; 3];
+            let left = super::flip(&mut rows, 62, 1, remaining, growing);
+            assert_eq!(left, remaining.saturating_sub(9));
+            let mut expected = [initial; 3];
+            for cell in 0..usize::try_from(remaining.min(9)).unwrap() {
+                expected[cell / 3] ^= 1_u64 << (61 + cell % 3);
+            }
+            assert_eq!(rows, expected);
+        }
+    }
+}
+
 #[cfg(target_arch = "x86_64")]
 #[test]
-#[allow(clippy::cast_sign_loss, clippy::cast_possible_wrap)]
-fn avx512_and_avx2_multi_flip_match_scalar() {
+#[allow(unsafe_code, clippy::cast_sign_loss, clippy::cast_possible_wrap)]
+fn avx512_and_avx2_fill_match_scalar() {
     use crate::patch_fill_avx2::correct_fill_avx2;
-    use crate::patch_fill_x86::{PatchFillParams, correct_fill_avx512};
+    use crate::patch_fill_x86::correct_fill_avx512;
 
     let mut seed_rng = JavaRandom::new(0x51D_3301);
     for (w, h) in [(3, 3), (6, 6), (10, 10), (10, 13), (15, 18), (34, 28)] {
         let mask = (1_u64 << w) - 1;
         let total = w * h;
-        let params = PatchFillParams::new(w, h);
 
         for raw_diff in [-45, -7, -1, 1, 8, 50] {
             let init: Vec<u64> = (0..h as usize)
@@ -117,17 +133,22 @@ fn avx512_and_avx2_multi_flip_match_scalar() {
             if is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512dq") {
                 let mut rows = init.clone();
                 let mut rng = JavaRandom::new(seed);
-                unsafe { correct_fill_avx512(&mut rows, params, diff, &mut rng) };
+                // SAFETY: both instruction sets are supported.
+                unsafe { correct_fill_avx512(&mut rows, w, h, diff, &mut rng) };
                 assert_eq!(
                     (rows, rng),
                     (ref_rows.clone(), ref_rng.clone()),
                     "avx512 {w}x{h} diff={diff}"
                 );
             }
-            if is_x86_feature_detected!("avx2") {
+            if is_x86_feature_detected!("avx2")
+                && is_x86_feature_detected!("popcnt")
+                && is_x86_feature_detected!("bmi2")
+            {
                 let mut rows = init.clone();
                 let mut rng = JavaRandom::new(seed);
-                unsafe { correct_fill_avx2(&mut rows, params, diff, &mut rng) };
+                // SAFETY: all three instruction sets are supported.
+                unsafe { correct_fill_avx2(&mut rows, w, h, diff, &mut rng) };
                 assert_eq!((rows, rng), (ref_rows, ref_rng), "avx2 {w}x{h} diff={diff}");
             }
         }

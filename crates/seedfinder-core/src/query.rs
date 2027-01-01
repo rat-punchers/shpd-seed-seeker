@@ -149,8 +149,18 @@ impl EffectSet {
     /// enchantment" predicate — or `None` for families that never carry
     /// effects.
     #[must_use]
-    pub fn enchantments(kind: ItemKind) -> Option<Self> {
-        Self::from_effects(family_effects(kind)?.filter(|effect| !effect.is_curse()))
+    pub const fn enchantments(kind: ItemKind) -> Option<Self> {
+        // The catalog puts all good effects before the first curse in
+        // each family. Use the same boundaries as Effect::is_curse.
+        let first_curse = match kind {
+            ItemKind::Weapon => crate::catalog::WeaponEffect::Annoying as u8,
+            ItemKind::Armor => crate::catalog::ArmorEffect::AntiEntropy as u8,
+            _ => return None,
+        };
+        Some(Self {
+            family: kind,
+            mask: (1 << first_curse) - 1,
+        })
     }
 
     /// The item family whose effects this set draws from.
@@ -200,7 +210,7 @@ impl EffectSet {
     /// were in it.
     #[must_use]
     pub fn without_curses(self) -> Option<Self> {
-        Self::from_effects(self.effects().filter(|effect| !effect.is_curse()))
+        self.intersection(Self::enchantments(self.family)?)
     }
 
     /// Whether every member is a curse-type effect.

@@ -105,7 +105,8 @@ pub fn select_special_room(
         return SelectedSpecialRoom::Pit;
     }
 
-    if floor.rooms().contains(&SelectedSpecialRoom::Laboratory) {
+    // begin_special_floor prepends the lab. Removal never changes order.
+    if floor.rooms().first() == Some(&SelectedSpecialRoom::Laboratory) {
         use_special_type(state, floor, SelectedSpecialRoom::Laboratory);
         return SelectedSpecialRoom::Laboratory;
     }
@@ -148,12 +149,13 @@ fn use_special_type(
     floor: &mut FloorSpecialDeck,
     selected: SelectedSpecialRoom,
 ) {
-    floor.retain(|room| room != selected);
+    // Each disjoint exclusion group already includes the selected room.
     if uses_crystal_key(selected) {
         floor.retain(|room| !uses_crystal_key(room));
-    }
-    if spawns_potion(selected) {
+    } else if spawns_potion(selected) {
         floor.retain(|room| !spawns_potion(room));
+    } else {
+        floor.retain(|room| room != selected);
     }
 
     let SelectedSpecialRoom::Scheduled(kind) = selected else {

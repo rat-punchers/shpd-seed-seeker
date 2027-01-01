@@ -7,8 +7,8 @@ use crate::run::{GeneratorCategory, GeneratorState};
 
 use super::RequirementPlan;
 use super::deck_bounds::{
-    ARTIFACT_DECK_SIZE, dropped_usize, has_ring_wand_bypass, item_in_deck_window,
-    max_artifact_draws_range, max_ring_draws_range, max_wand_draws_range,
+    ARTIFACT_DECK_SIZE, artifact_draw_bounds, dropped_usize, has_ring_wand_bypass,
+    item_in_deck_window, max_ring_draws_range, max_wand_draws_range,
 };
 use super::imp_matching::imp_rolls_match;
 use super::quest_preview::{ImpFloorRolls, simulate_imp_ring_fallback};
@@ -31,7 +31,7 @@ pub(crate) fn transmuted_artifact_viable(
         return false;
     };
     let dropped = dropped_usize(generator, GeneratorCategory::Artifact);
-    let max_rem = max_artifact_draws_range(
+    let (_, max_rem) = artifact_draw_bounds(
         preview,
         generator,
         completed_depth + 1,
@@ -68,7 +68,7 @@ pub(crate) fn open_deck_reachable(
             if pos < dropped {
                 return false;
             }
-            let max_rem = max_artifact_draws_range(preview, generator, from, deadline, true);
+            let (_, max_rem) = artifact_draw_bounds(preview, generator, from, deadline, true);
             dropped.saturating_add(max_rem) > pos
         }
         ItemKind::Wand if !preview.wand_order.is_empty() => {
@@ -89,7 +89,7 @@ pub(crate) fn open_deck_reachable(
                 return true;
             }
             let art_dropped = dropped_usize(generator, GeneratorCategory::Artifact);
-            let max_art = max_artifact_draws_range(preview, generator, from, deadline, true);
+            let (_, max_art) = artifact_draw_bounds(preview, generator, from, deadline, true);
             if art_dropped.saturating_add(max_art) >= ARTIFACT_DECK_SIZE {
                 return true;
             }
@@ -154,21 +154,22 @@ pub(crate) fn imp_reward_viable(
         return false;
     }
     let art_dropped = dropped_usize(generator, GeneratorCategory::Artifact);
-    let max_art_before = max_artifact_draws_range(
+    let (min_art_before, max_art_before) = artifact_draw_bounds(
         preview,
         generator,
         completed_depth + 1,
         imp.depth - 1,
         false,
     );
+    let first = art_dropped.saturating_add(min_art_before);
+    let last = art_dropped.saturating_add(max_art_before);
     let sb_pos = preview
         .artifact_order
         .iter()
         .position(|&id| id == ItemId::UnstableSpellbook);
-    let sb_possible = sb_pos
-        .is_some_and(|pos| pos >= art_dropped && pos <= art_dropped.saturating_add(max_art_before));
-    let non_sb_possible = art_dropped < ARTIFACT_DECK_SIZE
-        && !sb_pos.is_some_and(|pos| pos == art_dropped && max_art_before == 0);
+    let sb_possible = sb_pos.is_some_and(|pos| (first..=last).contains(&pos));
+    let non_sb_possible = first < ARTIFACT_DECK_SIZE
+        && !(sb_pos == Some(first) && first == last.min(ARTIFACT_DECK_SIZE - 1));
     let check = |rolls: ImpFloorRolls| {
         imp_rolls_match(
             rolls,
@@ -177,8 +178,8 @@ pub(crate) fn imp_reward_viable(
             completed_depth,
             generator,
             preview,
-            art_dropped,
-            max_art_before,
+            first,
+            last - first,
         )
     };
     let count = usize::from(imp.variant_count);
@@ -187,14 +188,64 @@ pub(crate) fn imp_reward_viable(
     {
         return true;
     }
-    if art_dropped.saturating_add(max_art_before) >= ARTIFACT_DECK_SIZE {
-        for variant_idx in 0..count {
-            if check(simulate_imp_ring_fallback(imp, variant_idx, false))
-                || check(simulate_imp_ring_fallback(imp, variant_idx, true))
-            {
-                return true;
-            }
+    if last >= ARTIFACT_DECK_SIZE {
+        let matches = |retries| {
+            (0..count).any(|variant| check(simulate_imp_ring_fallback(imp, variant, retries)))
+        };
+        if matches(0) {
+            return true;
         }
+        let before = max_ring_draws_range(
+            preview,
+            generator,
+            completed_depth + 1,
+            imp.depth - 1,
+            false,
+        );
+        return (1..=super::quest_duplicates::ring_retries(generator, before)).any(matches);
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::feasibility::QueryPlan;
+    use crate::run::RunState;
+
+    #[test]
+    fn imp_can_offer_first_spellbook_only_before_forced_overall_draw() {
+        let query = crate::json_query::decode(
+            r#"{"max_depth":19,"requirements":[{"item":"unstable_spellbook","source":"imp_reward"}]}"#,
+        )
+        .unwrap();
+        let plan = QueryPlan::analyze(&query);
+        let mut run = RunState::new(0);
+        let mut preview = SeedPreview::compute(
+            plan.preflight_config,
+            &plan.floor_requirements,
+            None,
+            &run,
+            Some(None),
+        )
+        .unwrap();
+        let imp = preview.imp.unwrap();
+        let book = preview
+            .artifact_order
+            .iter()
+            .position(|&item| item == ItemId::UnstableSpellbook)
+            .unwrap();
+        preview.artifact_order.swap(0, book);
+
+        // Leave the Artifact as the only card in the live overall deck.
+        // The Imp draws directly from the identity deck before ordinary
+        // items on its floor, but even one intervening floor consumes it.
+        run.generator.using_first_deck = false;
+        run.generator.category_probabilities.fill(0.0);
+        run.generator.category_probabilities[GeneratorCategory::Artifact as usize] = 1.0;
+        let can_offer =
+            |completed| imp_reward_viable(&preview, &plan.slots[0][0], completed, &run.generator);
+        assert!(can_offer(imp.depth - 1));
+        assert!(!can_offer(imp.depth - 2));
+    }
 }

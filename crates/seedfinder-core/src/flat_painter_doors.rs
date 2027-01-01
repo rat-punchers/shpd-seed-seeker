@@ -9,18 +9,18 @@ use crate::flat_tables::{
 };
 use crate::geometry::{Point, Rect, terrain};
 use crate::level::{Feeling, Level};
-use crate::painter::{PaintError, force_shared_door_type};
+use crate::painter::PaintError;
 use crate::rng::RandomStack;
 use crate::room::{DoorType, Room, RoomId, RoomKind, SizeCategory, place_doors_in_order};
 
 pub(crate) const MAX_DOOR_ROOMS: usize = 64;
 
-/// Validates room count (`<= 64`) and normalized map extent (`<= 64×64`), returning
-/// `(min_x, min_y, width, height)` without mutating `rooms`.
-pub(crate) fn check_flat_bounds(
-    rooms: &[Room],
+/// Returns the map size and normalizes the rooms only when they fit the
+/// flat painter. The fallback painter needs the original bounds on failure.
+pub(crate) fn normalize_rooms_flat(
+    rooms: &mut [Room],
     feeling: Feeling,
-) -> Result<(i32, i32, i32, i32), FlatFallback> {
+) -> Result<(i32, i32), FlatFallback> {
     if rooms.is_empty() {
         return Err(FlatFallback::CorruptState("empty rooms"));
     }
@@ -29,7 +29,7 @@ pub(crate) fn check_flat_bounds(
     }
     let pad = if feeling == Feeling::Chasm { 2 } else { 1 };
     let (mut lo_x, mut lo_y, mut hi_x, mut hi_y) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
-    for r in rooms {
+    for r in &*rooms {
         lo_x = lo_x.min(r.bounds.left);
         lo_y = lo_y.min(r.bounds.top);
         hi_x = hi_x.max(r.bounds.right);
@@ -43,17 +43,10 @@ pub(crate) fn check_flat_bounds(
     if !ok {
         return Err(FlatFallback::GridExtentExceeded { width, height });
     }
-    Ok((min_x, min_y, width, height))
-}
-
-/// Normalizes room bounds into `<= 64×64` flat `Level` before resizing.
-pub(crate) fn normalize_rooms_flat(lv: &mut Level, rooms: &mut [Room]) -> Result<(), FlatFallback> {
-    let (min_x, min_y, width, height) = check_flat_bounds(rooms, lv.feeling)?;
-    for r in rooms.iter_mut() {
+    for r in rooms {
         r.shift(min_x.wrapping_neg(), min_y.wrapping_neg());
     }
-    lv.set_size(width, height);
-    Ok(())
+    Ok((width, height))
 }
 
 #[inline]
@@ -201,16 +194,19 @@ pub(crate) fn paint_doors_flat<D: FlatPaintDispatch>(
             }
         }
     }
-    let mut merges = [None; MAX_DOOR_ROOMS];
+    // A room ID is in 0..64. Keep the merge partners in one cache line.
+    let mut merges = [u8::MAX; MAX_DOOR_ROOMS];
+    let hide_entrance = (lv.depth == 1 && lv.intro) || (lv.depth == 2 && !lv.guide_searching_found);
     for &room in order {
         for ci in 0..rooms[room].connected.len() {
-            let nb = rooms[room].connected[ci].room;
-            if merges[room] == Some(nb) || merges[nb] == Some(room) {
+            let edge = rooms[room].connected[ci];
+            let nb = edge.room;
+            if usize::from(merges[room]) == nb || usize::from(merges[nb]) == room {
                 continue;
             }
-            let mut door = rooms[room].connection_to(nb).unwrap().door.unwrap();
-            if merges[room].is_none()
-                && merges[nb].is_none()
+            let mut door = edge.door.unwrap();
+            if merges[room] == u8::MAX
+                && merges[nb] == u8::MAX
                 && merge_rooms_flat(
                     lv,
                     rooms,
@@ -223,14 +219,15 @@ pub(crate) fn paint_doors_flat<D: FlatPaintDispatch>(
                 )
             {
                 if rooms[room].size_category == Some(SizeCategory::Normal) {
-                    merges[room] = Some(nb);
+                    merges[room] = u8::try_from(nb).unwrap();
                 }
                 if rooms[nb].size_category == Some(SizeCategory::Normal) {
-                    merges[nb] = Some(room);
+                    merges[nb] = u8::try_from(room).unwrap();
                 }
                 continue;
             }
-            if door.door_type == DoorType::Regular {
+            let original = door.door_type;
+            if original == DoorType::Regular {
                 let mut next = DoorType::Unlocked;
                 if rng.float() < hc {
                     adj[room] &= !(1_u64 << nb);
@@ -247,17 +244,26 @@ pub(crate) fn paint_doors_flat<D: FlatPaintDispatch>(
                         adj[nb] |= 1_u64 << room;
                     }
                 }
-                force_shared_door_type(rooms, room, nb, next);
                 door.door_type = next;
             }
-            if door.door_type == DoorType::Unlocked
+            if hide_entrance
+                && door.door_type == DoorType::Unlocked
                 && (rooms[room].is_entrance() || rooms[nb].is_entrance())
-                && ((lv.depth == 1 && lv.intro) || (lv.depth == 2 && !lv.guide_searching_found))
             {
                 adj[room] &= !(1_u64 << nb);
                 adj[nb] &= !(1_u64 << room);
-                force_shared_door_type(rooms, room, nb, DoorType::Hidden);
                 door.door_type = DoorType::Hidden;
+            }
+            if original != door.door_type {
+                // We already have the forward edge. Only find the reverse once.
+                rooms[room].connected[ci].door = Some(door);
+                rooms[nb]
+                    .connection_to_mut(room)
+                    .unwrap()
+                    .door
+                    .as_mut()
+                    .unwrap()
+                    .door_type = door.door_type;
             }
             let cell = lv.point_to_cell(door.point);
             let tile = match door.door_type {

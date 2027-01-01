@@ -835,6 +835,10 @@ impl VaultRoomChances {
 
     /// `VaultRoom.createRoom()`.
     pub fn create_room(&mut self, random: &mut RandomStack) -> VaultRoom {
+        VaultRoom::standard(self.draw_kind(random), random)
+    }
+
+    pub(crate) fn draw_kind(&mut self, random: &mut RandomStack) -> VaultRoomKind {
         let mut index = random.chances(&self.chances);
         if index.is_none() {
             *self = Self::setup();
@@ -842,7 +846,7 @@ impl VaultRoomChances {
         }
         let index = index.expect("a fresh vault room table has positive weight");
         self.chances[index] -= 1.0;
-        VaultRoom::standard(VaultRoomKind::STANDARD_TABLE[index], random)
+        VaultRoomKind::STANDARD_TABLE[index]
     }
 }
 

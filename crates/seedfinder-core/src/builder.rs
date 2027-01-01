@@ -60,6 +60,12 @@ pub(crate) mod flat_post;
 #[path = "flat_builder_tests.rs"]
 mod flat_tests;
 
+#[path = "builder_angles.rs"]
+mod angles;
+#[cfg(test)]
+use angles::angle_between_points_exact;
+use angles::{angle_between_points, compute_place_start, projected_start};
+
 const ANGLE_FACTOR: f64 = 180.0 / std::f64::consts::PI;
 const DEG_TO_RAD: f64 = std::f64::consts::PI / 180.0;
 
@@ -488,6 +494,17 @@ fn find_free_space_soa_dir(
         colliding.resize(needed, 0);
     }
     let buf = &mut colliding[..needed];
+    #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+    if dir != Direction::All && crate::builder_soa::compact::can_scan(soa, start, max_size) {
+        return soa.packed.retry.resolve(start, max_size, rng, |rng| {
+            let Some((kept, effective)) =
+                crate::builder_soa::compact::filter(soa, start, max_size, space, dir, buf)
+            else {
+                return Rect::new(start.x, start.y, start.x, start.y);
+            };
+            clip_free_space_from_keys(start, soa, &mut buf[..kept], effective, rng)
+        });
+    }
     let (kept, effective_space) = if max_size > 0
         && max_size <= 1024
         && start.x.unsigned_abs() < (1 << 20)
@@ -883,111 +900,6 @@ fn squared_point_length(x: i32, y: i32) -> i32 {
     squared
 }
 
-/// Chebyshev minimax odd polynomial for `tan(x)` on `[-pi/4, pi/4]`
-/// (max error `< 4.5e-13`, evaluated via Estrin's scheme with 0 `libm` calls).
-#[inline]
-fn tan_small(x: f64) -> f64 {
-    const C0: f64 = 1.000_000_000_000_423_7_f64;
-    const C1: f64 = 0.333_333_333_167_321_44_f64;
-    const C2: f64 = 0.133_333_344_042_791_12_f64;
-    const C3: f64 = 0.053_967_985_763_402_136_f64;
-    const C4: f64 = 0.021_872_914_518_770_62_f64;
-    const C5: f64 = 0.008_837_883_054_100_869_f64;
-    const C6: f64 = 0.003_707_964_397_370_073_f64;
-    const C7: f64 = 0.001_120_853_422_746_993_2_f64;
-    const C8: f64 = 0.001_197_252_889_287_812_2_f64;
-    const C9: f64 = -0.000_412_231_115_361_085_f64;
-    const C10: f64 = 0.000_445_520_276_780_049_3_f64;
-    let x2 = x * x;
-    let x4 = x2 * x2;
-    let x8 = x4 * x4;
-    let p01 = C1.mul_add(x2, C0);
-    let p23 = C3.mul_add(x2, C2);
-    let p45 = C5.mul_add(x2, C4);
-    let p67 = C7.mul_add(x2, C6);
-    let p89 = C9.mul_add(x2, C8);
-    let q03 = p23.mul_add(x4, p01);
-    let q47 = p67.mul_add(x4, p45);
-    let q810 = C10.mul_add(x4, p89);
-    let r07 = q47.mul_add(x8, q03);
-    x * q810.mul_add(x8 * x8, r07)
-}
-
-/// Chebyshev minimax odd polynomial for `atan(t)` on `[-(sqrt(2)-1), sqrt(2)-1]`
-/// (max error `< 1e-14`, evaluated via Estrin's scheme with 0 `libm` calls).
-#[inline]
-fn atan_small(t: f64) -> f64 {
-    const A0: f64 = 0.999_999_999_999_973_2_f64;
-    const A1: f64 = -0.333_333_333_308_040_05_f64;
-    const A2: f64 = 0.199_999_996_050_089_33_f64;
-    const A3: f64 = -0.142_856_904_294_962_3_f64;
-    const A4: f64 = 0.111_103_851_700_363_22_f64;
-    const A5: f64 = -0.090_783_934_901_737_46_f64;
-    const A6: f64 = 0.075_637_122_493_578_44_f64;
-    const A7: f64 = -0.058_745_325_138_739_23_f64;
-    const A8: f64 = 0.030_662_765_357_446_366_f64;
-    let t2 = t * t;
-    let t4 = t2 * t2;
-    let t8 = t4 * t4;
-    let p01 = A1.mul_add(t2, A0);
-    let p23 = A3.mul_add(t2, A2);
-    let p45 = A5.mul_add(t2, A4);
-    let p67 = A7.mul_add(t2, A6);
-    let q03 = p23.mul_add(t4, p01);
-    let q47 = p67.mul_add(t4, p45);
-    let r07 = q47.mul_add(t8, q03);
-    t * A8.mul_add(t8 * t8, r07)
-}
-
-#[inline]
-fn near_half_int(v: f64, eps: f64) -> bool {
-    let frac = v - v.floor();
-    (frac - 0.5).abs() <= eps
-}
-
-#[cold]
-#[inline(never)]
-#[allow(clippy::cast_possible_truncation)]
-fn angle_between_points_exact(slope: f64, from_x: f32, to_x: f32) -> f32 {
-    let mut angle = (ANGLE_FACTOR * (slope.atan() + std::f64::consts::FRAC_PI_2)) as f32;
-    if from_x > to_x {
-        angle -= 180.0;
-    }
-    angle
-}
-
-/// Exact float/double operation ordering of `Builder.angleBetweenPoints`.
-#[inline]
-fn angle_between_points(from: PointF, to: PointF) -> f32 {
-    const TAN_PI_8: f64 = 0.414_213_562_373_095_05_f64;
-    const TAN_3PI_8: f64 = 2.414_213_562_373_095_f64;
-    // Java first performs this division as float, then widens it to double.
-    let slope = f64::from((to.y - from.y) / (to.x - from.x));
-    if !slope.is_finite() {
-        return angle_between_points_exact(slope, from.x, to.x);
-    }
-    let ax = slope.abs();
-    let mag = if ax <= TAN_PI_8 {
-        atan_small(ax)
-    } else if ax <= TAN_3PI_8 {
-        std::f64::consts::FRAC_PI_4 + atan_small((ax - 1.0) / (ax + 1.0))
-    } else {
-        std::f64::consts::FRAC_PI_2 - atan_small(1.0 / ax)
-    };
-    let deg_f64 = ANGLE_FACTOR * (mag.copysign(slope) + std::f64::consts::FRAC_PI_2);
-    // Guard against f64 -> f32 rounding midpoint ambiguity (±1024 ULPs vs <10 ULP poly err).
-    let low29 = deg_f64.to_bits() & 0x1FFF_FFFF;
-    if low29.wrapping_sub(0x1000_0000 - 1024) <= 2048 {
-        return angle_between_points_exact(slope, from.x, to.x);
-    }
-    #[allow(clippy::cast_possible_truncation)]
-    let mut angle = deg_f64 as f32;
-    if from.x > to.x {
-        angle -= 180.0;
-    }
-    angle
-}
-
 /// Angle between inclusive room centerpoints, with zero pointing upward.
 #[must_use]
 pub fn angle_between_rooms(rooms: &[Room], from: RoomId, to: RoomId) -> f32 {
@@ -1220,89 +1132,6 @@ fn exact_target_y(angle: f32, previous_center: PointF, target_x: f32, half_h: f3
 }
 
 #[inline]
-pub(crate) fn compute_place_start(
-    previous_bounds: Rect,
-    previous_center: PointF,
-    angle: f32,
-) -> (f32, Direction, Point, f64, bool) {
-    let angle = normalize_angle_360(angle);
-
-    let deg = if angle < 90.0 {
-        f64::from(angle)
-    } else if angle < 270.0 {
-        f64::from(angle) - 180.0
-    } else {
-        f64::from(angle) - 360.0
-    };
-    let abs_deg = deg.abs();
-    let bounds_small = previous_bounds.left.unsigned_abs() < 1_000_000
-        && previous_bounds.right.unsigned_abs() < 1_000_000
-        && previous_bounds.top.unsigned_abs() < 1_000_000
-        && previous_bounds.bottom.unsigned_abs() < 1_000_000;
-
-    let (direction, mut start, slope_or_inv, is_fast) =
-        if bounds_small && angle.is_finite() && (abs_deg - 45.0).abs() > 1e-6 {
-            if abs_deg < 45.0 {
-                // |slope| = |cot(rad)| > 1.0 -> inv_slope = 1/slope = -tan(rad) (no division).
-                let inv_slope = -tan_small(deg * DEG_TO_RAD);
-                let (dir, edge_y) = if angle < 90.0 || angle > 270.0 {
-                    (Direction::Top, previous_bounds.top)
-                } else {
-                    (Direction::Bottom, previous_bounds.bottom)
-                };
-                let raw_x = f64::from(previous_center.x)
-                    + (f64::from(edge_y) - f64::from(previous_center.y)) * inv_slope;
-                if near_half_int(raw_x, 1e-7) {
-                    let (dir, pt) = compute_start_exact(angle, previous_bounds, previous_center);
-                    (dir, pt, 0.0, false)
-                } else {
-                    #[allow(clippy::cast_possible_truncation)]
-                    let x = round_f64(raw_x) as i32;
-                    (dir, Point::new(x, edge_y), inv_slope, true)
-                }
-            } else {
-                // |slope| < 1.0 -> slope = tan(u_deg * DEG_TO_RAD) (no division).
-                let u_deg = if deg > 0.0 { deg - 90.0 } else { deg + 90.0 };
-                let slope = tan_small(u_deg * DEG_TO_RAD);
-                let (dir, edge_x) = if angle < 180.0 {
-                    (Direction::Right, previous_bounds.right)
-                } else {
-                    (Direction::Left, previous_bounds.left)
-                };
-                let raw_y = f64::from(previous_center.y)
-                    + (f64::from(edge_x) - f64::from(previous_center.x)) * slope;
-                if near_half_int(raw_y, 1e-7) {
-                    let (dir, pt) = compute_start_exact(angle, previous_bounds, previous_center);
-                    (dir, pt, 0.0, false)
-                } else {
-                    #[allow(clippy::cast_possible_truncation)]
-                    let y = round_f64(raw_y) as i32;
-                    (dir, Point::new(edge_x, y), slope, true)
-                }
-            }
-        } else {
-            let (dir, pt) = compute_start_exact(angle, previous_bounds, previous_center);
-            (dir, pt, 0.0, false)
-        };
-
-    if matches!(direction, Direction::Top | Direction::Bottom) {
-        start.x = gate(
-            previous_bounds.left.wrapping_add(1),
-            start.x,
-            previous_bounds.right.wrapping_sub(1),
-        );
-    } else {
-        start.y = gate(
-            previous_bounds.top.wrapping_add(1),
-            start.y,
-            previous_bounds.bottom.wrapping_sub(1),
-        );
-    }
-
-    (angle, direction, start, slope_or_inv, is_fast)
-}
-
-#[inline]
 pub(crate) fn apply_place_bounds(
     previous_bounds: Rect,
     previous_center: PointF,
@@ -1315,84 +1144,50 @@ pub(crate) fn apply_place_bounds(
 ) {
     let w_span = bounds.width();
     let h_span = bounds.height();
-    match direction {
-        Direction::Top => {
-            #[allow(clippy::cast_precision_loss)]
-            let target_y = previous_bounds.top as f32 - h_span as f32 / 2.0;
-            #[allow(clippy::cast_precision_loss)]
-            let half_w = w_span as f32 / 2.0;
-            let x = if is_fast {
-                let tx = f64::from(previous_center.x)
-                    + (f64::from(target_y) - f64::from(previous_center.y)) * slope_or_inv;
-                if tx.abs() < 1000.0 && !near_half_int(tx - f64::from(half_w), 1e-3) {
-                    #[allow(clippy::cast_possible_truncation)]
-                    round_f32((tx as f32) - half_w)
-                } else {
-                    exact_target_x(angle, previous_center, target_y, half_w)
-                }
-            } else {
-                exact_target_x(angle, previous_center, target_y, half_w)
-            };
-            bounds.set_pos(x, previous_bounds.top.wrapping_sub(h_span));
-        }
-        Direction::Bottom => {
-            #[allow(clippy::cast_precision_loss)]
-            let target_y = previous_bounds.bottom as f32 + h_span as f32 / 2.0;
-            #[allow(clippy::cast_precision_loss)]
-            let half_w = w_span as f32 / 2.0;
-            let x = if is_fast {
-                let tx = f64::from(previous_center.x)
-                    + (f64::from(target_y) - f64::from(previous_center.y)) * slope_or_inv;
-                if tx.abs() < 1000.0 && !near_half_int(tx - f64::from(half_w), 1e-3) {
-                    #[allow(clippy::cast_possible_truncation)]
-                    round_f32((tx as f32) - half_w)
-                } else {
-                    exact_target_x(angle, previous_center, target_y, half_w)
-                }
-            } else {
-                exact_target_x(angle, previous_center, target_y, half_w)
-            };
-            bounds.set_pos(x, previous_bounds.bottom);
-        }
-        Direction::Right => {
-            #[allow(clippy::cast_precision_loss)]
-            let target_x = previous_bounds.right as f32 + w_span as f32 / 2.0;
-            #[allow(clippy::cast_precision_loss)]
-            let half_h = h_span as f32 / 2.0;
-            let y = if is_fast {
-                let ty = f64::from(previous_center.y)
-                    + (f64::from(target_x) - f64::from(previous_center.x)) * slope_or_inv;
-                if ty.abs() < 1000.0 && !near_half_int(ty - f64::from(half_h), 1e-3) {
-                    #[allow(clippy::cast_possible_truncation)]
-                    round_f32((ty as f32) - half_h)
-                } else {
-                    exact_target_y(angle, previous_center, target_x, half_h)
-                }
-            } else {
-                exact_target_y(angle, previous_center, target_x, half_h)
-            };
-            bounds.set_pos(previous_bounds.right, y);
-        }
-        Direction::Left => {
-            #[allow(clippy::cast_precision_loss)]
-            let target_x = previous_bounds.left as f32 - w_span as f32 / 2.0;
-            #[allow(clippy::cast_precision_loss)]
-            let half_h = h_span as f32 / 2.0;
-            let y = if is_fast {
-                let ty = f64::from(previous_center.y)
-                    + (f64::from(target_x) - f64::from(previous_center.x)) * slope_or_inv;
-                if ty.abs() < 1000.0 && !near_half_int(ty - f64::from(half_h), 1e-3) {
-                    #[allow(clippy::cast_possible_truncation)]
-                    round_f32((ty as f32) - half_h)
-                } else {
-                    exact_target_y(angle, previous_center, target_x, half_h)
-                }
-            } else {
-                exact_target_y(angle, previous_center, target_x, half_h)
-            };
-            bounds.set_pos(previous_bounds.left.wrapping_sub(w_span), y);
-        }
-        Direction::All => unreachable!(),
+    #[allow(clippy::cast_precision_loss)]
+    let (half_w, half_h) = (w_span as f32 / 2.0, h_span as f32 / 2.0);
+    if matches!(direction, Direction::Top | Direction::Bottom) {
+        #[allow(clippy::cast_precision_loss)]
+        let (target_y, y) = if direction == Direction::Top {
+            (
+                previous_bounds.top as f32 - half_h,
+                previous_bounds.top.wrapping_sub(h_span),
+            )
+        } else {
+            (
+                previous_bounds.bottom as f32 + half_h,
+                previous_bounds.bottom,
+            )
+        };
+        let x = if is_fast {
+            let tx = f64::from(previous_center.x)
+                + (f64::from(target_y) - f64::from(previous_center.y)) * slope_or_inv;
+            projected_start(tx, half_w)
+        } else {
+            None
+        };
+        let x = x.unwrap_or_else(|| exact_target_x(angle, previous_center, target_y, half_w));
+        bounds.set_pos(x, y);
+    } else {
+        debug_assert_ne!(direction, Direction::All);
+        #[allow(clippy::cast_precision_loss)]
+        let (target_x, x) = if direction == Direction::Left {
+            (
+                previous_bounds.left as f32 - half_w,
+                previous_bounds.left.wrapping_sub(w_span),
+            )
+        } else {
+            (previous_bounds.right as f32 + half_w, previous_bounds.right)
+        };
+        let y = if is_fast {
+            let ty = f64::from(previous_center.y)
+                + (f64::from(target_x) - f64::from(previous_center.x)) * slope_or_inv;
+            projected_start(ty, half_h)
+        } else {
+            None
+        };
+        let y = y.unwrap_or_else(|| exact_target_y(angle, previous_center, target_x, half_h));
+        bounds.set_pos(x, y);
     }
 
     if matches!(direction, Direction::Top | Direction::Bottom) {
@@ -1866,16 +1661,17 @@ fn target_angle_fast(
             (x - 1.5, 1.5)
         };
         let d = rem - 0.25;
+        // Power-of-two scaling is exact here and avoids soft FMA calls.
         let eq = match curve_exponent {
             0 => d + 0.25 + half_floor,
             1 => {
                 let d3 = d * d * d;
-                16.0_f64.mul_add(d3, 0.25 + half_floor)
+                16.0 * d3 + (0.25 + half_floor)
             }
             _ => {
                 let d2 = d * d;
                 let d5 = (d2 * d2) * d;
-                256.0_f64.mul_add(d5, 0.25 + half_floor)
+                256.0 * d5 + (0.25 + half_floor)
             }
         };
         let curved_f64 =
@@ -2134,19 +1930,15 @@ fn random_angle_from_target(to_center: Option<f32>, rng: &mut RandomStack) -> f3
     let s3 = state.wrapping_mul(m3).wrapping_add(a3) & LCG_MASK;
     let s4 = state.wrapping_mul(m4).wrapping_add(a4) & LCG_MASK;
     generator.set_state(s4);
-    #[allow(clippy::cast_possible_truncation)]
-    let mut current = ((s0 >> 24) as u32 as f32) * SCALE;
-    let mut cur_diff = (to_center - current).abs();
-    for s in [s1, s2, s3, s4] {
+    // Compare independent pairs first. Always retain the earlier candidate
+    // on equal differences, matching the sequential Java loop.
+    let [first, second, third, fourth, fifth] = [s0, s1, s2, s3, s4].map(|s| {
         #[allow(clippy::cast_possible_truncation)]
-        let new_angle = ((s >> 24) as u32 as f32) * SCALE;
-        let new_diff = (to_center - new_angle).abs();
-        if new_diff < cur_diff {
-            current = new_angle;
-            cur_diff = new_diff;
-        }
-    }
-    current
+        let angle = ((s >> 24) as u32 as f32) * SCALE;
+        (angle, (to_center - angle).abs())
+    });
+    let closer = |l: (f32, f32), r: (f32, f32)| if r.1 < l.1 { r } else { l };
+    closer(closer(closer(first, second), closer(third, fourth)), fifth).0
 }
 
 /// The regular-level two-loop/figure-eight builder.
@@ -3099,6 +2891,35 @@ mod tests {
     }
 
     #[test]
+    fn retry_spaces_track_geometry_and_never_suppress_tie_draws() {
+        let mut soa = CollisionSoa::new();
+        let mut buf = Vec::new();
+        let mut actual = RandomStack::with_base_seed(71);
+        let mut expected = actual.clone();
+        let start = Point::new(0, 0);
+        soa.push(Rect::new(0, 0, 4, 4));
+        for _ in 0..3 {
+            let _ = find_free_space_soa_dir(start, &soa, 5, Direction::Left, &mut actual, &mut buf);
+            let _ = expected.int_bound(2);
+            assert_eq!(actual.current_generator(), expected.current_generator());
+        }
+        // Exercise an epoch wrap without querying the intermediate layouts.
+        soa.set(0, Rect::new(0, -2, 4, 2));
+        for _ in 0..2 {
+            let space =
+                find_free_space_soa_dir(start, &soa, 5, Direction::Left, &mut actual, &mut buf);
+            assert_eq!(space, Rect::new(-5, -5, 0, 5));
+        }
+        for i in 0..255 {
+            soa.set(0, Rect::new(1 + i % 3, -2, 4, 2));
+        }
+        soa.set(0, Rect::new(-4, -2, 0, 2));
+        let space = find_free_space_soa_dir(start, &soa, 5, Direction::Left, &mut actual, &mut buf);
+        assert_eq!(space, Rect::new(0, -5, 5, 5));
+        assert_eq!(actual.current_generator(), expected.current_generator());
+    }
+
+    #[test]
     fn soa_simd_free_space_matches_scalar_and_reference() {
         let mut rng = RandomStack::with_base_seed(0x50A_51D);
         let mut soa = CollisionSoa::new();
@@ -3185,6 +3006,9 @@ mod tests {
                 Direction::Right,
                 Direction::Bottom,
             ] {
+                // Exercise every directional scan even if the previous result was reusable.
+                #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+                soa.packed.retry.invalidate();
                 let mut dir_rng = RandomStack::with_base_seed(seed);
                 let dir_actual = find_free_space_soa_dir(
                     start,

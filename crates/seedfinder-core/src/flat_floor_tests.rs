@@ -5,7 +5,7 @@ use crate::challenges::Challenges;
 use crate::flat_engine::painter_doors::{MAX_DOOR_ROOMS, normalize_rooms_flat};
 use crate::flat_scratch::FlatFallback;
 use crate::geometry::Rect;
-use crate::level::{Feeling, Level};
+use crate::level::Feeling;
 use crate::main_world::{generate_main_world, generate_main_world_reference};
 use crate::room::{ConnectionRoomKind, Room};
 use crate::seed::DungeonSeed;
@@ -26,8 +26,6 @@ fn flat_matches_canonical_at_all_region_and_boss_boundaries() {
 
 #[test]
 fn oversized_or_overfull_floors_leave_the_flat_path() {
-    let mut lv = Level::new(1, Feeling::None);
-    lv.reset_for_floor(1, Feeling::None, true);
     let mk = |rect| {
         let mut r = Room::connection(ConnectionRoomKind::Tunnel);
         r.bounds = rect;
@@ -35,14 +33,16 @@ fn oversized_or_overfull_floors_leave_the_flat_path() {
     };
     let mut wide = [mk(Rect::new(0, 0, 64, 5))];
     assert!(matches!(
-        normalize_rooms_flat(&mut lv, &mut wide),
+        normalize_rooms_flat(&mut wide, Feeling::None),
         Err(FlatFallback::GridExtentExceeded { width: 67, .. })
     ));
+    assert_eq!(wide[0].bounds, Rect::new(0, 0, 64, 5));
     let mut too_many: Vec<Room> = (0..=MAX_DOOR_ROOMS)
         .map(|_| mk(Rect::new(0, 0, 4, 4)))
         .collect();
     assert_eq!(
-        normalize_rooms_flat(&mut lv, &mut too_many),
+        normalize_rooms_flat(&mut too_many, Feeling::None),
         Err(FlatFallback::RoomCapExceeded(MAX_DOOR_ROOMS + 1))
     );
+    assert!(too_many.iter().all(|r| r.bounds == Rect::new(0, 0, 4, 4)));
 }

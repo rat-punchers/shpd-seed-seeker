@@ -221,8 +221,9 @@ impl VaultLevelState {
     /// existing one (stackables merge, everything else goes to the front).
     /// Returns the heap index so callers can set `Heap.type`.
     pub fn drop(&mut self, item: VaultItem, cell: usize) -> usize {
-        self.level.mark_heap(cell);
-        if let Some(index) = self.heap_at(cell) {
+        if self.level.has_heap(cell)
+            && let Some(index) = self.heap_at(cell)
+        {
             let heap = &mut self.heaps[index];
             let stackable = matches!(
                 item,
@@ -239,6 +240,7 @@ impl VaultLevelState {
             heap.items.insert(0, item);
             index
         } else {
+            self.level.mark_heap(cell);
             self.heaps.push(VaultHeap {
                 cell,
                 kind: VaultHeapKind::Heap,
@@ -526,50 +528,46 @@ pub(crate) fn vault_equipment_superset_preflight(
         }
     }
 
-    let mut consumables = VaultConsumables::without_rolled();
-    for _ in 0..5 {
-        let _ = consumables.create_consumable(0, &mut random);
-    }
-    for _ in 0..3 {
-        let _ = random_food_using_defaults(&mut random);
-    }
-    // Conservative upper bound on draws per tier across every room kind.
-    // Tier 0 starts at 4 for the initial `itemsToSpawn` queue.
-    let mut max_draws = [4_u8, 0, 0, 0];
-    for_each_init_room(&mut random, |room| match room.kind {
-        VaultRoomKind::AlternatingFire => max_draws[0] += 1,
-        VaultRoomKind::FlamePath
-        | VaultRoomKind::LaserTreasure
-        | VaultRoomKind::CircleScanTreasure => max_draws[1] += 1,
-        VaultRoomKind::SingleEnemyTreasure
-        | VaultRoomKind::BookcaseTreasure
-        | VaultRoomKind::FlamesTreasure => max_draws[2] += 1,
-        VaultRoomKind::Tokens
-        | VaultRoomKind::ManyScans
-        | VaultRoomKind::MultipleEnemyTreasure
-        | VaultRoomKind::HardLaserTreasure => max_draws[3] += 1,
-        VaultRoomKind::SimpleEnemyTreasure => {
-            max_draws[2] += 1;
-            max_draws[3] += 1;
-        }
-        VaultRoomKind::Quadrants | VaultRoomKind::EnemyCenter => {
-            max_draws[1] += 1;
-            max_draws[2] += 1;
-            max_draws[3] += 1;
-        }
-        _ => {}
-    });
+    let refillable_tier_mask = refillable_tiers(&mut random);
     random.pop();
-    let mut refillable_tier_mask = 0_u8;
-    for (tier, &draws) in max_draws.iter().enumerate() {
-        if draws > 6 {
-            refillable_tier_mask |= 1 << tier;
-        }
-    }
     Ok(VaultEquipmentSuperset {
         items,
         refillable_tier_mask,
     })
+}
+
+/// Count only room kinds that can take a tier over six draws. The seven
+/// interleaved treasures contribute [0, 3, 2, 2], Tokens one T3 and
+/// `SimpleEnemyTreasure` one T2 or T3. The four queued T0 items and the one possible
+/// `AlternatingFire` cannot exhaust T0. Only `Quadrants` and `EnemyCenter` vary.
+fn refillable_tiers(random: &mut RandomStack) -> u8 {
+    // Initial T0 and T1 consumables are four pairs of Int(2), Int(3).
+    // Preserve Java's possible Int(3) rejection draws.
+    for _ in 0..4 {
+        let _ = random.int_bound(2);
+        let _ = random.int_bound(3);
+    }
+    // Eight Int(2) consumables, three food draws and the entrance size.
+    random.current_generator().advance(12);
+    let mut chances = VaultRoomChances::setup();
+    let mut size = 0;
+    let mut extra = 0;
+    while size < 9 {
+        let kind = chances.draw_kind(random);
+        let _ = random.float(); // StandardRoom size category
+        if kind.is_long() {
+            let _ = random.int_bound(2); // wide
+        }
+        size += kind.size_factor();
+        if matches!(kind, VaultRoomKind::Quadrants | VaultRoomKind::EnemyCenter) {
+            extra += 1;
+        }
+    }
+    match extra {
+        0..=2 => 0,
+        3 => 0b1000,
+        _ => 0b1110,
+    }
 }
 
 /// Exact vault equipment preflight: runs `VaultLevel.build()` only through
@@ -591,6 +589,8 @@ pub(crate) fn vault_equipment_preflight(
     random.push(seed_for_depth(dungeon_seed, u32::from(depth), 1));
     let mut state = VaultLevelState::new(u32::from(depth), challenges);
     state.level.record_paint_events = false;
+    state.consumables = VaultConsumables::without_rolled();
+    state.level.flat_mode = true;
     let result = build_through_paint_rooms(&mut state, &mut random);
     random.pop();
     let (rooms, _order, _attempts) = result?;
@@ -600,17 +600,14 @@ pub(crate) fn vault_equipment_preflight(
             equipment.push(eq);
         }
     }
+    // The grid builder gives rooms disjoint interiors, so only the final
+    // room needs testing. Skip position lookups for non-equipment heaps.
+    let final_room = rooms.iter().find(|room| room.is_exit());
     for heap in &state.heaps {
-        let point = state.level.map.cell_to_point(heap.cell);
-        if rooms
-            .iter()
-            .position(|room| room.inside(point))
-            .is_some_and(|room| rooms[room].kind == VaultRoomKind::Final)
-        {
-            continue;
-        }
         for item in &heap.items {
-            if let Some(eq) = item.equipment() {
+            if let Some(eq) = item.equipment()
+                && !final_room.is_some_and(|r| r.inside(state.level.map.cell_to_point(heap.cell)))
+            {
                 equipment.push(eq);
             }
         }
@@ -1009,7 +1006,7 @@ fn paint_grass(
             }
         }
         for (x, y, cell) in grass_cells {
-            if state.heap_at(cell).is_some() || state.find_mob(cell) {
+            if state.level.is_occupied_for_grass(cell) {
                 state.level.map.cells[cell] = terrain::GRASS;
                 continue;
             }
@@ -1053,7 +1050,7 @@ fn paint_grass(
         width + 1,
     ];
     for cell in grass_cells {
-        if state.heap_at(cell).is_some() || state.find_mob(cell) {
+        if state.level.is_occupied_for_grass(cell) {
             state.level.map.cells[cell] = terrain::GRASS;
             continue;
         }
@@ -1135,9 +1132,9 @@ fn random_drop_cell(
                 == terrain::PASSABLE;
         if passable_and_not_solid
             && cell != 0
-            && state.heap_at(cell).is_none()
+            && !state.level.has_heap(cell)
             && can_place_item(state, &rooms[room], point)
-            && !state.find_mob(cell)
+            && !state.level.has_mob(cell)
         {
             return Some(cell);
         }
@@ -1220,6 +1217,49 @@ mod tests {
 
     fn seed(code: &str) -> i64 {
         i64::try_from(DungeonSeed::from_code(code).unwrap().value()).unwrap()
+    }
+
+    #[test]
+    fn refill_mask_matches_the_full_room_multiset() {
+        use VaultRoomKind as K;
+        let mut seen = [false; 16];
+        for seed in 0..96 {
+            let mut random = RandomStack::with_base_seed(0);
+            random.push(seed);
+            let actual = refillable_tiers(&mut random.clone());
+            let mut consumables = VaultConsumables::default();
+            for _ in 0..5 {
+                let _ = consumables.create_consumable(0, &mut random);
+            }
+            for _ in 0..3 {
+                let _ = random_food_using_defaults(&mut random);
+            }
+            let mut draws = [4_u8, 0, 0, 0];
+            for_each_init_room(&mut random, |room| {
+                let tiers: &[usize] = match room.kind {
+                    K::AlternatingFire => &[0],
+                    K::Quadrants | K::EnemyCenter => &[1, 2, 3],
+                    K::Tokens => &[3],
+                    K::SimpleEnemyTreasure => &[2, 3],
+                    kind if K::TIER_ONE_TREASURES.contains(&kind) => &[1],
+                    kind if K::TIER_TWO_TREASURES.contains(&kind) => &[2],
+                    kind if K::TIER_THREE_TREASURES.contains(&kind) => &[3],
+                    _ => &[],
+                };
+                for &tier in tiers {
+                    draws[tier] += 1;
+                }
+            });
+            let mut expected = 0;
+            for (tier, count) in draws.into_iter().enumerate() {
+                if count > 6 {
+                    expected |= 1 << tier;
+                }
+            }
+            assert_eq!(actual, expected, "seed {seed}");
+            seen[usize::from(actual)] = true;
+        }
+        assert!(seen[0] && seen[0b1000] && seen[0b1110]);
     }
 
     #[test]

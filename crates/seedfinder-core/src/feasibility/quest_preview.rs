@@ -6,8 +6,7 @@ use crate::equipment::{
     roll_wand, roll_weapon,
 };
 use crate::generator::{
-    MissileKind, random_armor, random_missile_using_defaults, random_spellbook_scrolls,
-    random_weapon_using_defaults,
+    MissileKind, random_armor, random_missile_using_defaults, random_weapon_using_defaults,
 };
 use crate::model::{Accessibility, ItemSource, WorldItem};
 use crate::query::Requirement;
@@ -146,12 +145,11 @@ pub(crate) fn preview_imp(
 }
 
 /// Simulates Imp options when the Artifact deck is exhausted and Option 0 falls
-/// back to a Ring (either 1 or 2 draws for Option 1 if the 12-card Ring deck
-/// reset onto the same ring).
+/// back to a Ring. Each duplicate for Option 1 still rolls its own upgrade.
 pub(crate) fn simulate_imp_ring_fallback(
     imp: ImpPreview,
     variant_idx: usize,
-    dup_retry: bool,
+    retries: u8,
 ) -> ImpFloorRolls {
     let mut random = RandomStack::with_top_raw_state(imp.rng_state);
     random.trinket = TrinketEffects::new(imp.trinkets[variant_idx], imp.dungeon_seed);
@@ -160,14 +158,14 @@ pub(crate) fn simulate_imp_ring_fallback(
     let opt0_ring_upgrade = imp_level(&mut random, 2, 4);
 
     let _ring_roll = roll_wand(&mut random);
-    if dup_retry {
+    for _ in 0..retries {
         let _dup_roll = roll_wand(&mut random);
     }
     let ring_upgrade = imp_level(&mut random, 2, 4);
     finish_imp_weapon_armor_wand(
         &mut random,
         Some(opt0_ring_upgrade),
-        if dup_retry { 2 } else { 1 },
+        1 + retries,
         ring_upgrade,
     )
 }
@@ -182,7 +180,9 @@ fn simulate_imp_rolls(
     random.trinket = TrinketEffects::new(selected, dungeon_seed);
 
     if option0_is_spellbook {
-        let _ = random_spellbook_scrolls(&mut random);
+        // One float per positive Scroll weight, including Transmutation.
+        // Removing each chosen weight leaves an empty deck after 11 draws.
+        random.current_generator().advance(11);
     }
     let _artifact_cursed = random.float();
 

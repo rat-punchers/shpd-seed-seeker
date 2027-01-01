@@ -515,6 +515,7 @@ fn generate_ungated_world_flat(
                 depth,
                 None,
                 None,
+                crate::flat_engine::floor::FloorGoal::Complete,
                 pool,
                 &mut random,
             )
@@ -592,11 +593,16 @@ fn generate_gated_world_flat_attempt(
     run.generate_vault = gate.wants_vault_treasure();
     let selected_trinket = gate.selected_trinket_for_run(seed, &run);
     let preflight = if let Some(plan) = gate.preflight_plan() {
-        let Ok(state) =
+        let Ok(mut state) =
             crate::feasibility::SeedPreflight::init(plan, &run, Some(selected_trinket), false)
         else {
             return Ok(None);
         };
+        if let Some(pf) = state.as_mut()
+            && !pf.refine_rooms(&run, pool)
+        {
+            return Ok(None);
+        }
         state
     } else {
         if !gate.continue_after_run_init(&run) {
@@ -691,6 +697,7 @@ fn generate_gated_world_flat_floors(
                 depth,
                 gate.floor_requirement(completed),
                 imp_check,
+                crate::flat_engine::floor::FloorGoal::Complete,
                 pool,
                 &mut random,
             );
@@ -776,7 +783,12 @@ fn generate_gated_world_flat_floors(
     }
     if let Some(pending) = pending_vault {
         let plan = deferred.expect("only opted-in gates defer vaults");
-        if !plan.viable_with_pending_vault(target, items, quests.summary(), Some(pending.depth)) {
+        let summary = quests.summary();
+        if !plan.viable_with_pending_vault(target, items, summary, Some(pending.depth))
+            || preflight.as_mut().is_some_and(|pf| {
+                !pf.continue_after_floor(target, run, items, summary, Some(pending.depth))
+            })
+        {
             return Ok(None);
         }
         #[cfg(test)]

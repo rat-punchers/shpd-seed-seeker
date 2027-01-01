@@ -1,12 +1,11 @@
 //! Fused Tier-1 `RegularPainter` operating directly on `GridMap<u8>` +
 //! `FloorBitboards` with zero `dyn` dispatch and zero `LevelFlags` allocation.
 
+use crate::flat_engine::col_mask;
 use crate::flat_engine::deco::decorate_region_flat;
 use crate::flat_engine::dispatch::FlatPaintDispatch;
-use crate::flat_engine::painter_doors::{
-    MAX_DOOR_ROOMS, normalize_rooms_flat, paint_doors_flat, place_doors_flat,
-};
-use crate::flat_engine::painter_traps::{build_empty_rows, paint_traps_flat};
+use crate::flat_engine::painter_doors::{MAX_DOOR_ROOMS, paint_doors_flat, place_doors_flat};
+use crate::flat_engine::painter_traps::{TrapScratch, paint_traps_flat};
 use crate::flat_gpu_luts::HIGH_GRASS_THRESH_24BIT;
 use crate::flat_tables::{
     REGION_CONFIGS, ROOM_FLAG_AQUARIUM, ROOM_FLAG_POINT_DEP_GRASS, ROOM_FLAGS,
@@ -17,37 +16,22 @@ use crate::level::{Feeling, Level};
 use crate::painter::{PaintError, generate_patch_bits_into};
 use crate::rng::RandomStack;
 use crate::room::{Room, RoomId, RoomKind};
-use crate::trap_pool::TrapScratch;
 
 pub use crate::flat_engine::FlatPaintError;
 
-#[inline]
-pub(crate) const fn col_mask(x0: usize, x1: usize) -> u64 {
-    let span = x1 - x0 + 1;
-    if span >= 64 {
-        u64::MAX
-    } else {
-        ((1_u64 << span) - 1) << x0
-    }
-}
-
-/// Paints a regular floor directly onto a `flat_mode` [`Level`], building
-/// `level.bits` terrain flags in one pass with zero `LevelFlags` allocation.
-pub(crate) fn paint_regular_floor_flat<D: FlatPaintDispatch>(
-    region: usize,
+/// Room interiors determine direct prizes before the child terrain stream.
+/// The caller retains the exact paint order for shared doors and decoration.
+pub(crate) fn paint_interiors<D: FlatPaintDispatch>(
     lv: &mut Level,
     rooms: &mut [Room],
-    trap_count: i32,
     dispatch: &mut D,
-    trap_scratch: &mut TrapScratch,
     rng: &mut RandomStack,
+    order_buf: &mut [usize; MAX_DOOR_ROOMS],
 ) -> Result<(), FlatPaintError> {
-    normalize_rooms_flat(lv, rooms)?;
     let n = rooms.len();
     lv.room_order.clear();
     lv.room_order.extend(0..n);
     rng.shuffle_list(&mut lv.room_order);
-    let mut order_buf = [0_usize; MAX_DOOR_ROOMS];
     order_buf[..n].copy_from_slice(&lv.room_order);
     let order = &order_buf[..n];
 
@@ -63,12 +47,29 @@ pub(crate) fn paint_regular_floor_flat<D: FlatPaintDispatch>(
             debug_assert_eq!(entry.door, rev, "asymmetric room door after paint_room");
         }
     }
+    Ok(())
+}
+
+/// Paints normalized rooms directly onto a sized `flat_mode` [`Level`], building
+/// `level.bits` terrain flags in one pass with zero `LevelFlags` allocation.
+pub(crate) fn paint_regular_floor_flat<D: FlatPaintDispatch>(
+    region: usize,
+    lv: &mut Level,
+    rooms: &mut [Room],
+    trap_count: i32,
+    dispatch: &mut D,
+    trap_scratch: &mut TrapScratch,
+    rng: &mut RandomStack,
+) -> Result<(), FlatPaintError> {
+    let mut order_buf = [0_usize; MAX_DOOR_ROOMS];
+    paint_interiors(lv, rooms, dispatch, rng, &mut order_buf)?;
+    let order = &order_buf[..rooms.len()];
     paint_doors_flat(lv, rooms, order, dispatch, rng);
 
     let child_seed = rng.long();
     rng.push(child_seed);
     let cfg = &REGION_CONFIGS[region];
-    build_empty_rows(&lv.map, &mut lv.bits.empty);
+    lv.bits.begin_terrain(&lv.map);
     let wf = if lv.feeling == Feeling::Water {
         cfg.water_feeling_fill
     } else {
@@ -102,7 +103,17 @@ pub(crate) fn paint_regular_floor_flat<D: FlatPaintDispatch>(
     decorate_region_flat(region, lv, rooms, order, rng);
     rng.pop();
 
-    lv.bits.build_terrain_flags(&lv.map);
+    lv.bits.finish_terrain();
+    #[cfg(test)]
+    {
+        let mut rescanned = lv.bits.clone();
+        rescanned.build_terrain_flags(&lv.map);
+        assert_eq!(
+            lv.bits, rescanned,
+            "terrain update drift at depth {}",
+            lv.depth
+        );
+    }
     Ok(())
 }
 
@@ -164,6 +175,7 @@ fn paint_water_flat<D: FlatPaintDispatch>(
                 let y = y0 + off;
                 let mut hit = lv.bits.empty[y] & r & cm;
                 lv.bits.empty[y] &= !hit;
+                lv.bits.mark_painted(y, hit);
                 while hit != 0 {
                     let x = hit.trailing_zeros() as usize;
                     hit &= hit - 1;
@@ -274,6 +286,7 @@ fn paint_grass_flat<D: FlatPaintDispatch>(
                     terrain::GRASS
                 };
                 lv.map.cells[y * w + x] = tile;
+                lv.bits.mark_painted(y, xb);
             }
         }
     }

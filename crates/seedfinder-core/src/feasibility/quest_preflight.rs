@@ -22,6 +22,9 @@ use super::quest_preview::blacksmith_matches;
 use super::seed_preview::SeedPreview;
 use super::{QueryPlan, Quest, RequirementPlan};
 
+#[path = "imp_probe.rs"]
+mod imp_probe;
+
 enum VaultEquipmentCache {
     Unchecked,
     Superset(Option<Box<VaultEquipmentSuperset>>),
@@ -83,15 +86,7 @@ impl<'a> SeedPreflight<'a> {
         if !preflight.check_all_slots(0, &run.generator, &[], QuestSummary::default(), None) {
             return Err(());
         }
-        if config.predict_imp
-            || config.need_artifact_deck
-            || config.need_wand_deck
-            || config.need_ring_deck
-        {
-            Ok(Some(preflight))
-        } else {
-            Ok(None)
-        }
+        Ok(config.needs_floor_checks().then_some(preflight))
     }
 
     pub(crate) fn continue_after_floor(
@@ -160,9 +155,7 @@ impl<'a> SeedPreflight<'a> {
         quests: QuestSummary,
         pending_vault_depth: Option<u8>,
     ) -> bool {
-        if already_satisfied_non_transmuted(plan, items)
-            || plan.requirement.trinket_transmutations > 0
-        {
+        if plan.requirement.trinket_transmutations > 0 {
             return true;
         }
         if plan.requirement.kind == ItemKind::Artifact
@@ -178,8 +171,18 @@ impl<'a> SeedPreflight<'a> {
         }
         if let Some(deadline) = plan.open_deadline
             && completed_depth < deadline
+            && (!self.plan.preflight_config.check_prize_rooms
+                || super::prize_rooms::reachable(
+                    &self.preview,
+                    &plan.requirement,
+                    completed_depth,
+                    deadline,
+                ))
             && open_deck_reachable(&self.preview, plan, completed_depth, deadline, generator)
         {
+            return true;
+        }
+        if already_satisfied_non_transmuted(plan, items) {
             return true;
         }
         if (plan.quests & Quest::Ghost.bit()) != 0

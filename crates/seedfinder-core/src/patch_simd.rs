@@ -1,4 +1,4 @@
-//! `x86_64` AVX-512 16-lane `vpmullq` bit-fill kernel for
+//! `x86_64` AVX-512 and AVX2 bit-fill kernels for
 //! `RandomStack::fill_f32_below_bits` plus re-exports of the clustering and
 //! 16x16 connectivity SIMD kernels.
 
@@ -6,16 +6,19 @@
 #![allow(clippy::similar_names)]
 
 use std::arch::x86_64::{
-    _mm512_add_epi64, _mm512_and_si512, _mm512_cmplt_epu64_mask, _mm512_load_si512,
-    _mm512_mullo_epi64, _mm512_set1_epi64, _mm512_storeu_si512,
+    _mm256_castsi256_ps, _mm256_cmpgt_epi32, _mm256_movemask_ps, _mm256_set1_epi32,
+    _mm256_srli_epi32, _mm256_storeu_si256, _mm512_add_epi64, _mm512_and_si512,
+    _mm512_cmplt_epu64_mask, _mm512_load_si512, _mm512_mullo_epi64, _mm512_set1_epi64,
+    _mm512_storeu_si512,
 };
 
 use crate::maze_tail_x86::{INIT_A0, INIT_A1, INIT_M0, INIT_M1, JUMP_16};
 pub(crate) use crate::patch_cluster_x86::{clustering_interior_rows_x86, try_clustering_16x16_x86};
 pub(crate) use crate::patch_connect_x86::try_wavefront_16x16_x86;
 use crate::rng::LCG_MASK;
+use crate::rng::lanes::{advance_lanes, initial_lanes};
 
-/// AVX-512 16-lane `vpmullq` bit-fill with zero-shift `(s & MASK48) < (thresh << 24)`.
+/// Produce packed rows on CPUs with 16-lane or 8-lane fill support.
 pub(crate) fn try_fill_f32_below_bits_x86<const COUNT: bool>(
     state: &mut u64,
     rows: &mut [u64],
@@ -26,7 +29,70 @@ pub(crate) fn try_fill_f32_below_bits_x86<const COUNT: bool>(
         // SAFETY: AVX-512F + AVX-512DQ verified above.
         return Some(unsafe { fill_f32_below_bits_avx512(state, rows, width, threshold) });
     }
+    if width >= 8 && is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 verified above.
+        return Some(unsafe { fill_f32_below_bits_avx2::<COUNT>(state, rows, width, threshold) });
+    }
     None
+}
+
+/// The upper 24 bits of each state hold the Java float sample. Both these
+/// samples and the integer threshold fit in a signed AVX2 comparison.
+#[target_feature(enable = "avx2")]
+#[allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation)]
+fn fill_f32_below_bits_avx2<const COUNT: bool>(
+    state: &mut u64,
+    rows: &mut [u64],
+    width: usize,
+    threshold: u64,
+) -> i32 {
+    let mut remaining = rows.len() * width;
+    if remaining == 0 {
+        return 0;
+    }
+    let row_mask = u64::MAX >> (64 - width);
+    let threshold = _mm256_set1_epi32(threshold as i32);
+    let mask = |high| {
+        let selected = _mm256_cmpgt_epi32(threshold, _mm256_srli_epi32::<8>(high));
+        u64::from(_mm256_movemask_ps(_mm256_castsi256_ps(selected)).unsigned_abs())
+    };
+    let (mut low, mut high) = initial_lanes(*state);
+    let (mut row_idx, mut col, mut cur_row) = (0, 0, 0);
+    let mut filled = 0;
+    while remaining > 8 {
+        let byte = mask(high);
+        advance_lanes(&mut low, &mut high);
+        if COUNT {
+            filled += byte.count_ones() as i32;
+        }
+        push_bits_wide(
+            byte,
+            8,
+            width,
+            row_mask,
+            rows,
+            &mut row_idx,
+            &mut col,
+            &mut cur_row,
+        );
+        remaining -= 8;
+    }
+
+    // At most eight bits remain, so they end exactly on the last row.
+    let tail = mask(high) & ((1 << remaining) - 1);
+    rows[row_idx] = cur_row | (tail << col);
+    if COUNT {
+        filled += tail.count_ones() as i32;
+    }
+    let (mut lows, mut highs) = ([0_u32; 8], [0_u32; 8]);
+    // SAFETY: each output array holds eight u32 lanes.
+    unsafe {
+        _mm256_storeu_si256(lows.as_mut_ptr().cast(), low);
+        _mm256_storeu_si256(highs.as_mut_ptr().cast(), high);
+    }
+    let last = remaining - 1;
+    *state = (u64::from(highs[last]) << 16) | u64::from(lows[last]);
+    filled
 }
 
 #[inline(always)]

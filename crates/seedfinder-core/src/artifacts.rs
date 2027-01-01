@@ -4,7 +4,6 @@ use crate::{
     catalog::{ItemId, ItemKind, item},
     generator::{ARTIFACT_ITEMS, draw_seeded_index_from_category},
     model::GeneratedWorld,
-    rng::RandomStack,
     run::{GeneratorCategory, GeneratorState},
 };
 
@@ -22,11 +21,8 @@ impl ArtifactDeck {
         initial_category: &crate::run::GeneratorCategoryState,
     ) -> Vec<ItemId> {
         let mut category_state = *initial_category;
-        let mut random = RandomStack::with_base_seed(0);
         let mut order = Vec::with_capacity(ARTIFACT_ITEMS.len());
-        while let Some(index) =
-            draw_seeded_index_from_category(&mut random, &mut category_state, false)
-        {
+        while let Some(index) = draw_seeded_index_from_category(&mut category_state, false) {
             order.push(ARTIFACT_ITEMS[index].item_id().expect("spawnable artifact"));
         }
         order

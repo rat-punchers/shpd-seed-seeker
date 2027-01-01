@@ -73,7 +73,7 @@ fn avx512_and_avx2_match_canonical_maze_tail_across_dims() {
             }
         }
 
-        if w <= 16 && is_x86_feature_detected!("avx2") {
+        if is_x86_feature_detected!("avx2") {
             let mut got_sat = JavaRandom::new(seed);
             let mut got_act = JavaRandom::new(seed);
             unsafe {

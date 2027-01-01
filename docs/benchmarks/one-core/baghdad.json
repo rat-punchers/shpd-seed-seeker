@@ -1,0 +1,274 @@
+{
+  "cpu": "Intel(R) Core(TM) i5-10400F CPU @ 2.90GHz",
+  "affinity": [
+    4
+  ],
+  "workers": 1,
+  "gpu": false,
+  "queries": {
+    "Runic Blade + Ring of Might": {
+      "seeds": 20000,
+      "matches": 2,
+      "before": {
+        "seconds": [
+          33.508,
+          33.171,
+          33.872
+        ],
+        "seeds_per_second": 596.8723886832995,
+        "matches_per_second": 0.059687238868329946
+      },
+      "after": {
+        "seconds": [
+          22.488,
+          24.293,
+          22.778
+        ],
+        "seeds_per_second": 878.0402142418122,
+        "matches_per_second": 0.08780402142418123
+      },
+      "pgo": {
+        "seconds": [
+          21.547,
+          21.267,
+          21.418
+        ],
+        "seeds_per_second": 933.7940050424877,
+        "matches_per_second": 0.09337940050424877
+      },
+      "gain": 0.4710685749407322,
+      "pgo_gain": 0.5644784760481838
+    },
+    "+5 Crossbow": {
+      "seeds": 12000,
+      "matches": 293,
+      "before": {
+        "seconds": [
+          6.255,
+          6.047,
+          6.011
+        ],
+        "seeds_per_second": 1984.455101703324,
+        "matches_per_second": 48.453778733256165
+      },
+      "after": {
+        "seconds": [
+          3.367,
+          3.354,
+          3.301
+        ],
+        "seeds_per_second": 3577.8175313059032,
+        "matches_per_second": 87.35837805605247
+      },
+      "pgo": {
+        "seconds": [
+          3.126,
+          3.158,
+          3.251
+        ],
+        "seeds_per_second": 3799.873337555415,
+        "matches_per_second": 92.78024065864471
+      },
+      "gain": 0.802921884317233,
+      "pgo_gain": 0.9148195060164661
+    },
+    "Four trinkets": {
+      "seeds": 20000000,
+      "matches": 9,
+      "before": {
+        "seconds": [
+          4.966,
+          4.932,
+          4.959
+        ],
+        "seeds_per_second": 4033071.1837063925,
+        "matches_per_second": 1.8148820326678767
+      },
+      "after": {
+        "seconds": [
+          0.898,
+          0.892,
+          0.908
+        ],
+        "seeds_per_second": 22271714.922048997,
+        "matches_per_second": 10.022271714922049
+      },
+      "pgo": {
+        "seconds": [
+          0.746,
+          0.718,
+          0.733
+        ],
+        "seeds_per_second": 27285129.60436562,
+        "matches_per_second": 12.278308321964529
+      },
+      "gain": 4.522271714922049,
+      "pgo_gain": 5.765347885402456
+    },
+    "Full depth 19": {
+      "seeds": 5000,
+      "matches": 1500,
+      "before": {
+        "seconds": [
+          8.582,
+          8.521,
+          8.487
+        ],
+        "seeds_per_second": 586.7855885459453,
+        "matches_per_second": 176.03567656378357
+      },
+      "after": {
+        "seconds": [
+          5.848,
+          5.892,
+          5.811
+        ],
+        "seeds_per_second": 854.9931600547196,
+        "matches_per_second": 256.4979480164159
+      },
+      "pgo": {
+        "seconds": [
+          5.463,
+          5.44,
+          5.449
+        ],
+        "seeds_per_second": 917.5995595522114,
+        "matches_per_second": 275.27986786566345
+      },
+      "gain": 0.45707934336525313,
+      "pgo_gain": 0.5637731693888788
+    },
+    "CLI default": {
+      "seeds": 12000,
+      "matches": 297,
+      "before": {
+        "seconds": [
+          5.894,
+          5.92,
+          5.929
+        ],
+        "seeds_per_second": 2027.0270270270269,
+        "matches_per_second": 50.16891891891892
+      },
+      "after": {
+        "seconds": [
+          3.323,
+          3.324,
+          3.292
+        ],
+        "seeds_per_second": 3611.1947035811013,
+        "matches_per_second": 89.37706891363226
+      },
+      "pgo": {
+        "seconds": [
+          3.538,
+          3.095,
+          3.113
+        ],
+        "seeds_per_second": 3854.8024413748794,
+        "matches_per_second": 95.40636042402826
+      },
+      "gain": 0.7815227204333435,
+      "pgo_gain": 0.9017025377449406
+    },
+    "Statue weapon +2": {
+      "seeds": 5000,
+      "matches": 167,
+      "before": {
+        "seconds": [
+          3.853,
+          3.798,
+          3.876
+        ],
+        "seeds_per_second": 1297.6901116013496,
+        "matches_per_second": 43.342849727485074
+      },
+      "after": {
+        "seconds": [
+          1.151,
+          1.125,
+          1.126
+        ],
+        "seeds_per_second": 4440.497335701599,
+        "matches_per_second": 148.31261101243342
+      },
+      "pgo": {
+        "seconds": [
+          1.084,
+          1.062,
+          1.107
+        ],
+        "seeds_per_second": 4612.546125461255,
+        "matches_per_second": 154.05904059040589
+      },
+      "gain": 2.421847246891652,
+      "pgo_gain": 2.554428044280443
+    },
+    "Weapon +3": {
+      "seeds": 5000,
+      "matches": 440,
+      "before": {
+        "seconds": [
+          3.927,
+          3.902,
+          3.839
+        ],
+        "seeds_per_second": 1281.3941568426449,
+        "matches_per_second": 112.76268580215275
+      },
+      "after": {
+        "seconds": [
+          2.068,
+          2.049,
+          2.073
+        ],
+        "seeds_per_second": 2417.79497098646,
+        "matches_per_second": 212.7659574468085
+      },
+      "pgo": {
+        "seconds": [
+          1.947,
+          2.001,
+          1.939
+        ],
+        "seeds_per_second": 2568.053415511042,
+        "matches_per_second": 225.98870056497174
+      },
+      "gain": 0.8868471953578334,
+      "pgo_gain": 1.004108885464817
+    },
+    "Vault Thorns plate +3": {
+      "seeds": 20000,
+      "matches": 422,
+      "before": {
+        "seconds": [
+          2.571,
+          2.662,
+          2.6
+        ],
+        "seeds_per_second": 7692.3076923076915,
+        "matches_per_second": 162.3076923076923
+      },
+      "after": {
+        "seconds": [
+          0.849,
+          0.87,
+          0.858
+        ],
+        "seeds_per_second": 23310.023310023313,
+        "matches_per_second": 491.84149184149186
+      },
+      "pgo": {
+        "seconds": [
+          0.829,
+          0.834,
+          0.817
+        ],
+        "seeds_per_second": 24125.452352231605,
+        "matches_per_second": 509.0470446320869
+      },
+      "gain": 2.030303030303031,
+      "pgo_gain": 2.136308805790109
+    }
+  }
+}

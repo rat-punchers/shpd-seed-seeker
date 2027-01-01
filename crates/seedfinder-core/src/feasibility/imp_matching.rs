@@ -219,10 +219,18 @@ pub(crate) fn compute_config(
         {
             continue;
         }
-        let all_no_open = slot.iter().all(|p| p.open_deadline.is_none());
+        let all_restricted = slot
+            .iter()
+            .all(|p| p.open_deadline.is_none() || super::prize_rooms::constrained(p));
+        if all_restricted && slot.iter().any(super::prize_rooms::constrained) {
+            cfg.check_prize_rooms = true;
+            for deadline in slot.iter().filter_map(|p| p.open_deadline) {
+                cfg.preview_depth = cfg.preview_depth.max(deadline);
+            }
+        }
         let imp_or_vault = slot.iter().any(|p| p.imp_reward || p.vault);
         has_imp_or_vault |= imp_or_vault;
-        if all_no_open
+        if all_restricted
             && slot
                 .iter()
                 .any(|p| (p.quests & Quest::Blacksmith.bit()) != 0)
@@ -230,7 +238,7 @@ pub(crate) fn compute_config(
             cfg.predict_blacksmith = true;
             cfg.preview_depth = cfg.preview_depth.max(14.min(generation_depth));
         }
-        if all_no_open && imp_or_vault {
+        if all_restricted && imp_or_vault {
             cfg.predict_imp = true;
             cfg.need_artifact_deck = true;
             cfg.preview_depth = cfg.preview_depth.max(19.min(generation_depth));

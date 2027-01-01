@@ -30,6 +30,7 @@ use std::fmt;
 use crate::geometry::{PathFinder, Point, Rect, painter as draw, terrain};
 use crate::java_math::round_f32;
 use crate::level::{Feeling, Level, PlacedTrap, TrapSpec, sewer_trap_table};
+#[cfg(test)]
 use crate::patch_fill::correct_fill_bits;
 #[cfg(test)]
 use crate::rng::LCG_MASK;
@@ -328,112 +329,9 @@ pub(crate) fn normalize_rooms_with_padding(level: &mut Level, rooms: &mut [Room]
     level.set_size(right_most.wrapping_add(1), bottom_most.wrapping_add(1));
 }
 
-/// Bit-row fast path for [`generate_patch`] (`2 <= width <= 64`, `height > 0`).
-/// Writes one `u64` per row directly into `rows[..height]` without allocating
-/// a `Vec<bool>` or running a pack/unpack pass.
-pub(crate) fn generate_patch_bits_into(
-    rows: &mut [u64],
-    width: i32,
-    height: i32,
-    mut fill: f32,
-    clustering: i32,
-    force_fill_rate: bool,
-    rng: &mut RandomStack,
-) {
-    let width_usize = usize::try_from(width).expect("patch width is non-negative");
-    let height_usize = usize::try_from(height).expect("patch height is non-negative");
-    debug_assert!((2..=64).contains(&width_usize) && height_usize > 0);
-    debug_assert!(rows.len() >= height_usize);
-    let rows = &mut rows[..height_usize];
-
-    let length_i32 = width.wrapping_mul(height);
-    #[allow(clippy::cast_precision_loss)]
-    let target_fill = round_f32(length_i32 as f32 * fill);
-    let mut fill_difference = target_fill.wrapping_neg();
-
-    if force_fill_rate && clustering > 0 {
-        fill += (0.5_f32 - fill) * 0.5_f32;
-    }
-
-    let generator = rng.current_generator();
-    let needs_correction = force_fill_rate && width.min(height) > 2;
-    if clustering > 0 || !needs_correction {
-        generator.fill_f32_below_bits_uncounted(rows, width_usize, fill);
-    } else {
-        fill_difference =
-            fill_difference.wrapping_add(generator.fill_f32_below_bits(rows, width_usize, fill));
-    }
-
-    if clustering > 0 {
-        #[cfg(target_arch = "x86_64")]
-        let handled = crate::patch_simd::try_clustering_16x16_x86(
-            rows,
-            width_usize,
-            height_usize,
-            clustering,
-        );
-        #[cfg(target_arch = "aarch64")]
-        let handled = crate::patch_cluster_neon::try_clustering_16x16_neon(
-            rows,
-            width_usize,
-            height_usize,
-            clustering,
-        );
-        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-        let handled = false;
-        if !handled {
-            if height_usize <= 16 {
-                let mut scratch = [0_u64; 16];
-                let next_rows = &mut scratch[..height_usize];
-                for step in 0..clustering {
-                    if step & 1 == 0 {
-                        clustering_pass_bits(rows, next_rows, width_usize, height_usize);
-                    } else {
-                        clustering_pass_bits(next_rows, rows, width_usize, height_usize);
-                    }
-                }
-                if clustering & 1 == 1 {
-                    rows.copy_from_slice(next_rows);
-                }
-            } else if height_usize <= 64 {
-                let mut scratch = [0_u64; 64];
-                let next_rows = &mut scratch[..height_usize];
-                for step in 0..clustering {
-                    if step & 1 == 0 {
-                        clustering_pass_bits(rows, next_rows, width_usize, height_usize);
-                    } else {
-                        clustering_pass_bits(next_rows, rows, width_usize, height_usize);
-                    }
-                }
-                if clustering & 1 == 1 {
-                    rows.copy_from_slice(next_rows);
-                }
-            } else {
-                let mut scratch = vec![0_u64; height_usize];
-                for step in 0..clustering {
-                    if step & 1 == 0 {
-                        clustering_pass_bits(rows, &mut scratch, width_usize, height_usize);
-                    } else {
-                        clustering_pass_bits(&scratch, rows, width_usize, height_usize);
-                    }
-                }
-                if clustering & 1 == 1 {
-                    rows.copy_from_slice(&scratch);
-                }
-            }
-        }
-    }
-
-    if needs_correction {
-        if clustering > 0 {
-            let filled = rows.iter().fold(0_i32, |sum, row| {
-                sum.wrapping_add(i32::try_from(row.count_ones()).expect("at most 64 cells"))
-            });
-            fill_difference = filled.wrapping_sub(target_fill);
-        }
-        correct_fill_bits(rows, width, height, fill_difference, generator);
-    }
-}
+#[path = "patch_smooth.rs"]
+mod smoothing;
+pub(crate) use smoothing::generate_patch_bits_into;
 
 /// Bit-row equivalent of `PatchRoom.cleanDiagonalEdges`.
 /// Within each row `y`, modifying `(x +/- 1, y + 1)` requires `(x +/- 1, y) == 0`,
@@ -728,109 +626,6 @@ pub fn generate_patch(
         }
     }
     output
-}
-
-/// One smoothing pass of [`generate_patch`]'s cellular automaton over u64
-/// bit rows. Per row, the three column sums (0..=3) are carried as two
-/// bit-sliced planes, and the interior threshold simplifies directly on
-/// `(majority, ones, carry_low, sum0)` without forming `sum1..sum3`.
-fn clustering_pass_bits(rows: &[u64], next_rows: &mut [u64], width: usize, height: usize) {
-    #[inline]
-    fn edge_pair_sum(col_low: u64, col_high: u64) -> u64 {
-        (col_low & 1) + (col_low >> 1) + ((col_high & 1) << 1) + (col_high & 2)
-    }
-
-    #[inline]
-    fn smooth_border_row(
-        mid: u64,
-        other: u64,
-        row_count: u64,
-        interior_mask: u64,
-        width: usize,
-    ) -> u64 {
-        let column_low = mid ^ other;
-        let column_high = mid & other;
-        let left_low = column_low << 1;
-        let left_high = column_high << 1;
-        let right_low = column_low >> 1;
-        let right_high = column_high >> 1;
-        let sum0 = left_low ^ column_low ^ right_low;
-        let carry_low = (left_low & column_low) | (right_low & (left_low ^ column_low));
-        let ones = left_high ^ column_high ^ right_high;
-        let majority = (left_high & column_high) | (right_high & (left_high ^ column_high));
-        let meets_threshold = if row_count == 2 {
-            // count >= 3
-            majority | (ones & carry_low) | ((ones | carry_low) & sum0)
-        } else {
-            // row_count == 1: count >= 2
-            majority | ones | carry_low
-        };
-        let mut new_row = meets_threshold & interior_mask;
-        let r_shift = width - 2;
-        new_row |= u64::from(edge_pair_sum(column_low & 3, column_high & 3) >= row_count);
-        new_row |= u64::from(
-            edge_pair_sum((column_low >> r_shift) & 3, (column_high >> r_shift) & 3) >= row_count,
-        ) << (width - 1);
-        new_row
-    }
-
-    let row_mask = if width == 64 {
-        u64::MAX
-    } else {
-        (1_u64 << width) - 1
-    };
-    let interior_mask = row_mask & !1 & !(1 << (width - 1));
-
-    if height == 0 {
-        return;
-    }
-    if height == 1 {
-        next_rows[0] = smooth_border_row(rows[0], 0, 1, interior_mask, width);
-        return;
-    }
-
-    next_rows[0] = smooth_border_row(rows[0], rows[1], 2, interior_mask, width);
-    let r_shift = width - 2;
-    let last_bit = width - 1;
-    #[cfg(target_arch = "x86_64")]
-    let start_y =
-        1 + crate::patch_simd::clustering_interior_rows_x86(rows, next_rows, width, height);
-    #[cfg(target_arch = "aarch64")]
-    let start_y = 1 + crate::patch_cluster_neon::clustering_interior_rows_neon(
-        rows, next_rows, width, height,
-    );
-    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-    let start_y = 1_usize;
-    for y in start_y..height - 1 {
-        let above = rows[y - 1];
-        let mid = rows[y];
-        let below = rows[y + 1];
-        let axm = above ^ mid;
-        let column_low = axm ^ below;
-        let column_high = (above & mid) | (below & axm);
-
-        let left_low = column_low << 1;
-        let left_high = column_high << 1;
-        let right_low = column_low >> 1;
-        let right_high = column_high >> 1;
-        let lxm_low = left_low ^ column_low;
-        let sum0 = lxm_low ^ right_low;
-        let carry_low = (left_low & column_low) | (right_low & lxm_low);
-        let lxm_high = left_high ^ column_high;
-        let ones = lxm_high ^ right_high;
-        let majority = (left_high & column_high) | (right_high & lxm_high);
-
-        // count = 4*majority + 2*ones + 2*carry_low + sum0 >= 5
-        let meets_threshold = (majority & (ones | carry_low | sum0)) | (ones & carry_low & sum0);
-        let mut new_row = meets_threshold & interior_mask;
-        new_row |= u64::from(edge_pair_sum(column_low & 3, column_high & 3) >= 3);
-        new_row |= u64::from(
-            edge_pair_sum((column_low >> r_shift) & 3, (column_high >> r_shift) & 3) >= 3,
-        ) << last_bit;
-        next_rows[y] = new_row;
-    }
-    next_rows[height - 1] =
-        smooth_border_row(rows[height - 1], rows[height - 2], 2, interior_mask, width);
 }
 
 /// One smoothing pass of [`generate_patch`]'s cellular automaton, written with
@@ -2296,6 +2091,26 @@ mod patch_differential_tests {
             }
         }
         cells
+    }
+
+    #[test]
+    fn patch_edges_and_paired_smoothing_passes_match_scalar() {
+        for (width, height, passes) in [
+            (2, 1, 2),
+            (16, 16, 4),
+            (17, 3, 2),
+            (32, 31, 5),
+            (43, 37, 6),
+            (64, 64, 4),
+            (64, 65, 6),
+        ] {
+            let mut actual = RandomStack::with_base_seed(37);
+            let mut expected = actual.clone();
+            let want = reference(width, height, 0.30, passes, true, &mut expected);
+            let got = generate_patch(width, height, 0.30, passes, true, &mut actual);
+            assert_eq!(got, want, "{width}x{height} passes={passes}");
+            assert_eq!(actual.long(), expected.long(), "RNG {width}x{height}");
+        }
     }
 
     #[test]
