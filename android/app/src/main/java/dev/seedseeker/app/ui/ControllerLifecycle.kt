@@ -50,8 +50,9 @@ internal fun HelperLifecycle(helper: HelperSession) {
         }
     }
     val helping = helper.status.helping
-    LaunchedEffect(helper, helping) {
-        while (helper.status.helping) {
+    val serviceActive = helper.serviceActive
+    LaunchedEffect(helper, helping, serviceActive) {
+        while (helper.status.helping && !helper.serviceActive) {
             delay(1_000)
             if (helper.status.helping && !helper.serviceActive) helper.poll()
         }

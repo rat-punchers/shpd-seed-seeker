@@ -27,7 +27,8 @@ class MainActivity : ComponentActivity() {
         val fakeLatestVersion =
             if (BuildConfig.DEBUG) intent.getStringExtra("fake_latest_version") else null
         sharedLink = intent?.dataString?.let(::SharedLink)
-        if (savedInstanceState == null && intent?.getBooleanExtra(HelperService.EXTRA_OPEN_ENVIRONMENTS, false) == true) {
+        val launchedFromHistory = intent != null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (savedInstanceState == null && !launchedFromHistory && intent?.getBooleanExtra(HelperService.EXTRA_OPEN_ENVIRONMENTS, false) == true) {
             openEnvironments = OpenEnvironmentsRequest()
         }
         setContent {

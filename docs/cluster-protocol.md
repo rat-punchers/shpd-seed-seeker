@@ -135,7 +135,8 @@ On desktop and iOS, the UI owns the helper for the lifetime of its
 backgrounding. On Android, the application owns the helper and keeps it running
 under a `specialUse` foreground service (`HelperService`) with an ongoing
 notification and **Stop** action so helping continues with the screen locked
-until the user stops it or the controller disconnects. Pick one worker by
+(and keeps reconnecting across temporary drops) until the user stops it or the
+controller removes it or restarts its session. Pick one worker by
 default and offer up to the available logical CPU count (at most 1,024). The
 device name must be 1–40 UTF-16 code units after trimming.
 

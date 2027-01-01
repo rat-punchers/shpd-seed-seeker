@@ -37,6 +37,8 @@ class HelperService : Service() {
     internal val isWifiLockHeld get() = wifiLock?.isHeld == true
     private var observer: Job? = null
     private var sessionGeneration = 0
+    private var ownedJoinGeneration = 0L
+    private var cachedStopIntent: Pair<Long, PendingIntent>? = null
     private var foreground = false
     private var latestStartId = 0
 
@@ -45,23 +47,27 @@ class HelperService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         latestStartId = startId
         if (intent?.action == ACTION_STOP) {
+            val targetGeneration = intent.getLongExtra(EXTRA_JOIN_GENERATION, 0L)
+            if (targetGeneration != 0L && targetGeneration != helper.joinGeneration) {
+                if (!foreground) stopServiceCleanly()
+                return START_NOT_STICKY
+            }
             helper.stop()
             if (!helper.status.helping) {
                 stopObserver()
                 stopServiceCleanly()
-                return START_NOT_STICKY
-            }
-            if (!foreground) {
-                helper.interrupt("Stopped helping.")
+            } else if (!foreground) {
+                helper.interrupt("Stopped helping.", targetGeneration.takeIf { it != 0L })
                 stopServiceCleanly()
             }
             return START_NOT_STICKY
         }
 
+        val joinGeneration = helper.joinGeneration
         // Promotion must precede any polling or early return so startForegroundService() is honored.
         try {
             createChannel()
-            val notification = notification()
+            val notification = notification(joinGeneration)
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {
@@ -69,59 +75,78 @@ class HelperService : Service() {
             }
             foreground = true
         } catch (failure: Exception) {
-            helper.serviceUnavailable(failure)
+            helper.serviceUnavailable(failure, joinGeneration.takeIf { it != 0L })
             stopServiceCleanly()
             return START_NOT_STICKY
         }
-
-        if (!helper.status.helping) {
+        if (!helper.status.helping || joinGeneration == 0L) {
             stopServiceCleanly()
             return START_NOT_STICKY
         }
-
-        if (observer?.isActive != true) {
-            val generation = ++sessionGeneration
-            helper.serviceActive = true
-            acquireWifiLock()
-            observer = scope.launch {
-                try {
-                    var ticks = 0
-                    while (helper.status.helping && generation == sessionGeneration) {
-                        // Bound each acquisition even if the process gets stuck. Renew only while
-                        // serving an active helper; no screen wake lock or battery exemption is forced.
-                        if (ticks++ % 60 == 0) renewWakeLock()
-                        if (ticks > 1) helper.poll()
-                        if (!helper.status.helping || generation != sessionGeneration) break
-                        getSystemService(NotificationManager::class.java)
-                            .notify(NOTIFICATION_ID, notification())
-                        withTimeoutOrNull(1_000) { helper.helpingFlow.first { !it } }
-                    }
-                } finally {
-                    if (generation == sessionGeneration) {
-                        helper.serviceActive = false
-                        observer = null
-                        stopServiceCleanly()
-                    }
-                }
-            }
-        }
+        getSystemService(NotificationManager::class.java).cancel(STOPPED_NOTIFICATION_ID)
+        if (observer?.isActive == true && ownedJoinGeneration != joinGeneration) stopObserver()
+        if (observer?.isActive != true) startObserver(joinGeneration)
         return START_NOT_STICKY
     }
 
+    private fun startObserver(joinGeneration: Long) {
+        val generation = ++sessionGeneration
+        if (!helper.claimService(joinGeneration)) {
+            stopServiceCleanly()
+            return
+        }
+        ownedJoinGeneration = joinGeneration
+        acquireWifiLock()
+        observer = scope.launch {
+            try {
+                var ticks = 0
+                while (helper.status.helping && helper.joinGeneration == joinGeneration && generation == sessionGeneration) {
+                    // Bound each acquisition even if the process gets stuck. Renew only while
+                    // serving an active helper; no screen wake lock or battery exemption is forced.
+                    if (ticks++ % 60 == 0) renewWakeLock()
+                    if (ticks > 1) {
+                        helper.poll()
+                        if (!helper.status.helping || helper.joinGeneration != joinGeneration || generation != sessionGeneration) break
+                        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(joinGeneration))
+                    }
+                    withTimeoutOrNull(1_000) { helper.helpingFlow.first { !it } }
+                }
+            } finally {
+                if (generation == sessionGeneration) {
+                    val errored = helper.joinGeneration == joinGeneration && helper.status.state == HelperState.ERROR
+                    helper.releaseService(joinGeneration)
+                    ownedJoinGeneration = 0L
+                    observer = null
+                    if (errored) postStoppedNotification(helper.status.error)
+                    stopServiceCleanly()
+                }
+            }
+        }
+    }
+
     override fun onTimeout(startId: Int, fgsType: Int) {
-        helper.interrupt("Background helping was stopped by the system. Rejoin to continue.")
+        val owned = ownedJoinGeneration
+        if (owned != 0L) {
+            helper.interrupt("Background helping was stopped by the system. Rejoin to continue.", owned)
+            if (helper.joinGeneration == owned && helper.status.state == HelperState.ERROR) {
+                postStoppedNotification(helper.status.error)
+            }
+        }
         stopObserver()
         stopServiceCleanly()
     }
 
     override fun onDestroy() {
         // Activity recreation and task removal never get here. Unexpected service destruction
-        // disconnects cleanly so native CPU workers do not keep running without a foreground service.
-        if (helper.status.helping) {
-            helper.interrupt("Background helping was stopped by the system. Rejoin to continue.")
+        // disconnects only the session this instance owns so a stale destroy cannot end a new join.
+        val owned = ownedJoinGeneration
+        if (owned != 0L && owned == helper.joinGeneration && helper.status.helping) {
+            helper.interrupt("Background helping was stopped by the system. Rejoin to continue.", owned)
+            if (helper.status.state == HelperState.ERROR) postStoppedNotification(helper.status.error)
         }
+        if (owned != 0L) helper.releaseService(owned)
+        ownedJoinGeneration = 0L
         sessionGeneration++
-        helper.serviceActive = false
         scope.cancel()
         releaseLocks()
         removeForeground()
@@ -132,7 +157,9 @@ class HelperService : Service() {
         sessionGeneration++
         observer?.cancel()
         observer = null
-        helper.serviceActive = false
+        val owned = ownedJoinGeneration
+        if (owned != 0L) helper.releaseService(owned)
+        ownedJoinGeneration = 0L
     }
 
     private fun stopServiceCleanly() {
@@ -148,19 +175,16 @@ class HelperService : Service() {
         lock.acquire(10 * 60 * 1_000L)
     }
 
+    // WIFI_MODE_FULL_HIGH_PERF keeps Wi-Fi active with the screen off on Android < 14 (API < 34).
+    // On Android 14+, WIFI_MODE_FULL_LOW_LATENCY applies only while foregrounded with the screen
+    // on; there is no app-side screen-off Wi-Fi lock replacement, so battery settings are advised.
     @Suppress("DEPRECATION")
-    private fun acquireWifiLock() {
-        runCatching {
-            val manager = applicationContext.getSystemService(WifiManager::class.java) ?: return
-            val mode = if (Build.VERSION.SDK_INT >= 34) {
-                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-            } else {
-                WifiManager.WIFI_MODE_FULL_HIGH_PERF
-            }
-            val lock = wifiLock ?: manager.createWifiLock(mode, "SeedSeeker:HelperWifi")
-                .apply { setReferenceCounted(false) }.also { wifiLock = it }
-            if (!lock.isHeld) lock.acquire()
-        }
+    private fun acquireWifiLock() = runCatching {
+        val manager = applicationContext.getSystemService(WifiManager::class.java) ?: return@runCatching
+        val mode = if (Build.VERSION.SDK_INT >= 34) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        val lock = wifiLock ?: manager.createWifiLock(mode, "SeedSeeker:HelperWifi")
+            .apply { setReferenceCounted(false) }.also { wifiLock = it }
+        if (!lock.isHeld) lock.acquire()
     }
 
     private fun releaseLocks() {
@@ -187,33 +211,45 @@ class HelperService : Service() {
         }
     }
 
-    private fun notification(): Notification {
-        val open = PendingIntent.getActivity(
-            this,
-            2,
-            Intent(this, MainActivity::class.java).putExtra(EXTRA_OPEN_ENVIRONMENTS, true),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val stop = PendingIntent.getService(
-            this,
-            3,
-            Intent(this, HelperService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val (title, text) = notificationCopy(helper.status, helper.origin)
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+    private fun openEnvironmentsIntent(): PendingIntent = PendingIntent.getActivity(
+        this, 2, Intent(this, MainActivity::class.java).putExtra(EXTRA_OPEN_ENVIRONMENTS, true),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private fun stopPendingIntent(joinGeneration: Long): PendingIntent {
+        cachedStopIntent?.let { (generation, pending) -> if (generation == joinGeneration) return pending }
+        val intent = Intent(this, HelperService::class.java).setAction(ACTION_STOP).putExtra(EXTRA_JOIN_GENERATION, joinGeneration)
+        return PendingIntent.getService(this, 3, intent, PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            .also { cachedStopIntent = joinGeneration to it }
+    }
+
+    private fun baseNotification(title: String, text: String, ongoing: Boolean) =
+        NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_search_notification)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setContentIntent(open)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
+            .setContentTitle(title).setContentText(text)
+            .setOngoing(ongoing).setAutoCancel(!ongoing).setOnlyAlertOnce(ongoing).setSilent(true)
+
+    private fun notification(joinGeneration: Long): Notification {
+        val (title, privateText) = notificationCopy(helper.status, helper.origin)
+        val (_, publicText) = notificationCopy(helper.status, origin = null)
+        val publicVersion = baseNotification(title, publicText, ongoing = true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).build()
+        return baseNotification(title, privateText, ongoing = true)
+            .setContentIntent(openEnvironmentsIntent())
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicVersion)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(0, "Stop", stop)
-            .build()
+            .addAction(0, "Stop", stopPendingIntent(joinGeneration)).build()
+    }
+
+    private fun postStoppedNotification(reason: String?) = runCatching {
+        createChannel()
+        val publicVersion = baseNotification("Helping stopped", "Open Seed Seeker to view status.", ongoing = false)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).build()
+        val notice = baseNotification("Helping stopped", reason ?: "Rejoin to continue.", ongoing = false)
+            .setContentIntent(openEnvironmentsIntent())
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicVersion).build()
+        getSystemService(NotificationManager::class.java).notify(STOPPED_NOTIFICATION_ID, notice)
     }
 
     private fun notificationCopy(status: HelperStatus, origin: String?): Pair<String, String> {
@@ -223,13 +259,10 @@ class HelperService : Service() {
         return when (status.state) {
             HelperState.CONNECTING ->
                 "Connecting as helper…" to (origin ?: workersText(status.capacity.coerceAtLeast(1)))
-            HelperState.READY -> {
-                val summary = if (status.tested > 0L) {
-                    "${numbers.format(status.tested)} tested · ${matchesText(status.matches)}$hostSuffix"
-                } else {
-                    "${workersText(status.workers)}$hostSuffix"
-                }
-                "Ready to help" to summary
+            HelperState.READY -> "Ready to help" to if (status.tested > 0L) {
+                "${numbers.format(status.tested)} tested · ${matchesText(status.matches)}$hostSuffix"
+            } else {
+                "${workersText(status.workers)}$hostSuffix"
             }
             HelperState.SEARCHING ->
                 "Helping search" to "${numbers.format(status.rate)} seeds/s · ${numbers.format(status.tested)} tested · ${matchesText(status.matches)}"
@@ -245,8 +278,10 @@ class HelperService : Service() {
     companion object {
         internal const val CHANNEL_ID = "cluster_helper"
         internal const val NOTIFICATION_ID = 2
+        internal const val STOPPED_NOTIFICATION_ID = 3
         internal const val ACTION_STOP = "dev.seedseeker.app.STOP_HELPER"
         internal const val EXTRA_OPEN_ENVIRONMENTS = "dev.seedseeker.app.OPEN_ENVIRONMENTS"
+        internal const val EXTRA_JOIN_GENERATION = "dev.seedseeker.app.HELPER_JOIN_GENERATION"
 
         internal fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, HelperService::class.java))

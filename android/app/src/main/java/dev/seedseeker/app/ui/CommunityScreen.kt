@@ -99,8 +99,9 @@ internal fun CommunityScreen(
     }
 
     if (manageLifecycle) {
-        LaunchedEffect(helperSession, status.helping) {
-            while (helperSession.status.helping) {
+        val serviceActive = helperSession.serviceActive
+        LaunchedEffect(helperSession, status.helping, serviceActive) {
+            while (helperSession.status.helping && !helperSession.serviceActive) {
                 delay(1_000)
                 if (helperSession.status.helping && !helperSession.serviceActive) helperSession.poll()
             }

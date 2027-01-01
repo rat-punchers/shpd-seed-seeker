@@ -80,7 +80,21 @@ internal class HelperSession(
         }
     var origin by mutableStateOf<String?>(null)
         private set
-    internal var serviceActive = false
+    var joinGeneration: Long = 0L
+        private set
+    private var activeServiceGeneration by mutableStateOf(0L)
+    internal val serviceActive: Boolean
+        get() = activeServiceGeneration != 0L && activeServiceGeneration == joinGeneration
+
+    internal fun claimService(generation: Long): Boolean {
+        if (closed || !status.helping || generation != joinGeneration) return false
+        activeServiceGeneration = generation
+        return true
+    }
+
+    internal fun releaseService(generation: Long) {
+        if (activeServiceGeneration == generation) activeServiceGeneration = 0L
+    }
 
     private var closed = false
     private var stopping = false
@@ -154,25 +168,28 @@ internal class HelperSession(
                 .toString(),
         )
         if (status.helping) {
+            val generation = ++joinGeneration
             try {
                 startService()
             } catch (failure: Exception) {
-                serviceUnavailable(failure)
+                serviceUnavailable(failure, generation)
             }
         }
     }
 
     /** Called when background foreground-service promotion fails or cannot be started. */
-    fun serviceUnavailable(failure: Exception) {
+    fun serviceUnavailable(failure: Exception, expectedGeneration: Long? = null) {
         interrupt(
             "Background helping is unavailable: ${failure.message ?: "could not start foreground service"}.",
+            expectedGeneration,
         )
     }
 
     /** Called when Android stops or times out the foreground service while helping. */
-    fun interrupt(reason: String) {
-        if (closed) return
+    fun interrupt(reason: String, expectedGeneration: Long? = null) {
+        if (closed || (expectedGeneration != null && expectedGeneration != joinGeneration)) return
         if (status.helping && !leave()) leave()
+        activeServiceGeneration = 0L
         stopping = false
         discoveryGeneration++
         discovering = false
@@ -201,6 +218,7 @@ internal class HelperSession(
         if (!status.helping) {
             // A malformed response can follow a successful native join.
             leave()
+            activeServiceGeneration = 0L
             origin = null
         }
     }
@@ -214,6 +232,7 @@ internal class HelperSession(
             status = status.copy(error = "Could not confirm that helping stopped. Retrying…")
             return
         }
+        activeServiceGeneration = 0L
         discoveryGeneration++
         discovering = false
         origin = null

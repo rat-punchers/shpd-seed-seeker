@@ -186,11 +186,12 @@ ends.
    limits, export, refinement and analysis controls still apply.
 5. **Stop helping** or Ctrl+C disconnects a helper. Closing a desktop or iOS
    helper panel also stops it. On Android, helping runs in a foreground service
-   with the screen off until you stop it (in the app or notification) or
-   disconnect; iPhone/iPad helpers and controlling phones keep the screen awake
-   and disconnect when backgrounded (cancelling a distributed search on a
-   controlling phone). Use **Forget** on the controller to remove a helper.
-   Disconnect or press Ctrl+C to stop hosting.
+   with the screen off and keeps reconnecting across temporary drops until you
+   stop it (in the app or notification) or the controller removes it or
+   restarts its session; iPhone/iPad helpers and controlling phones keep the
+   screen awake and disconnect when backgrounded (cancelling a distributed
+   search on a controlling phone). Use **Forget** on the controller to remove a
+   helper. Disconnect or press Ctrl+C to stop hosting.
 
 ## Recovery and trust
 

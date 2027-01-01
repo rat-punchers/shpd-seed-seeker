@@ -251,9 +251,9 @@ internal fun ActiveHelperCard(session: HelperSession) {
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
             Text(
-                "Helping continues in the background with the screen off until you stop it or disconnect. " +
-                    "If Android pauses it, allow unrestricted battery use in Settings → Battery settings. " +
-                    "More workers use more battery.",
+                "Helping continues in the background with the screen off and keeps reconnecting if the host drops " +
+                    "until you stop it or the controller removes it. If Android pauses it, allow unrestricted " +
+                    "battery use in Seed Seeker Settings → Battery settings. More workers use more battery.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
