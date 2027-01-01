@@ -39,25 +39,33 @@ public struct CommunityView: View {
     }
 
     private var blocked: String? {
-        if cluster.status != nil { return "Disconnect the controller in Environments before helping." }
-        if cluster.hasFinders { return "Stop all running searches before helping." }
+        if cluster.status != nil { return "Disconnect the controller in Environments before helping or volunteering." }
+        if cluster.hasFinders { return "Stop all running searches before helping or volunteering." }
         return nil
     }
 
     private var canJoin: Bool { cluster.canChangeRole && blocked == nil && helper.validName }
+    private var lobbyPaused: Bool { helper.status != nil || cluster.guild.isActive }
 
     public var body: some View {
         Group {
-            if let status = helper.status {
-                VStack(alignment: .leading, spacing: 12) {
-                    MacHelping(helper: helper, status: status)
-                    if let onOpenEnvironments {
-                        Divider()
-                        Button("Open Environments…", systemImage: "network", action: onOpenEnvironments)
+            if lobbyPaused {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let status = cluster.guild.status {
+                            MacGuildLive(guild: cluster.guild, status: status)
+                        } else if let status = helper.status {
+                            MacHelping(helper: helper, status: status)
+                        }
+                        if let onOpenEnvironments {
+                            Divider()
+                            Button("Open Environments…", systemImage: "network", action: onOpenEnvironments)
+                        }
                     }
+                    .frame(maxWidth: 500).padding(20)
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: 500).padding(20)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .defaultScrollAnchor(.center)
             } else {
                 HStack(spacing: 0) {
                     lobby
@@ -68,9 +76,15 @@ public struct CommunityView: View {
         }
         .background(Color.workspace)
         .tint(Color.seedAccent)
-        .task(id: "\(nonce)-\(helper.status != nil)") {
-            guard helper.status == nil else { listings = []; return }
-            while !Task.isCancelled, helper.status == nil {
+        .task(id: "\(nonce)-\(lobbyPaused)") {
+            guard !lobbyPaused else {
+                listings = []
+                loadError = nil
+                loading = true
+                refreshing = false
+                return
+            }
+            while !Task.isCancelled, !lobbyPaused {
                 await refresh()
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
             }
@@ -101,6 +115,9 @@ public struct CommunityView: View {
     private var lobby: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
+                if origin != CommunityLobby.defaultOrigin { HostPreview(origin: origin) }
+                if let blocked { NetworkNotice(blocked) }
+                MacGuildVolunteer(guild: cluster.guild, origin: origin, blocked: blocked)
                 HStack(spacing: 9) {
                     Text("Public searches").font(.body.weight(.medium))
                     if !listings.isEmpty {
@@ -116,8 +133,6 @@ public struct CommunityView: View {
                         .labelStyle(.iconOnly).navigationButton()
                         .keyboardShortcut("r").disabled(refreshing).help("Refresh public searches  ⌘R")
                 }
-                if origin != CommunityLobby.defaultOrigin { HostPreview(origin: origin) }
-                if let blocked { NetworkNotice(blocked) }
                 if let error = helper.error { NetworkNotice(error) }
                 if let loadError, !listings.isEmpty { NetworkNotice(loadError + " Showing the last available list.") }
             }.padding(.horizontal, 16).padding(.vertical, 11)
@@ -191,7 +206,12 @@ public struct CommunityView: View {
 
     private func refresh() async {
         refreshing = true
-        defer { refreshing = false; loading = false }
+        defer {
+            if !Task.isCancelled {
+                refreshing = false
+                loading = false
+            }
+        }
         do {
             let result = try await fetch(origin)
             guard !Task.isCancelled else { return }

@@ -122,10 +122,11 @@ public final class SearchController {
     private let cluster: ClusterSession?
     private var distributed: Bool { cluster?.distributedFinder === self }
     public var canStart: Bool {
-        !isRunning && cluster?.distributedFinder == nil && cluster?.helper.status == nil
+        !isRunning && cluster?.distributedFinder == nil && cluster?.helper.status == nil && cluster?.guild.isActive != true
     }
     public var startBlockedMessage: String? {
         guard !isRunning else { return nil }
+        if cluster?.guild.isActive == true { return "Stop Seed Guild volunteering in Community before starting a search." }
         if cluster?.helper.status != nil { return "Stop helping in Environments before starting a search." }
         if cluster?.distributedFinder != nil { return "Another window is using the controller." }
         return nil

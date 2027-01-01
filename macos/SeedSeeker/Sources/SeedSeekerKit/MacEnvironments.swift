@@ -14,6 +14,7 @@ public struct EnvironmentsView: View {
     }
 
     private var minimumHeight: CGFloat {
+        if session.guild.isActive { return session.guild.schedule.enabled ? 428 : 288 }
         if session.helper.status != nil { return 288 }
         if let status = session.status { return status.peers.isEmpty ? 330 : 452 }
         if session.role == .help { return 432 }
@@ -40,7 +41,9 @@ public struct EnvironmentsView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    if let status = session.status {
+                    if let status = session.guild.status {
+                        MacGuildLive(guild: session.guild, status: status)
+                    } else if let status = session.status {
                         MacController(session: session, status: status)
                     } else if let status = session.helper.status {
                         MacHelping(helper: session.helper, status: status)
@@ -52,7 +55,7 @@ public struct EnvironmentsView: View {
                 }
                 .padding(16).frame(maxWidth: 800, alignment: .leading).frame(maxWidth: .infinity)
             }
-            if session.status != nil || session.helper.status != nil {
+            if session.status != nil || session.helper.status != nil || session.guild.isActive {
                 Divider()
                 Text("The session continues when you close this window.")
                     .font(.callout).foregroundStyle(.secondary).padding(8)
