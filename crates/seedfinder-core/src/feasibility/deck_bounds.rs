@@ -49,7 +49,7 @@ pub(crate) fn max_overall_category_draws(
     drawn
 }
 
-fn live_overall_counts(
+pub(crate) fn live_overall_counts(
     generator: &GeneratorState,
     category: GeneratorCategory,
 ) -> (bool, usize, usize) {
@@ -92,10 +92,11 @@ fn covers_regular_floors(preview: &SeedPreview, from_depth: u8, to_depth: u8) ->
 }
 
 fn imp_overlaps(preview: &SeedPreview, from_depth: u8, to_depth: u8) -> bool {
-    match preview.imp {
-        Some(imp) => (from_depth..=to_depth).contains(&imp.depth),
-        None => from_depth <= 19 && to_depth >= 17,
-    }
+    preview
+        .imp_depth
+        .map_or(from_depth <= 19 && to_depth >= 17, |depth| {
+            (from_depth..=to_depth).contains(&depth)
+        })
 }
 
 /// True if any floor in `from_depth..=to_depth` can draw a Ring or Wand via
@@ -196,7 +197,7 @@ pub(crate) fn max_wand_draws_range(
     if include_wandmaker
         && preview
             .wandmaker
-            .is_some_and(|(_, wm_depth)| (from_depth..=to_depth).contains(&wm_depth))
+            .is_some_and(|(_, wm)| wm <= to_depth && (wm >= from_depth || from_depth <= 9))
     {
         // Repeated copies can be discarded before the second distinct wand.
         let dropped = dropped_usize(generator, GeneratorCategory::Wand);
@@ -246,8 +247,7 @@ pub(crate) fn max_ring_draws_range(
     total
 }
 
-/// Whether `target` appears in the seeded sequence `order[start..end]`.
-/// Returns `true` conservatively if `end` exceeds the precomputed prefix.
+/// Whether `target` appears in `order[start..end_exclusive]` (`true` if truncated).
 #[must_use]
 pub(crate) fn item_in_deck_window(
     order: &[Option<ItemId>],
@@ -255,13 +255,23 @@ pub(crate) fn item_in_deck_window(
     start: usize,
     end_exclusive: usize,
 ) -> bool {
+    end_exclusive > order.len()
+        || (start < end_exclusive && order[start..end_exclusive].contains(&Some(target)))
+}
+
+/// Copies of `target` in `order[start..end_exclusive]`, or `None` if truncated.
+#[must_use]
+pub(crate) fn count_in_deck_window(
+    order: &[Option<ItemId>],
+    target: ItemId,
+    start: usize,
+    end_exclusive: usize,
+) -> Option<usize> {
     if end_exclusive > order.len() {
-        return true;
+        return None;
     }
-    if start >= end_exclusive {
-        return false;
-    }
-    order[start..end_exclusive].contains(&Some(target))
+    let slice = order.get(start..end_exclusive).unwrap_or(&[]);
+    Some(slice.iter().filter(|&&id| id == Some(target)).count())
 }
 
 #[must_use]

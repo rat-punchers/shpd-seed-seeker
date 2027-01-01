@@ -1,44 +1,52 @@
-//! Per-seed exact quest, deck, and vault preflight state built once at
-//! `RunInit` and re-checked after each floor and Imp roll.
+//! Per-seed exact quest, deck, room-loot, and vault preflight state built once
+//! at `RunInit` and re-checked after each floor and Imp roll.
 
 #![allow(clippy::option_option)]
 
 use crate::catalog::{ItemId, ItemKind};
 use crate::challenges::Challenges;
-use crate::model::{Accessibility, ItemSource, WorldItem};
-use crate::quests::{ImpRewardOption, QuestSummary};
-use crate::run::{GeneratorState, RunState};
+use crate::flat_engine::Tier1Pool;
+use crate::level_prelude::LimitedDrops;
+use crate::model::WorldItem;
+use crate::quests::{ImpRewardOption, QuestState, QuestSummary};
+use crate::run::RunState;
 use crate::trinkets::TrinketEffects;
-use crate::vault_floor::{
-    VaultEquipmentSuperset, vault_equipment_preflight, vault_equipment_superset_preflight,
-};
-use crate::vault_loot::VaultEquipment;
 
-use super::deck_reachability::{
-    imp_reward_viable, open_deck_reachable, transmuted_artifact_viable, wandmaker_viable,
-};
-use super::imp_matching::{already_satisfied_non_transmuted, continue_after_imp_roll};
+use super::imp_matching::continue_after_imp_roll;
 use super::quest_preview::blacksmith_matches;
 use super::seed_preview::SeedPreview;
-use super::{QueryPlan, Quest, RequirementPlan};
+use super::{QueryPlan, RequirementPlan};
 
 #[path = "imp_probe.rs"]
 mod imp_probe;
+#[path = "lazy_probe.rs"]
+mod lazy_probe;
+#[path = "multi_deck.rs"]
+mod multi_deck;
+#[path = "slot_checks.rs"]
+mod slot_checks;
+#[path = "vault_cache.rs"]
+mod vault_cache;
 
-enum VaultEquipmentCache {
-    Unchecked,
-    Superset(Option<Box<VaultEquipmentSuperset>>),
-    Exact(Option<Vec<VaultEquipment>>),
-}
+use lazy_probe::RoomLootProbe;
+use vault_cache::VaultEquipmentCache;
 
 /// Per-seed preflight state built once at `RunInit` and reused across floors.
 pub(crate) struct SeedPreflight<'a> {
-    plan: &'a QueryPlan,
+    pub(super) plan: &'a QueryPlan,
     dungeon_seed: i64,
     challenges: Challenges,
-    selected_trinket: Option<Option<ItemId>>,
-    preview: SeedPreview,
+    pub(super) selected_trinket: Option<Option<ItemId>>,
+    pub(super) preview: SeedPreview,
     vault_equipment: VaultEquipmentCache,
+    room_loot_cache: [RoomLootProbe; 25],
+    pub(super) probed_items: Vec<WorldItem>,
+    #[cfg(test)]
+    pub(super) prize_probes: u32,
+    #[cfg(test)]
+    pub(super) depth0_prize_probes: u32,
+    #[cfg(test)]
+    pub(super) probed_mask: u32,
 }
 
 impl<'a> SeedPreflight<'a> {
@@ -51,6 +59,28 @@ impl<'a> SeedPreflight<'a> {
         selected_trinket: Option<Option<ItemId>>,
         check_feelings: bool,
     ) -> Result<Option<Self>, ()> {
+        Self::init_inner(plan, run, selected_trinket, check_feelings, None)
+    }
+
+    /// Like [`Self::init`], reusing `pool` when exact Vault preflight runs so
+    /// the cell-sorted vault items can be reused without rebuilding the vault.
+    pub(crate) fn init_with_pool(
+        plan: &'a QueryPlan,
+        run: &RunState,
+        selected_trinket: Option<Option<ItemId>>,
+        check_feelings: bool,
+        pool: &mut Tier1Pool,
+    ) -> Result<Option<Self>, ()> {
+        Self::init_inner(plan, run, selected_trinket, check_feelings, Some(pool))
+    }
+
+    fn init_inner(
+        plan: &'a QueryPlan,
+        run: &RunState,
+        selected_trinket: Option<Option<ItemId>>,
+        check_feelings: bool,
+        pool: Option<&mut Tier1Pool>,
+    ) -> Result<Option<Self>, ()> {
         if !plan.continue_after_run_init_trinkets_and_feelings(run, check_feelings) {
             return Err(());
         }
@@ -58,12 +88,14 @@ impl<'a> SeedPreflight<'a> {
         if !config.active() {
             return Ok(None);
         }
-        let preview = SeedPreview::compute(
+        let (early_buf, early_len) = lazy_probe::extract_early_artifacts(plan);
+        let preview = SeedPreview::compute_with_early_artifacts(
             config,
             &plan.floor_requirements,
             plan.wandmaker_deadline,
             run,
             selected_trinket,
+            &early_buf[..early_len],
         )
         .ok_or(())?;
 
@@ -82,27 +114,57 @@ impl<'a> SeedPreflight<'a> {
             selected_trinket,
             preview,
             vault_equipment: VaultEquipmentCache::Unchecked,
+            room_loot_cache: [RoomLootProbe::Unprobed; 25],
+            probed_items: Vec::new(),
+            #[cfg(test)]
+            prize_probes: 0,
+            #[cfg(test)]
+            depth0_prize_probes: 0,
+            #[cfg(test)]
+            probed_mask: 0,
         };
-        if !preflight.check_all_slots(0, &run.generator, &[], QuestSummary::default(), None) {
+        let empty_quests = QuestState::new();
+        if !slot_checks::check_all_slots(
+            &mut preflight,
+            0,
+            run,
+            LimitedDrops::default(),
+            &empty_quests,
+            &[],
+            QuestSummary::default(),
+            None,
+            pool,
+            false,
+        ) {
             return Err(());
         }
         Ok(config.needs_floor_checks().then_some(preflight))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn continue_after_floor(
         &mut self,
         completed_depth: u8,
         run: &RunState,
+        limited: LimitedDrops,
+        quests_state: &QuestState,
         items: &[WorldItem],
         quests: QuestSummary,
         pending_vault_depth: Option<u8>,
+        pool: Option<&mut Tier1Pool>,
     ) -> bool {
-        self.check_all_slots(
+        let allow_probing = pool.is_some();
+        slot_checks::check_all_slots(
+            self,
             completed_depth,
-            &run.generator,
+            run,
+            limited,
+            quests_state,
             items,
             quests,
             pending_vault_depth,
+            pool,
+            allow_probing,
         )
     }
 
@@ -116,184 +178,112 @@ impl<'a> SeedPreflight<'a> {
         continue_after_imp_roll(self.plan, imp_depth, options, items, quests)
     }
 
-    fn check_all_slots(
+    /// Returns cached cell-sorted `VaultTreasure` items if exact preflight
+    /// already built this vault for `(vault_depth, challenges, trinket.selected)`.
+    pub(crate) fn take_vault_world_items(
         &mut self,
-        completed_depth: u8,
-        generator: &GeneratorState,
-        items: &[WorldItem],
-        quests: QuestSummary,
-        pending_vault_depth: Option<u8>,
-    ) -> bool {
-        for (slot_idx, slot) in self.plan.slots.iter().enumerate() {
-            if self.plan.waivable(slot_idx)
-                || slot.iter().any(|p| p.requirement.level_sum.is_some())
-            {
-                continue;
-            }
-            if !slot.iter().any(|p| {
-                self.member_viable(
-                    p,
-                    completed_depth,
-                    generator,
-                    items,
-                    quests,
-                    pending_vault_depth,
-                )
-            }) {
-                return false;
-            }
-        }
-        true
+        vault_depth: u8,
+        challenges: Challenges,
+        trinket: &TrinketEffects,
+        group: u16,
+    ) -> Option<Vec<WorldItem>> {
+        self.vault_equipment.take_world_items(
+            self.challenges,
+            vault_depth,
+            challenges,
+            trinket,
+            group,
+        )
     }
 
-    fn member_viable(
-        &mut self,
-        plan: &RequirementPlan,
-        completed_depth: u8,
-        generator: &GeneratorState,
-        items: &[WorldItem],
-        quests: QuestSummary,
-        pending_vault_depth: Option<u8>,
-    ) -> bool {
-        if plan.requirement.trinket_transmutations > 0 {
-            return true;
+    pub(super) fn blacksmith_viable(&self, plan: &RequirementPlan, completed_depth: u8) -> bool {
+        if let Some(bs) = self.preview.blacksmith {
+            return completed_depth < bs.depth
+                && bs.depth <= plan.max_depth
+                && blacksmith_matches(bs, &plan.requirement, self.selected_trinket);
         }
-        if plan.requirement.kind == ItemKind::Artifact
-            && plan.requirement.artifact_transmutations > 0
+        if let Some(bs_depth) = self.preview.blacksmith_depth {
+            return completed_depth < bs_depth && bs_depth <= plan.max_depth;
+        }
+        if self.plan.preflight_config.predict_blacksmith
+            && self.preview.preview_depth >= 14.min(plan.max_depth)
         {
-            return transmuted_artifact_viable(
-                &self.preview,
-                plan,
-                completed_depth,
-                generator,
-                items,
-            );
+            return false;
         }
-        if let Some(deadline) = plan.open_deadline
-            && completed_depth < deadline
-            && (!self.plan.preflight_config.check_prize_rooms
-                || super::prize_rooms::reachable(
-                    &self.preview,
-                    &plan.requirement,
-                    completed_depth,
-                    deadline,
-                ))
-            && open_deck_reachable(&self.preview, plan, completed_depth, deadline, generator)
-        {
-            return true;
-        }
-        if already_satisfied_non_transmuted(plan, items) {
-            return true;
-        }
-        if (plan.quests & Quest::Ghost.bit()) != 0
-            && quests.ghost.is_none()
-            && completed_depth < 4.min(plan.max_depth)
-        {
-            return true;
-        }
-        if (plan.quests & Quest::Wandmaker.bit()) != 0
-            && quests.wandmaker.is_none()
-            && wandmaker_viable(&self.preview, plan, completed_depth, generator)
-        {
-            return true;
-        }
-        if (plan.quests & Quest::Blacksmith.bit()) != 0
-            && quests.blacksmith.is_none()
-            && self.blacksmith_viable(plan, completed_depth)
-        {
-            return true;
-        }
-        if plan.imp_reward
-            && quests.imp.is_none()
-            && imp_reward_viable(&self.preview, plan, completed_depth, generator)
-        {
-            return true;
-        }
-        plan.vault
-            && (quests.imp.is_none() || pending_vault_depth.is_some())
-            && self.vault_viable(plan, completed_depth, pending_vault_depth)
+        completed_depth < 14.min(plan.max_depth)
     }
 
-    fn blacksmith_viable(&self, plan: &RequirementPlan, completed_depth: u8) -> bool {
-        let Some(bs) = self.preview.blacksmith else {
-            if self.plan.preflight_config.predict_blacksmith
-                && self.preview.preview_depth >= 14.min(plan.max_depth)
-            {
-                return false;
-            }
-            return completed_depth < 14.min(plan.max_depth);
-        };
-        completed_depth < bs.depth
-            && bs.depth <= plan.max_depth
-            && blacksmith_matches(bs, &plan.requirement, self.selected_trinket)
-    }
-
-    fn vault_viable(
+    pub(super) fn vault_viable(
         &mut self,
         plan: &RequirementPlan,
         completed_depth: u8,
         pending_vault_depth: Option<u8>,
+        pool: Option<&mut Tier1Pool>,
     ) -> bool {
         let vault_depth = if let Some(depth) = pending_vault_depth {
             depth
         } else {
-            let Some(imp) = self.preview.imp else {
+            let Some(depth) = self.preview.imp_depth else {
                 return completed_depth < 19.min(plan.max_depth);
             };
-            if completed_depth >= imp.depth {
+            if completed_depth >= depth {
                 return false;
             }
-            imp.depth
+            depth
         };
         if vault_depth > plan.max_depth {
             return false;
         }
-        let Some(selected) = self.selected_trinket else {
-            return true;
-        };
-        if matches!(self.vault_equipment, VaultEquipmentCache::Unchecked) {
-            let trinket = TrinketEffects::new(selected, self.dungeon_seed);
-            let superset =
-                vault_equipment_superset_preflight(self.dungeon_seed, vault_depth, &trinket)
-                    .ok()
-                    .map(Box::new);
-            self.vault_equipment = VaultEquipmentCache::Superset(superset);
+        self.vault_equipment.matches_req(
+            self.dungeon_seed,
+            self.challenges,
+            self.selected_trinket,
+            &plan.requirement,
+            vault_depth,
+            pool,
+        )
+    }
+
+    pub(super) fn vault_may_contain_item(
+        &mut self,
+        target: ItemId,
+        kind: ItemKind,
+        vault_depth: u8,
+        pool: Option<&mut Tier1Pool>,
+    ) -> bool {
+        self.vault_equipment.matches_item(
+            self.dungeon_seed,
+            self.challenges,
+            self.selected_trinket,
+            target,
+            kind,
+            vault_depth,
+            pool,
+        )
+    }
+
+    #[cfg(test)]
+    pub(super) fn record_prize_probe(&mut self, completed_depth: u8, depth: u8) {
+        assert_eq!(
+            self.probed_mask & (1_u32 << depth),
+            0,
+            "probed floor {depth} twice on seed {}",
+            self.dungeon_seed
+        );
+        self.probed_mask |= 1_u32 << depth;
+        self.prize_probes += 1;
+        if completed_depth == 0 {
+            self.depth0_prize_probes += 1;
         }
-        if let VaultEquipmentCache::Superset(ref superset) = self.vault_equipment {
-            let Some(superset) = superset.as_ref() else {
-                return true;
-            };
-            if !superset.maybe_matches(&plan.requirement, vault_depth) {
-                return false;
-            }
-            let trinket = TrinketEffects::new(selected, self.dungeon_seed);
-            let exact = vault_equipment_preflight(
-                self.dungeon_seed,
-                vault_depth,
-                self.challenges,
-                &trinket,
-            )
-            .ok();
-            self.vault_equipment = VaultEquipmentCache::Exact(exact);
-        }
-        let VaultEquipmentCache::Exact(Some(ref equipment)) = self.vault_equipment else {
-            return true;
-        };
-        equipment.iter().any(|eq| {
-            let world_item = WorldItem {
-                item: eq.item,
-                upgrade: eq.upgrade,
-                effect: eq.effect,
-                cursed: false,
-                depth: vault_depth,
-                source: ItemSource::VaultTreasure,
-                accessibility: Accessibility::Choice {
-                    group: 0,
-                    option: 0,
-                },
-                secret: false,
-            };
-            plan.requirement.matches(&world_item)
-        })
     }
 }
+
+#[cfg(test)]
+#[path = "imp_refine_and_vault_tests.rs"]
+mod imp_refine_and_vault_tests;
+#[cfg(test)]
+#[path = "preflight_speedup_tests.rs"]
+mod preflight_speedup_tests;
+#[cfg(test)]
+#[path = "room_probe_tests.rs"]
+mod room_probe_tests;

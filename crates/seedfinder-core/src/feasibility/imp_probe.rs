@@ -1,75 +1,83 @@
-//! Probe selected floors for bonus prizes and artifact-dependent Imp rewards.
-//! Keep ordinary drops, quest rewards and vault alternatives eligible.
+//! Probe selected floors for artifact-dependent Imp rewards and lazy depth-0
+//! prize-room checks. Keep ordinary drops, quest rewards and vault alternatives
+//! eligible.
 
-use crate::feasibility::{artifact_probe, deck_reachability::imp_reward_viable};
+use crate::feasibility::{
+    Quest,
+    artifact_probe::{self, is_probe_safe_trinket},
+    deck_reachability::imp_reward_viable,
+};
 use crate::flat_engine::Tier1Pool;
+use crate::level_prelude::LimitedDrops;
+use crate::quests::{QuestState, QuestSummary};
 use crate::run::RunState;
 
-use super::{Quest, SeedPreflight, SeedPreview};
+use super::{SeedPreflight, SeedPreview, slot_checks};
 
 impl SeedPreflight<'_> {
     pub(crate) fn refine_rooms(&mut self, run: &RunState, pool: &mut Tier1Pool) -> bool {
-        if self.selected_trinket != Some(None) {
+        if !is_probe_safe_trinket(self.selected_trinket) {
             return true;
         }
-        if self.plan.preflight_config.check_prize_rooms {
-            use crate::feasibility::prize_rooms::{needs_bonus, required_rooms};
-            let mut rooms = 0;
+        let mut imp_refined = false;
+        let mut probed_imp_floors = 0_u32;
+        if self.preview.imp.is_some() {
             for (index, slot) in self.plan.slots.iter().enumerate() {
-                if !self.plan.waivable(index) && slot.iter().all(|p| needs_bonus(&p.requirement)) {
-                    for member in slot {
-                        if member.open_deadline.is_some()
-                            && let Some(mask) = required_rooms(&member.requirement)
-                        {
-                            rooms |= mask.0;
-                        }
+                if self.plan.waivable(index)
+                    || !slot.iter().all(|p| {
+                        p.imp_reward
+                            && p.open_deadline.is_none()
+                            && !p.vault
+                            && p.quests == Quest::Imp.bit()
+                            && p.requirement.level_sum.is_none()
+                            && p.requirement.artifact_transmutations == 0
+                            && p.requirement.trinket_transmutations == 0
+                    })
+                {
+                    continue;
+                }
+                let possible = |preview: &SeedPreview| {
+                    slot.iter()
+                        .any(|p| imp_reward_viable(preview, p, 0, &run.generator))
+                };
+                // Even ruling out every room direct artifact request cannot
+                // eliminate post-room draws or ordinary Imp rolls.
+                let saved = self.preview.budgets;
+                for budget in &mut self.preview.budgets {
+                    budget.direct_artifact_max = budget.post_room_direct_artifact_max;
+                }
+                let probe = !possible(&self.preview);
+                self.preview.budgets = saved;
+                if probe {
+                    imp_refined = true;
+                    if !artifact_probe::refine(
+                        &mut self.preview,
+                        run,
+                        self.selected_trinket,
+                        &mut probed_imp_floors,
+                        pool,
+                        possible,
+                    ) {
+                        return false;
                     }
                 }
             }
-            if rooms != 0 {
-                artifact_probe::refine_prizes(&mut self.preview, run, pool, rooms);
-                if !self.check_all_slots(
-                    0,
-                    &run.generator,
-                    &[],
-                    crate::quests::QuestSummary::default(),
-                    None,
-                ) {
-                    return false;
-                }
-            }
         }
-        if self.preview.imp.is_none() {
-            return true;
-        }
-        for (index, slot) in self.plan.slots.iter().enumerate() {
-            if self.plan.waivable(index)
-                || !slot.iter().all(|p| {
-                    p.imp_reward
-                        && p.open_deadline.is_none()
-                        && !p.vault
-                        && p.quests == Quest::Imp.bit()
-                        && p.requirement.level_sum.is_none()
-                        && p.requirement.artifact_transmutations == 0
-                        && p.requirement.trinket_transmutations == 0
-                })
-            {
-                continue;
-            }
-            let possible = |preview: &SeedPreview| {
-                slot.iter()
-                    .any(|p| imp_reward_viable(preview, p, 0, &run.generator))
-            };
-            // Even ruling out every direct artifact request cannot eliminate
-            // ordinary Imp rolls. Try this bound only to decide whether to probe.
-            let saved = self.preview.budgets;
-            for budget in &mut self.preview.budgets {
-                budget.direct_artifact_max = 0;
-            }
-            let probe = !possible(&self.preview);
-            self.preview.budgets = saved;
-            if probe {
-                return artifact_probe::refine(&mut self.preview, run, pool, possible);
+        if self.plan.preflight_config.check_prize_rooms || imp_refined {
+            let empty_quests = QuestState::new();
+            if !slot_checks::check_all_slots(
+                self,
+                0,
+                run,
+                LimitedDrops::default(),
+                &empty_quests,
+                &[],
+                QuestSummary::default(),
+                None,
+                Some(pool),
+                true,
+            ) {
+                return false;
             }
         }
         true
@@ -81,11 +89,10 @@ mod tests {
     use super::*;
     use crate::challenges::Challenges;
     use crate::feasibility::QueryPlan;
-    use crate::flat_engine::floor::generate_regular_floor_gated;
-    use crate::floor_filters::{RoomSet, RoomType};
-    use crate::level_prelude::LimitedDrops;
+    use crate::feasibility::prize_rooms::{floor_can_supply, probed_item_could_match};
+    use crate::flat_engine::floor::{FloorGoal, generate_regular_floor_gated};
     use crate::model::ItemSource;
-    use crate::quests::QuestState;
+    use crate::query::{Requirement, UpgradeRequirement};
     use crate::rng::{DepthSeedStream, RandomStack};
     use crate::run::GeneratorCategory;
     use crate::shop::ShopRunState;
@@ -93,14 +100,14 @@ mod tests {
     #[test]
     #[allow(clippy::too_many_lines)]
     fn isolated_rooms_bound_real_draws_and_bonus_prizes() {
-        let rooms = RoomSet::from_types([
-            RoomType::SpecialPool,
-            RoomType::SpecialSentry,
-            RoomType::SpecialTraps,
-            RoomType::SecretMaze,
-            RoomType::SpecialSacrifice,
-            RoomType::SpecialCrypt,
-        ]);
+        let bonus_weapon = Requirement {
+            upgrade: UpgradeRequirement::AtLeast(3),
+            ..Requirement::any(crate::catalog::ItemKind::Weapon)
+        };
+        let bonus_armor = Requirement {
+            upgrade: UpgradeRequirement::AtLeast(3),
+            ..Requirement::any(crate::catalog::ItemKind::Armor)
+        };
         let query = crate::json_query::decode(
             r#"{"max_depth":19,"requirements":[{"item":"runic_blade","upgrade":5}]}"#,
         )
@@ -119,7 +126,8 @@ mod tests {
                 Challenges::LEVEL_GENERATION
             };
             let mut run = RunState::with_challenges_for_search(seed, challenges);
-            if let Ok(Some(mut pf)) = SeedPreflight::init(&plan, &run, Some(None), false)
+            if let Ok(Some(mut pf)) =
+                SeedPreflight::init_with_pool(&plan, &run, Some(None), false, &mut pool)
                 && !pf.refine_rooms(&run, &mut pool)
             {
                 cuts += 1;
@@ -136,11 +144,45 @@ mod tests {
             assert!(artifact_probe::refine(
                 &mut preview,
                 &run,
+                Some(None),
+                &mut 0,
                 &mut pool,
                 |_| true
             ));
 
-            artifact_probe::refine_prizes(&mut preview, &run, &mut pool, rooms.0);
+            let imp_depth = preview.imp.unwrap().depth;
+            let mut prize_mask = 0_u32;
+            for d in (1..imp_depth).filter(|d| d % 5 != 0) {
+                if artifact_probe::floor_is_probeable_for_loot(&preview, d, Some(None))
+                    && (floor_can_supply(&preview, &bonus_weapon, d)
+                        || floor_can_supply(&preview, &bonus_armor, d))
+                {
+                    prize_mask |= 1_u32 << d;
+                }
+            }
+            let probes = artifact_probe::candidates_from(
+                &preview,
+                1,
+                imp_depth.saturating_sub(1),
+                &run,
+                LimitedDrops::default(),
+                &QuestState::new(),
+                prize_mask,
+                false,
+            );
+            let mut no_bonus = [false; 25];
+            for probe in probes.iter().flatten() {
+                let active = preview.budgets[usize::from(probe.depth)].trinket_active;
+                if artifact_probe::probe_floor_loot(probe, &run, None, active, &mut pool)
+                    == Some(true)
+                    && !pool.floor_items.iter().any(|item| {
+                        probed_item_could_match(&bonus_weapon, item)
+                            || probed_item_could_match(&bonus_armor, item)
+                    })
+                {
+                    no_bonus[usize::from(probe.depth)] = true;
+                }
+            }
 
             let mut limited = LimitedDrops::default();
             let mut quests = QuestState::new();
@@ -149,7 +191,7 @@ mod tests {
             let mut rng = RandomStack::with_base_seed(0);
             rng.skip_cosmetics = true;
             let category = GeneratorCategory::Artifact;
-            for depth in (1..preview.imp.unwrap().depth).filter(|d| d % 5 != 0) {
+            for depth in (1..imp_depth).filter(|d| d % 5 != 0) {
                 let i = usize::from(depth);
                 let old_max = original[i].direct_artifact_max;
                 let max = preview.budgets[i].direct_artifact_max;
@@ -168,14 +210,15 @@ mod tests {
                     u32::from(depth),
                     None,
                     None,
-                    crate::flat_engine::floor::FloorGoal::Complete,
+                    None,
+                    FloorGoal::Complete,
                     &mut pool,
                     &mut rng,
                 )
                 .unwrap()
                 .unwrap();
                 rng.pop();
-                if preview.budgets[i].no_bonus_prize {
+                if no_bonus[i] {
                     excluded += 1;
                     assert!(
                         !pool.floor_items.iter().any(|item| {
@@ -190,8 +233,6 @@ mod tests {
                         "unexpected +3 at seed {seed}, floor {depth}"
                     );
                 }
-                // A single floor can cross at most one 35-card boundary.
-                // Only the second overall deck adds an Artifact at refill.
                 let refill = first && !run.generator.using_first_deck;
                 let remaining = run.generator.category_probabilities[category as usize];
                 let used_overall = available + f32::from(u8::from(refill)) > remaining;
