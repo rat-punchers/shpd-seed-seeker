@@ -2,9 +2,11 @@
 package dev.seedseeker.app.ui.theme
 
 import android.os.Build
+import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
 
 /** The app stays dark even when the device is set to light mode. */
 internal fun ComponentActivity.enableSeedSeekerBars() {
@@ -16,4 +18,12 @@ internal fun ComponentActivity.enableSeedSeekerBars() {
         statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         navigationBarStyle = SystemBarStyle.dark(navigationScrim),
     )
+}
+
+/** "Light" in the platform API describes the background, so false requests bright icons. */
+internal fun Window.useLightBarIcons() {
+    WindowCompat.getInsetsController(this, decorView).apply {
+        isAppearanceLightStatusBars = false
+        isAppearanceLightNavigationBars = false
+    }
 }

@@ -5,7 +5,6 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import dev.seedseeker.app.ui.theme.enableSeedSeekerBars
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,6 +12,8 @@ import dev.seedseeker.app.ui.OpenEnvironmentsRequest
 import dev.seedseeker.app.ui.SeedFinderApp
 import dev.seedseeker.app.ui.SharedLink
 import dev.seedseeker.app.ui.theme.SeedSeekerTheme
+import dev.seedseeker.app.ui.theme.enableSeedSeekerBars
+import dev.seedseeker.app.ui.theme.useLightBarIcons
 
 class MainActivity : ComponentActivity() {
     private var sharedLink by mutableStateOf<SharedLink?>(null)
@@ -50,6 +51,12 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         val app = application as SeedSeekerApplication
         if (!app.helperSession.status.helping) app.searchController.onVisible()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // A dialog or an app switch can return a light-system appearance to our dark window.
+        if (hasFocus) window.useLightBarIcons()
     }
 
     // App Links and notification taps while the singleTask activity is already
