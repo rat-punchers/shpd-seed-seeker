@@ -298,6 +298,9 @@ fun ScoutScreen(
                 title = { Text("Scout", fontWeight = FontWeight.ExtraBold) },
                 modifier = Modifier.testTag("scout-app-bar"),
                 actions = {
+                    if (result != null) {
+                        ScoutFloorPicker(result, rows, matches, listState, headerScroll, enabled = !isScouting)
+                    }
                     IconButton(onClick = onSettings, shapes = IconButtonDefaults.shapes()) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings")
                     }

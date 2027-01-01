@@ -54,21 +54,20 @@ Choose **Back to Finder** and start or resume **Search** as usual. Canary and re
 
 Both roles keep the screen awake and survive rotation. Locking the phone, backgrounding the app or exiting ends either connection. **Disconnect** or leaving the app stops a distributed search. Finder keeps the results and can resume later. Standalone searches continue in the background.
 
-## Motion and screenshots
+## Navigation, motion and screenshots
 
-The UI follows Material 3 Expressive: shapes morph, controls spring when
-pressed, counts pop as they change, matches throw a small burst of sparkles and
-new rows spring into place. The shared kit lives in `ui/Expressive.kt`. Every
-looping or celebratory effect settles on its resting frame when Android's
-animator duration scale is 0 (Developer options, or **Remove animations** in
-Accessibility), and all of it is layered on in the draw and layer phases, so
-layouts measure the same with or without motion.
+Finder opens on the requirement board for a fresh search. Tap a region to search through its last available floor, or tap **Search through** for an exact floor. **Quick presets** previews a build before replacing your draft. Confirm **Clear results** to remove all saved seeds, including hidden matches.
 
-To review every screen without a device, render them to PNGs under
-`app/build/outputs/showcase/`:
+Tap **Floors** in Scout to jump directly to a floor. Stars mark floors containing items that satisfy your query. Returning to Finder keeps your position in the list of results.
+
+Wider windows use a navigation rail. When the remaining space fits two panes, Finder shows the board and results side by side. On phones, tap either collapsed heading to switch views.
+
+The Material 3 Expressive motion helpers in `ui/Expressive.kt` run during drawing so layouts measure the same with or without motion. Looping animations and celebrations settle when you enable **Remove animations** in Android accessibility settings.
+
+To render the app and individual screens to `app/build/outputs/showcase/` without a device, run
 
 ```shell
-SEEDSEEKER_SHOWCASE=1 ./gradlew :app:testDebugUnitTest --tests '*ExpressiveShowcaseTest*'
+SEEDSEEKER_SHOWCASE=1 ./gradlew :app:testDebugUnitTest --tests '*AdaptiveFinderTest*' --tests '*ExpressiveShowcaseTest*'
 ```
 
 ## Background searches and recovery

@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.seedseeker.app.ui.theme
 
+import android.os.Build
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -127,5 +132,17 @@ fun SeedSeekerTheme(content: @Composable () -> Unit) {
         shapes = SeedSeekerShapes,
         typography = SeedSeekerTypography,
         content = content,
+    )
+}
+
+/** The app stays dark even when the device is set to light mode. */
+internal fun ComponentActivity.enableSeedSeekerBars() {
+    // Legacy button navigation has no automatic contrast protection.
+    val navigationScrim = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+        SeedSeekerColors.surfaceContainer.toArgb()
+    } else android.graphics.Color.TRANSPARENT
+    enableEdgeToEdge(
+        statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        navigationBarStyle = SystemBarStyle.dark(navigationScrim),
     )
 }

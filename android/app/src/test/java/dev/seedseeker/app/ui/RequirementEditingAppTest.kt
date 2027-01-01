@@ -76,7 +76,7 @@ class RequirementEditingAppTest {
             ]}
         """))
         show(query)
-        compose.onNodeWithContentDescription("Show requirements").performClick()
+        compose.onNodeWithText("Requirements").assertIsDisplayed()
         compose.onNodeWithContentDescription("Any wand,", substring = true).performClick()
         inSheet("Allow matching extra copies").performScrollTo().assertIsOff().performClick().assertIsOn()
         showcase("extra-copies-sheet", requireNotNull(ShadowDialog.getLatestDialog().window))
@@ -99,7 +99,7 @@ class RequirementEditingAppTest {
 
     @Test fun aChipIsAddedResavedAndRemovedThroughTheSheet() {
         show(PresetQuery(listOf(ItemRequirement(1, ItemCatalog.findById("wand_frost")!!, 2))))
-        compose.onNodeWithContentDescription("Show requirements").performClick()
+        compose.onNodeWithText("Requirements").assertIsDisplayed()
         compose.onNodeWithContentDescription("Add requirement").performClick()
         compose.onNodeWithText("Add requirement").assertIsDisplayed()
         compose.onNodeWithText("Ring").performClick()
@@ -136,7 +136,7 @@ class RequirementEditingAppTest {
                 ),
             ),
         )
-        compose.onNodeWithContentDescription("Show requirements").performClick()
+        compose.onNodeWithText("Requirements").assertIsDisplayed()
         compose.onNode(hasText("×3") and hasAnyAncestor(hasContentDescription("Wand of Frost,", substring = true))).assertIsDisplayed()
         compose.onNodeWithContentDescription("Wand of Frost,", substring = true).performClick()
         compose.onNodeWithText("Edit alternative").assertIsDisplayed()
@@ -152,7 +152,7 @@ class RequirementEditingAppTest {
     @Test fun theResinChipSavedUntouchedKeepsTheQuerysResin() {
         // Floor 5 holds no items, so the sheet's slider shows it as 4.
         show(PresetQuery(listOf(frost), arcaneResin = 4, arcaneResinFilter = ArcaneResinFilter(maximumDepth = 5)))
-        compose.onNodeWithContentDescription("Show requirements").performClick()
+        compose.onNodeWithText("Requirements").assertIsDisplayed()
         val before = draft
         resinChip().performClick()
         inSheet("Within first 4 floors").performScrollTo().assertIsDisplayed()
@@ -167,7 +167,7 @@ class RequirementEditingAppTest {
 
     @Test fun aQueryWithoutResinAddsItFromTheSheetAndThenOffersRemove() {
         show(PresetQuery(listOf(frost)))
-        compose.onNodeWithContentDescription("Show requirements").performClick()
+        compose.onNodeWithText("Requirements").assertIsDisplayed()
         compose.onNodeWithContentDescription("Add requirement").performClick()
         inSheet("Wand").performClick()
         inSheet("Arcane Resin").performClick()

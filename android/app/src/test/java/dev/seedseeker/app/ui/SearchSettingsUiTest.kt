@@ -212,7 +212,7 @@ class SearchSettingsUiTest {
             }
             SeedSeekerTheme { SeedFinderApp(engine, controller, fakeLatestVersion = BuildConfig.VERSION_NAME) }
         }
-        compose.onNodeWithContentDescription("Show requirements").performClick()
+        compose.onNodeWithText("Requirements").assertIsDisplayed()
         compose.onNodeWithText("Scope").assertDoesNotExist()
         compose.onNodeWithText("Search settings").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Floor 22").performScrollTo().performClick()

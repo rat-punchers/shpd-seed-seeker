@@ -381,13 +381,13 @@ fun scoutMatchText(matchedSlots: Int, totalSlots: Int): String =
 
 /** One-line summary of the search scope, listing only active constraints. */
 fun scopeSummaryText(
-    maximumDepth: Int,
+    maximumDepth: Int?,
     requireBlacksmith: Boolean,
     excludeBlacksmithRewards: Boolean,
     wandmakerQuest: WandmakerQuest? = null,
     challenges: Int,
 ): String = buildList {
-    add("≤ floor $maximumDepth")
+    maximumDepth?.let { add("≤ floor $it") }
     wandmakerQuest?.let { add(it.label) }
     if (requireBlacksmith) add("smith")
     if (excludeBlacksmithRewards) add("no smith rewards")

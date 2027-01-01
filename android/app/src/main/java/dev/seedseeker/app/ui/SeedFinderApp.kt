@@ -13,10 +13,6 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.Place
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -24,58 +20,37 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarItem
-import androidx.compose.material3.ShortNavigationBarItemDefaults
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -83,7 +58,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -155,7 +129,6 @@ private fun readForImport(stream: java.io.InputStream): String {
     return String(buffer, 0, total, Charsets.UTF_8)
 }
 
-private enum class Destination { FINDER, SCOUT, COMMUNITY, SETTINGS, SEARCH_SETTINGS, ABOUT }
 private data class ScoutRun(val id: Long, val seed: String, val challenges: Int, val query: SearchRequest?, val trinket: String? = null)
 
 /**
@@ -651,6 +624,7 @@ internal fun SeedFinderApp(
     // Scout's app bar scroll state; the navigation bar hides along with it.
     val scoutBars = rememberTopAppBarState()
 
+    val resultsState = rememberLazyListState()
     val resultSeeds = remember(results) { results.map { it.seed } }
     // Anchor for result navigation: the in-flight request's seed while
     // scouting, otherwise the seed of the rendered manifest. Editing the
@@ -685,15 +659,14 @@ internal fun SeedFinderApp(
         LocalMotionEnabled provides rememberMotionEnabled(),
         LocalEntranceMemory provides remember { EntranceMemory() },
     ) {
-      val topLevel = destination == Destination.FINDER || destination == Destination.SCOUT || destination == Destination.COMMUNITY
-      Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Box(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                // The bar below already keeps clear of the system navigation.
-                .then(if (topLevel) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier),
-        ) {
+      NavigationFrame(
+          current = destination,
+          onSelect = { destination = it },
+          searching = controller.isSearching,
+          found = foundCount,
+          helping = helperSession.status.helping,
+          scoutCollapse = { scoutBars.collapsedFraction },
+      ) {
         rememberTransition(navigation, label = "destination").AnimatedContent(
             transitionSpec = { destinationTransition(initialState, targetState) },
         ) { shown ->
@@ -701,6 +674,8 @@ internal fun SeedFinderApp(
         when (shown) {
             Destination.FINDER -> FinderScreen(
                 cluster = controller.cluster,
+                resultsState = resultsState,
+                onLimitChange = { maximumDepth = it },
                 requirements = requirements,
                 board = board,
                 autoApplyTrinket = autoApplyTrinket,
@@ -721,7 +696,8 @@ internal fun SeedFinderApp(
                 seedsPerSecond = searchSeedsPerSecond,
                 gpuScreening = if (gpu.status.state == GpuState.ACTIVE) gpuScreeningText(gpu.info) else null,
                 elapsedSeconds = searchElapsedSeconds,
-                isSearching = isSearching,
+                isSearching = controller.isSearching,
+                restoring = !controllerReady,
                 isPreparing = controller.isPreparing,
                 refinePhase = refinePhase,
                 refineProgress = controller.refineProgress,
@@ -970,23 +946,6 @@ internal fun SeedFinderApp(
         }
           }
         }
-        }
-        AnimatedVisibility(
-            visible = topLevel,
-            enter = expandVertically(expandFrom = Alignment.Top) + slideInVertically { it },
-            exit = shrinkVertically(shrinkTowards = Alignment.Top) + slideOutVertically { it },
-        ) {
-            val navigationInset = WindowInsets.navigationBars.getBottom(LocalDensity.current)
-            Box(Modifier.slideAway({ if (destination == Destination.SCOUT) scoutBars.collapsedFraction else 0f }, keep = navigationInset)) {
-                SeedSeekerNavBar(
-                    current = destination,
-                    onSelect = { destination = it },
-                    searching = controller.isSearching,
-                    found = foundCount,
-                    helping = helperSession.status.helping,
-                )
-            }
-        }
       }
 
         if (showEnvironments) {
@@ -1128,91 +1087,6 @@ private fun AnimatedContentTransitionScope<Destination>.destinationTransition(
             (fadeIn(tween(240, delayMillis = 60)) + scaleIn(spring(0.7f, 380f), initialScale = 0.94f))
                 .togetherWith(fadeOut(tween(110)))
     }.using(SizeTransform(clip = false))
-}
-
-/**
- * The expressive short navigation bar. The selected icon swaps to its
- * filled form with a springy pop, and while a search runs the Finder tab
- * wears a live badge counting what it has found so far.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun SeedSeekerNavBar(
-    current: Destination,
-    onSelect: (Destination) -> Unit,
-    searching: Boolean,
-    found: Int,
-    helping: Boolean = false,
-) {
-    val colors = ShortNavigationBarItemDefaults.colors(
-        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        selectedTextColor = MaterialTheme.colorScheme.onSurface,
-        selectedIndicatorColor = MaterialTheme.colorScheme.primaryContainer,
-    )
-    ShortNavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-        ShortNavigationBarItem(
-            selected = current == Destination.FINDER,
-            onClick = { onSelect(Destination.FINDER) },
-            icon = {
-                BadgedBox(
-                    badge = {
-                        if (searching) {
-                            Badge(
-                                containerColor = MaterialTheme.colorScheme.tertiary,
-                                contentColor = MaterialTheme.colorScheme.onTertiary,
-                                modifier = Modifier.popOnChange(found),
-                            ) { Text(if (found > 999) "999+" else "$found") }
-                        }
-                    },
-                ) {
-                    Icon(
-                        if (current == Destination.FINDER) Icons.Filled.Search else Icons.Outlined.Search,
-                        contentDescription = null,
-                        modifier = Modifier.popOnChange(current == Destination.FINDER, peak = 1.3f, fireIf = current == Destination.FINDER),
-                    )
-                }
-            },
-            label = { Text("Finder") },
-            colors = colors,
-        )
-        ShortNavigationBarItem(
-            selected = current == Destination.SCOUT,
-            onClick = { onSelect(Destination.SCOUT) },
-            icon = {
-                Icon(
-                    if (current == Destination.SCOUT) Icons.Filled.Place else Icons.Outlined.Place,
-                    contentDescription = null,
-                    modifier = Modifier.popOnChange(current == Destination.SCOUT, peak = 1.3f, fireIf = current == Destination.SCOUT),
-                )
-            },
-            label = { Text("Scout") },
-            colors = colors,
-        )
-        ShortNavigationBarItem(
-            selected = current == Destination.COMMUNITY,
-            onClick = { onSelect(Destination.COMMUNITY) },
-            icon = {
-                BadgedBox(
-                    badge = {
-                        if (helping) {
-                            Badge(
-                                containerColor = MaterialTheme.colorScheme.tertiary,
-                                contentColor = MaterialTheme.colorScheme.onTertiary,
-                            )
-                        }
-                    },
-                ) {
-                    Icon(
-                        if (current == Destination.COMMUNITY) Icons.Filled.Share else Icons.Outlined.Share,
-                        contentDescription = null,
-                        modifier = Modifier.popOnChange(current == Destination.COMMUNITY, peak = 1.3f, fireIf = current == Destination.COMMUNITY),
-                    )
-                }
-            },
-            label = { Text("Community") },
-            colors = colors,
-        )
-    }
 }
 
 /** A dialog's headline icon, set on an expressive shape; optionally bursting as it appears. */
