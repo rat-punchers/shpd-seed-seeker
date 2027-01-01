@@ -52,9 +52,9 @@ function showCommunity(next) {
       renderPeers(stats.peers);
       if (listed) fields.push("Targets, progress and recent codes are public.");
     } else {
-      fields.push(format(stats.tested) + " tested", format(Math.round(stats.rate)) + "/s",
-        format(stats.matches) + " matches");
+      fields.push(format(stats.tested) + " tested", format(Math.round(stats.rate)) + "/s");
       if (role === "guild") fields.push(stats.volunteers + " volunteers", stats.searches + " searches");
+      else fields.push(format(stats.matches) + " matches");
     }
     $("activity").textContent = fields.filter(Boolean).join(" · ");
   }

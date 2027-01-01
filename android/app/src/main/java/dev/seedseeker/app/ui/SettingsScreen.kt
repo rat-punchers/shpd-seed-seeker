@@ -150,9 +150,9 @@ fun SettingsScreen(
                 }
                 item {
                     Text(
-                        "Local searches continue with the screen locked. If battery optimization pauses them, " +
+                        "Local searches and cluster helping continue with the screen locked. If battery optimization pauses them, " +
                             "allow unrestricted battery use for Seed Seeker in Android settings. " +
-                            "This uses more battery. Interrupted searches continue when you reopen the app.",
+                            "This uses more battery. Interrupted local searches continue when you reopen the app.",
                         modifier = Modifier.padding(horizontal = 4.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

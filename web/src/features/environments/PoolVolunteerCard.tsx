@@ -104,8 +104,8 @@ function GuildStatus({ vol }: { vol: PoolVolunteerState }) {
         {vol.status === 'working' && vol.rate > 0 && (
           <>{formatRate(vol.rate)} · </>
         )}
-        {compactNumber(vol.tested)} tested · {compactNumber(vol.matches)}{' '}
-        {vol.matches === 1 ? 'match' : 'matches'}
+        {/* No match count: it would include the pool's hidden test packets. */}
+        {compactNumber(vol.tested)} tested
       </p>
     </div>
   )

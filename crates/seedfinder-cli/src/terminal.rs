@@ -60,17 +60,22 @@ impl Palette {
         self.paint(style, state)
     }
 
-    pub fn totals(&self, rate: f64, tested: u64, matches: u64) -> String {
+    pub fn progress(&self, rate: f64, tested: u64) -> String {
         let Self {
             accent,
             value,
-            shattered,
             reset,
             ..
         } = *self;
-        format!(
-            "{accent}{rate:.1} seeds/s{reset} · {value}{tested}{reset} tested · {shattered}{matches}{reset} matches"
-        )
+        format!("{accent}{rate:.1} seeds/s{reset} · {value}{tested}{reset} tested")
+    }
+
+    pub fn totals(&self, rate: f64, tested: u64, matches: u64) -> String {
+        let Self {
+            shattered, reset, ..
+        } = *self;
+        let progress = self.progress(rate, tested);
+        format!("{progress} · {shattered}{matches}{reset} matches")
     }
 
     pub fn version(&self) -> String {

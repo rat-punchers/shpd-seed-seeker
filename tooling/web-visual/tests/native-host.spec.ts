@@ -127,6 +127,7 @@ test('two native hosts share work through a public room and volunteer for the gu
     await helper.getByRole('button', { name: 'Stop helping' }).click()
     await helper.getByText('Volunteer for Seed Guild').click()
     await expect(helper.locator('#activity')).toContainText('16 tested')
+    await expect(helper.locator('#activity')).not.toContainText('matches')
     await helper.getByRole('button', { name: 'Stop helping' }).click()
     await host.getByRole('button', { name: 'Control', exact: true }).click()
     await host.getByLabel('Bind IPv4').fill('127.0.0.1')
@@ -147,6 +148,7 @@ test('two native hosts share work through a public room and volunteer for the gu
     await expect(helper.locator('#activity')).toContainText(
       /[1-9][\d,]* tested/
     )
+    await expect(helper.locator('#activity')).toContainText('matches')
     await host.getByText('Stop search').click()
     await helper.getByRole('button', { name: 'Stop helping' }).click()
     await host.getByRole('button', { name: 'Stop hosting' }).click()

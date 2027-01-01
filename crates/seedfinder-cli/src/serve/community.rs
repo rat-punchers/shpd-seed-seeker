@@ -169,7 +169,7 @@ impl Role {
             Self::Guild { stats, .. } => {
                 let s = stats.lock().map_err(|_| "Volunteer stopped.")?;
                 json!({"role":"guild","stats":{"state":s.state,"tested":s.tested,"rate":s.rate,
-                    "matches":s.matches,"volunteers":s.volunteers,"searches":s.searches,"error":s.error}})
+                    "volunteers":s.volunteers,"searches":s.searches,"error":s.error}})
             }
             Self::Hosting(room) => {
                 let link = cluster::room_invite()

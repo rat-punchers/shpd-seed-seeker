@@ -118,7 +118,7 @@ fn status(stats: &PoolStats, colors: Palette) -> String {
         format!(
             "{value}{}{reset} volunteer{plural} · {}",
             stats.volunteers,
-            colors.totals(stats.rate, stats.tested, stats.matches)
+            colors.progress(stats.rate, stats.tested)
         )
     };
     let phase = if stats.error.is_some() {
@@ -142,12 +142,14 @@ mod tests {
         let mut stats = PoolStats {
             state: "standby",
             volunteers: 1,
+            matches: 1, // Guild test packets can produce a match.
             ..Default::default()
         };
         assert_eq!(
             status(&stats, Palette::default()),
-            "Seed Guild · standby · 1 volunteer · 0.0 seeds/s · 0 tested · 0 matches"
+            "Seed Guild · standby · 1 volunteer · 0.0 seeds/s · 0 tested"
         );
+        assert!(!status(&stats, Palette::new(true)).contains("match"));
         stats.error = Some("\x1b[31mOffline\x1b[0m".into());
         let text = status(&stats, Palette::new(true));
         assert!(!text.contains("\x1b[31m"));

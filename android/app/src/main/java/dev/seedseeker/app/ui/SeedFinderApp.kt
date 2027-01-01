@@ -165,16 +165,24 @@ private data class ScoutRun(val id: Long, val seed: String, val challenges: Int,
  */
 class SharedLink(val text: String)
 
+/**
+ * Notification tap requesting Environments to open. A plain class, not a data
+ * class, so repeated taps always create a fresh instance.
+ */
+class OpenEnvironmentsRequest
+
 @Composable
 internal fun SeedFinderApp(
     engine: NativeSeedFinder,
     controller: SearchController,
     fakeLatestVersion: String? = null,
     sharedLink: SharedLink? = null,
+    helperSession: HelperSession? = null,
+    openEnvironmentsRequest: OpenEnvironmentsRequest? = null,
 ) {
     ControllerLifecycle(controller.cluster)
-    val helperSession = retain { HelperSession() }
-    HelperLifecycle(helperSession)
+    val activeHelper = helperSession ?: retain { HelperSession() }
+    HelperLifecycle(activeHelper)
     var showEnvironments by retain { mutableStateOf(false) }
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
@@ -290,6 +298,24 @@ internal fun SeedFinderApp(
     val searchedQuery = search.query
 
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !preferences.getBoolean("notification_permission_requested", false)
+        ) {
+            preferences.edit().putBoolean("notification_permission_requested", true).apply()
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    LaunchedEffect(activeHelper.status.helping) {
+        if (activeHelper.status.helping) requestNotificationPermissionIfNeeded()
+    }
+    LaunchedEffect(openEnvironmentsRequest) {
+        if (openEnvironmentsRequest != null && destination != Destination.COMMUNITY) {
+            showEnvironments = true
+        }
+    }
 
     // Restore the board once per activity after disk loading, including a pending refine's query.
     LaunchedEffect(controllerReady) {
@@ -537,10 +563,12 @@ internal fun SeedFinderApp(
     val board = remember(requirements, boardResin) { boardViews.of(requirements, boardResin) }
     val boardProblem = board.problems.firstOrNull()?.message
     // Why the query cannot run yet — no requirements, an unattainable combined
-    // level, … — shown in the header instead of silently disabling Search.
+    // level, an active background helper, … — shown in the header instead of
+    // silently disabling Search.
     val validationMessage = floorRequirements.floorValidationProblem(maximumDepth)
         ?: requirements.validationProblem(arcaneResin, arcaneResinAuto, floorRequirements.isNotEmpty())
         ?: boardProblem
+        ?: if (activeHelper.status.helping) "Stop helping before starting a local search." else null
     // Null while the query is not runnable.
     val currentRequest = if (boardProblem != null) null else runCatching {
         SearchRequest(
@@ -701,6 +729,7 @@ internal fun SeedFinderApp(
         when (shown) {
             Destination.FINDER -> FinderScreen(
                 cluster = controller.cluster,
+                helperSession = activeHelper,
                 requirements = requirements,
                 board = board,
                 autoApplyTrinket = autoApplyTrinket,
@@ -792,16 +821,10 @@ internal fun SeedFinderApp(
                 onBoardFocused = { boardFocus = null },
                 validationMessage = validationMessage,
                 onSearch = {
-                    if (currentRequest != null) {
+                    if (currentRequest != null && !activeHelper.status.helping) {
                         importNotice = null
                         controller.start(currentRequest, workerCount)
-                        if (Build.VERSION.SDK_INT >= 33 &&
-                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
-                            !preferences.getBoolean("notification_permission_requested", false)
-                        ) {
-                            preferences.edit().putBoolean("notification_permission_requested", true).apply()
-                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
+                        requestNotificationPermissionIfNeeded()
                     }
                 },
                 onCancel = controller::stop,
@@ -883,7 +906,7 @@ internal fun SeedFinderApp(
             )
 
             Destination.COMMUNITY -> CommunityScreen(
-                helperSession = helperSession,
+                helperSession = activeHelper,
                 isSearching = isSearching,
                 controllerActive = controller.cluster.status.active,
                 onOpenEnvironments = { showEnvironments = true },
@@ -983,7 +1006,7 @@ internal fun SeedFinderApp(
                     onSelect = { destination = it },
                     searching = controller.isSearching,
                     found = foundCount,
-                    helping = helperSession.status.helping,
+                    helping = activeHelper.status.helping,
                 )
             }
         }
@@ -991,10 +1014,10 @@ internal fun SeedFinderApp(
 
         if (showEnvironments) {
             EnvironmentsSheet(
-                session = helperSession,
+                session = activeHelper,
                 controller = controller.cluster,
                 searching = isSearching,
-                ownsHelper = false,
+                pollLocally = false,
                 onDismiss = { showEnvironments = false },
             )
         }
