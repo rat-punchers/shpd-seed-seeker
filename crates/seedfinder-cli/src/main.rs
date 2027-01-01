@@ -1,6 +1,7 @@
 #[global_allocator]
 static GLOBAL_ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+mod cli_update;
 mod cluster_controller;
 mod cluster_input;
 mod cluster_worker;
@@ -75,6 +76,9 @@ enum Command {
         output: Option<PathBuf>,
     },
     GpuInfo,
+    Update {
+        check_only: bool,
+    },
     Help,
     Version,
 }
@@ -194,6 +198,7 @@ fn main() -> ExitCode {
     }
 
     match command {
+        Command::Update { check_only } => cli_update::run(check_only),
         Command::Benchmark(options) => match benchmark_command(&options, &progress) {
             Ok(report) => {
                 if progress.is_cancelled() {
@@ -303,6 +308,14 @@ fn parse_args(arguments: impl IntoIterator<Item = String>) -> Result<Command, St
         .is_some_and(|arg| arg == "volunteer" || arg == "--volunteer")
     {
         return pool_volunteer::parse(&arguments).map(Command::Volunteer);
+    }
+    if arguments.first().is_some_and(|arg| arg == "update") {
+        return match &arguments[1..] {
+            [] => Ok(Command::Update { check_only: false }),
+            [flag] if flag == "--check" => Ok(Command::Update { check_only: true }),
+            [flag] if flag == "--help" || flag == "-h" => Ok(Command::Help),
+            _ => Err("use seed-seeker update [--check]".to_owned()),
+        };
     }
     if arguments.iter().any(|arg| arg == "--cluster-worker") {
         return cluster_worker::parse(&arguments).map(Command::ClusterWorker);
@@ -528,6 +541,9 @@ fn help() -> &'static str {
         "Usage:\n",
         "  seed-seeker --items FILE [--gpu [MODE]] [--random-start] [--workers WORKERS] [--output FILE [--json]]\n",
         "  seed-seeker [--items FILE] --benchmark [SEEDS] [--gpu [MODE]] [--random-start] [--workers WORKERS]\n",
+        "  seed-seeker update [--check]\n",
+        "      Check GitHub for a newer release and install it on Linux and macOS.\n",
+        "      Use --check to report availability without changing files.\n",
         "  seed-seeker --daily [YYYY-MM-DD] [--items FILE] [--output FILE]\n",
         "  seed-seeker --scout CODE [--items FILE] [--output FILE]\n",
         "  seed-seeker --cluster-controller --items FILE [--workers WORKERS] [--seeds N] [--remote-only]\n",

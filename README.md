@@ -41,6 +41,16 @@ written in Rust — with native apps for Android, iOS, Linux, macOS, and Windows
 
 ## Getting started<a id="getting-started"></a>
 
+### Install the CLI
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/rat-punchers/shpd-seed-seeker/main/install.sh | sh
+```
+
+On Linux and macOS, the installer checks the latest release’s SHA-256 checksum
+and installs to `~/.local/bin`. Run `seed-seeker update` to upgrade or
+`seed-seeker update --check` to check only.
+
 ### Web app
 
 Run searches directly at
