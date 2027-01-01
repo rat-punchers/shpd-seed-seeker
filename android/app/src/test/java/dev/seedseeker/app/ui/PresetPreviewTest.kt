@@ -36,6 +36,15 @@ class PresetPreviewTest {
         }
         compose.onNodeWithText(preset.name).performClick()
         compose.onNodeWithText("Use preset").assertIsDisplayed()
+        compose.onNodeWithText("≤ floor", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun hidingTheLimitKeepsOtherConstraintsAndAppliesTheOriginalDepth() {
+        val preset = BuiltInPresets.necromancer
+        preview(preset)
+        compose.onNodeWithText("Corpse Dust").assertIsDisplayed()
+        compose.onNodeWithText("Use preset").performClick()
+        compose.runOnIdle { assertEquals(14, applied?.query?.maximumDepth) }
     }
 
     @Test fun assassinShowsFinderTagsAndSpeaksTheFullRequirementsWithoutEditActions() {

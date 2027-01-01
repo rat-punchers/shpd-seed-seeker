@@ -249,6 +249,13 @@ private fun PresetSprites(preset: QueryPreset) {
 @Composable
 private fun PresetPreview(preset: QueryPreset, onApply: () -> Unit, onDismiss: () -> Unit) {
     val query = preset.query
+    val constraints = scopeSummaryText(
+        maximumDepth = null,
+        requireBlacksmith = query.requireBlacksmith,
+        excludeBlacksmithRewards = query.excludeBlacksmithRewards,
+        wandmakerQuest = query.wandmakerQuest,
+        challenges = query.challenges,
+    )
     val board = remember(query) {
         RequirementEditor.view(
             query.requirements, ResinCondition.of(query.arcaneResin, query.arcaneResinAuto, query.arcaneResinFilter),
@@ -262,11 +269,9 @@ private fun PresetPreview(preset: QueryPreset, onApply: () -> Unit, onDismiss: (
         title = { Text(preset.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    scopeSummaryText(query.maximumDepth, query.requireBlacksmith, query.excludeBlacksmithRewards,
-                        query.wandmakerQuest, query.challenges),
-                    style = MaterialTheme.typography.titleSmall, color = floorRegionColor(query.maximumDepth),
-                )
+                if (constraints.isNotEmpty()) {
+                    Text(constraints, style = MaterialTheme.typography.titleSmall, color = floorRegionColor(query.maximumDepth))
+                }
                 RequirementPills(board.items.filterNot { it.blanket }, board.resin)
                 if (board.blanketCount > 0) {
                     Text("Blanket requirements", style = MaterialTheme.typography.labelLarge)
