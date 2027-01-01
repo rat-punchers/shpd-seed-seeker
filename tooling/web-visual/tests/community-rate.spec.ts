@@ -48,9 +48,10 @@ test('Find shows only helpers contributing to this search and expires silent boo
   for (const width of [390, 320, 1440]) {
     await page.setViewportSize({ width, height: 850 })
     await expect(stats).toBeVisible()
-    expect(await stats.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
-      true
-    )
+    // The first read after a resize can land before the layout settles.
+    await expect
+      .poll(() => stats.evaluate((el) => el.scrollWidth <= el.clientWidth))
+      .toBe(true)
   }
   await page.clock.fastForward(30_000)
   report(2)

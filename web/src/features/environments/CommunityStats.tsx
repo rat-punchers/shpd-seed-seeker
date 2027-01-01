@@ -13,6 +13,7 @@ import {
   type CommunitySnapshot,
   type Contribution,
   MAX_PUBLIC_RATE,
+  roomHelpers,
 } from './community'
 import { ProfileDialog } from './ProfileDialog'
 import { $profile, alias } from './profile'
@@ -29,7 +30,7 @@ export function totals(data?: CommunitySnapshot) {
       0
     )
   )
-  const helpers = rooms.reduce((sum, room) => sum + room.helpers, 0)
+  const helpers = rooms.reduce((sum, room) => sum + roomHelpers(room), 0)
   const reporting = active.filter((room) => room.summary).length
   return { rate, helpers, running: active.length, reporting }
 }

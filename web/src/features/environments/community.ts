@@ -6,6 +6,8 @@ export const UPDATE_MS = 60_000
 export const HOUR = 3_600_000
 export const DAY = 24 * HOUR
 export const MAX_SAMPLES = 3
+/** The pool accepts at most this many volunteers. */
+export const MAX_GUILD_HELPERS = 2_000
 /** Ceiling per public room (50M seeds/s) so a spoofed rate cannot flatten the graph. */
 export const MAX_PUBLIC_RATE = 50_000_000
 
@@ -26,6 +28,8 @@ export interface SearchSummary {
   tested: number
   rate: number
   matches: number
+  /** Seed Guild volunteers working on this search, as its host sees them. */
+  guild?: number
   probability?: number
   seeds: PublicSeed[]
   phase: 'searching' | 'paused' | 'completed'
@@ -58,6 +62,10 @@ export interface CommunitySnapshot {
   pool?: PoolStatusSnapshot
   now: number
 }
+
+/** Everyone helping a room: its own helpers and any Seed Guild volunteers. */
+export const roomHelpers = ({ helpers, summary }: PublicSearchListing) =>
+  helpers + (summary?.guild ?? 0)
 
 /** Keep codes from one published preview together in the archive. */
 export function groupFinds(finds: Discovery[]) {

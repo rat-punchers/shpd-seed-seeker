@@ -157,7 +157,7 @@ export function RunControls({
               aria-pressed={!clustered && boost}
               title={
                 clustered
-                  ? 'Community boost is disabled while a cluster session is active'
+                  ? 'Rooms listed in Community get Seed Guild help automatically'
                   : 'Opt in to share your search with always-on Seed Guild volunteers'
               }
               onClick={() => !clustered && setCommunityBoost(!boost)}

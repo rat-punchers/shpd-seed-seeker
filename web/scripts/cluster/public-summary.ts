@@ -1,4 +1,5 @@
 import {
+  MAX_GUILD_HELPERS,
   MAX_PUBLIC_RATE,
   MAX_SAMPLES,
   type SearchSummary,
@@ -79,6 +80,9 @@ export function readSummary(input?: SearchSummary): SearchSummary | undefined {
     tested: input.tested,
     rate: Math.min(input.rate, MAX_PUBLIC_RATE),
     matches: input.matches,
+    ...(input.guild && count(input.guild, MAX_GUILD_HELPERS)
+      ? { guild: input.guild }
+      : {}),
     ...(probability !== undefined ? { probability } : {}),
     seeds,
     phase: input.phase,
