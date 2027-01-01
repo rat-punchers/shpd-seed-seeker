@@ -84,6 +84,9 @@ pub fn compile_query_plan(plan: &QueryPlan) -> FlatPreflightQuery {
     compile_trinkets(plan, &mut out);
     compile_decks(plan, &mut out);
     compile_feelings(plan, &mut out);
+    if crate::trinkets::gpu_prefers_feelings_first(&out) {
+        out.flags |= Q::FLAG_PREFLIGHT_FEELINGS_FIRST;
+    }
     vault::compile_quests(plan, &mut out);
     vault::compile_vault(plan, &mut out);
     out

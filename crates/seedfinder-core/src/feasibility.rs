@@ -540,6 +540,7 @@ pub struct QueryPlan {
     /// to prove that no floor can satisfy one of these slots.
     pub(crate) required_trinket_slots: Vec<Vec<Requirement>>,
     offer_filter: crate::trinkets::OfferFilter,
+    feelings_first: bool,
     /// One entry per query slot: a plain requirement alone, or every member
     /// of an alternative group, any one of which satisfies the slot.
     pub(crate) slots: Vec<Vec<RequirementPlan>>,
@@ -587,6 +588,7 @@ fn required_trinket_slots(
 /// Each mandatory trinket slot needs a different identity in this seed's
 /// private deck. This ignores acquisition constraints, so failure alone proves
 /// impossibility. Blankets can reuse an assigned identity and consume no card.
+#[cfg(test)]
 fn trinket_slots_fit(slots: &[Vec<Requirement>], order: &[ItemId]) -> bool {
     const DECK_SIZE: usize =
         crate::trinkets::INITIAL_OFFER_COUNT + crate::trinkets::TRANSMUTATION_COUNT as usize;
@@ -624,6 +626,7 @@ fn trinket_slots_fit(slots: &[Vec<Requirement>], order: &[ItemId]) -> bool {
     true
 }
 
+#[cfg(test)]
 fn assign_trinket_slot(slot: usize, choices: &[u32], owners: &mut [usize], seen: &mut u32) -> bool {
     let mut remaining = choices[slot] & !*seen;
     while remaining != 0 {
@@ -1102,6 +1105,12 @@ impl QueryPlan {
             &waivable,
             generation_depth,
         );
+        let offer_filter = crate::trinkets::OfferFilter::compile(&required_trinket_slots);
+        let feelings_first = offer_filter.prefers_feelings_first(
+            &floor_requirements,
+            feeling_start,
+            last_feeling_depth,
+        );
         let mut plan = Self {
             floor_requirements,
             feeling_start,
@@ -1109,7 +1118,8 @@ impl QueryPlan {
             last_room_depth,
             auto_trinket: None,
             selected_slots: crate::trinkets::selection_slots(query),
-            offer_filter: crate::trinkets::OfferFilter::compile(&required_trinket_slots),
+            offer_filter,
+            feelings_first,
             required_trinket_slots,
             closed_multiplicities,
             closed_resin_supply,
@@ -1131,46 +1141,30 @@ impl QueryPlan {
         self.waivable.get(index).copied().unwrap_or(false)
     }
 
+    #[cfg(test)]
+    pub(crate) const fn feelings_first(&self) -> bool {
+        self.feelings_first
+    }
+
     pub(crate) fn continue_after_run_init_trinkets_and_feelings(
         &self,
         run: &crate::run::RunState,
-        check_feelings: bool,
+        check_pre_run_init: bool,
     ) -> bool {
         if self.is_unsatisfiable() {
             return false;
         }
-        if !self.required_trinket_slots.is_empty() {
-            if self
-                .required_trinket_slots
-                .iter()
-                .flatten()
-                .all(|r| r.trinket_transmutations == 0)
-            {
-                let offers = crate::trinkets::initial_offers_from_generator(&run.generator);
-                if !(self.required_trinket_slots.iter().all(|slot| {
-                    slot.iter()
-                        .any(|r| r.item.is_some_and(|id| offers.contains(&id)))
-                }) && trinket_slots_fit(&self.required_trinket_slots, &offers))
-                {
-                    return false;
-                }
-            } else {
-                let order = crate::trinkets::order_from_generator(&run.generator);
-                if !(self.required_trinket_slots.iter().all(|slot| {
-                    slot.iter().any(|r| {
-                        r.item.is_some_and(|id| {
-                            let limit = crate::trinkets::INITIAL_OFFER_COUNT
-                                + usize::from(r.trinket_transmutations);
-                            order[..limit.min(order.len())].contains(&id)
-                        })
-                    })
-                }) && trinket_slots_fit(&self.required_trinket_slots, &order))
-                {
-                    return false;
-                }
-            }
+        if !check_pre_run_init {
+            return true;
         }
-        !check_feelings || self.feelings_possible(run.dungeon_seed)
+        #[allow(clippy::if_same_then_else)] // Evaluation order follows Smith's rule.
+        if self.feelings_first {
+            self.feelings_possible(run.dungeon_seed)
+                && self.offer_filter.possible_from_generator(&run.generator)
+        } else {
+            self.offer_filter.possible_from_generator(&run.generator)
+                && self.feelings_possible(run.dungeon_seed)
+        }
     }
 
     /// Whether no seed can ever match the query (for example a +4 ring with a
@@ -1425,9 +1419,15 @@ impl FloorGate for QueryPlan {
     }
 
     fn continue_before_run_init(&self, dungeon_seed: i64) -> bool {
-        !self.is_unsatisfiable()
-            && self.offer_filter.possible(dungeon_seed)
-            && self.feelings_possible(dungeon_seed)
+        if self.is_unsatisfiable() {
+            return false;
+        }
+        #[allow(clippy::if_same_then_else)] // Evaluation order follows Smith's rule.
+        if self.feelings_first {
+            self.feelings_possible(dungeon_seed) && self.offer_filter.possible(dungeon_seed)
+        } else {
+            self.offer_filter.possible(dungeon_seed) && self.feelings_possible(dungeon_seed)
+        }
     }
 
     fn continue_after_run_init(&self, run: &crate::run::RunState) -> bool {

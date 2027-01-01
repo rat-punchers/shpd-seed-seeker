@@ -17,6 +17,7 @@ const PREFLIGHT_FLAG_CHECK_DECKS: u32 = 1u << 6u;
 const PREFLIGHT_FLAG_FEELINGS_TRINKET_OVERRIDE: u32 = 1u << 7u;
 const PREFLIGHT_FLAG_TRINKET_SELECTED_KNOWN: u32 = 1u << 8u;
 const PREFLIGHT_FLAG_TRINKET_MODE_ANY: u32 = 1u << 9u;
+const PREFLIGHT_FLAG_FEELINGS_FIRST: u32 = 1u << 10u;
 
 // Batch header describing a contiguous seed range (32 B).
 struct FlatSeedBatchHeader {

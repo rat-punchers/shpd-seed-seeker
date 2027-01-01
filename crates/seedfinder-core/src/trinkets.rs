@@ -2,7 +2,7 @@
 use crate::catalog::ItemId;
 use crate::model::WorldItem;
 use crate::rng::RandomStack;
-use crate::run::{GeneratorCategory, GeneratorState, RunState};
+use crate::run::{GeneratorCategory, GeneratorState};
 use crate::seed::DungeonSeed;
 
 /// Resolve the query's complete selection rule for a single scout or replay.
@@ -187,9 +187,8 @@ pub const TRANSMUTATION_COUNT: u8 = 13;
 /// its generation invariants.
 #[must_use]
 pub fn trinket_order(seed: DungeonSeed) -> [ItemId; 17] {
-    order_from_generator(
-        &RunState::new(i64::try_from(seed.value()).expect("seed fits i64")).generator,
-    )
+    let dungeon_seed = i64::try_from(seed.value()).expect("seed fits i64");
+    offers::order_for_dungeon_seed(dungeon_seed)
 }
 
 /// Add virtual transmutation outcomes only when matching a query that needs them.
@@ -227,11 +226,28 @@ pub(crate) fn matching_items<'a>(
 }
 
 pub(crate) fn order_from_generator(generator: &GeneratorState) -> [ItemId; 17] {
+    let deck = generator.category(GeneratorCategory::Trinket);
+    if deck.dropped == 0 && deck.probabilities.as_slice() == [1.0; 17] {
+        return offers::order_indices(deck.seed.expect("valid trinket deck"))
+            .map(|i| offers::TRINKET_IDS[usize::from(i)]);
+    }
     draw_order_from_generator(generator)
 }
 
+#[doc(hidden)]
+pub type PrefixRetryConstants = offers::PrefixRetryConstants;
+
+/// Exposes the 70-draw prefix jump and 43 retry triples for WGSL parity tests.
+#[doc(hidden)]
+#[must_use]
+pub const fn prefix_retry_constants() -> PrefixRetryConstants {
+    offers::prefix_retry_constants()
+}
+
 mod offers;
-pub(crate) use offers::{OfferFilter, initial_offers, initial_offers_from_generator};
+pub(crate) use offers::{
+    OfferFilter, gpu_prefers_feelings_first, initial_offers, initial_offers_from_generator,
+};
 
 fn draw_order_from_generator<const N: usize>(generator: &GeneratorState) -> [ItemId; N] {
     let mut category_state = *generator.category(GeneratorCategory::Trinket);

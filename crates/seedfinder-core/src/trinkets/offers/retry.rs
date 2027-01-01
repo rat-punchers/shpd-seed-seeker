@@ -30,6 +30,23 @@ const RETRY_JUMPS: [(u64, u64); 43] = {
 /// 31-bit draws, or the last sixteen values of a state's high 32 bits.
 const LIMIT: u32 = u32::MAX - 15;
 
+/// Carry-widened 32-bit threshold matching the AVX2/NEON and WGSL screens.
+pub(crate) const POSSIBLE_THRESHOLD: u32 = LIMIT - 65_535;
+
+/// Precomputed `(m_lo32, m_shr16, a_shr16)` triples for the 43 non-power-of-two
+/// prefix draws, exported for bit-exact WGSL constant verification.
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) const fn retry_triples() -> [(u32, u32, u32); 43] {
+    let mut out = [(0, 0, 0); 43];
+    let mut i = 0;
+    while i < RETRY_JUMPS.len() {
+        let (m, a) = RETRY_JUMPS[i];
+        out[i] = (m as u32, (m >> 16) as u32, (a >> 16) as u32);
+        i += 1;
+    }
+    out
+}
+
 #[inline]
 pub(super) fn possible(state: u64) -> bool {
     #[cfg(target_arch = "x86_64")]
