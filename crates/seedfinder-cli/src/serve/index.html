@@ -16,6 +16,7 @@
     <div class="line"><h2>Environments</h2><span id="mode">Local</span></div>
     <p id="activity" role="status"></p>
     <div id="connected" hidden>
+      <div id="liveGuild" hidden></div>
       <label id="share" hidden>Helper link <input readonly id="invitation"></label>
       <label id="localToggle" hidden><input type="checkbox" id="local"> Search on this device too</label>
       <div id="peers"></div>
@@ -53,9 +54,39 @@
           <button id="assist">Start helping</button>
         </div>
         <div id="cloudPanel">
-        <h3>Help with searches</h3>
-        <p>Use this host’s CPU until you stop, even after closing the page. Volunteer as a guest or choose a public search.</p>
+        <h3>Seed Guild</h3>
+        <p>Volunteer as a guest using this host’s CPU. You can close the page and come back to change settings or stop.</p>
+        <fieldset id="guildSettings" aria-label="Seed Guild settings">
+          <div class="guildRow">
+            <label>CPU workers <input type="number" id="guildWorkers" min="1" required></label>
+            <label><input type="checkbox" id="guildEnabled"> Limit to a schedule</label>
+          </div>
+          <div id="guildWindow" hidden>
+            <div id="guildPresets">
+              <button type="button">Every day</button>
+              <button type="button">Weekdays</button>
+              <button type="button">Weekends</button>
+            </div>
+            <div id="guildDays" role="group" aria-label="Days">
+              <button type="button" aria-pressed="true">Mon</button>
+              <button type="button" aria-pressed="true">Tue</button>
+              <button type="button" aria-pressed="true">Wed</button>
+              <button type="button" aria-pressed="true">Thu</button>
+              <button type="button" aria-pressed="true">Fri</button>
+              <button type="button" aria-pressed="true">Sat</button>
+              <button type="button" aria-pressed="true">Sun</button>
+            </div>
+            <div class="guildRow">
+              <label>Start <input type="time" id="guildStart" value="22:00" required></label>
+              <label>End <input type="time" id="guildEnd" value="06:00" required></label>
+            </div>
+            <p id="guildHint"></p>
+          </div>
+          <p id="guildError" role="alert"></p>
+        </fieldset>
         <button id="guild">Volunteer for Seed Guild</button>
+        <hr>
+        <h3>Help with a public search</h3>
         <button id="browse">Browse public rooms</button>
         <div id="rooms"></div>
         <hr>

@@ -12,6 +12,8 @@ import outdoors from '../../art/splashes/outdoors.webp'
 import { ProfileDialog } from './ProfileDialog'
 import { $poolVolunteer, poolVolunteer } from './pool-volunteer'
 import { $profile } from './profile'
+import { VolunteerScheduleEditor } from './VolunteerScheduleEditor'
+import { $volunteerSchedule } from './volunteer-schedule'
 import { WorkerSelect } from './WorkerSelect'
 
 export function GuildSignup({
@@ -57,6 +59,8 @@ function Settings({
   const profile = useStore($profile)
   const [ranked, setRanked] = useState(true)
   const [workers, setWorkers] = useState(initialWorkers)
+  const [schedule, setSchedule] = useState(() => $volunteerSchedule.state)
+  const [valid, setValid] = useState(true)
   return (
     <div className="grid min-w-0 gap-4 p-4 sm:p-5">
       <DialogDescription className="text-foreground">
@@ -80,11 +84,14 @@ function Settings({
             onChange={setWorkers}
           />
         </div>
-        <p className="text-muted-foreground">
-          Keep this tab open to help. More workers use more battery, and
-          volunteering may keep your screen awake.
-        </p>
+        <p className="text-muted-foreground">Keep this tab open to help.</p>
       </div>
+      <VolunteerScheduleEditor
+        compact
+        value={schedule}
+        onChange={setSchedule}
+        onValidityChange={setValid}
+      />
       <div className="stone flex min-w-0 flex-wrap items-center justify-between gap-x-2 border bg-card px-3 py-2 text-sm">
         {profile ? (
           <label className="flex items-center gap-2">
@@ -114,8 +121,10 @@ function Settings({
         <Button
           size="lg"
           className="sm:flex-1"
+          disabled={!valid}
           onClick={() => {
             poolVolunteer.setWorkers(workers)
+            poolVolunteer.setSchedule(schedule)
             poolVolunteer.start(ranked ? profile?.id : undefined)
           }}
         >

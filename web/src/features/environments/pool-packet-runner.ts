@@ -20,7 +20,15 @@ const utf8 = new TextEncoder()
 export interface PoolVolunteerState {
   active: boolean
   pausedBySearch: boolean
-  status: 'idle' | 'connecting' | 'working' | 'standby' | 'paused' | 'error'
+  pausedBySchedule: boolean
+  status:
+    | 'idle'
+    | 'scheduled'
+    | 'connecting'
+    | 'working'
+    | 'standby'
+    | 'paused'
+    | 'error'
   workers: number
   rate: number
   tested: number
@@ -28,6 +36,7 @@ export interface PoolVolunteerState {
   matches: number
   poolVolunteers: number
   poolSearches: number
+  nextWindow?: string
   error?: string
 }
 
@@ -42,6 +51,7 @@ const defaultWorkers = () =>
 export const $poolVolunteer = new AppStore<PoolVolunteerState>({
   active: false,
   pausedBySearch: false,
+  pausedBySchedule: false,
   status: 'idle',
   workers: defaultWorkers(),
   rate: 0,

@@ -1,6 +1,17 @@
-import { LightningIcon, StopIcon } from '@phosphor-icons/react'
+import {
+  CalendarBlankIcon,
+  LightningIcon,
+  StopIcon,
+} from '@phosphor-icons/react'
 import { Button } from '@seed-seeker/design/ui/button'
-import { Dialog, DialogTrigger } from '@seed-seeker/design/ui/dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@seed-seeker/design/ui/dialog'
 import { useStore } from '@tanstack/react-store'
 import { useEffect, useRef, useState } from 'react'
 import outdoors from '../../art/splashes/outdoors.webp'
@@ -14,6 +25,8 @@ import {
   type PoolVolunteerState,
   poolVolunteer,
 } from './pool-volunteer'
+import { VolunteerScheduleEditor } from './VolunteerScheduleEditor'
+import { $volunteerSchedule, formatScheduleSummary } from './volunteer-schedule'
 import { WorkerSelect } from './WorkerSelect'
 
 const VISIBILITY_COOLDOWN_MS = 10_000
@@ -106,12 +119,16 @@ function GuildActivity({
 }
 
 function GuildStatus({ vol }: { vol: PoolVolunteerState }) {
+  const schedule = useStore($volunteerSchedule)
   const status = {
     idle: '',
     connecting: 'Connecting…',
     working: 'Boosting searches',
     standby: 'Waiting for the next search',
     paused: 'Paused until your Find search ends',
+    scheduled: vol.nextWindow
+      ? `Paused until ${vol.nextWindow}`
+      : 'Paused by schedule',
     error: plainError(vol.error),
   }
   return (
@@ -135,8 +152,34 @@ function GuildStatus({ vol }: { vol: PoolVolunteerState }) {
         )}
         {/* No match count: it would include the pool's hidden test packets. */}
         {compactNumber(vol.tested)} tested
+        {schedule.enabled && <> · {formatScheduleSummary(schedule)}</>}
       </p>
     </div>
+  )
+}
+
+function ScheduleDialog() {
+  const schedule = useStore($volunteerSchedule)
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button variant="outline">
+          <CalendarBlankIcon weight="duotone" aria-hidden /> Schedule
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[92dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto overscroll-contain">
+        <DialogHeader>
+          <DialogTitle>Volunteer schedule</DialogTitle>
+          <DialogDescription>
+            Changes take effect immediately. Keep this tab open to help.
+          </DialogDescription>
+        </DialogHeader>
+        <VolunteerScheduleEditor
+          value={schedule}
+          onChange={(next) => poolVolunteer.setSchedule(next)}
+        />
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -158,13 +201,14 @@ export function PoolVolunteerCard({
       {vol.active ? (
         <div className="community-panel stone flex flex-wrap items-center justify-between gap-3 bg-card">
           <GuildStatus vol={vol} />
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <WorkerSelect
               label="Volunteer workers"
               max={max}
               value={vol.workers}
               onChange={(n) => poolVolunteer.setWorkers(n)}
             />
+            <ScheduleDialog />
             <Button
               ref={action}
               variant="outline"

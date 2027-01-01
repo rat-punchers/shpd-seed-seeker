@@ -2,6 +2,7 @@
 
 use crate::Palette;
 use shpd_seedfinder_cluster::pool::{self, PoolConfig, PoolStats};
+use shpd_seedfinder_cluster::schedule::{self, DayOfWeek, VolunteerSchedule};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -12,17 +13,28 @@ use std::time::{Duration, Instant};
 pub(super) struct Options {
     pub origin: String,
     pub workers: usize,
+    pub schedule: VolunteerSchedule,
 }
 
 fn default_workers() -> usize {
     std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
 }
 
+fn next_value<'a>(
+    args: &mut impl Iterator<Item = &'a str>,
+    err: &'static str,
+) -> Result<&'a str, String> {
+    let value = args.next().unwrap_or_default().trim();
+    if value.is_empty() || value.starts_with('-') {
+        return Err(err.to_owned());
+    }
+    Ok(value)
+}
+
 pub(super) fn parse(arguments: &[String]) -> Result<Options, String> {
     let mut args = arguments.iter().map(String::as_str);
-    let mut seen_cmd = false;
-    let mut workers = None;
-    let mut origin = None;
+    let (mut seen_cmd, mut workers, mut origin, mut days, mut hours) =
+        (false, None, None, None, None);
     let max = shpd_seedfinder_cluster::MAX_WORKERS;
     while let Some(arg) = args.next() {
         match arg {
@@ -36,21 +48,49 @@ pub(super) fn parse(arguments: &[String]) -> Result<Options, String> {
                 workers = Some(count);
             }
             "--url" if origin.is_none() => {
-                let value = args.next().unwrap_or_default().trim();
-                if value.is_empty() || value.starts_with('-') {
-                    return Err("--url requires an http(s) origin".to_owned());
-                }
+                let value = next_value(&mut args, "--url requires an http(s) origin")?;
                 pool::pool_ws_url(value).map_err(str::to_owned)?;
                 origin = Some(value.to_owned());
             }
+            "--days" if days.is_none() => {
+                let value = next_value(
+                    &mut args,
+                    "--days requires a day list such as mon-fri or sat,sun",
+                )?;
+                days = Some(schedule::parse_days_spec(value)?);
+            }
+            "--hours" if hours.is_none() => {
+                let value = next_value(
+                    &mut args,
+                    "--hours requires a 24h START-END window such as 22:00-06:00",
+                )?;
+                hours = Some(schedule::parse_hours_spec(value)?);
+            }
             _ => {
-                return Err("volunteer accepts only [--workers N] [--url URL]".to_owned());
+                return Err(
+                    "volunteer accepts only [--workers N] [--url URL] [--days SPEC] [--hours START-END]"
+                        .to_owned(),
+                );
             }
         }
     }
+    let schedule = match (days, hours) {
+        (None, None) => VolunteerSchedule::default(),
+        (days, hours) => {
+            let (start, end) = hours.unwrap_or_else(|| ("00:00".to_owned(), "00:00".to_owned()));
+            VolunteerSchedule {
+                enabled: true,
+                days: days.unwrap_or_else(|| DayOfWeek::ALL.to_vec()),
+                start,
+                end,
+            }
+            .validated()?
+        }
+    };
     Ok(Options {
         origin: origin.unwrap_or_else(|| pool::DEFAULT_ORIGIN.to_owned()),
         workers: workers.unwrap_or_else(default_workers),
+        schedule,
     })
 }
 
@@ -74,29 +114,48 @@ pub(super) fn run(options: &Options) -> Result<(), String> {
     let plural = if options.workers == 1 { "" } else { "s" };
     let origin = pool::sanitize_remote_text(&options.origin, 200);
     let workers = options.workers;
+    let sched_text = options
+        .schedule
+        .enabled
+        .then(|| format!("{} local", options.schedule.summary()));
     if std::io::IsTerminal::is_terminal(&std::io::stderr()) {
+        let sched = sched_text.as_deref().map_or(String::new(), |s| {
+            format!("  ·  {label}Schedule:{reset} {value}{s}{reset}")
+        });
         eprintln!(
-            "\n{title}Seed Guild volunteer{reset}  ·  {value}{workers}{reset} worker{plural}\n{accent}{origin}{reset}  ·  {label}Ctrl+C{reset} to stop\n"
+            "\n{title}Seed Guild volunteer{reset}  ·  {value}{workers}{reset} worker{plural}\n{accent}{origin}{reset}{sched}  ·  {label}Ctrl+C{reset} to stop\n"
         );
     } else {
+        let sched = sched_text
+            .as_deref()
+            .map_or(String::new(), |s| format!(" · Schedule: {s}"));
         eprintln!(
-            "Seed Guild volunteer · {workers} worker{plural} · {origin} · Press Ctrl+C to stop."
+            "Seed Guild volunteer · {workers} worker{plural} · {origin}{sched} · Press Ctrl+C to stop."
         );
     }
     let cfg = PoolConfig {
         origin: options.origin.clone(),
         workers: options.workers,
         proof: None,
+        schedule: options.schedule.clone(),
     };
     let mut last_state = "";
+    let mut last_next: Option<String> = None;
     let mut last_print = Instant::now();
     let result = pool::run_volunteer(&cfg, &stop, |stats: &PoolStats| {
+        let interval = if stats.state == "scheduled" {
+            Duration::from_secs(60)
+        } else {
+            Duration::from_secs(5)
+        };
         if stats.error.is_some()
             || stats.state != last_state
-            || last_print.elapsed() >= Duration::from_secs(5)
+            || stats.next_window != last_next
+            || last_print.elapsed() >= interval
         {
             eprintln!("{}", status(stats, colors));
             last_state = stats.state;
+            last_next.clone_from(&stats.next_window);
             last_print = Instant::now();
         }
     });
@@ -113,6 +172,12 @@ fn status(stats: &PoolStats, colors: Palette) -> String {
     } = colors;
     let details = if let Some(message) = &stats.error {
         colors.paint(colors.warning, pool::sanitize_remote_text(message, 200))
+    } else if stats.state == "scheduled" {
+        let until = stats.next_window.as_deref().map_or_else(
+            || "outside schedule".to_owned(),
+            |window| format!("resumes {value}{window}{reset} local"),
+        );
+        format!("{until} · {value}{}{reset} tested", stats.tested)
     } else {
         let plural = if stats.volunteers == 1 { "" } else { "s" };
         format!(
@@ -133,64 +198,5 @@ fn status(stats: &PoolStats, colors: Palette) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Options, Palette, PoolStats, status};
-    use crate::{Command, help, parse_args};
-
-    #[test]
-    fn volunteer_output_sanitizes_remote_errors_before_styling() {
-        let mut stats = PoolStats {
-            state: "standby",
-            volunteers: 1,
-            matches: 1, // Guild test packets can produce a match.
-            ..Default::default()
-        };
-        assert_eq!(
-            status(&stats, Palette::default()),
-            "Seed Guild · standby · 1 volunteer · 0.0 seeds/s · 0 tested"
-        );
-        assert!(!status(&stats, Palette::new(true)).contains("match"));
-        stats.error = Some("\x1b[31mOffline\x1b[0m".into());
-        let text = status(&stats, Palette::new(true));
-        assert!(!text.contains("\x1b[31m"));
-        assert!(text.contains("reconnecting"));
-        assert!(text.contains("Offline"));
-    }
-
-    fn parse(args: &[&str]) -> Result<Command, String> {
-        parse_args(args.iter().copied().map(str::to_owned))
-    }
-
-    #[test]
-    fn parses_volunteer_defaults_and_options() {
-        let Ok(Command::Volunteer(opts)) = parse(&["volunteer", "--workers", "4"]) else {
-            panic!("expected volunteer command");
-        };
-        assert_eq!(
-            opts,
-            Options {
-                origin: shpd_seedfinder_cluster::pool::DEFAULT_ORIGIN.to_owned(),
-                workers: 4,
-            }
-        );
-        let Ok(Command::Volunteer(custom)) = parse(&[
-            "volunteer",
-            "--url",
-            "http://127.0.0.1:46000",
-            "--workers",
-            "2",
-        ]) else {
-            panic!("expected custom volunteer command");
-        };
-        assert_eq!(custom.origin, "http://127.0.0.1:46000");
-        assert_eq!(custom.workers, 2);
-        assert!(help().contains("seed-seeker volunteer"));
-    }
-
-    #[test]
-    fn rejects_invalid_volunteer_args() {
-        assert!(parse(&["volunteer", "--workers", "0"]).is_err());
-        assert!(parse(&["volunteer", "--url", "http://example.com"]).is_err());
-        assert!(parse(&["volunteer", "--unknown"]).is_err());
-    }
-}
+#[path = "pool_volunteer_tests.rs"]
+mod tests;

@@ -50,3 +50,16 @@ pre {white-space:pre-wrap; overflow-wrap:anywhere}
 #controller,#address {width:100%}
 #peers {max-height:35vh; overflow:auto}
 [hidden] {display:none !important}
+#guildSettings {max-width:32rem; margin:12px 0; font-size:14px}
+.guildRow {display:flex; align-items:center; flex-wrap:wrap; gap:8px 20px}
+.guildRow label {margin:0}
+.guildRow input {padding:6px; accent-color:#91e3b0}
+#guildWindow {margin-top:8px}
+#guildDays,#guildPresets {display:grid; gap:4px; grid-template-columns:repeat(7,minmax(0,1fr))}
+#guildPresets {grid-template-columns:repeat(3,minmax(0,1fr))}
+#guildSettings button {padding:7px 0; font-size:13px; margin:2px 0}
+#guildDays [aria-pressed=true] {background:#91e3b0; color:#12201a}
+#guildWindow .guildRow {margin-top:10px}
+#guildSettings p {margin:8px 0 0}
+#guildError {color:#ffad95}
+#guildError:empty {display:none}

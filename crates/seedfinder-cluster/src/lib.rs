@@ -3,25 +3,31 @@
 //! All frontends use this lifecycle. Only the connection thread holds the
 //! pairing credential. Replacing a connection cannot update a new snapshot.
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::thread::{self, Thread};
 use std::time::Duration;
 
+mod command;
 mod connection;
 mod controller;
 mod discovery;
+pub mod guild;
 pub mod hub;
 pub mod pool;
 mod pool_cache;
 mod pool_scan;
 mod ranges;
+pub mod schedule;
 mod transport;
+pub use command::command;
 pub use controller::{
     ClusterSearch, room_invite, share_room, start_search, start_search_with_screener,
 };
 pub use discovery::{DiscoveredHost, discover};
+pub use guild::GuildSnapshot;
+pub use schedule::{DayOfWeek, LocalWallClock, VolunteerSchedule};
 mod scan;
 mod wire;
 pub use wire::MAX_WORKERS;
@@ -90,6 +96,7 @@ struct Helper {
 
 struct Lifecycle {
     active: Option<Helper>,
+    guild: Option<guild::GuildVolunteer>,
     controller: Option<controller::Controller>,
     // Keep the completion signal after a panel dismisses the helper. The
     // application may exit before the connection has sent its leave frame.
@@ -103,10 +110,23 @@ impl Lifecycle {
             helper.thread.unpark();
         }
     }
+
+    fn stop_guild(&mut self) {
+        if let Some(guild) = self.guild.take() {
+            guild.stop();
+        }
+    }
+
+    fn guild_active(&self) -> bool {
+        self.guild
+            .as_ref()
+            .is_some_and(guild::GuildVolunteer::active)
+    }
 }
 
 static HELPER: Mutex<Lifecycle> = Mutex::new(Lifecycle {
     active: None,
+    guild: None,
     controller: None,
     finished: None,
 });
@@ -128,6 +148,9 @@ pub fn join(address: &str, name: &str, capacity: usize) -> Snapshot {
         .is_some_and(controller::Controller::active)
     {
         return Snapshot::error("Disconnect the controller before joining as a helper.");
+    }
+    if current.guild_active() {
+        return Snapshot::error("Stop Seed Guild volunteering before joining as a helper.");
     }
     if let Some(helper) = &current.active {
         let view = helper.control.view();
@@ -170,6 +193,7 @@ pub fn join(address: &str, name: &str, capacity: usize) -> Snapshot {
         return Snapshot::error("Could not start the helper thread.");
     };
     current.controller = None;
+    current.guild = None;
     current.active = Some(Helper {
         control,
         thread: handle.thread().clone(),
@@ -201,6 +225,7 @@ pub fn shutdown() -> Snapshot {
     let finished = {
         let mut current = current();
         current.stop();
+        current.stop_guild();
         if let Some(controller) = current.controller.take() {
             controller.stop();
         }
@@ -210,62 +235,6 @@ pub fn shutdown() -> Snapshot {
         let _ = finished.recv_timeout(Duration::from_millis(250));
     }
     Snapshot::idle()
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-enum Command {
-    Join {
-        #[serde(alias = "link")]
-        address: String,
-        name: String,
-        capacity: usize,
-    },
-    Discover,
-    Status,
-    Leave,
-    Shutdown,
-    SuggestHost,
-}
-
-fn is_helper_command(request: &[u8]) -> bool {
-    let Ok(value) = serde_json::from_slice::<serde_json::Value>(request) else {
-        return false;
-    };
-    matches!(
-        value.get("type").and_then(serde_json::Value::as_str),
-        Some("join" | "discover" | "status" | "leave" | "shutdown")
-    )
-}
-
-/// JSON interface shared by all GUI frontends, documented in
-/// `docs/cluster-protocol.md`. No request contents are echoed in errors.
-#[must_use]
-pub fn command(request: &[u8]) -> Vec<u8> {
-    let view = match serde_json::from_slice(request) {
-        Ok(Command::Join {
-            address,
-            name,
-            capacity,
-        }) => join(&address, &name, capacity),
-        Ok(Command::Discover) => {
-            return serde_json::to_vec(&serde_json::json!({ "hosts": discover() }))
-                .unwrap_or_default();
-        }
-        Ok(Command::Status) => status(),
-        Ok(Command::Leave) => leave(),
-        Ok(Command::Shutdown) => shutdown(),
-        Ok(Command::SuggestHost) => {
-            return serde_json::to_vec(&serde_json::json!({
-                "host": hub::suggested_host(),
-                "port": hub::DEFAULT_PORT,
-            }))
-            .unwrap_or_default();
-        }
-        Err(_) if is_helper_command(request) => Snapshot::error("Invalid cluster request."),
-        Err(_) => return controller::command(request),
-    };
-    serde_json::to_vec(&view).unwrap_or_default()
 }
 
 #[cfg(test)]

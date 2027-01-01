@@ -1,11 +1,8 @@
 use super::{job::Job, relay};
+use serde::Deserialize;
 use serde_json::{Value, json};
-use shpd_seedfinder_cluster::{self as cluster, pool};
+use shpd_seedfinder_cluster::{self as cluster, VolunteerSchedule, pool};
 use std::fmt::Write as _;
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
-};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
@@ -14,10 +11,7 @@ pub enum Role {
     Local,
     Helping,
     Cluster,
-    Guild {
-        stop: Arc<AtomicBool>,
-        stats: Arc<Mutex<pool::PoolStats>>,
-    },
+    Guild,
     Hosting(Room),
 }
 
@@ -30,21 +24,46 @@ pub struct Room {
     run: Option<String>,
 }
 
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GuildOptions {
+    workers: Option<usize>,
+    schedule: Option<VolunteerSchedule>,
+}
+
 fn controller(command: &Value) -> Value {
     serde_json::from_slice(&cluster::command(command.to_string().as_bytes())).unwrap_or_default()
+}
+
+fn parse_guild_options(input: &str, max_workers: usize) -> Result<GuildOptions, String> {
+    if input.trim().is_empty() {
+        return Ok(GuildOptions::default());
+    }
+    let opts: GuildOptions =
+        serde_json::from_str(input.trim()).map_err(|_| "Invalid Seed Guild settings.")?;
+    if opts
+        .workers
+        .is_some_and(|n| !(1..=max_workers).contains(&n))
+    {
+        return Err(format!("Worker count must be between 1 and {max_workers}."));
+    }
+    let schedule = opts
+        .schedule
+        .map(VolunteerSchedule::validated)
+        .transpose()?;
+    Ok(GuildOptions {
+        workers: opts.workers,
+        schedule,
+    })
 }
 
 impl Role {
     pub fn change(&mut self, action: &str, input: &str, workers: usize) -> Result<Value, String> {
         if action == "leave" {
             match self {
-                Self::Guild { stop, .. } => stop.store(true, Ordering::Relaxed),
-                Self::Helping => {
-                    let _ = cluster::leave();
-                }
-                Self::Hosting(_) | Self::Cluster => {
-                    controller(&json!({"type":"disconnect"}));
-                }
+                Self::Guild => drop(cluster::guild::stop()),
+                Self::Helping => drop(cluster::leave()),
+                Self::Hosting(_) | Self::Cluster => drop(controller(&json!({"type":"disconnect"}))),
                 Self::Local => (),
             }
             *self = Self::Local;
@@ -67,8 +86,7 @@ impl Role {
                 } else {
                     json!({"type":"control","link":input.trim()})
                 };
-                let view = controller(&command);
-                if let Some(error) = view["error"].as_str() {
+                if let Some(error) = controller(&command)["error"].as_str() {
                     return Err(error.into());
                 }
                 Self::Cluster
@@ -104,15 +122,16 @@ impl Role {
                 }
                 Self::Helping
             }
-            "volunteer" => Self::volunteer(workers)?,
+            "volunteer" => Self::start_guild(input, workers)?,
             "public" | "invite" => {
                 let title = pool::sanitize_remote_text(input.trim(), 40);
                 if title.is_empty() {
                     return Err("Enter a room title.".into());
                 }
                 let (id, link) = relay::create()?;
-                let view = controller(&json!({"type":"control","link":link}));
-                if let Some(error) = view["error"].as_str() {
+                if let Some(error) =
+                    controller(&json!({"type":"control","link":link}))["error"].as_str()
+                {
                     return Err(error.into());
                 }
                 Self::Hosting(Room {
@@ -128,35 +147,19 @@ impl Role {
         self.snapshot()
     }
 
-    fn volunteer(workers: usize) -> Result<Self, String> {
-        let config = pool::PoolConfig {
-            origin: relay::origin()?,
-            workers,
-            proof: None,
-        };
-        let stop = Arc::new(AtomicBool::new(false));
-        let stats = Arc::new(Mutex::new(pool::PoolStats {
-            state: "connecting",
-            ..Default::default()
-        }));
-        let flag = stop.clone();
-        let shared = stats.clone();
-        std::thread::Builder::new()
-            .name("seed-guild".into())
-            .spawn(move || {
-                if let Err(error) = pool::run_volunteer(&config, &flag, |update| {
-                    if let Ok(mut view) = shared.lock() {
-                        *view = update.clone();
-                    }
-                }) {
-                    if let Ok(mut view) = shared.lock() {
-                        view.state = "error";
-                        view.error = Some(pool::sanitize_remote_text(&error, 200));
-                    }
-                }
-            })
-            .map_err(|e| e.to_string())?;
-        Ok(Self::Guild { stop, stats })
+    fn start_guild(input: &str, workers: usize) -> Result<Self, String> {
+        let opts = parse_guild_options(input, workers)?;
+        let status = cluster::guild::start(
+            Some(&relay::origin()?),
+            opts.workers.unwrap_or(workers),
+            opts.schedule,
+        );
+        if status.state == "error" {
+            return Err(status
+                .error
+                .unwrap_or_else(|| "Could not start Seed Guild volunteering.".into()));
+        }
+        Ok(Self::Guild)
     }
 
     pub fn snapshot(&self) -> Result<Value, String> {
@@ -166,11 +169,7 @@ impl Role {
                 json!({"role":"cluster","stats":controller(&json!({"type":"controller"}))})
             }
             Self::Helping => json!({"role":"helper","stats":cluster::status()}),
-            Self::Guild { stats, .. } => {
-                let s = stats.lock().map_err(|_| "Volunteer stopped.")?;
-                json!({"role":"guild","stats":{"state":s.state,"tested":s.tested,"rate":s.rate,
-                    "volunteers":s.volunteers,"searches":s.searches,"error":s.error}})
-            }
+            Self::Guild => json!({"role":"guild","stats":cluster::guild::status()}),
             Self::Hosting(room) => {
                 let link = cluster::room_invite()
                     .filter(|(_, listed)| *listed == room.listed)
@@ -212,7 +211,20 @@ impl Role {
         }
     }
 
-    pub fn configure(&self, input: &str) -> Result<Value, String> {
+    pub fn configure(&self, input: &str, max_workers: usize) -> Result<Value, String> {
+        if matches!(self, Self::Guild) {
+            let opts = parse_guild_options(input, max_workers)?;
+            if opts.workers.is_none() && opts.schedule.is_none() {
+                return Err("Provide workers or schedule to update.".into());
+            }
+            let status = cluster::guild::configure(opts.workers, opts.schedule);
+            if status.state == "error" {
+                return Err(status
+                    .error
+                    .unwrap_or_else(|| "Invalid Seed Guild settings.".into()));
+            }
+            return self.snapshot();
+        }
         if !matches!(self, Self::Cluster | Self::Hosting(_)) {
             return Err("Connect as a controller first.".into());
         }
@@ -235,15 +247,13 @@ impl Role {
     }
 
     pub fn tick(&mut self, job: Option<&Job>, finished: bool) {
-        let Self::Hosting(room) = self else {
-            return;
-        };
+        let Self::Hosting(room) = self else { return };
         let ready = cluster::room_invite().is_some_and(|(_, listed)| listed == room.listed);
         let interval = if ready { 30 } else { 3 };
         if !finished
             && room
                 .sent
-                .is_some_and(|sent| sent.elapsed() < Duration::from_secs(interval))
+                .is_some_and(|s| s.elapsed() < Duration::from_secs(interval))
         {
             return;
         }
@@ -252,16 +262,39 @@ impl Role {
             return;
         }
         let searching = job.is_some_and(Job::running);
-        let summary = if ready && room.listed {
-            job.map(|job| job.summary(room.run.as_deref().unwrap_or_default()))
-        } else {
-            None
-        };
+        let summary = (ready && room.listed)
+            .then(|| job.map(|j| j.summary(room.run.as_deref().unwrap_or_default())))
+            .flatten();
         if cluster::share_room(&room.title, room.listed, searching, summary) {
             room.sent = Some(Instant::now());
             if ready && !searching {
                 room.run = None;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_guild_options;
+    use shpd_seedfinder_cluster::schedule::DayOfWeek;
+
+    #[test]
+    fn parses_and_validates_guild_options() {
+        assert_eq!(
+            parse_guild_options("", 4).map(|o| (o.workers, o.schedule)),
+            Ok((None, None))
+        );
+        let full = parse_guild_options(
+            r#"{"workers":2,"schedule":{"enabled":true,"days":["fri","mon"],"start":"22:00","end":"06:00"}}"#,
+            4,
+        )
+        .unwrap();
+        let sched = full.schedule.unwrap();
+        assert_eq!(full.workers, Some(2));
+        assert!(sched.enabled && sched.days == vec![DayOfWeek::Mon, DayOfWeek::Fri]);
+        assert!(parse_guild_options(r#"{"workers":5}"#, 4).is_err());
+        assert!(parse_guild_options(r#"{"workers":0}"#, 4).is_err());
+        assert!(parse_guild_options(r#"{"schedule":{"enabled":true,"days":[]}}"#, 4).is_err());
     }
 }

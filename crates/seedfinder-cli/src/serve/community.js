@@ -17,6 +17,10 @@ function controls() {
   $("editor").disabled = !items || changing || searchRunning || !available;
   $("actions").disabled = changing || searchRunning || !items;
   $("leave").disabled = changing || searchRunning;
+  if (!guildWorkers.max && $("workers").max) {
+    guildWorkers.max = $("workers").max;
+    if (!guildWorkers.value) guildWorkers.value = guildWorkers.max;
+  }
   $("start").textContent = cluster ? "Start cluster search" : hosting
     ? (community.listed ? "Start public search" : "Start room search")
     : "Start search";
@@ -29,6 +33,11 @@ function showCommunity(next) {
   const cluster = role === "cluster";
   const hosting = role === "host" || cluster;
   $("connected").hidden = local;
+  $("liveGuild").hidden = role !== "guild";
+  if (role === "guild") {
+    if (!$("liveGuild").contains(guildSettings)) $("liveGuild").append(guildSettings);
+    if (!guildSettings.matches(":focus-within") && !savingGuild) syncGuild(stats);
+  } else if (!$("cloudPanel").contains(guildSettings)) $("guild").before(guildSettings);
   $("nextStep").textContent = cluster
     ? "Start your search here. To help another device instead, stop hosting and choose Help under Environments."
     : role === "helper" ? "Start the search on the device you joined. Results will appear there." : "";
@@ -43,7 +52,10 @@ function showCommunity(next) {
   if (!hosting) $("peers").replaceChildren();
   $("activity").textContent = "";
   if (stats) {
-    const fields = [title, stats.state, stats.error];
+    const state = role === "guild" && stats.state === "scheduled"
+      ? (stats.nextWindow ? "Scheduled · resumes " + stats.nextWindow : "Paused by schedule")
+      : stats.state;
+    const fields = [title, state, stats.error];
     if (hosting) {
       const online = stats.peers.filter(peer => peer.online);
       if (cluster) fields.push(stats.origin);
@@ -81,7 +93,80 @@ async function change(action, body) {
   }
 }
 
-$("guild").onclick = handle(() => change("volunteer"));
+const guildSettings = $("guildSettings");
+const guildWorkers = $("guildWorkers");
+const guildDays = Array.from($("guildDays").children);
+const dayKey = button => button.textContent.toLowerCase();
+const selected = button => button.getAttribute("aria-pressed") === "true";
+let savingGuild = false;
+let pendingGuild;
+
+function syncGuild({ workers, schedule }) {
+  guildWorkers.value = workers;
+  $("guildEnabled").checked = schedule.enabled;
+  $("guildStart").value = schedule.start;
+  $("guildEnd").value = schedule.end;
+  for (const day of guildDays) day.setAttribute("aria-pressed", schedule.days.includes(dayKey(day)));
+  guildOptions();
+}
+
+function guildOptions() {
+  const enabled = $("guildEnabled").checked;
+  $("guildWindow").hidden = !enabled;
+  const days = guildDays.filter(selected).map(dayKey);
+  const start = $("guildStart").value;
+  const end = $("guildEnd").value;
+  const hint = !start || !end ? "" : start === end ? " All day on selected days."
+    : start > end ? " Crosses midnight into the next morning." : "";
+  $("guildHint").textContent = "Host’s local time." + hint;
+  const error = !guildWorkers.validity.valid ? "Enter 1 to " + guildWorkers.max + " CPU workers."
+    : enabled && !days.length ? "Select at least one day."
+    : enabled && (!start || !end) ? "Enter both start and end times." : "";
+  $("guildError").textContent = error;
+  $("guild").disabled = !!error;
+  if (error) return;
+  return { workers: guildWorkers.valueAsNumber, schedule: {
+    enabled, days, start: start || $("guildStart").defaultValue, end: end || $("guildEnd").defaultValue,
+  }};
+}
+
+// Send edits in order, keeping the latest settings if the host is still responding.
+const editGuild = handle(async () => {
+  const options = guildOptions();
+  if (community?.role !== "guild" || !options) return;
+  pendingGuild = options;
+  if (savingGuild) return;
+  savingGuild = true;
+  try {
+    while (pendingGuild) {
+      const next = pendingGuild;
+      pendingGuild = undefined;
+      await configure(next);
+    }
+  } finally {
+    savingGuild = false;
+  }
+});
+
+guildSettings.oninput = guildOptions;
+guildSettings.onchange = editGuild;
+for (const day of guildDays) {
+  day.onclick = event => {
+    day.setAttribute("aria-pressed", !selected(day));
+    editGuild(event);
+  };
+}
+const presets = [guildDays, guildDays.slice(0, 5), guildDays.slice(5)];
+Array.from($("guildPresets").children).forEach((button, i) => {
+  button.onclick = event => {
+    for (const day of guildDays) day.setAttribute("aria-pressed", presets[i].includes(day));
+    editGuild(event);
+  };
+});
+$("guild").onclick = handle(() => {
+  const options = guildOptions();
+  if (options) return change("volunteer", JSON.stringify(options));
+});
 $("leave").onclick = handle(() => change("leave"));
 $("private").onclick = handle(() => change("invite", $("title").value));
 $("public").onclick = handle(() => change("public", $("title").value));

@@ -584,7 +584,9 @@ fn help() -> &'static str {
         "  --name LABEL            Helper display name (default: Seed Seeker)\n",
         "  --seeds N               Controller scan limit from AAA-AAA-AAA (default: all)\n",
         "  --remote-only           Disable local scanning in controller mode\n",
-        "  --url URL               Custom Seed Guild relay URL for volunteer\n\n",
+        "  --url URL               Custom Seed Guild relay URL for volunteer\n",
+        "  --days SPEC             Volunteer days (e.g. mon-fri, sat,sun, weekdays)\n",
+        "  --hours START-END       Volunteer local-time window (e.g. 22:00-06:00)\n\n",
         "General:\n",
         "  -h, --help              Print this help message\n",
         "  -V, --version           Print version information\n\n",
@@ -592,7 +594,8 @@ fn help() -> &'static str {
         "  seed-seeker serve                              Guided web UI & helper setup\n",
         "  seed-seeker -i query.json -o seeds.txt         Local GPU + CPU seed search\n",
         "  seed-seeker --scout AAA-AAA-AAA                Inspect a single seed\n",
-        "  seed-seeker volunteer                          Help Seed Guild searches\n\n",
+        "  seed-seeker volunteer                          Help Seed Guild searches\n",
+        "  seed-seeker volunteer --days mon-fri --hours 22:00-06:00\n\n",
         "Press Ctrl+C anytime to stop gracefully and print session statistics.\n",
     )
 }
