@@ -103,6 +103,7 @@ internal sealed class LevelMapView : Grid
     private readonly ComboBox floors = new() { MinWidth = 140 };
     private readonly ComboBox trinkets = new() { MinWidth = 140, MaxWidth = 220 };
     private readonly TextBlock identity = new() { TextWrapping = TextWrapping.Wrap, Opacity = .75 };
+    private readonly DropDownButton zoomLevel = new() { Content = "Fit", MinWidth = 78, Height = 32, Padding = new Thickness(8, 0, 8, 0) };
     private readonly Button previous = new() { Content = "Previous" };
     private readonly Button next = new() { Content = "Next" };
     private readonly ToggleButton secrets = new() { Content = IconLabel("", "Secrets"), IsEnabled = false, Height = 32, Padding = new Thickness(10, 0, 12, 0) };
@@ -207,8 +208,18 @@ internal sealed class LevelMapView : Grid
         if (!expanded) Height = 390;
         toolbar.Children.Add(areas); toolbar.Children.Add(secrets);
         AddButton("", () => Zoom(zoom / 1.5, new Point()), "Zoom out (−)");
+        var levels = new MenuFlyout();
+        foreach (var level in new[] { 1, 1.5, 2, 4, 8, 12 })
+        {
+            var item = new MenuFlyoutItem { Text = level == 1 ? "Fit map  (0)" : $"{level:0.#}×" };
+            item.Click += (_, _) => { if (level == 1) Reset(); else Zoom(level, new Point()); };
+            levels.Items.Add(item);
+        }
+        zoomLevel.Flyout = levels;
+        AutomationProperties.SetName(zoomLevel, "Map zoom");
+        ToolTipService.SetToolTip(zoomLevel, "Choose zoom or fit the map (0)");
+        toolbar.Children.Add(zoomLevel);
         AddButton("", () => Zoom(zoom * 1.5, new Point()), "Zoom in (+)");
-        AddButton("", Reset, "Fit map (0)");
         if (!expanded) AddButton("", () => _ = Expand(), "Expand floor map");
         var header = new StackPanel { Spacing = 8 };
         if (expanded)
@@ -349,7 +360,7 @@ internal sealed class LevelMapView : Grid
         HideItem();
         requestKey = request; var token = ++generation; bundle = null; renderer = null; art.Source = null;
         var location = LevelMapDocument.Request(session.World.Seed, depth, branch, session.Query, "none");
-        if (viewportLocationKey != location) { zoom = 1; panX = panY = 0; }
+        if (viewportLocationKey != location) { zoom = 1; panX = panY = 0; UpdateZoom(); }
         viewportLocationKey = location;
         profileLocationKey = LevelMapDocument.Request(session.World.Seed, depth, 0, session.Query, "none");
         var parentRequest = LevelMapDocument.Request(session.World.Seed, depth, 0, session.Query, session.World.SelectedTrinket ?? "none");
@@ -427,13 +438,19 @@ internal sealed class LevelMapView : Grid
         finally { suspended = false; requestKey = null; _ = Load(); SyncAnimation(); }
     }
     private double Fit => renderer is null ? 1 : Math.Min(stage.ActualWidth / renderer.Width, stage.ActualHeight / renderer.Height);
-    private void Reset() { HideItem(); zoom = 1; panX = panY = 0; Render(); }
+    private void Reset() { HideItem(); zoom = 1; panX = panY = 0; UpdateZoom(); Render(); }
+    private void UpdateZoom()
+    {
+        var value = zoom == 1 ? "Fit" : $"{zoom:0.##}×";
+        zoomLevel.Content = value;
+        AutomationProperties.SetName(zoomLevel, $"Map zoom, {value}");
+    }
     private void Zoom(double value, Point anchor)
     {
         HideItem();
         var next = Math.Clamp(value, 1, 12); var ratio = next / zoom;
         panX = anchor.X - (anchor.X - panX) * ratio; panY = anchor.Y - (anchor.Y - panY) * ratio;
-        zoom = next; Constrain(); Render();
+        zoom = next; UpdateZoom(); Constrain(); Render();
     }
     private void Constrain()
     {

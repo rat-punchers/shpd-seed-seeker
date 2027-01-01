@@ -13,6 +13,7 @@ internal static partial class EnvironmentsDialog
         private readonly TextBlock name = Heading("");
         private readonly TextBlock details = Caption("");
         private readonly TextBlock stats = Caption("");
+        private readonly ProgressBar load = new() { Minimum = 0 };
         private readonly TextBlock error = Caption("");
         private readonly Button edit = new() { Content = "Edit" };
         private readonly Button forget;
@@ -31,7 +32,7 @@ internal static partial class EnvironmentsDialog
             TrackFlyout(openFlyouts, forgetFlyout);
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { edit, forget } };
             error.Foreground = Palette.Danger;
-            Root = Card(new StackPanel { Spacing = 6, Children = { Row(name, actions), details, stats, error } });
+            Root = Card(new StackPanel { Spacing = 6, Children = { Row(name, actions), details, load, stats, error } });
         }
 
         public void ClosePopups() => HideTrackedFlyouts(openFlyouts);
@@ -44,6 +45,9 @@ internal static partial class EnvironmentsDialog
             var connection = peer.Online ? "Online" : "Offline";
             var enabled = peer.Enabled ? "Enabled" : "Disabled";
             details.Text = $"{connection} · {peer.Kind} · {enabled} · {peer.Active} of {peer.Workers} workers active";
+            load.Maximum = Math.Max(1, peer.Capacity);
+            load.Value = Math.Clamp(peer.Active, 0, Math.Max(1, peer.Capacity));
+            AutomationProperties.SetName(load, $"Active workers on {peer.Name}");
             stats.Text = Stats(peer.Rate, peer.Tested, peer.Matches);
             error.Text = peer.Error ?? "";
             error.Visibility = Shown(!string.IsNullOrEmpty(peer.Error));
@@ -57,17 +61,19 @@ internal static partial class EnvironmentsDialog
             var field = new TextBox { Header = "Device name", MaxLength = ClusterHelper.NameLimit };
             var workers = new ComboBox { Header = "CPU workers", HorizontalAlignment = HorizontalAlignment.Stretch };
             var enabled = new CheckBox { Content = "Enabled for searches" };
+            var detail = Caption("");
             var save = new Button
             {
                 Content = "Save", Style = ResourceStyle("AccentButtonStyle"), HorizontalAlignment = HorizontalAlignment.Right,
             };
             var flyout = new Flyout
             {
-                Content = new StackPanel { Width = 256, Spacing = 12, Children = { field, workers, enabled, save } },
+                Content = new StackPanel { Width = 256, Spacing = 12, Children = { field, workers, detail, enabled, save } },
             };
             flyout.Opening += (_, _) =>
             {
                 field.Text = peer.Name;
+                detail.Text = $"This device offers up to {peer.Capacity} workers.";
                 workers.ItemsSource = Enumerable.Range(1, peer.Capacity).ToArray();
                 workers.SelectedIndex = peer.Workers - 1;
                 enabled.IsChecked = peer.Enabled;

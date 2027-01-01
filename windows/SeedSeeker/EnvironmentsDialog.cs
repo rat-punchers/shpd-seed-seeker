@@ -12,12 +12,8 @@ internal static partial class EnvironmentsDialog
     {
         controller.Poll();
         helper.Poll();
-        var role = new RadioButtons
-        {
-            ItemsSource = new[] { "Control", "Help" }, MaxColumns = 2,
-            SelectedIndex = helper.Status.CanJoin ? 0 : 1,
-        };
-        AutomationProperties.SetName(role, "Role");
+        var initial = NetworkPresentation.InitialRole(controller.Status, helper.Status);
+        var role = RoleSelector(initial);
         var control = new ControllerPanel(controller);
         var controlSetup = new ControlSetupPanel(controller, () => helper.Status.CanJoin && controller.CanConnect);
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -25,18 +21,13 @@ internal static partial class EnvironmentsDialog
         var device = new TextBlock { Style = ResourceStyle("BodyStrongTextBlockStyle"), TextWrapping = TextWrapping.Wrap };
         var state = new TextBlock { TextWrapping = TextWrapping.Wrap };
         AutomationProperties.SetLiveSetting(state, AutomationLiveSetting.Polite);
-        var metrics = new Grid { RowSpacing = 10, ColumnSpacing = 12 };
-        metrics.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        metrics.ColumnDefinitions.Add(new ColumnDefinition());
-        var workers = Metric(metrics, "Active workers");
-        var capacity = Metric(metrics, "Worker limit");
-        var tested = Metric(metrics, "Seeds tested");
-        var matches = Metric(metrics, "Matches sent");
-        var rate = Metric(metrics, "Seeds per second");
-        var live = new StackPanel { Spacing = 8 };
-        live.Children.Add(device);
-        live.Children.Add(state);
-        live.Children.Add(new Border { Style = ResourceStyle("SettingsCard"), Child = metrics });
+        var metrics = Totals(out var rate, out var tested, out var matches);
+        var workers = Heading("");
+        var busy = new ProgressBar { Minimum = 0 };
+        AutomationProperties.SetName(busy, "Active CPU workers");
+        var live = new StackPanel { Spacing = 12, Children = {
+            Row(device, state), metrics, workers, busy,
+        } };
 
         var notice = new InfoBar { IsClosable = false };
         var helpNote = Caption("Helping continues in the background until you click Stop helping or close Seed Seeker.");
@@ -44,12 +35,20 @@ internal static partial class EnvironmentsDialog
         {
             Title = "Environments", XamlRoot = owner.Content.XamlRoot, CloseButtonText = "Close",
         };
+        var scroll = new ScrollViewer
+        {
+            Width = 440,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+
         var dismissed = false;
         var windowClosed = false;
         var discoveredOnce = false;
         HelpSetupPanel? helpSetup = null;
 
-        bool Controlling() => role.SelectedIndex != 1;
+        NetworkRole Selection() => role.SelectedItem?.Tag is NetworkRole value ? value : initial;
+        bool Controlling() => Selection() != NetworkRole.Help;
 
         void Render(bool stopped = false)
         {
@@ -57,7 +56,9 @@ internal static partial class EnvironmentsDialog
             var host = controller.Status;
             var controlling = Controlling();
             role.IsEnabled = status.CanJoin && !host.Active;
+            role.Visibility = Shown(role.IsEnabled);
             var showControl = controlling && host.Active;
+            scroll.MaxHeight = Math.Clamp(dialog.XamlRoot.Size.Height - (role.IsEnabled ? 290 : 235), 220, 520);
             if (!showControl) control.ClosePopups();
             controlSetup.Root.Visibility = Shown(controlling && role.IsEnabled);
             control.Root.Visibility = Shown(showControl);
@@ -74,7 +75,7 @@ internal static partial class EnvironmentsDialog
                 notice.Visibility = Shown(notice.IsOpen);
                 dialog.PrimaryButtonText = "";
                 dialog.DefaultButton = ContentDialogButton.None;
-                controlSetup.Render(status.CanJoin && controller.CanConnect, controller.CanConnect);
+                controlSetup.Render(Selection(), status.CanJoin && controller.CanConnect, controller.CanConnect);
                 control.Render(host);
                 return;
             }
@@ -97,8 +98,9 @@ internal static partial class EnvironmentsDialog
             dialog.IsPrimaryButtonEnabled = true;
             device.Text = status.Name;
             state.Text = status.Description;
-            workers.Text = $"{status.Active} of {status.Workers} assigned";
-            capacity.Text = status.Capacity.ToString();
+            workers.Text = $"{status.Active} active · {status.Workers} assigned · limit {status.Capacity}";
+            busy.Maximum = Math.Max(1, status.Capacity);
+            busy.Value = Math.Clamp(status.Active, 0, Math.Max(1, status.Capacity));
             tested.Text = status.Tested.ToString("N0");
             matches.Text = status.Matches.ToString("N0");
             rate.Text = status.Rate.ToString("N1");
@@ -125,16 +127,13 @@ internal static partial class EnvironmentsDialog
             },
             () => _ = RefreshNearbyAsync());
 
-        var panel = new StackPanel { Spacing = 12, Children = { role, notice, controlSetup.Root, helpSetup.Root, live, helpNote, control.Root } };
-        dialog.Content = new ScrollViewer
-        {
-            Content = panel, Width = 432, MaxHeight = 460,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-        };
+        var panel = new StackPanel { Spacing = 12, Children = { notice, controlSetup.Root, helpSetup.Root, live, helpNote, control.Root } };
+        scroll.Content = panel;
 
+        dialog.Content = new StackPanel { Spacing = 12, Children = { role, scroll } };
         role.SelectionChanged += (_, _) =>
         {
+            scroll.ChangeView(null, 0, null, true);
             controlSetup.ClearSecrets();
             Render();
             if (!Controlling() && helper.Status.CanJoin && !discoveredOnce) _ = RefreshNearbyAsync();
@@ -182,19 +181,4 @@ internal static partial class EnvironmentsDialog
     private static Style ResourceStyle(string key) => (Style)Application.Current.Resources[key];
 
     private static TextBlock Caption(string text) => new() { Text = text, Style = ResourceStyle("Caption") };
-
-    private static TextBlock Metric(Grid grid, string label)
-    {
-        var row = grid.RowDefinitions.Count;
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var key = Caption(label);
-        key.VerticalAlignment = VerticalAlignment.Center;
-        var value = new TextBlock { FontFamily = Palette.Mono, TextAlignment = TextAlignment.Right, TextWrapping = TextWrapping.Wrap };
-        Grid.SetRow(key, row);
-        Grid.SetRow(value, row);
-        Grid.SetColumn(value, 1);
-        grid.Children.Add(key);
-        grid.Children.Add(value);
-        return value;
-    }
 }

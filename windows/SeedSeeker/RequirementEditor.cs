@@ -772,6 +772,7 @@ public sealed class RequirementSheet
     private string draft;
 
     private RequirementSheet(JsonObject answer) => (draft, Form) = Read(answer);
+    internal RequirementSheet Fork() => (RequirementSheet)MemberwiseClone();
 
     /// <summary>What the sheet shows now.</summary>
     public SheetForm Form { get; private set; }

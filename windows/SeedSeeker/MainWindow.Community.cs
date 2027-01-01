@@ -18,6 +18,7 @@ public sealed partial class MainWindow
     private void InitializeCommunity()
     {
         communityHelper = new ClusterHelper();
+        ConfigureCommunity();
         communityPollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         communityPollTimer.Tick += CommunityPollTimer_Tick;
 
@@ -69,6 +70,8 @@ public sealed partial class MainWindow
         var isCommunity = ReferenceEquals(sender.SelectedItem, CommunityTab);
         FinderWorkspace.Visibility = isCommunity ? Visibility.Collapsed : Visibility.Visible;
         CommunityWorkspace.Visibility = isCommunity ? Visibility.Visible : Visibility.Collapsed;
+        CommunityStatus.Visibility = CommunityWorkspace.Visibility;
+        StatusBarText.Visibility = FinderWorkspace.Visibility;
         if (!isCommunity) { ClearCommunityShareLink(); return; }
 
         CancelDrag();
@@ -89,7 +92,7 @@ public sealed partial class MainWindow
 
     private void CommunityAutoJoin_Click(object sender, RoutedEventArgs e)
     {
-        if (communityListings.Count > 0) JoinCommunityListing(communityListings[0]);
+        if (VisibleListings().FirstOrDefault() is { } listing) JoinCommunityListing(listing);
     }
 
     private void CommunityJoinLink_Click(object sender, RoutedEventArgs e)
@@ -142,6 +145,7 @@ public sealed partial class MainWindow
             var listings = await CommunityLobby.FetchAsync(ct: cts.Token);
             if (windowClosed || !ReferenceEquals(communityFetchCts, cts)) return;
             communityListings = listings;
+            lastLobbyRefresh = DateTime.Now;
             communityLoadedOnce = true;
             communityLobbyError = null;
         }
@@ -183,7 +187,7 @@ public sealed partial class MainWindow
         count = 0;
         if (communityHelper is null || double.IsNaN(CommunityWorkerLimit.Value)) return false;
         var rounded = (int)Math.Round(CommunityWorkerLimit.Value);
-        if (rounded < 1 || rounded > communityHelper.WorkerLimit) return false;
+        if (rounded != CommunityWorkerLimit.Value || rounded < 1 || rounded > communityHelper.WorkerLimit) return false;
         count = rounded;
         return true;
     }
@@ -235,17 +239,26 @@ public sealed partial class MainWindow
         CommunityHelperState.Text = helping && !string.IsNullOrWhiteSpace(status.Name)
             ? $"{status.Description} · {status.Name}"
             : status.Description;
-        CommunityHelperRate.Text = $"{status.Rate:N1} /s";
+        CommunityHelperDivider.Maximum = Math.Max(1, status.Capacity);
+        CommunityHelperDivider.Value = Math.Clamp(status.Active, 0, Math.Max(1, status.Capacity));
+        CommunityHelperRate.Text = status.Rate.ToString("N1");
         CommunityHelperTested.Text = status.Tested.ToString("N0");
         CommunityHelperMatches.Text = status.Matches.ToString("N0");
         CommunityHelperWorkers.Text = $"{status.Active} of {status.Workers} assigned (limit {status.Capacity})";
+        CommunityHelperHint.Visibility = Shown(helping);
+        CommunityHelperHint.Text = status.Active == 0
+            ? "When the host starts a search, this PC contributes up to your worker limit. You can switch to Finder while you wait."
+            : "Helping continues while you browse Finder. Stop helping to start a search on this PC.";
 
+        CommunityStatus.Text = helping ? $"{status.Description} · {status.Active} of {status.Capacity} workers"
+            : controller.Status.Active ? controller.Status.Description : searchRunning ? "Local search running" : "F5 to refresh";
         CommunityHelperError.Title = status.Description;
         CommunityHelperError.Message = currentError ?? "";
         CommunityHelperError.IsOpen = showError;
         CommunityHelperError.Visibility = Shown(showError);
 
-        CommunityDeviceName.IsEnabled = CommunityWorkerLimit.IsEnabled = !helping && !controller.Status.Active && !searchRunning;
+        CommunityColumns.Visibility = Shown(!helping);
+        RenderDeviceBudget(!helping && !controller.Status.Active && !searchRunning);
     }
 
     private void UpdateStartButtonState()

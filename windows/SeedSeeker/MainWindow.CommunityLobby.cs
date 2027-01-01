@@ -30,20 +30,22 @@ public sealed partial class MainWindow
         CommunityNotice.IsOpen = showControllerNotice || showSearchNotice || showError;
         CommunityNotice.Visibility = Shown(CommunityNotice.IsOpen);
 
-        var recommended = communityListings.Count > 0 ? communityListings[0] : null;
+        var visible = VisibleListings();
+        var recommended = visible.FirstOrDefault();
+        RenderLobbySummary(visible.Count);
         CommunityAutoJoinButton.Visibility = Shown(recommended is not null && !IsHelping());
-        CommunityAutoJoinButton.IsEnabled = canJoin;
-        if (recommended is not null) CommunityAutoJoinLabel.Text = $"Auto-join: {recommended.Title}";
+        CommunityAutoJoinButton.IsEnabled = canJoin && !communityLoading;
+        if (recommended is not null) CommunityAutoJoinLabel.Text = $"Help with {recommended.Title}";
 
-        var nextKey = BuildCommunityLobbyKey(communityListings, canJoin);
+        var nextKey = BuildCommunityLobbyKey(visible, canJoin);
         if (!string.Equals(nextKey, communityLobbyKey, StringComparison.Ordinal))
         {
             communityLobbyKey = nextKey;
             CommunitySearchList.Children.Clear();
-            foreach (var listing in communityListings)
+            foreach (var listing in visible)
                 CommunitySearchList.Children.Add(BuildCommunityListingCard(listing, canJoin));
         }
-        CommunityEmptyState.Visibility = Shown(!communityLoading && communityListings.Count == 0 && string.IsNullOrEmpty(communityLobbyError));
+        CommunityEmptyState.Visibility = Shown(!communityLoading && visible.Count == 0 && string.IsNullOrEmpty(communityLobbyError));
     }
 
     private static string BuildCommunityLobbyKey(IReadOnlyList<PublicSearchListing> listings, bool canJoin)
@@ -65,7 +67,7 @@ public sealed partial class MainWindow
         info.Children.Add(new TextBlock
         {
             Text = listing.Title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.Wrap, MaxLines = 3, TextTrimming = TextTrimming.CharacterEllipsis,
         });
         var meta = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         meta.Children.Add(Palette.Tag(
@@ -82,6 +84,7 @@ public sealed partial class MainWindow
         var helpButton = new Button { Content = "Help", IsEnabled = canJoin, VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(helpButton, $"Help {listing.Title}");
         helpButton.Click += (_, _) => JoinCommunityListing(listing);
+        ToolTipService.SetToolTip(info, listing.Title);
         Grid.SetColumn(helpButton, 1);
         row.Children.Add(info);
         row.Children.Add(helpButton);

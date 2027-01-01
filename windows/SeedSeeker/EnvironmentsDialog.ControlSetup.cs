@@ -11,6 +11,8 @@ internal static partial class EnvironmentsDialog
     {
         public StackPanel Root { get; } = new() { Spacing = 12 };
         private readonly TextBlock blockedNote = Caption("Finish or cancel the current search before hosting or connecting to a cluster.");
+        private readonly Border hostCard;
+        private readonly Border externalCard;
         private readonly TextBox hostAddress;
         private readonly TextBox hostPort;
         private readonly TextBlock hostHint = Caption("");
@@ -18,7 +20,7 @@ internal static partial class EnvironmentsDialog
         {
             Content = "Start hosting",
             Style = ResourceStyle("AccentButtonStyle"),
-            HorizontalAlignment = HorizontalAlignment.Left,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         private readonly PasswordBox link = new()
         {
@@ -29,8 +31,9 @@ internal static partial class EnvironmentsDialog
         private readonly TextBlock destination = Caption("");
         private readonly Button connect = new()
         {
-            Content = "Connect",
-            HorizontalAlignment = HorizontalAlignment.Left,
+            Content = "Connect as controller",
+            Style = ResourceStyle("AccentButtonStyle"),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         private readonly ClusterController controller;
         private readonly Func<bool> canStart;
@@ -61,26 +64,25 @@ internal static partial class EnvironmentsDialog
             bindRow.Children.Add(hostAddress);
             bindRow.Children.Add(hostPort);
 
-            var hostCard = Card(new StackPanel
+            hostCard = Card(new StackPanel
             {
                 Spacing = 10,
                 Children =
                 {
-                    Heading("Host on this PC"),
-                    Caption("Broadcast an open cluster on your LAN and Tailnet (private IPv4 peers only) so other Seed Seeker apps or CLI workers can discover and join it. Leave Bind IPv4 as 0.0.0.0 or blank for all private interfaces."),
+                    Intro("\uE770", "Host on this PC", "Other Seed Seeker apps and CLI workers on your LAN or Tailnet can discover and join this search."),
+                    Caption("Use 0.0.0.0 or leave the address blank for all private interfaces. Only private IPv4 peers can join."),
                     bindRow,
                     hostHint,
                     startHosting,
                 },
             });
 
-            var externalCard = Card(new StackPanel
+            externalCard = Card(new StackPanel
             {
                 Spacing = 10,
                 Children =
                 {
-                    Heading("Or connect to an external host"),
-                    Caption("Connect to an external Bun web host or HTTPS reverse proxy using the link printed by the host terminal."),
+                    Intro("\uE71B", "Use an external host", "Paste the controller link from the host terminal. The destination appears here before you connect."),
                     link,
                     destination,
                     Caption("Connecting replaces any other controller. Only use a trusted private network. HTTP is unencrypted."),
@@ -92,6 +94,14 @@ internal static partial class EnvironmentsDialog
             Root.Children.Add(hostCard);
             Root.Children.Add(externalCard);
 
+            link.KeyDown += (_, e) =>
+            {
+                if (e.Key == Windows.System.VirtualKey.Enter && connect.IsEnabled)
+                {
+                    e.Handled = true;
+                    Connect();
+                }
+            };
             hostAddress.TextChanged += (_, _) => Validate();
             hostPort.TextChanged += (_, _) => Validate();
             link.PasswordChanged += (_, _) => Validate();
@@ -101,17 +111,21 @@ internal static partial class EnvironmentsDialog
                 if (this.canStart() && ClusterController.TryParsePort(hostPort.Text, out var port))
                     this.controller.Host(hostAddress.Text, port);
             };
-            connect.Click += (_, _) =>
-            {
-                if (this.canStart()) this.controller.Connect(link.Password);
-                link.Password = "";
-            };
+            connect.Click += (_, _) => Connect();
+        }
+
+        private void Connect()
+        {
+            if (canStart()) controller.Connect(link.Password);
+            ClearSecrets();
         }
 
         public void ClearSecrets() => link.Password = "";
 
-        public void Render(bool allowStart, bool controllerCanConnect)
+        public void Render(NetworkRole role, bool allowStart, bool controllerCanConnect)
         {
+            hostCard.Visibility = Shown(role == NetworkRole.Host);
+            externalCard.Visibility = Shown(role == NetworkRole.Connect);
             enabled = allowStart;
             blockedNote.Visibility = Shown(!controllerCanConnect);
             hostAddress.IsEnabled = hostPort.IsEnabled = link.IsEnabled = allowStart;
@@ -121,6 +135,7 @@ internal static partial class EnvironmentsDialog
         private void Validate()
         {
             var portValid = ClusterController.TryParsePort(hostPort.Text, out _);
+            hostHint.Foreground = Palette.Danger;
             hostHint.Text = portValid ? "" : "Enter a port between 1 and 65535.";
             hostHint.Visibility = Shown(!portValid);
             startHosting.IsEnabled = enabled && portValid;

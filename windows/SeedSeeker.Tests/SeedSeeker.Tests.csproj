@@ -18,6 +18,8 @@
     <Content Include="..\..\android\app\src\main\assets\third_party\shattered-pixel-dungeon\item-mapping-art.json" Link="Assets\item-mapping-art.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\SeedSeeker\ResultNavigation.cs" Link="ResultNavigation.cs" />
     <Compile Include="..\SeedSeeker\FinderView.cs" Link="FinderView.cs" />
+    <Compile Include="..\SeedSeeker\NetworkPresentation.cs" Link="NetworkPresentation.cs" />
+    <Compile Include="..\SeedSeeker\ScoutFloorGuide.cs" Link="ScoutFloorGuide.cs" />
     <Compile Include="..\SeedSeeker\ItemMappings.cs" Link="ItemMappings.cs" />
     <Compile Include="..\SeedSeeker\Models.cs" Link="Models.cs" />
     <Compile Include="..\SeedSeeker\ScoutQuests.cs" Link="ScoutQuests.cs" />
@@ -41,6 +43,7 @@
     <!-- The requirement board and its sheet are the shared editor's, reached
          through the same P/Invokes; the window only draws what this file types. -->
     <Compile Include="..\SeedSeeker\RequirementEditor.cs" Link="RequirementEditor.cs" />
+    <Compile Include="..\SeedSeeker\RequirementSearch.cs" Link="RequirementSearch.cs" />
     <Compile Include="..\SeedSeeker\LevelMap.cs" Link="LevelMap.cs" />
     <Compile Include="..\SeedSeeker\LevelMapRenderer.cs" Link="LevelMapRenderer.cs" />
   </ItemGroup>

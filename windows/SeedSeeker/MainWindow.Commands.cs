@@ -62,7 +62,10 @@ public sealed partial class MainWindow
     private async void Shortcuts_Click(object sender, RoutedEventArgs e)
     {
         var panel = new StackPanel { Spacing = 10 };
-        foreach (var (keys, command) in new (string, string)[]
+        var community = CommunityWorkspace.Visibility == Visibility.Visible;
+        (string, string)[] commands = community
+            ? [("F5", "Refresh public searches"), ("Enter", "Join a valid private link from its field")]
+            : new (string, string)[]
         {
             ("Ctrl+1", "Focus query"),
             ("Ctrl+2", "Focus results"),
@@ -75,8 +78,12 @@ public sealed partial class MainWindow
             ("Esc", "Clear the filter"),
             ("Ctrl+C", "Copy the selected result"),
             ("Ctrl+L", "Select the seed or daily date"),
+            ("Ctrl+G", "Find a floor or item in Scout"),
             ("J / K", "Scout the next or previous result"),
-        })
+            ("I", "Inspect the next item on a focused map"),
+            ("+ / − / 0", "Zoom in, zoom out or fit the map"),
+        };
+        foreach (var (keys, command) in commands)
         {
             var row = new Grid { ColumnSpacing = 16 };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(108) });
@@ -95,7 +102,7 @@ public sealed partial class MainWindow
         }
         await TryShowDialogAsync(new ContentDialog
         {
-            XamlRoot = Root.XamlRoot, Title = "Finder shortcuts", CloseButtonText = "Done",
+            XamlRoot = Root.XamlRoot, Title = community ? "Community shortcuts" : "Finder shortcuts", CloseButtonText = "Done",
             Content = VerticalScrollView(panel, 440, 380),
         });
     }

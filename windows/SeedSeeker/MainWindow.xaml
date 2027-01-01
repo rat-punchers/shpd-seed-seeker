@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:SeedSeeker"
     Title="Seed Seeker">
-  <Grid x:Name="Root">
+  <Grid x:Name="Root" KeyboardAcceleratorPlacementMode="Hidden">
     <Grid.RowDefinitions><RowDefinition Height="48"/><RowDefinition/><RowDefinition Height="28"/></Grid.RowDefinitions>
 
     <!-- Unified title bar drawn over Mica; AppTitleBar spans the trailing
@@ -143,7 +143,13 @@
                     <Grid ColumnSpacing="8">
                       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
                       <TextBlock Text="Floor limit" VerticalAlignment="Center"/>
-                      <TextBlock Grid.Column="1" x:Name="FloorLabel" Style="{StaticResource Caption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                      <Button Grid.Column="1" Click="ChooseFloor_Click" AutomationProperties.Name="Choose a floor limit by region"
+                              HorizontalAlignment="Right" Padding="6,3" ToolTipService.ToolTip="Choose a floor by region">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <TextBlock x:Name="FloorLabel" FontSize="12"/>
+                          <FontIcon Glyph="&#xE70D;" FontSize="10"/>
+                        </StackPanel>
+                      </Button>
                     </Grid>
                     <!-- Indexes into FloorLimits.Options (skips the empty boss floors); the code-behind
                          installs a ThumbToolTipValueConverter so the tooltip names the floor, not the index. -->
@@ -163,14 +169,11 @@
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
                 <TextBlock Text="Wandmaker" Style="{StaticResource SectionHeader}"/>
                 <Border Grid.Row="1" Style="{StaticResource SettingsCard}">
-                  <!-- Top-aligned: the card stretches to its row, and the label
-                       has to stay beside the picker rather than centre in it. -->
-                  <Grid ColumnSpacing="14" VerticalAlignment="Top">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                    <TextBlock Text="Quest" VerticalAlignment="Center"/>
-                    <ComboBox Grid.Column="1" x:Name="WandmakerQuestPicker" HorizontalAlignment="Stretch" VerticalAlignment="Center" MinWidth="0" SelectionChanged="WandmakerQuestChanged"
-                              AutomationProperties.Name="Wandmaker quest"/>
-                  </Grid>
+                  <StackPanel Spacing="10">
+                    <ComboBox x:Name="WandmakerQuestPicker" HorizontalAlignment="Stretch" MinWidth="0" SelectionChanged="WandmakerQuestChanged"
+                              Header="Quest" AutomationProperties.Name="Wandmaker quest"/>
+                    <TextBlock Text="The Wandmaker appears in the Prison on floors 7–9. Choose a quest to narrow your search." Style="{StaticResource Caption}"/>
+                  </StackPanel>
                 </Border>
               </Grid>
 
@@ -184,6 +187,7 @@
                       <TextBlock Text="Require accessible blacksmith" TextWrapping="Wrap" VerticalAlignment="Center"/>
                       <ToggleSwitch Grid.Column="1" x:Name="RequireBlacksmith" AutomationProperties.Name="Require accessible blacksmith" Style="{StaticResource CompactToggle}" Toggled="SettingChanged"/>
                     </Grid>
+                    <TextBlock x:Name="BlacksmithHint" Style="{StaticResource Caption}"/>
                     <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
                     <Grid ColumnSpacing="14" RowSpacing="4">
                       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -211,7 +215,11 @@
                         <TextBlock Grid.Column="1" x:Name="WorkerLabel" Style="{StaticResource Caption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                       </Grid>
                       <Slider x:Name="WorkerSlider" AutomationProperties.Name="Search workers" StepFrequency="1" Minimum="1" ValueChanged="WorkerSlider_ValueChanged" HorizontalAlignment="Stretch" Margin="0,2,0,-4"/>
-                      <TextBlock Text="Number of search threads to spawn." Style="{StaticResource Caption}"/>
+                      <Grid ColumnSpacing="6" Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <Button Content="Half" AutomationProperties.Name="Use half the workers" Click="WorkerHalf_Click" HorizontalAlignment="Stretch"/>
+                        <Button Grid.Column="1" Content="All" AutomationProperties.Name="Use all workers" Click="WorkerAll_Click" HorizontalAlignment="Stretch"/>
+                      </Grid>
                     </StackPanel>
                     <Rectangle x:Name="PerformanceDivider" Height="1" Margin="0,10" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
                     <StackPanel x:Name="GpuControls">
@@ -228,13 +236,13 @@
                 </Border>
               </Grid>
 
-              <Grid x:Name="RoomsCell" Grid.Row="2">
+              <Grid x:Name="RoomsCell" Grid.Row="2" Grid.ColumnSpan="2">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
                 <TextBlock Text="Rooms and feelings" Style="{StaticResource SectionHeader}"/>
                 <Border Grid.Row="1" Style="{StaticResource SettingsCard}">
                   <StackPanel Spacing="8">
-                    <TextBlock Text="Ring of Wealth farming floors" TextWrapping="Wrap"
-                               ToolTipService.ToolTip="Dark floor with a garden."/>
+                    <TextBlock Text="Ring of Wealth farming floors" TextWrapping="Wrap"/>
+                    <TextBlock Text="Require a dark floor with a garden at each selected depth." Style="{StaticResource Caption}"/>
                     <local:WrapPanel x:Name="FarmingFloorButtons" Spacing="8" LineSpacing="8"/>
                     <StackPanel x:Name="OtherFloorRequirements" Spacing="8"/>
                   </StackPanel>
@@ -460,6 +468,13 @@
               <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <TextBlock Text="Scout" Style="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center"/>
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                <Button x:Name="FloorsButton" Click="Floors_Click" Visibility="Collapsed" Padding="8,4"
+                        AutomationProperties.Name="Find a floor or item" ToolTipService.ToolTip="Find a floor or item (Ctrl+G)">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="&#xE8FD;" FontSize="14"/>
+                    <TextBlock Text="Floors"/>
+                  </StackPanel>
+                </Button>
                 <Button x:Name="SeedInfoButton" Click="SeedInfo_Click" Visibility="Collapsed"
                         AutomationProperties.Name="Seed information" ToolTipService.ToolTip="Seed information">
                   <FontIcon Glyph="&#xE946;" FontSize="16"/>
@@ -627,134 +642,140 @@
     <ScrollView x:Name="CommunityWorkspace" Grid.Row="1" Visibility="Collapsed"
                 HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Hidden"
                 VerticalScrollBarVisibility="Auto">
-      <StackPanel MaxWidth="760" HorizontalAlignment="Stretch" Padding="32,12,32,32" Spacing="16">
-        <Grid ColumnSpacing="8">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition/>
-            <ColumnDefinition Width="Auto"/>
-            <ColumnDefinition Width="Auto"/>
-          </Grid.ColumnDefinitions>
-          <StackPanel Spacing="2" VerticalAlignment="Center">
-            <TextBlock Text="Community Search" Style="{StaticResource SubtitleTextBlockStyle}"/>
-            <TextBlock Text="Volunteer spare CPU cores to help other players find Shattered Pixel Dungeon seeds." Style="{StaticResource Caption}"/>
+      <StackPanel MaxWidth="1120" HorizontalAlignment="Stretch" Padding="24,16,24,28" Spacing="16">
+        <Grid ColumnSpacing="12">
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <StackPanel Spacing="4">
+            <TextBlock Text="Community" Style="{StaticResource TitleTextBlockStyle}"/>
+            <TextBlock Text="Lend CPU workers to another player’s seed search. Stop at any time." Style="{StaticResource Caption}"/>
           </StackPanel>
-          <Button Grid.Column="1" x:Name="CommunityRefreshButton" Style="{StaticResource SubtleLabelButton}" Click="CommunityRefresh_Click"
-                  VerticalAlignment="Center" AutomationProperties.Name="Refresh public searches" ToolTipService.ToolTip="Refresh active public searches">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <FontIcon Glyph="&#xE72C;" FontSize="14" VerticalAlignment="Center"/>
-              <TextBlock Text="Refresh" VerticalAlignment="Center"/>
-            </StackPanel>
-          </Button>
-          <Button Grid.Column="2" Style="{StaticResource SubtleLabelButton}" Click="Environments_Click"
-                  VerticalAlignment="Center" AutomationProperties.Name="Environments" ToolTipService.ToolTip="Control searches or help another device on a private network">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <FontIcon Glyph="&#xE772;" FontSize="14" VerticalAlignment="Center"/>
-              <TextBlock Text="Environments" VerticalAlignment="Center"/>
+          <Button Grid.Column="1" Click="Environments_Click" VerticalAlignment="Center" AutomationProperties.Name="Environments">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <FontIcon Glyph="&#xE772;" FontSize="16"/>
+              <TextBlock Text="Environments"/>
             </StackPanel>
           </Button>
         </Grid>
-
         <InfoBar x:Name="CommunityNotice" Severity="Error" IsClosable="False" IsOpen="False" Visibility="Collapsed"/>
-
-        <!-- Live helper status card -->
         <Border x:Name="CommunityHelperCard" Style="{StaticResource SettingsCard}" Visibility="Collapsed">
           <StackPanel Spacing="12">
             <Grid ColumnSpacing="12">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition/>
-                <ColumnDefinition Width="Auto"/>
-              </Grid.ColumnDefinitions>
-              <StackPanel Spacing="2" VerticalAlignment="Center">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Border Width="58" Height="58" Background="{ThemeResource ShpdGreenWashBrush}" CornerRadius="12">
+                <local:SpriteView SpriteIndex="37" SpriteSize="40" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                 <TextBlock x:Name="CommunityHelperTitle" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
                 <TextBlock x:Name="CommunityHelperState" Style="{StaticResource Caption}" AutomationProperties.LiveSetting="Polite"/>
               </StackPanel>
-              <Button Grid.Column="1" x:Name="CommunityStopButton" Content="Stop helping" Click="CommunityStop_Click" VerticalAlignment="Center"/>
+              <Button Grid.Column="2" x:Name="CommunityStopButton" Content="Stop helping" Click="CommunityStop_Click" VerticalAlignment="Center"/>
             </Grid>
-            <Rectangle x:Name="CommunityHelperDivider" Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
-            <Grid x:Name="CommunityHelperMetrics" RowSpacing="8" ColumnSpacing="12">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition/>
-              </Grid.ColumnDefinitions>
-              <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-              </Grid.RowDefinitions>
-              <TextBlock Grid.Row="0" Text="Seeds per second" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
-              <TextBlock Grid.Row="0" Grid.Column="1" x:Name="CommunityHelperRate" FontFamily="{StaticResource MonoFont}" TextAlignment="Right"/>
-              <TextBlock Grid.Row="1" Text="Seeds tested" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
-              <TextBlock Grid.Row="1" Grid.Column="1" x:Name="CommunityHelperTested" FontFamily="{StaticResource MonoFont}" TextAlignment="Right"/>
-              <TextBlock Grid.Row="2" Text="Matches sent" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
-              <TextBlock Grid.Row="2" Grid.Column="1" x:Name="CommunityHelperMatches" FontFamily="{StaticResource MonoFont}" TextAlignment="Right"/>
-              <TextBlock Grid.Row="3" Text="Active workers" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
-              <TextBlock Grid.Row="3" Grid.Column="1" x:Name="CommunityHelperWorkers" FontFamily="{StaticResource MonoFont}" TextAlignment="Right"/>
+            <ProgressBar x:Name="CommunityHelperDivider" Minimum="0" AutomationProperties.Name="Active workers"/>
+            <Grid x:Name="CommunityHelperMetrics" ColumnSpacing="14">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition Width="1.3*"/></Grid.ColumnDefinitions>
+              <StackPanel Spacing="4"><TextBlock Text="Seeds/s" Style="{StaticResource Caption}"/>
+                <TextBlock x:Name="CommunityHelperRate" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/></StackPanel>
+              <StackPanel Grid.Column="1" Spacing="4"><TextBlock Text="Tested" Style="{StaticResource Caption}"/>
+                <TextBlock x:Name="CommunityHelperTested" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/></StackPanel>
+              <StackPanel Grid.Column="2" Spacing="4"><TextBlock Text="Matches sent" Style="{StaticResource Caption}"/>
+                <TextBlock x:Name="CommunityHelperMatches" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/></StackPanel>
+              <StackPanel Grid.Column="3" Spacing="4"><TextBlock Text="Active workers" Style="{StaticResource Caption}"/>
+                <TextBlock x:Name="CommunityHelperWorkers" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/></StackPanel>
             </Grid>
+            <TextBlock x:Name="CommunityHelperHint" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
             <InfoBar x:Name="CommunityHelperError" Severity="Error" IsClosable="False" IsOpen="False" Visibility="Collapsed"/>
           </StackPanel>
         </Border>
 
-        <!-- Helper device settings -->
-        <Border Style="{StaticResource SettingsCard}">
-          <Grid ColumnSpacing="12">
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition/>
-              <ColumnDefinition Width="160"/>
-            </Grid.ColumnDefinitions>
-            <TextBox x:Name="CommunityDeviceName" Header="Device name" PlaceholderText="Windows PC"
-                     MaxLength="40" Text="Windows PC" TextChanged="CommunityInputs_Changed"/>
-            <NumberBox Grid.Column="1" x:Name="CommunityWorkerLimit" Header="CPU workers"
-                       Minimum="1" SpinButtonPlacementMode="Inline" SmallChange="1" LargeChange="2"
-                       ValueChanged="CommunityWorkerLimit_ValueChanged"/>
-          </Grid>
-        </Border>
-
-        <!-- Prominent auto-join button when public searches are available -->
-        <Button x:Name="CommunityAutoJoinButton" Style="{StaticResource AccentButtonStyle}"
-                HorizontalAlignment="Stretch" Padding="0,10" Visibility="Collapsed" Click="CommunityAutoJoin_Click">
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <FontIcon Glyph="&#xE768;" FontSize="14"/>
-            <TextBlock x:Name="CommunityAutoJoinLabel" Text="Auto-join"/>
+        <Grid x:Name="CommunityColumns" ColumnSpacing="20" RowSpacing="12">
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="CommunitySideWidth" Width="0"/></Grid.ColumnDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <StackPanel x:Name="CommunityBrowse" Spacing="10">
+            <Grid ColumnSpacing="8">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <StackPanel VerticalAlignment="Center" Spacing="2">
+                <TextBlock Text="Public searches" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                <TextBlock x:Name="CommunitySummary" Style="{StaticResource Caption}" AutomationProperties.LiveSetting="Polite"/>
+              </StackPanel>
+              <ProgressRing x:Name="CommunityLoadingRing" Grid.Column="1" Width="16" Height="16" IsActive="False" Visibility="Collapsed"/>
+              <Button Grid.Column="2" x:Name="CommunityRefreshButton" Click="CommunityRefresh_Click" VerticalAlignment="Center"
+                      AutomationProperties.Name="Refresh public searches" ToolTipService.ToolTip="Refresh public searches (F5)">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <FontIcon Glyph="&#xE72C;" FontSize="14"/><TextBlock Text="Refresh"/>
+                </StackPanel>
+              </Button>
+            </Grid>
+            <Grid x:Name="CommunityFilters" ColumnSpacing="12">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <TextBox x:Name="CommunityFilter" PlaceholderText="Filter by title" AutomationProperties.Name="Filter public searches"/>
+              <CheckBox x:Name="CommunityActiveOnly" Grid.Column="1" Content="Searching now"/>
+            </Grid>
+            <Button x:Name="CommunityAutoJoinButton" Style="{StaticResource AccentButtonStyle}"
+                    HorizontalAlignment="Stretch" Padding="12,10" Visibility="Collapsed" Click="CommunityAutoJoin_Click">
+              <TextBlock x:Name="CommunityAutoJoinLabel" TextWrapping="Wrap"/>
+            </Button>
+            <Border x:Name="CommunityEmptyState" Style="{StaticResource SettingsCard}" Visibility="Collapsed" Padding="22,24">
+              <StackPanel Spacing="8" VerticalAlignment="Center">
+                <!-- Existing item atlas, in order: golden chest, coins, crystals and a key. -->
+                <Canvas Width="248" Height="126" HorizontalAlignment="Center" IsHitTestVisible="False"
+                        AutomationProperties.AccessibilityView="Raw">
+                  <Ellipse Canvas.Left="20" Canvas.Top="22" Width="208" Height="96" Fill="{ThemeResource ShpdGreenWashBrush}"/>
+                  <Ellipse Canvas.Left="64" Canvas.Top="3" Width="120" Height="120" Fill="{ThemeResource ShpdGreenFillBrush}"/>
+                  <Ellipse Canvas.Left="55" Canvas.Top="95" Width="138" Height="18" Fill="{ThemeResource ShpdGreenFillBrush}"/>
+                  <local:SpriteView Canvas.Left="84" Canvas.Top="30" SpriteIndex="37" SpriteSize="80"/>
+                  <local:SpriteView Canvas.Left="55" Canvas.Top="74" SpriteIndex="18" SpriteSize="42"/>
+                  <local:SpriteView Canvas.Left="153" Canvas.Top="76" SpriteIndex="19" SpriteSize="42"/>
+                  <local:SpriteView Canvas.Left="159" Canvas.Top="9" SpriteIndex="56" SpriteSize="32"/>
+                  <Path Canvas.Left="54" Canvas.Top="34" Fill="{ThemeResource ShpdAmberBrush}" Data="M8,0 L10,6 L16,8 L10,10 L8,16 L6,10 L0,8 L6,6 Z"/>
+                  <Path Canvas.Left="195" Canvas.Top="47" Fill="{ThemeResource ShpdGreenBrush}" Data="M6,0 L8,4 L12,6 L8,8 L6,12 L4,8 L0,6 L4,4 Z"/>
+                  <Rectangle Canvas.Left="81" Canvas.Top="18" Width="5" Height="5" Fill="{ThemeResource ShpdGreenBrush}" Opacity="0.6"/>
+                  <Rectangle Canvas.Left="42" Canvas.Top="64" Width="4" Height="4" Fill="{ThemeResource ShpdGreenBrush}" Opacity="0.5"/>
+                </Canvas>
+                <TextBlock x:Name="CommunityEmptyTitle" Style="{StaticResource SubtitleTextBlockStyle}" TextAlignment="Center" TextWrapping="Wrap"/>
+                <TextBlock x:Name="CommunityEmptyHint" Style="{StaticResource Caption}" MaxWidth="340" TextAlignment="Center"/>
+                <Button x:Name="CommunityEmptyAction" HorizontalAlignment="Center" Click="CommunityEmpty_Click" Margin="0,8,0,0"/>
+              </StackPanel>
+            </Border>
+            <StackPanel x:Name="CommunitySearchList" Spacing="8"/>
           </StackPanel>
-        </Button>
-
-        <!-- Active public searches -->
-        <StackPanel Spacing="8">
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <TextBlock Text="Active public searches" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"/>
-            <ProgressRing x:Name="CommunityLoadingRing" Width="16" Height="16" IsActive="False" Visibility="Collapsed"/>
+          <StackPanel x:Name="CommunityDevice" Grid.Row="1" Spacing="12">
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel Spacing="10">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <FontIcon Glyph="&#xE770;" FontSize="16"/><TextBlock Text="This PC" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                </StackPanel>
+                <TextBox x:Name="CommunityDeviceName" Header="Device name" PlaceholderText="Windows PC"
+                         MaxLength="40" Text="Windows PC" TextChanged="CommunityInputs_Changed"/>
+                <Grid ColumnSpacing="10">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <NumberBox x:Name="CommunityWorkerLimit" Header="CPU workers" Minimum="1" SpinButtonPlacementMode="Inline" SmallChange="1"
+                             LargeChange="2" ValueChanged="CommunityWorkerLimit_ValueChanged"/>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Bottom" Spacing="4">
+                    <Button x:Name="CommunityHalf" Content="Half" Click="CommunityHalf_Click" AutomationProperties.Name="Use half the available workers"/>
+                    <Button x:Name="CommunityMax" Content="All" Click="CommunityMax_Click" AutomationProperties.Name="Use all available workers"/>
+                  </StackPanel>
+                </Grid>
+                <ProgressBar x:Name="CommunityLoad" AutomationProperties.Name="CPU worker limit"/>
+                <TextBlock x:Name="CommunityBudget" Style="{StaticResource Caption}" AutomationProperties.LiveSetting="Polite"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel Spacing="10">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <FontIcon Glyph="&#xE71B;" FontSize="16"/><TextBlock Text="Join privately" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                </StackPanel>
+                <TextBlock Text="Use a share link or a trusted LAN or Tailnet address. Check the host before joining." Style="{StaticResource Caption}"/>
+                <Grid ColumnSpacing="8">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <PasswordBox x:Name="CommunityShareLink" PlaceholderText="Paste a link or address" PasswordRevealMode="Hidden"
+                               AutomationProperties.Name="Share link" PasswordChanged="CommunityShareLink_PasswordChanged" KeyDown="CommunityShareLink_KeyDown"/>
+                  <Button Grid.Column="1" x:Name="CommunityJoinLinkButton" Content="Join" Click="CommunityJoinLink_Click" IsEnabled="False"/>
+                </Grid>
+                <TextBlock x:Name="CommunityShareLinkHint" Style="{StaticResource Caption}" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
+              </StackPanel>
+            </Border>
           </StackPanel>
-          <Border x:Name="CommunityEmptyState" Style="{StaticResource SettingsCard}" Visibility="Collapsed">
-            <StackPanel Spacing="4">
-              <TextBlock Text="No public searches right now" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-              <TextBlock Text="Check back later, paste a share link below, or host your own cluster from Environments." Style="{StaticResource Caption}"/>
-            </StackPanel>
-          </Border>
-          <StackPanel x:Name="CommunitySearchList" Spacing="8"/>
-        </StackPanel>
-
-        <!-- Share link join -->
-        <StackPanel Spacing="8">
-          <TextBlock Text="Have a share link?" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-          <Border Style="{StaticResource SettingsCard}">
-            <StackPanel Spacing="8">
-              <Grid ColumnSpacing="8">
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition/>
-                  <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <PasswordBox x:Name="CommunityShareLink" PlaceholderText="Paste a cluster share link"
-                             PasswordRevealMode="Hidden" AutomationProperties.Name="Share link"
-                             PasswordChanged="CommunityShareLink_PasswordChanged"
-                             KeyDown="CommunityShareLink_KeyDown"/>
-                <Button Grid.Column="1" x:Name="CommunityJoinLinkButton" Content="Join"
-                        Click="CommunityJoinLink_Click" VerticalAlignment="Stretch" IsEnabled="False"/>
-              </Grid>
-              <TextBlock x:Name="CommunityShareLinkHint" Style="{StaticResource Caption}" Visibility="Collapsed"/>
-            </StackPanel>
-          </Border>
-        </StackPanel>
+        </Grid>
       </StackPanel>
     </ScrollView>
 
@@ -764,12 +785,13 @@
          content island a layout jump whenever a notice appears. -->
     <Grid Grid.Row="2" Padding="16,0" BorderThickness="0,1,0,0" ColumnSpacing="12" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-      <Button Style="{StaticResource SubtleIconButton}" MinHeight="0" Padding="4,2" Click="Shortcuts_Click" AutomationProperties.Name="Finder keyboard shortcuts">
+      <Button Style="{StaticResource SubtleIconButton}" MinHeight="0" Padding="4,2" Click="Shortcuts_Click" AutomationProperties.Name="Keyboard shortcuts">
         <StackPanel Orientation="Horizontal" Spacing="6">
           <FontIcon Glyph="&#xE765;" FontSize="14"/>
           <TextBlock Text="Shortcuts" Style="{StaticResource Caption}"/>
         </StackPanel>
       </Button>
+      <TextBlock Grid.Column="1" x:Name="CommunityStatus" Visibility="Collapsed" Style="{StaticResource Caption}" HorizontalAlignment="Right" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
       <TextBlock Grid.Column="1" x:Name="StatusBarText" AutomationProperties.LiveSetting="Polite" TextWrapping="NoWrap" Style="{StaticResource Caption}" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
     </Grid>
 

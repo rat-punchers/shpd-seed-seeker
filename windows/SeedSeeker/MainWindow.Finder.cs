@@ -29,6 +29,11 @@ public sealed partial class MainWindow
         Shortcut(VirtualKey.Number3, () => FocusPane(FinderPane.Scout));
         Shortcut(VirtualKey.L, () => FocusPane(FinderPane.Scout));
         Shortcut(VirtualKey.F, () => FocusPane(FinderPane.Results));
+        Shortcut(VirtualKey.G, () =>
+        {
+            FocusPane(FinderPane.Scout);
+            DispatcherQueue.TryEnqueue(OpenFloorGuide);
+        });
         Shortcut(VirtualKey.O, () =>
         {
             if (ImportResultsButton.IsEnabled) _ = ImportFileAsync();

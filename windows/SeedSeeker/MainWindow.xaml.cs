@@ -215,8 +215,11 @@ public sealed partial class MainWindow : Window
         {
             XamlRoot = Content.XamlRoot,
             Title = "Update available",
-            Content = $"Seed Seeker {update.Version} is available on GitHub. You have {current}.",
-            PrimaryButtonText = "Download",
+            Content = new StackPanel { Spacing = 8, Children = {
+                new TextBlock { Text = $"Seed Seeker {current}  →  {update.Version}", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] },
+                AboutText("Open GitHub to review the release and download the update. You can keep using this version."),
+            } },
+            PrimaryButtonText = "Open GitHub",
             SecondaryButtonText = "Skip this version",
             CloseButtonText = "Not now",
             DefaultButton = ContentDialogButton.Primary,
@@ -369,27 +372,18 @@ public sealed partial class MainWindow : Window
         if (PresetPicker.SelectedItem is not QueryPreset preset) { DeletePresetButton.IsEnabled = false; return; }
         ApplyQuery(preset.Query); DeletePresetButton.IsEnabled = !preset.IsBuiltIn;
     }
-    private async void SavePreset_Click(object sender, RoutedEventArgs e)
-    {
-        var name = new TextBox { Header = "Preset name", PlaceholderText = "My preset", Width = 360 };
-        var dialog = new ContentDialog { XamlRoot = Content.XamlRoot, Title = "Save Preset", PrimaryButtonText = "Save", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, Content = name };
-        if (await TryShowDialogAsync(dialog) != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(name.Text)) return;
-        var cleanName = name.Text.Trim(); var existing = userPresets.FindIndex(x => string.Equals(x.Name, cleanName, StringComparison.OrdinalIgnoreCase));
-        var preset = new QueryPreset { Name = cleanName, Query = query.Clone() };
-        if (existing >= 0) { preset.Id = userPresets[existing].Id; userPresets[existing] = preset; } else userPresets.Add(preset);
-        SavePresets(); RefreshPresets();
-    }
-    private void DeletePreset_Click(object sender, RoutedEventArgs e)
-    {
-        if (PresetPicker.SelectedItem is not QueryPreset { IsBuiltIn: false } preset) return;
-        userPresets.RemoveAll(x => x.Id == preset.Id); SavePresets(); RefreshPresets();
-    }
     private void RefreshQuery()
     {
         BuildFarmingFloors();
         RenderResults();
         BuildBoard(); NoRequirements.Visibility = boardView.Counts.Ordinary == 0 && !query.NeedsResin && query.FloorRequirements.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        FloorLabel.Text = $"first {query.MaximumDepth} floor{(query.MaximumDepth == 1 ? "" : "s")}"; RequireBlacksmith.IsEnabled = query.MaximumDepth < ScoutQuests.Window(QuestGiver.Blacksmith).Last; UpdateStartButtonState(); CopyLinkButton.IsEnabled = CopySearchButton.IsEnabled = !searchRunning && query.HasRequirements;
+        FloorLabel.Text = query.MaximumDepth == 1 ? "1" : $"1–{query.MaximumDepth}";
+        var smith = ScoutQuests.Window(QuestGiver.Blacksmith);
+        RequireBlacksmith.IsEnabled = query.MaximumDepth < smith.Last;
+        BlacksmithHint.Text = RequireBlacksmith.IsEnabled
+            ? $"The Blacksmith appears on floors {smith.First}–{smith.Last}."
+            : $"Your floor limit already covers all Blacksmith floors ({smith.First}–{smith.Last}).";
+        UpdateStartButtonState(); CopyLinkButton.IsEnabled = CopySearchButton.IsEnabled = !searchRunning && query.HasRequirements;
         var count = BitOperations.PopCount((uint)query.Challenges); ChallengeSummary.Text = count == 0 ? "None" : $"{count} enabled";
     }
     private void BuildFarmingFloors()
@@ -439,7 +433,7 @@ public sealed partial class MainWindow : Window
         {
             Grid.SetRow(cells[i], paired ? i / 2 : i);
             Grid.SetColumn(cells[i], paired ? i % 2 : 0);
-            Grid.SetColumnSpan(cells[i], paired ? 1 : 2);
+            Grid.SetColumnSpan(cells[i], paired && cells[i] != RoomsCell ? 1 : 2);
         }
     }
     private void SettingChanged(object sender, RoutedEventArgs e) { if (restoring) return; query.AutoApplyTrinket = AutoTrinketToggle.IsOn; query.RequireBlacksmith = RequireBlacksmith.IsOn; query.ExcludeBlacksmithRewards = ExcludeRewards.IsOn; SaveSettings(); }
@@ -1185,311 +1179,6 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// The requirement sheet: a dialog drawn from the shared editor's form
-    /// (<see cref="RequirementSheet"/>). Every control shows, offers, ranges
-    /// and words what the form says; moving one sends the change, and the
-    /// dialog is redrawn from the form that comes back, so it holds no rule of
-    /// its own. Adding a chip, editing one and the query's Arcane Resin all
-    /// open here: the resin is an item of the wand list, and while it is
-    /// picked its section stands in for the wand's controls. The title and
-    /// buttons are the dialog's own, read from what the sheet is about.
-    /// </summary>
-    /// <param name="open">Opens the sheet; a row the editor cannot read has none, and says why.</param>
-    private async Task EditRequirement(Func<RequirementSheet> open)
-    {
-        RequirementSheet sheet;
-        try { sheet = open(); }
-        catch (RequirementEditorException error) { await ShowTransferMessage(error.Message); return; }
-        // Raised while a form is copied into the controls: the events that
-        // raises are the dialog's own echo, never a change to send.
-        var binding = false;
-        // The form the controls were last drawn from, so a picker or the
-        // effect grid is refilled only when its choices changed.
-        SheetForm? drawn = null;
-        var kind = Picker(); var item = Picker();
-        var tierMode = Picker(); var tier = ValueSlider();
-        var upgradeMode = Picker(); var upgrade = ValueSlider();
-        // Effect: any / any enchantment / a specific set ticked from the
-        // family's grid (enchantments or glyphs, then curses).
-        var effectMode = Picker();
-        var effectBoxes = new List<CheckBox>();
-        var enchantmentHeading = new TextBlock { Style = (Style)Application.Current.Resources["Caption"] };
-        var enchantmentPanel = new WrapPanel { Spacing = 4 };
-        var curseHeading = new TextBlock { Style = (Style)Application.Current.Resources["Caption"] };
-        var cursePanel = new WrapPanel { Spacing = 4 };
-        var curseSection = new StackPanel { Spacing = 4 }; curseSection.Children.Add(curseHeading); curseSection.Children.Add(cursePanel);
-        var effectCaption = new TextBlock { TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["Caption"] };
-        var effectGrid = new StackPanel { Spacing = 4 }; effectGrid.Children.Add(enchantmentHeading); effectGrid.Children.Add(enchantmentPanel); effectGrid.Children.Add(curseSection); effectGrid.Children.Add(effectCaption);
-        // The Arcane Resin section; its donors' uncursed, source and floor
-        // filters are the sheet's own controls, which the form words for it.
-        var resinLabel = new TextBlock(); var resinMode = Picker();
-        var resinAmountLabel = new TextBlock(); var resinAmount = new NumberBox { SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
-        var resinExplanation = Help();
-        var mageWand = new CheckBox(); var mageHelp = Help();
-        var allowTransmutations = new CheckBox();
-        var transmutations = ValueSlider();
-        var transmutationCaption = Help();
-        var selectTrinket = new CheckBox(); var selectHelp = Help();
-        var allowExtraCopies = new CheckBox(); var copiesHelp = Help();
-        var excludeResin = new CheckBox(); var resinHelp = Help();
-        var uncursed = new CheckBox(); var uncursedHelp = Help();
-        var source = Picker();
-        var floorToggle = ToggleRow(out var floorRow, out var floorLabel);
-        var floorLabels = new OptionLabelConverter(); var floor = FloorChoice(floorLabels);
-        // How many items of this kind the chip asks for, the floor its extra
-        // copies share, and the combined level they count towards.
-        var countLabel = new TextBlock();
-        var count = new NumberBox { Value = 1, Minimum = 1, Maximum = 1, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
-        var copyDepthToggle = new CheckBox();
-        var copyDepthLabels = new OptionLabelConverter(); var copyDepth = FloorChoice(copyDepthLabels);
-        var totalToggle = new CheckBox(); var totalCaption = Help();
-        var total = ValueSlider();
-        var errors = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = DangerInk };
-        // Each setting is a two-column row, label leading and control trailing,
-        // grouped into cards under the macOS editor's section titles. A row
-        // mirrors its control's visibility and a section its rows', so the
-        // binding below toggles only controls. The pickers' headings are the
-        // dialog's own; a FormRow's label is the form's, set on every redraw.
-        Grid Row(string label, Control control) => FormRow(new TextBlock { Text = label }, control);
-        Grid FormRow(TextBlock text, Control control)
-        {
-            if (control is NumberBox numberBox) numberBox.Header = null;
-            text.VerticalAlignment = VerticalAlignment.Center; text.TextWrapping = TextWrapping.Wrap;
-            var row = new Grid { ColumnSpacing = 12, Visibility = control.Visibility };
-            row.ColumnDefinitions.Add(new ColumnDefinition()); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            control.MinWidth = 210; Grid.SetColumn(control, 1);
-            row.Children.Add(text); row.Children.Add(control);
-            control.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => row.Visibility = control.Visibility);
-            return row;
-        }
-        TextBlock SectionTitle(string title) => new() { Text = title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(1, 0, 0, 8) };
-        StackPanel Section(TextBlock? title, params UIElement[] rows)
-        {
-            var body = new StackPanel { Spacing = 12 }; foreach (var row in rows) body.Children.Add(row);
-            var section = new StackPanel();
-            if (title is not null) section.Children.Add(title);
-            section.Children.Add(new Border { Style = (Style)Application.Current.Resources["SettingsCard"], Child = body });
-            void Sync() => section.Visibility = rows.Any(row => row.Visibility == Visibility.Visible) ? Visibility.Visible : Visibility.Collapsed;
-            foreach (var row in rows) row.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => Sync());
-            Sync();
-            return section;
-        }
-        // The effect section is titled as the form words it: Enchantment, or Glyph on armor.
-        var effectTitle = SectionTitle("");
-        var content = new StackPanel { Spacing = 16, Padding = new Thickness(2, 4, 2, 4) };
-        foreach (var section in new UIElement[] {
-            Section(SectionTitle("Item"), Row("Category", kind), Row("Item", item), Row("Tier", tierMode), tier),
-            Section(null, FormRow(resinLabel, resinMode), FormRow(resinAmountLabel, resinAmount), resinExplanation, mageWand, mageHelp),
-            Section(SectionTitle("Upgrade level"), Row("Predicate", upgradeMode), upgrade),
-            Section(effectTitle, Row("Effect", effectMode), effectGrid),
-            Section(null, allowTransmutations, transmutations, transmutationCaption, selectTrinket, selectHelp, allowExtraCopies, copiesHelp, excludeResin, resinHelp, uncursed, uncursedHelp, Row("Source", source), floorRow, floor),
-            Section(SectionTitle("Stack"), FormRow(countLabel, count), copyDepthToggle, copyDepth, totalToggle, totalCaption, total), errors }) content.Children.Add(section);
-        var dialog = new ContentDialog { XamlRoot = Content.XamlRoot, CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary, Content = VerticalScrollView(content, 510, 460) };
-
-        static Visibility Shown(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
-        // Help text reads as a caption, as the sidebar cards' does.
-        static TextBlock Help() => new() { TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["Caption"] };
-        // A check box, and its help text under it whenever the box shows.
-        static void Tick(CheckBox box, TextBlock help, SheetToggle toggle)
-        {
-            box.Content = toggle.Label; box.IsChecked = toggle.Value; box.Visibility = Shown(toggle.Visible);
-            help.Text = toggle.Caption ?? ""; help.Visibility = Shown(toggle.Visible && toggle.Caption is not null);
-            // Under the box's label rather than the box, as Fluent indents a check box's description.
-            help.Margin = new Thickness(28, -10, 0, 0);
-        }
-        // Refills a picker only when its choices changed: refilling resets
-        // the selection, which would read as a pick.
-        static void Fill<T>(ComboBox combo, SheetChoice<T> choice, SheetChoice<T>? drawn)
-        {
-            combo.Visibility = Shown(choice.Visible);
-            if (!choice.SameOptions(drawn)) { combo.Items.Clear(); foreach (var option in choice.Options) combo.Items.Add(option.Label); }
-            combo.SelectedIndex = choice.Selected;
-        }
-        // Minimum and Maximum before Value, widening first, so the slider
-        // never coerces the value against a stale bound.
-        static void SetRange(Slider slider, int minimum, int maximum, int value, string header)
-        {
-            if (minimum > slider.Maximum) { slider.Maximum = maximum; slider.Minimum = minimum; }
-            else { slider.Minimum = minimum; slider.Maximum = maximum; }
-            slider.Value = value; slider.Header = header;
-        }
-        static void Floor(Slider slider, OptionLabelConverter labels, SheetFloor control)
-        {
-            labels.Labels = [.. control.Options.Select(option => option.Label)];
-            SetRange(slider, 0, control.Options.Count - 1, control.Selected, control.ValueLabel);
-            slider.Visibility = Shown(control.ShowsValue);
-        }
-        void Bind(SheetForm form)
-        {
-            binding = true;
-            try
-            {
-                dialog.Title = form.ResinPicked ? "Arcane Resin" : $"{(form.IsNew ? "New" : "Edit")} {(form.Blanket ? "Blanket " : "")}Requirement";
-                // Removing the resin clears the query's own condition, which is the window's.
-                var editsResin = form.EditsQueryResin(query);
-                dialog.PrimaryButtonText = form.IsNew && !editsResin ? "Add" : "Save";
-                dialog.SecondaryButtonText = editsResin ? "Remove" : "";
-                dialog.IsPrimaryButtonEnabled = form.CanSave;
-                Fill(kind, form.Kind, drawn?.Kind);
-                Fill(item, form.Item, drawn?.Item);
-                Fill(tierMode, form.Tier.Picker, drawn?.Tier.Picker);
-                SetRange(tier, form.Tier.Min, form.Tier.Max, form.Tier.Value, form.Tier.ValueLabel); tier.Visibility = Shown(form.Tier.ValueVisible);
-                Fill(upgradeMode, form.Upgrade.Picker, drawn?.Upgrade.Picker);
-                SetRange(upgrade, form.Upgrade.Min, form.Upgrade.Max, form.Upgrade.Value, form.Upgrade.ValueLabel); upgrade.Visibility = Shown(form.Upgrade.ValueVisible);
-                var effect = form.Effect;
-                effectTitle.Text = effect.Label;
-                Fill(effectMode, effect.Picker, drawn?.Effect.Picker);
-                if (!effect.SameChoices(drawn?.Effect))
-                {
-                    effectBoxes.Clear(); enchantmentPanel.Children.Clear(); cursePanel.Children.Clear();
-                    foreach (var choice in effect.Choices)
-                    {
-                        var name = choice.Value;
-                        var box = new CheckBox { Content = choice.Label, MinWidth = 0, Margin = new Thickness(0, 0, 8, 0) };
-                        box.Checked += (_, _) => Send(SheetChange.ToggleEffect(name)); box.Unchecked += (_, _) => Send(SheetChange.ToggleEffect(name));
-                        effectBoxes.Add(box); (choice.Curse ? cursePanel : enchantmentPanel).Children.Add(box);
-                    }
-                }
-                for (var index = 0; index < effectBoxes.Count; index++) effectBoxes[index].IsChecked = effect.Choices[index].Selected;
-                enchantmentHeading.Text = effect.Heading(curse: false) ?? "";
-                curseHeading.Text = effect.Heading(curse: true) ?? "";
-                curseSection.Visibility = Shown(effect.Heading(curse: true) is not null);
-                effectCaption.Text = effect.Caption;
-                effectGrid.Visibility = Shown(effect.ChoicesVisible);
-                var resin = form.Resin;
-                // The amount sits under the picker the label already names; it
-                // keeps the label only as its accessible name.
-                resinLabel.Text = resin.Label;
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(resinAmount, resin.Label);
-                Fill(resinMode, resin.Picker, drawn?.Resin.Picker);
-                // The amount, or in its place what Auto means.
-                resinAmount.Minimum = resin.Min; resinAmount.Maximum = resin.Max; resinAmount.Value = resin.Amount ?? double.NaN;
-                resinAmount.Visibility = Shown(resin.Visible && !resin.Auto);
-                resinExplanation.Text = resin.Caption; resinExplanation.Visibility = Shown(resin.Visible && resin.Auto);
-                Tick(mageWand, mageHelp, resin.IncludeMageWand);
-                var transmuting = form.Transmutations;
-                allowTransmutations.Content = transmuting.Label; allowTransmutations.IsChecked = transmuting.Enabled; allowTransmutations.Visibility = Shown(transmuting.Visible);
-                SetRange(transmutations, transmuting.Min, transmuting.Max, transmuting.Value, transmuting.ValueLabel); transmutations.Visibility = Shown(transmuting.ShowsValue);
-                transmutationCaption.Text = transmuting.Caption ?? ""; transmutationCaption.Visibility = Shown(transmuting.CaptionVisible && transmuting.Caption is not null);
-                Tick(selectTrinket, selectHelp, form.SelectTrinket);
-                Tick(allowExtraCopies, copiesHelp, form.AllowExtraCopies);
-                Tick(excludeResin, resinHelp, form.ExcludeResin);
-                Tick(uncursed, uncursedHelp, form.Uncursed);
-                Fill(source, form.Source, drawn?.Source);
-                floorLabel.Text = form.FloorLimit.Label; floorToggle.IsOn = form.FloorLimit.Enabled; floorRow.Visibility = Shown(form.FloorLimit.Visible);
-                Floor(floor, floorLabels, form.FloorLimit);
-                var stack = form.Stack;
-                countLabel.Text = stack.Label;
-                count.Minimum = stack.Min; count.Maximum = stack.Max; count.Value = stack.Count; count.Visibility = Shown(stack.Visible);
-                copyDepthToggle.Content = stack.CopyDepth.Label; copyDepthToggle.IsChecked = stack.CopyDepth.Enabled; copyDepthToggle.Visibility = Shown(stack.CopyDepth.Visible);
-                Floor(copyDepth, copyDepthLabels, stack.CopyDepth);
-                var levels = stack.CountLevels;
-                totalToggle.Content = levels.Label; totalToggle.IsChecked = levels.Enabled; totalToggle.Visibility = Shown(levels.Visible);
-                totalCaption.Text = levels.Caption ?? ""; totalCaption.Visibility = Shown(levels.CaptionVisible && levels.Caption is not null);
-                SetRange(total, levels.Min, levels.Max, levels.Value, levels.ValueLabel); total.Visibility = Shown(levels.ShowsValue);
-                errors.Text = string.Join("\n", form.Errors); errors.Visibility = Shown(form.Errors.Count > 0);
-                drawn = form;
-            }
-            finally { binding = false; }
-        }
-        // One control the user moved: the editor applies it, and the dialog
-        // shows whatever it answers — a change it cannot take puts the
-        // control back.
-        void Send(SheetChange change)
-        {
-            if (binding) return;
-            try { sheet.Change(change); } catch (RequirementEditorException) { }
-            Bind(sheet.Form);
-        }
-        void Pick<T>(ComboBox combo, Func<SheetForm, SheetChoice<T>> choice, Func<T, SheetChange> change) =>
-            combo.SelectionChanged += (_, _) => { if (!binding && combo.SelectedIndex >= 0) Send(change(choice(sheet.Form).Options[combo.SelectedIndex].Value)); };
-        void Check(CheckBox box, Func<bool, SheetChange> change)
-        {
-            box.Checked += (_, _) => Send(change(true));
-            box.Unchecked += (_, _) => Send(change(false));
-        }
-        void Step(Slider slider, Func<double, SheetChange> change) =>
-            slider.ValueChanged += (_, args) => { if (!binding) Send(change(args.NewValue)); };
-        Pick(kind, form => form.Kind, SheetChange.SetKind);
-        Pick(item, form => form.Item, SheetChange.SetItem);
-        Pick(tierMode, form => form.Tier.Picker, SheetChange.SetTierMode);
-        Step(tier, value => SheetChange.SetTier((int)Math.Round(value)));
-        Pick(upgradeMode, form => form.Upgrade.Picker, SheetChange.SetUpgradeMode);
-        Step(upgrade, value => SheetChange.SetUpgrade((int)Math.Round(value)));
-        Pick(effectMode, form => form.Effect.Picker, SheetChange.SetEffectMode);
-        Pick(resinMode, form => form.Resin.Picker, SheetChange.SetResinAuto);
-        resinAmount.ValueChanged += (_, args) => Send(SheetChange.SetResinAmount(args.NewValue));
-        Check(mageWand, SheetChange.SetIncludeMageWand);
-        Check(allowTransmutations, SheetChange.SetTransmutationsEnabled);
-        Step(transmutations, value => SheetChange.SetTransmutations((int)Math.Round(value)));
-        Check(selectTrinket, SheetChange.SetSelectTrinket);
-        Check(allowExtraCopies, SheetChange.SetAllowExtraCopies);
-        Check(excludeResin, SheetChange.SetExcludeResin);
-        Check(uncursed, SheetChange.SetUncursed);
-        Pick(source, form => form.Source, SheetChange.SetSource);
-        floorToggle.Toggled += (_, _) => Send(SheetChange.SetFloorLimitEnabled(floorToggle.IsOn));
-        Step(floor, position => SheetChange.SetFloorLimit(sheet.Form.FloorLimit.At(position)));
-        // A half-typed box sends nothing; it shows the count again.
-        count.ValueChanged += (_, args) => { if (binding) return; if (double.IsNaN(args.NewValue)) Bind(sheet.Form); else Send(SheetChange.SetCount((int)args.NewValue)); };
-        Check(copyDepthToggle, SheetChange.SetCopyDepthEnabled);
-        Step(copyDepth, position => SheetChange.SetCopyDepth(sheet.Form.Stack.CopyDepth.At(position)));
-        Check(totalToggle, SheetChange.SetCountLevels);
-        Step(total, value => SheetChange.SetTotal((int)Math.Round(value)));
-        Bind(sheet.Form);
-
-        SheetSave? saved = null;
-        dialog.PrimaryButtonClick += (_, args) =>
-        {
-            // The editor saves onto the list as it stands, or says why not
-            // and the dialog stays open on its reasons.
-            try { saved = sheet.Save(query); }
-            catch (RequirementEditorException error) { errors.Text = error.Message; errors.Visibility = Visibility.Visible; args.Cancel = true; return; }
-            if (saved is null) { Bind(sheet.Form); args.Cancel = true; }
-        };
-        var result = await TryShowDialogAsync(dialog);
-        if (result == ContentDialogResult.Secondary) { RemoveArcaneResin(); return; }
-        if (result != ContentDialogResult.Primary || saved is null) return;
-        if (saved.ApplyTo(query)) { RefreshQuery(); SaveSettings(); }
-        // Back to the chip the save landed in, as the board now draws it.
-        if (saved.Focus is long focus) dropTargets.FirstOrDefault(target => target.Kind == DropKind.Chip && target.Key == focus)?.Element.Focus(FocusState.Programmatic);
-    }
-    private static ComboBox Picker() => new() { HorizontalAlignment = HorizontalAlignment.Stretch };
-    /// <summary>A stepper drawn as a slider, its value in words as its header.</summary>
-    private static Slider ValueSlider() => new() { StepFrequency = 1, TickFrequency = 1, HorizontalAlignment = HorizontalAlignment.Stretch };
-    /// <summary>A floor picker over a sheet's floor options, the slider sitting on an option's position, like the sidebar's own.</summary>
-    private static Slider FloorChoice(OptionLabelConverter labels) => new()
-    {
-        StepFrequency = 1, TickFrequency = 1, HorizontalAlignment = HorizontalAlignment.Stretch, ThumbToolTipValueConverter = labels,
-    };
-    private static ToggleSwitch ToggleRow(out Grid row, out TextBlock label)
-    {
-        var toggle = new ToggleSwitch { MinWidth = 0, Width = 44, OnContent = "", OffContent = "", Margin = new Thickness(0, -6, 0, -6), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
-        row = new Grid { ColumnSpacing = 12 }; row.ColumnDefinitions.Add(new ColumnDefinition()); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        label = new TextBlock { VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(toggle, 1); row.Children.Add(label); row.Children.Add(toggle);
-        return toggle;
-    }
-
-    private async void Challenges_Click(object sender, RoutedEventArgs e)
-    {
-        var secondary = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
-        var panel = new StackPanel { Width = 400 }; var toggles = new List<(int, ToggleSwitch)>();
-        panel.Children.Add(new TextBlock { Text = "Searches simulate runs with the selected challenges enabled.", TextWrapping = TextWrapping.Wrap, Foreground = secondary, Margin = new Thickness(0, 0, 0, 6) });
-        foreach (var entry in Challenges.All)
-        {
-            var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(0, 8, 0, 8) };
-            row.ColumnDefinitions.Add(new ColumnDefinition()); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var text = new StackPanel { Spacing = 1 };
-            text.Children.Add(new TextBlock { Text = entry.Label });
-            text.Children.Add(new TextBlock { Text = entry.ChangesLevelGeneration ? "changes level generation" : "no effect on seed content", FontSize = 12, Foreground = secondary });
-            var toggle = new ToggleSwitch { IsOn = (query.Challenges & entry.Mask) != 0, MinWidth = 0, Width = 44, OnContent = "", OffContent = "", Margin = new Thickness(0, -6, 0, -6), VerticalAlignment = VerticalAlignment.Center };
-            Grid.SetColumn(toggle, 1); row.Children.Add(text); row.Children.Add(toggle); panel.Children.Add(row); toggles.Add((entry.Mask, toggle));
-        }
-        var dialog = new ContentDialog { XamlRoot = Content.XamlRoot, Title = "Challenges", PrimaryButtonText = "Done", DefaultButton = ContentDialogButton.Primary, Content = VerticalScrollView(panel, 520) };
-        if (await TryShowDialogAsync(dialog) is null) return;
-        query.Challenges = toggles.Where(x => x.Item2.IsOn).Aggregate(0, (mask, x) => mask | x.Item1); RefreshQuery(); SaveSettings();
-    }
-
-    /// <summary>
     /// Attribution facts for the bundled Shattered Pixel Dungeon artwork, matching
     /// the Android About screen so both platforms state the same thing.
     /// </summary>
@@ -1524,19 +1213,27 @@ public sealed partial class MainWindow : Window
         var accent = ThemeBrush("AccentTextFillColorPrimaryBrush", Microsoft.UI.Colors.SteelBlue);
         var version = typeof(MainWindow).Assembly.GetName().Version;
         var current = version is null ? "0.0.0" : $"{version.Major}.{version.Minor}.{version.Build}";
-        var panel = new StackPanel { Spacing = 12, Width = 460 };
+        var panel = new StackPanel { Spacing = 12, Width = 418 };
 
         var heading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
         heading.Children.Add(new Image { Width = 68, Height = 68, Source = await BrandMarkAsync(), VerticalAlignment = VerticalAlignment.Center });
-        heading.Children.Add(new TextBlock { Text = "Seed Seeker", FontSize = 24, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        heading.Children.Add(new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = {
+            new TextBlock { Text = "Seed Seeker", FontSize = 24, FontWeight = FontWeights.SemiBold },
+            new TextBlock { Text = $"Version {current} · {RuntimeInformation.ProcessArchitecture}", Foreground = secondary },
+            new TextBlock { Text = $"Shattered Pixel Dungeon v{EngineInfo.ShpdVersion}", Foreground = secondary },
+        } });
         panel.Children.Add(heading);
+        var copyVersion = new Button { Content = "Copy version details" };
+        copyVersion.Click += (_, _) =>
+        {
+            Copy($"Seed Seeker {current} ({RuntimeInformation.ProcessArchitecture}) · Shattered Pixel Dungeon {EngineInfo.ShpdVersion}");
+            copyVersion.Content = "Version copied";
+        };
+        panel.Children.Add(copyVersion);
 
-        // The README's opening line sits under its "# Seed Seeker" heading, so it
-        // reads as a lede here rather than as a card that would repeat the title
-        // above it.
         panel.Children.Add(new TextBlock
         {
-            Text = "An extremely fast seed finder for Shattered Pixel Dungeon, written in Rust — with native apps for Android, Linux, macOS, and Windows.",
+            Text = "Find seeds and explore dungeons with the same Rust engine on Windows, macOS, Linux, Android and iOS.",
             TextWrapping = TextWrapping.Wrap,
             Foreground = secondary,
             Margin = new Thickness(4, 0, 4, 0),
@@ -1556,19 +1253,9 @@ public sealed partial class MainWindow : Window
             line.Children.Add(new TextBlock { Text = value, FontSize = 12, Foreground = secondary, TextWrapping = TextWrapping.Wrap });
             attribution.Children.Add(line);
         }
-        license.Children.Add(attribution);
+        license.Children.Add(new Expander { Header = "Artwork and build details", Content = attribution, HorizontalAlignment = HorizontalAlignment.Stretch });
         license.Children.Add(FileReader("LICENSE.txt", "Read full license"));
-
-        panel.Children.Add(new TextBlock
-        {
-            Text = $"Seed Seeker {current} · Shattered Pixel Dungeon v{EngineInfo.ShpdVersion} profile",
-            FontSize = 11,
-            Foreground = secondary,
-            TextWrapping = TextWrapping.Wrap,
-            TextAlignment = TextAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 2, 0, 2),
-        });
+        license.Children.Add(FileReader("LEVEL-MAP-ATTRIBUTION.md", "Floor map credits"));
 
         var dialog = new ContentDialog
         {
@@ -1576,7 +1263,7 @@ public sealed partial class MainWindow : Window
             Title = "About & licenses",
             CloseButtonText = "Close",
             DefaultButton = ContentDialogButton.Close,
-            Content = VerticalScrollView(panel, 520, 500),
+            Content = VerticalScrollView(panel, 450, 440),
         };
         await TryShowDialogAsync(dialog);
     }
@@ -1848,9 +1535,11 @@ public sealed partial class MainWindow : Window
     /// next search anchors a new session from scratch. This is the only way to
     /// end a session: every other path keeps it alive.
     /// </summary>
-    private void ClearResults_Click(object sender, RoutedEventArgs e)
+    private async void ClearResults_Click(object sender, RoutedEventArgs e)
     {
         if (searchRunning) return;
+        var scope = resultView.Filtering ? "including seeds hidden by the filter" : "including seeds beyond the displayed list";
+        if (!await ConfirmChange("Clear this search?", $"This removes all {collected.Count:N0} collected seeds, {scope}, and resets search progress. Your query stays on the board.", "Clear results") || searchRunning) return;
         ResetResultView(); collected.Clear(); collectedSet.Clear(); collectedRecipes = [];
         baseRun = null; target = null; searchedQuery = null;
         SearchStatus.Text = ""; SetStatusBar(null); gpu.Reset();
@@ -1883,6 +1572,7 @@ public sealed partial class MainWindow : Window
             var appVersion = version is null ? "dev" : $"{version.Major}.{version.Minor}.{version.Build}";
             var contents = ResultsExport.Encode(exportQuery, seeds, appVersion, trinkets);
             await FileIO.WriteTextAsync(file, contents);
+            SetStatusBar($"Saved {seeds.Count:N0} seed{(seeds.Count == 1 ? "" : "s")} to {file.Name}.");
         }
         catch (Exception ex)
         {
@@ -1938,6 +1628,11 @@ public sealed partial class MainWindow : Window
             {
                 await ShowTransferMessage("Stop the search before importing results.");
                 return;
+            }
+            if (!imported.BareQuery && (collected.Count > 0 || baseRun is not null || target is not null))
+            {
+                var message = $"Import {imported.Seeds.Count:N0} seeds from the {source}? This replaces the current query, all collected seeds and search progress.";
+                if (!await ConfirmChange("Replace search results?", message, "Import") || searchRunning) return;
             }
             ApplyQuery(imported.Query);
             // A copied search restores the query alone, as a link does.
@@ -2038,7 +1733,7 @@ public sealed partial class MainWindow : Window
 
     private async Task ShowTransferMessage(string message)
     {
-        var dialog = new ContentDialog { XamlRoot = Content.XamlRoot, Title = "Seed Seeker", Content = message, CloseButtonText = "OK" };
+        var dialog = new ContentDialog { XamlRoot = Content.XamlRoot, Title = "Couldn’t complete this action", Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true }, CloseButtonText = "Close" };
         await TryShowDialogAsync(dialog);
     }
 
@@ -2213,7 +1908,7 @@ public sealed partial class MainWindow : Window
         scoutAnchor = trinket is not null && seed == renderedSeed ? CaptureScoutAnchor() : null;
         scoutLoading = true; DailyShortcut.IsEnabled = false; DailyDate.IsEnabled = false; DailyToday.IsEnabled = false; SetTrinketDockEnabled(false);
         scoutedSeed = seed; UpdateResultNav();
-        ScoutButton.IsEnabled = false; ScoutList.IsEnabled = false; ScoutStatus.Text = "Scouting…";
+        ScoutButton.IsEnabled = false; FloorsButton.IsEnabled = ScoutList.IsEnabled = false; ScoutStatus.Text = "Scouting…";
         try
         {
             // One snapshot names the generated world and its matched item indices.
@@ -2264,6 +1959,16 @@ public sealed partial class MainWindow : Window
             EmptyScout.Visibility = Visibility.Collapsed; DailyToday.Visibility = Visibility.Visible; ScoutList.Visibility = Visibility.Visible;
             renderedSeed = seed;
             RememberScout(seed);
+            floorGuide = groups.Select(group =>
+            {
+                var features = new[] { QuestLabel(world.Quests, group.Depth),
+                    group.Feeling == FloorFeeling.None ? "" : $"{group.Feeling} floor",
+                    world.IsFarmingFloor(group.Depth) ? "Garden" : "" };
+                return (group, new ScoutFloorGuide(group.Depth, group.Region,
+                    string.Join(" · ", features.Where(text => text.Length > 0)),
+                    entries[group.Depth].Select(row => ScoutFloorGuide.Entry.From(row.Item, matches.Matched.Contains(row.Index))).ToArray()));
+            }).ToList();
+            FloorsButton.Visibility = groups.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             itemMappings = world.ItemMappings;
             SeedInfoButton.Visibility = itemMappings is null ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -2274,7 +1979,7 @@ public sealed partial class MainWindow : Window
             // Keep the indicator describing the manifest that is still shown.
             scoutAnchor = null; scoutedSeed = renderedSeed; UpdateResultNav();
         }
-        finally { if (generation == scoutGeneration) { ScoutButton.IsEnabled = SeedCode.IsScoutable(SeedInput.Text); ScoutList.IsEnabled = true; scoutLoading = false; DailyShortcut.IsEnabled = true; DailyDate.IsEnabled = true; DailyToday.IsEnabled = true; SetTrinketDockEnabled(true); } }
+        finally { if (generation == scoutGeneration) { ScoutButton.IsEnabled = SeedCode.IsScoutable(SeedInput.Text); FloorsButton.IsEnabled = ScoutList.IsEnabled = true; scoutLoading = false; DailyShortcut.IsEnabled = true; DailyDate.IsEnabled = true; DailyToday.IsEnabled = true; SetTrinketDockEnabled(true); } }
     }
 
     private static UIElement ArtifactDeckPanel(ScoutWorld world, ScoutMatches matches)
