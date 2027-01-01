@@ -9,6 +9,7 @@ import {
   type PoolSocketAttachment,
   type SeedRange,
 } from './pool-state'
+import { readProgress } from './pool-wake'
 import type { CfWebSocket } from './types'
 
 export const uint = (n: unknown, max = Number.MAX_SAFE_INTEGER): n is number =>
@@ -131,7 +132,13 @@ function parseAttachment(
   }
   if (kind === 'searcher') {
     if (validPeerId(raw.jobId))
-      return { kind, id, clientHash, jobId: raw.jobId }
+      return {
+        kind,
+        id,
+        clientHash,
+        jobId: raw.jobId,
+        progress: readProgress(raw.progress),
+      }
     return
   }
   if (kind !== 'volunteer') return
@@ -148,6 +155,7 @@ function parseAttachment(
     rejectorHashes,
     consecutiveTimeouts,
     quarantined,
+    credit,
   } = raw
   if (
     !uint(cores, 256) ||
@@ -157,6 +165,7 @@ function parseAttachment(
     !uint(rate, MAX_VOLUNTEER_RATE) ||
     !uint(canariesPassed) ||
     !uint(packetsDone) ||
+    (credit !== undefined && !uint(credit)) ||
     (nextCanaryAt !== undefined && !uint(nextCanaryAt)) ||
     (forceCanary !== undefined && typeof forceCanary !== 'boolean') ||
     (quarantined !== undefined && typeof quarantined !== 'boolean') ||
@@ -183,6 +192,7 @@ function parseAttachment(
     rejectStrikes,
     consecutiveTimeouts,
     quarantined,
+    credit,
     lease,
     rejectorHashes: rejectorHashes
       ?.slice(0, MAX_REJECTOR_HASHES)

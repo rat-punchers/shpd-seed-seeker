@@ -76,10 +76,11 @@ it('coalesces ClusterLobby summary heartbeats and keeps credit caps out of SQLit
       summary: makeSummary(run, 1_000 + i * 500, 500 + i),
     })
   }
-  expect(state.storage.puts).toBe(afterCreate)
+  // One save for the new minute on the speed graph, not one per heartbeat.
+  expect(state.storage.puts).toBe(afterCreate + 1)
   now += LOBBY_PERSIST_MS
   await post({ ...base, summary: makeSummary(run, 9_000, 600) })
-  expect(state.storage.puts).toBe(afterCreate + 1)
+  expect(state.storage.puts).toBe(afterCreate + 2)
 
   const tables = state.storage.sql
     .exec<{ name: string }>(

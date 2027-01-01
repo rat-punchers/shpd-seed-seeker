@@ -38,6 +38,8 @@ export {
 const MINUTE = 60_000
 const PAGE_SIZE = 30
 const SCORE_PRUNE_SLACK = 100
+const validCount = (n: unknown): n is number =>
+  typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
 export const MAX_FINDS = 5_000
 export const MAX_SCORES = 5_000
 export const CREDIT_WINDOW_MS = 5 * 60_000
@@ -137,6 +139,15 @@ export class PublicBoard {
       }
     }
     return true
+  }
+
+  /** Saved so that waking never recounts a full table (5,000 rows read). */
+  counts = () => ({ finds: this.findCount, scores: this.scoreCount })
+
+  restoreCounts(raw?: { finds?: number; scores?: number }) {
+    const valid = (n?: number) => (validCount(n) ? n : undefined)
+    this.findCount ??= valid(raw?.finds)
+    this.scoreCount ??= valid(raw?.scores)
   }
 
   restoreCreditWindow(raw: StoredCreditWindow | undefined, now = Date.now()) {
@@ -242,6 +253,8 @@ export class PublicBoard {
     }
   }
 
+  /** Returns whether a new minute began, which needs saving: the lobby loses
+   * its memory between updates when few rooms are listed. */
   sample(entries: Iterable<PublicSearchListing>, now: number, finalRate = 0) {
     const { history } = this.data
     const at = Math.floor(now / MINUTE) * MINUTE
@@ -259,7 +272,8 @@ export class PublicBoard {
     rate = Math.min(MAX_PUBLIC_RATE, rate)
     const last = history.at(-1)
     if (last?.at === at) last.rate = Math.max(last.rate, rate)
-    else if (reported) history.push({ at, rate })
+    else if (reported) return history.push({ at, rate }) > 0
+    return false
   }
 
   snapshot(now: number, before?: number) {

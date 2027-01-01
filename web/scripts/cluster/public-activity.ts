@@ -21,7 +21,7 @@ export type { ActivitySnapshot } from './activity-snapshot'
 export { isRateSpoofed, readSummary } from './public-summary'
 
 export const MAX_CREDIT_PER_DRAIN = 75_000_000
-const MAX_CONTRIBUTOR_BURST = 15_000_000
+export const MAX_CONTRIBUTOR_BURST = 15_000_000
 export const MAX_HELPER_SEEDS_PER_SEC = 250_000
 export const MAX_TRACKED_SLOTS_PER_MEMBER = 64
 export const MAX_TRACKED_LEASES = 512
@@ -31,9 +31,9 @@ const CONTRIBUTOR_IDLE_MS = 60_000
 /** At most one lease per live helper slot. Credit only contiguous reports
  * forwarded to the host for that exact lease. */
 export class PublicActivity {
-  private jobs = new Map<string, Map<number, Job>>()
-  private credits = new Map<string, number>()
-  private contributors = new Map<string, ContributorBucket>()
+  protected jobs = new Map<string, Map<number, Job>>()
+  protected credits = new Map<string, number>()
+  protected contributors = new Map<string, ContributorBucket>()
   private dirty = false
 
   private totalLeases() {

@@ -3,6 +3,7 @@ import * as rc from './room-control'
 import * as h from './room-helpers'
 import { ACTIVITY_PERSIST_MS, LobbySyncer } from './room-sync'
 import { RoomTraffic } from './room-traffic'
+import { saveMemberActivity } from './room-wake'
 import {
   type CfWebSocket,
   type DurableObjectState,
@@ -70,6 +71,7 @@ export class ClusterRoom {
   private async persist(now = Date.now()) {
     if (!this.hub) return
     const hadActivity = this.hub.activity.takeDirty()
+    const unsaved = this.hub.activity.takeUnsaved()
     const hub = this.hub.snapshot()
     const flush = this.lobby.lastCreditFlush
     try {
@@ -86,6 +88,7 @@ export class ClusterRoom {
       this.lastActivityPersist = now
     } catch (err) {
       if (hadActivity) this.hub.activity.markDirty()
+      this.hub.activity.restoreUnsaved(unsaved)
       throw err
     }
   }
@@ -114,13 +117,17 @@ export class ClusterRoom {
     const dirty = this.hub.takeDirty()
     const sync = this.hub.takeLobbySync()
     let persisted = false
-    if (this.lobby.shouldSync(sync, this.wasListed, now, forceSync))
-      persisted = (await this.syncLobby()).persisted
-    const persistAct =
-      now - this.lastActivityPersist >= ACTIVITY_PERSIST_MS &&
-      this.hub.activity.takeDirty()
-    if (!persisted && (dirty || forcePersist || persistAct))
-      await this.persist(now)
+    try {
+      if (this.lobby.shouldSync(sync, this.wasListed, now, forceSync))
+        persisted = (await this.syncLobby()).persisted
+      const persistAct =
+        now - this.lastActivityPersist >= ACTIVITY_PERSIST_MS &&
+        this.hub.activity.takeDirty()
+      if (!persisted && (dirty || forcePersist || persistAct))
+        await this.persist(now)
+    } finally {
+      if (this.hub) saveMemberActivity(this.hub, this.sockets)
+    }
   }
 
   private markEmpty(now: number) {

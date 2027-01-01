@@ -25,6 +25,8 @@ interface StoredLobby {
   findTimes?: Record<string, number[]>
   ownerFindTimes?: Record<string, number[]>
   creditWindow?: StoredCreditWindow
+  counts?: ReturnType<PublicBoard['counts']>
+  savedAt?: number
   board: StoredBoard
 }
 
@@ -65,7 +67,9 @@ export class ClusterLobby {
       this.roomFindTimes = lh.restoreFindMap(saved.findTimes)
       this.ownerFindTimes = lh.restoreFindMap(saved.ownerFindTimes, true)
       this.board.restoreCreditWindow(saved.creditWindow)
-      this.lastPersist = Date.now()
+      this.board.restoreCounts(saved.counts)
+      const { savedAt = 0 } = saved
+      this.lastPersist = savedAt <= Date.now() ? savedAt : 0
       if (!current || !('shpdVersion' in saved.board))
         await this.persistAndSchedule()
       return
@@ -129,6 +133,8 @@ export class ClusterLobby {
         findTimes: Object.fromEntries(this.roomFindTimes),
         ownerFindTimes: Object.fromEntries(this.ownerFindTimes),
         ...(creditWindow ? { creditWindow } : {}),
+        counts: this.board.counts(),
+        savedAt: now,
         board: this.board.data,
       }),
       this.syncAlarm(),
@@ -193,13 +199,18 @@ export class ClusterLobby {
     )
     const finished =
       !listing.searching && summary && previous?.phase === 'searching'
-    this.board.sample(this.entries.values(), now, finished ? summary.rate : 0)
+    const newMinute = this.board.sample(
+      this.entries.values(),
+      now,
+      finished ? summary.rate : 0
+    )
     if (
       structural ||
       evicted ||
       credited ||
       recordedFinds ||
       pruned ||
+      newMinute ||
       now - this.lastPersist >= LOBBY_PERSIST_MS
     )
       await this.persistAndSchedule(now)
