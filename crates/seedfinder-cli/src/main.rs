@@ -587,7 +587,9 @@ fn benchmark_command(
     let start_seed = search_start(benchmark.random_start);
     let generator = CanonicalMainWorldGenerator::with_challenges(query.challenges);
     let plan = QueryPlan::analyze(&query);
-    if let Some(gpu) = PreparedGpuPreflight::prepare(&plan, query.challenges, benchmark.gpu)? {
+    if let Some(gpu) =
+        PreparedGpuPreflight::prepare(&plan, query.challenges, benchmark.gpu, workers)?
+    {
         let stats = gpu.run_search(
             &generator,
             &query,
@@ -699,7 +701,7 @@ fn search_command(
         eprintln!("{bold}Seed Seeker v{}{reset}", env!("CARGO_PKG_VERSION"));
     }
     let plan = QueryPlan::analyze(&query);
-    let gpu = PreparedGpuPreflight::prepare(&plan, query.challenges, gpu_options)?;
+    let gpu = PreparedGpuPreflight::prepare(&plan, query.challenges, gpu_options, workers)?;
     let start_seed = search_start(random_start);
     if json {
         let path = output.ok_or("--json requires --output FILE")?;

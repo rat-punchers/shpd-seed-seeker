@@ -19,8 +19,8 @@ use crate::gpu_config::{GpuMode, GpuOptions};
 use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader};
 #[cfg(feature = "gpu")]
 use shpd_seedfinder_gpu::{
-    GpuBackendPreference, GpuContext, GpuError, GpuPreflightPipeline, GpuPreflightStream,
-    PendingPreflightBatch,
+    AutoRouteDecision, GpuBackendPreference, GpuContext, GpuError, GpuPreflightPipeline,
+    GpuPreflightStream, PendingPreflightBatch, passes_measured_gain_gate, static_auto_route,
 };
 
 #[cfg(feature = "gpu")]
@@ -88,6 +88,7 @@ impl PreparedGpuPreflight {
         plan: &QueryPlan,
         challenges: Challenges,
         options: GpuOptions,
+        workers: NonZeroUsize,
     ) -> Result<Option<Self>, String> {
         let resolved = options.resolve()?;
         if resolved.mode == GpuMode::Off || plan.is_unsatisfiable() {
@@ -95,7 +96,7 @@ impl PreparedGpuPreflight {
         }
         #[cfg(not(feature = "gpu"))]
         {
-            let _ = challenges;
+            let _ = (challenges, workers);
             if resolved.mode.is_explicit_on() {
                 return Err("this seed-seeker binary was compiled without GPU support \
                      (rebuild with default features or pass --no-gpu)"
@@ -135,9 +136,18 @@ impl PreparedGpuPreflight {
             let batch_size = resolved
                 .batch_size
                 .unwrap_or_else(|| ctx.info.recommended_stage_a_batch());
-            let larger_batch = (resolved.batch_size.is_none() && ctx.info.is_discrete())
-                .then(|| GpuPreflightPipeline::max_chunk_seeds(&ctx).min(LARGE_BATCH));
+            let larger_batch = (resolved.batch_size.is_none()
+                && (ctx.info.is_discrete() || ctx.info.is_integrated()))
+            .then(|| GpuPreflightPipeline::max_chunk_seeds(&ctx).min(LARGE_BATCH));
             let strict = resolved.mode.is_explicit_on();
+            if !strict
+                && matches!(
+                    static_auto_route(ctx.info.adapter_class(), &compiled, workers.get()),
+                    AutoRouteDecision::SkipLowGain { .. }
+                )
+            {
+                return Ok(None);
+            }
             let pipeline = match compile_pipeline(&ctx, &compiled) {
                 Ok(pipeline) => pipeline,
                 Err(err) => {
@@ -221,6 +231,9 @@ impl PreparedGpuPreflight {
                 progress,
             };
             let window = BatchWindow::new(self.batch_size, self.larger_batch);
+            let adapter_class = self.ctx.info.adapter_class();
+            let compiled = self.compiled;
+            let worker_count = workers.get();
             screen_windows(
                 StreamScreener {
                     window: &window,
@@ -229,6 +242,15 @@ impl PreparedGpuPreflight {
                     gen_depth,
                 },
                 self.strict,
+                move |screened, survivors| {
+                    passes_measured_gain_gate(
+                        adapter_class,
+                        &compiled,
+                        worker_count,
+                        screened,
+                        survivors,
+                    )
+                },
                 &verify,
                 super::search_ranges_sized(start_seed, total_seeds, || u64::from(window.seeds())),
                 max_results,

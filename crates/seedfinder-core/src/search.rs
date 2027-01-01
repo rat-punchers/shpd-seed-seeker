@@ -146,6 +146,39 @@ pub trait WorldGenerator: Sync {
     fn uses_canonical_before_run_init(&self) -> bool {
         false
     }
+
+    /// Streams gated generation over `start..end_exclusive` without allocating
+    /// per-seed vectors for pruned seeds. Stops early when `on_seed` returns
+    /// `false`.
+    fn for_each_gated<F>(
+        &self,
+        start: u64,
+        end_exclusive: u64,
+        max_depth: u8,
+        gate: &dyn FloorGate,
+        mut on_seed: F,
+    ) where
+        Self: Sized,
+        F: FnMut(Option<GeneratedWorld>) -> bool,
+    {
+        let seeds: Vec<_> = (start..end_exclusive)
+            .map(|value| {
+                DungeonSeed::new(value)
+                    .expect("a validated search interval contains only representable seeds")
+            })
+            .collect();
+        let worlds = self.generate_batch_gated(&seeds, max_depth, gate);
+        assert_eq!(
+            worlds.len(),
+            seeds.len(),
+            "WorldGenerator::generate_batch_gated must return one entry per seed"
+        );
+        for world in worlds {
+            if !on_seed(world) {
+                break;
+            }
+        }
+    }
 }
 
 /// Bounds and resource limits for one search.
@@ -282,6 +315,27 @@ pub fn search_parallel<G: WorldGenerator>(
     })
 }
 
+/// For unbounded searches (e.g. CLI benchmarks and full scans), allow each
+/// worker to scale its claim size up to keep fast preflights off shared
+/// atomics while keeping the end-of-range tail balanced.
+fn adaptive_chunk_limit(total_seeds: u64, workers: u64, chunk_size: u64, unbounded: bool) -> u64 {
+    if !unbounded {
+        return chunk_size;
+    }
+    let cap = 16_384_u64.max(chunk_size);
+    (total_seeds / workers.saturating_mul(8)).clamp(chunk_size, cap)
+}
+
+fn next_adaptive_chunk(current: u64, min: u64, max: u64, elapsed: Duration) -> u64 {
+    if elapsed < Duration::from_millis(1) {
+        current.saturating_mul(2).min(max)
+    } else if elapsed > Duration::from_millis(16) {
+        (current / 2).max(min)
+    } else {
+        current
+    }
+}
+
 /// Starts a search on a coordinator thread and returns a cancellable handle.
 /// This is the ownership shape used by the JNI layer.
 pub fn spawn_search<G: WorldGenerator + Send + 'static>(
@@ -329,6 +383,8 @@ pub struct StreamingSearchFailure {
 
 /// Sentinel meaning a worker has no partially processed chunk.
 const NO_PENDING_CHUNK: u64 = u64::MAX;
+/// Upper bound on survivor slices handed to a CPU worker from a screened window.
+const MAX_SURVIVOR_CHUNK_SIZE: u64 = 4;
 
 struct StreamingShared {
     cursor: AtomicU64,
@@ -337,6 +393,7 @@ struct StreamingShared {
     traversal_start: u64,
     total: u64,
     chunk_size: u64,
+    survivor_chunk_size: u64,
     max_results: u64,
     /// The query plan proved no seed can match, so no worker ever claims a
     /// chunk and the traversal's coverage must stay zero.
@@ -675,6 +732,7 @@ pub fn spawn_partial_streaming_search_with_screener<G: WorldGenerator + Send + '
         s.on_search_end();
     }
     let worker_count = options.workers.get();
+    let chunk_size = u64::try_from(options.chunk_size.get()).unwrap_or(1);
     let shared = Arc::new(StreamingShared {
         // An impossible query is complete before any worker claims a chunk.
         // The flag keeps its reported coverage at zero: completing without
@@ -686,7 +744,8 @@ pub fn spawn_partial_streaming_search_with_screener<G: WorldGenerator + Send + '
         end_seed_exclusive: options.end_seed_exclusive,
         traversal_start,
         total,
-        chunk_size: u64::try_from(options.chunk_size.get()).unwrap_or(1),
+        chunk_size,
+        survivor_chunk_size: chunk_size.min(MAX_SURVIVOR_CHUNK_SIZE),
         max_results: u64::try_from(options.max_results.get()).unwrap_or(u64::MAX),
         tested: AtomicU64::new(0),
         accepted: AtomicU64::new(0),
@@ -774,7 +833,7 @@ fn streaming_worker<G: WorldGenerator>(
     let use_stage_a =
         generator.uses_canonical_before_run_init() && plan.has_before_run_init_filter();
     let mut stride = StreamingStride::new(shared, use_stage_a);
-    let mut seeds = Vec::with_capacity(usize::try_from(shared.chunk_size).unwrap_or(1));
+    let mut seeds = Vec::new();
     let mut local_results = Vec::new();
     // The result cap gates *claiming*: a claimed chunk always runs to
     // completion (unless cancelled), so every pass that claims at least one
@@ -840,7 +899,6 @@ fn streaming_worker<G: WorldGenerator>(
             if logical_end > seeds_before_wrap
                 && c == first_end - logical_start
                 && !shared.cancelled.load(Ordering::Acquire)
-                && shared.accepted.load(Ordering::Acquire) < shared.max_results
             {
                 let (c2, m2) = streaming_seed_range(
                     generator,
@@ -2073,5 +2131,252 @@ mod tests {
         }
         assert!(passes > 1, "exercise result-cap interruption");
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn canonical_for_each_gated_matches_batch_and_stops_early() {
+        let generator = crate::main_world::CanonicalMainWorldGenerator;
+        let query = crate::json_query::decode(
+            r#"{"auto_apply_trinket":false,"max_depth":1,"requirements":[{"kind":"ring"}]}"#,
+        )
+        .unwrap();
+        let plan = super::QueryPlan::analyze(&query);
+        let seeds: Vec<_> = (0..32)
+            .map(|v| crate::seed::DungeonSeed::new(v).unwrap())
+            .collect();
+        let batch = generator.generate_batch_gated(&seeds, plan.generation_depth(), &plan);
+        let mut streamed = Vec::new();
+        generator.for_each_gated(0, 32, plan.generation_depth(), &plan, |world| {
+            streamed.push(world);
+            true
+        });
+        assert_eq!(streamed, batch);
+
+        let mut stopped = Vec::new();
+        generator.for_each_gated(0, 32, plan.generation_depth(), &plan, |world| {
+            stopped.push(world);
+            stopped.len() < 7
+        });
+        assert_eq!(stopped.len(), 7);
+        assert_eq!(&stopped[..], &batch[..7]);
+    }
+
+    #[test]
+    fn unbounded_adaptive_chunking_matches_single_worker() {
+        let generator = crate::main_world::CanonicalMainWorldGenerator;
+        let query = crate::json_query::decode(
+            r#"{"auto_apply_trinket":false,"max_depth":1,"requirements":[{"item":"parchment_scrap","kind":"trinket"},{"item":"rat_skull","kind":"trinket"},{"item":"mimic_tooth","kind":"trinket"}]}"#,
+        )
+        .unwrap();
+        let single = search_parallel(
+            &generator,
+            &query,
+            SearchOptions {
+                start_seed: 0,
+                end_seed_exclusive: 50_000,
+                workers: NonZeroUsize::new(1).unwrap(),
+                chunk_size: NonZeroUsize::new(4).unwrap(),
+                max_results: NonZeroUsize::MAX,
+            },
+            &SearchProgress::default(),
+        )
+        .unwrap();
+        let multi = search_parallel(
+            &generator,
+            &query,
+            SearchOptions {
+                start_seed: 0,
+                end_seed_exclusive: 50_000,
+                workers: NonZeroUsize::new(4).unwrap(),
+                chunk_size: NonZeroUsize::new(4).unwrap(),
+                max_results: NonZeroUsize::MAX,
+            },
+            &SearchProgress::default(),
+        )
+        .unwrap();
+        assert_eq!(single.tested, 50_000);
+        assert_eq!(multi.tested, 50_000);
+        assert_eq!(multi.worlds, single.worlds);
+    }
+
+    struct RecordingChunksGen {
+        unscreened_lens: Mutex<Vec<u64>>,
+        survivor_lens: Mutex<Vec<usize>>,
+        unscreened_gate: Option<Arc<(Mutex<bool>, std::sync::Condvar)>>,
+    }
+
+    impl WorldGenerator for RecordingChunksGen {
+        fn generate(&self, seed: crate::seed::DungeonSeed, _max_depth: u8) -> GeneratedWorld {
+            ModuloGenerator(17).generate(seed, 1)
+        }
+
+        fn generate_batch_gated(
+            &self,
+            seeds: &[crate::seed::DungeonSeed],
+            max_depth: u8,
+            _gate: &dyn super::FloorGate,
+        ) -> Vec<Option<GeneratedWorld>> {
+            self.survivor_lens.lock().unwrap().push(seeds.len());
+            seeds
+                .iter()
+                .map(|&s| Some(self.generate(s, max_depth)))
+                .collect()
+        }
+
+        fn for_each_gated<F>(
+            &self,
+            start: u64,
+            end_exclusive: u64,
+            max_depth: u8,
+            _gate: &dyn super::FloorGate,
+            mut on_seed: F,
+        ) where
+            Self: Sized,
+            F: FnMut(Option<GeneratedWorld>) -> bool,
+        {
+            if let Some(gate) = &self.unscreened_gate {
+                let mut ready = gate.0.lock().unwrap();
+                while !*ready {
+                    ready = gate.1.wait(ready).unwrap();
+                }
+            }
+            self.unscreened_lens
+                .lock()
+                .unwrap()
+                .push(end_exclusive - start);
+            for value in start..end_exclusive {
+                let seed = crate::seed::DungeonSeed::new(value).unwrap();
+                if !on_seed(Some(self.generate(seed, max_depth))) {
+                    break;
+                }
+            }
+        }
+    }
+
+    struct ParkedScreener(Mutex<()>, std::sync::Condvar);
+    impl super::Screener for ParkedScreener {
+        fn next_window_size(&self, stop: &std::sync::atomic::AtomicBool) -> Option<u32> {
+            let mut g = self.0.lock().unwrap();
+            while !stop.load(std::sync::atomic::Ordering::Acquire) {
+                g = self.1.wait(g).unwrap();
+            }
+            None
+        }
+        fn screen_window(
+            &self,
+            _: u64,
+            _: u32,
+            _: &std::sync::atomic::AtomicBool,
+        ) -> super::ScreenOutcome {
+            unreachable!("parked screener never claims a window")
+        }
+        fn wake(&self) {
+            let _g = self.0.lock().unwrap();
+            self.1.notify_all();
+        }
+    }
+
+    struct OneShotScreener {
+        calls: std::sync::atomic::AtomicUsize,
+        ready_gate: Arc<(Mutex<bool>, std::sync::Condvar)>,
+    }
+    impl super::Screener for OneShotScreener {
+        fn next_window_size(&self, stop: &std::sync::atomic::AtomicBool) -> Option<u32> {
+            let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            if call == 0 && !stop.load(std::sync::atomic::Ordering::Acquire) {
+                return Some(128);
+            }
+            *self.ready_gate.0.lock().unwrap() = true;
+            self.ready_gate.1.notify_all();
+            None
+        }
+        fn screen_window(
+            &self,
+            _: u64,
+            count: u32,
+            _: &std::sync::atomic::AtomicBool,
+        ) -> super::ScreenOutcome {
+            super::ScreenOutcome::Screened((0..count).step_by(5).collect())
+        }
+    }
+
+    #[test]
+    fn screener_uses_chunk_size_for_unscreened_and_caps_survivor_chunks() {
+        use std::sync::Condvar;
+        use std::sync::atomic::AtomicUsize;
+
+        use super::{
+            MAX_SURVIVOR_CHUNK_SIZE, Screener, spawn_partial_streaming_search_with_screener,
+        };
+
+        let opts = SearchOptions {
+            start_seed: 0,
+            end_seed_exclusive: 256,
+            workers: NonZeroUsize::new(2).unwrap(),
+            chunk_size: NonZeroUsize::new(64).unwrap(),
+            max_results: NonZeroUsize::new(256).unwrap(),
+        };
+
+        // Parked screener: lock-free fast path claims full 64-seed unscreened chunks.
+        let gen1 = Arc::new(RecordingChunksGen {
+            unscreened_lens: Mutex::new(Vec::new()),
+            survivor_lens: Mutex::new(Vec::new()),
+            unscreened_gate: None,
+        });
+        let parked: Arc<dyn Screener> = Arc::new(ParkedScreener(Mutex::new(()), Condvar::new()));
+        let h1 = spawn_partial_streaming_search_with_screener(
+            &gen1,
+            wand_query(),
+            opts,
+            0,
+            256,
+            Some(parked),
+        )
+        .unwrap();
+        finish(&h1);
+        let got1: Vec<u64> = h1
+            .drain_results(256)
+            .into_iter()
+            .map(|w| w.seed.value())
+            .collect();
+        assert_eq!(h1.state(), StreamingSearchState::Completed);
+        assert_eq!(h1.tested(), 256);
+        assert_eq!(got1.len(), (0..256).filter(|s| s % 17 == 0).count());
+        assert_eq!(*gen1.unscreened_lens.lock().unwrap(), vec![64, 64, 64, 64]);
+        assert!(gen1.survivor_lens.lock().unwrap().is_empty());
+
+        // Active screener with 26 survivors: screened slices stay <= MAX_SURVIVOR_CHUNK_SIZE (4).
+        let ready_gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let gen2 = Arc::new(RecordingChunksGen {
+            unscreened_lens: Mutex::new(Vec::new()),
+            survivor_lens: Mutex::new(Vec::new()),
+            unscreened_gate: Some(Arc::clone(&ready_gate)),
+        });
+        let active: Arc<dyn Screener> = Arc::new(OneShotScreener {
+            calls: AtomicUsize::new(0),
+            ready_gate,
+        });
+        let h2 = spawn_partial_streaming_search_with_screener(
+            &gen2,
+            wand_query(),
+            SearchOptions {
+                workers: NonZeroUsize::MIN,
+                ..opts
+            },
+            0,
+            256,
+            Some(active),
+        )
+        .unwrap();
+        finish(&h2);
+        let _ = h2.drain_results(256);
+        assert_eq!(h2.state(), StreamingSearchState::Completed);
+        assert_eq!(h2.tested(), 256);
+        let surv = gen2.survivor_lens.lock().unwrap();
+        assert!(!surv.is_empty());
+        assert!(
+            surv.iter()
+                .all(|&n| n >= 1 && n <= usize::try_from(MAX_SURVIVOR_CHUNK_SIZE).unwrap())
+        );
     }
 }

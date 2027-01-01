@@ -11,7 +11,7 @@ pub use crate::device_fault::{GPU_BATCH_TIMEOUT, GPU_SETUP_TIMEOUT};
 #[path = "device_types.rs"]
 mod types;
 use types::matches_mobile_tile_token;
-pub use types::{GpuBackendPreference, GpuError};
+pub use types::{GpuAdapterClass, GpuBackendPreference, GpuError};
 
 /// Default Stage-A batch size for discrete GPUs (NVIDIA/AMD Vulkan/DX12).
 pub const DEFAULT_DISCRETE_STAGE_A_BATCH: u32 = 1_048_576;
@@ -54,6 +54,24 @@ impl GpuDeviceInfo {
             return true;
         }
         matches_mobile_tile_token(&self.adapter_name) || matches_mobile_tile_token(&self.driver)
+    }
+    /// Classifies this adapter into discrete, desktop integrated, mobile tile, or software.
+    #[must_use]
+    pub fn adapter_class(&self) -> GpuAdapterClass {
+        if !self.is_hardware() {
+            GpuAdapterClass::Software
+        } else if self.is_discrete() {
+            GpuAdapterClass::Discrete
+        } else if self.is_mobile_tile_gpu() {
+            GpuAdapterClass::MobileTile
+        } else {
+            GpuAdapterClass::Integrated
+        }
+    }
+    /// Returns `true` for desktop integrated GPUs (Apple Silicon Macs, Intel/AMD APUs).
+    #[must_use]
+    pub fn is_integrated(&self) -> bool {
+        self.adapter_class() == GpuAdapterClass::Integrated
     }
     /// Recommended default Stage-A preflight batch size tuned for adapter tier.
     #[must_use]

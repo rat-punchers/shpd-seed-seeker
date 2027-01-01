@@ -1,8 +1,9 @@
 {
-  "measured": "2026-12-27",
+  "measured": "2027-01-01",
   "unit": "seeds per second",
   "game": "Shattered Pixel Dungeon v4.0.4",
   "gpu_machine": {
+    "measured": "2026-12-27",
     "cpu": "AMD Ryzen 9 9950X, 28 vCPUs",
     "gpu": "NVIDIA GeForce RTX 5090, driver 620.70.06, Vulkan",
     "seed_seeker": {
@@ -14,10 +15,17 @@
   "cpu_machine": {
     "cpu": "AMD EPYC, 16 vCPUs, 32 GB",
     "seed_seeker": {
-      "four_trinkets_cpu": { "median": 20315293, "lowest": 19785329, "highest": 21002888 },
-      "crossbow_cpu": { "median": 53737, "lowest": 52985, "highest": 54368 }
+      "measured": "2027-01-01",
+      "four_trinkets_cpu": { "median": 1028766891, "lowest": 1019898211, "highest": 1033904303 },
+      "crossbow_cpu": { "median": 94784, "lowest": 93608, "highest": 94903 },
+      "runic_blade_ring_might_cpu": { "median": 23289, "lowest": 23230, "highest": 23289 },
+      "steady_10s": {
+        "four_trinkets_cpu": { "seeds": 10000000000, "matches": 3130, "elapsed": 9.749, "seeds_per_second": 1025746230 },
+        "crossbow_cpu": { "seeds": 928792, "matches": 22384, "elapsed": 9.758, "seeds_per_second": 95183 }
+      }
     },
     "java": {
+      "measured": "2026-12-27",
       "runtime": "Temurin 25.0.5.1+2",
       "crossbow": {
         "small": { "best": 1499, "seeds": 195280, "matches": 4684, "per_10_seconds": [413, 600, 785, 1199, 1326, 1293, 1414, 1455, 1499, 1463, 1479, 1442, 1465, 1307, 1042, 1340] },
@@ -30,11 +38,13 @@
     }
   },
   "mac": {
+    "measured": "2027-01-01",
     "cpu": "Apple M4 Pro, 12 workers",
     "seed_seeker": {
-      "four_trinkets_gpu": { "median": 488684506, "lowest": 483262209, "highest": 502787955 },
-      "four_trinkets_cpu": { "median": 34387155, "lowest": 32566659, "highest": 34907516 },
-      "crossbow_cpu": { "median": 37962, "lowest": 34826, "highest": 39582 }
+      "four_trinkets_gpu": { "median": 454072190, "lowest": 437357876, "highest": 457569537 },
+      "four_trinkets_cpu": { "median": 608915588, "lowest": 577635678, "highest": 635689515 },
+      "crossbow_cpu": { "median": 59560, "lowest": 56975, "highest": 63538 },
+      "runic_blade_ring_might_cpu": { "median": 15439, "lowest": 14686, "highest": 15735 }
     }
   }
 }

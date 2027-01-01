@@ -30,6 +30,7 @@ struct Scripted<'a> {
     matching: &'a [DungeonSeed],
     fail_at: Option<Call>,
     calls: &'a RefCell<Vec<Call>>,
+    window: u64,
 }
 
 impl Scripted<'_> {
@@ -46,12 +47,12 @@ impl WindowScreener for Scripted<'_> {
     type Pending = Range<u64>;
 
     fn submit(&mut self, range: &Range<u64>) -> Result<Range<u64>, GpuError> {
-        self.step(Call::Submit(range.start / WINDOW))?;
+        self.step(Call::Submit(range.start / self.window))?;
         Ok(range.clone())
     }
 
     fn finish(&mut self, range: Range<u64>) -> Result<Vec<u32>, GpuError> {
-        self.step(Call::Finish(range.start / WINDOW))?;
+        self.step(Call::Finish(range.start / self.window))?;
         Ok(self
             .matching
             .iter()
@@ -96,7 +97,15 @@ impl Fixture {
         }
     }
 
-    fn run(&self, fail_at: Option<Call>, strict: bool, max_results: usize) -> Run {
+    fn run_with_gate(
+        &self,
+        fail_at: Option<Call>,
+        strict: bool,
+        max_results: usize,
+        window: u64,
+        windows: u64,
+        gain_gate: impl FnMut(u64, usize) -> bool,
+    ) -> Run {
         let calls = RefCell::new(Vec::new());
         let (mut found, mut warnings) = (Vec::new(), Vec::new());
         let progress = SearchProgress::default();
@@ -106,8 +115,10 @@ impl Fixture {
                 matching: &self.matching,
                 fail_at,
                 calls: &calls,
+                window,
             },
             strict,
+            gain_gate,
             &VerifyContext {
                 generator: &generator,
                 query: &self.query,
@@ -116,7 +127,7 @@ impl Fixture {
                 workers: NonZeroUsize::new(2).unwrap(),
                 progress: &progress,
             },
-            (0..WINDOWS).map(|i| i * WINDOW..(i + 1) * WINDOW),
+            (0..windows).map(|i| i * window..(i + 1) * window),
             max_results,
             |message| warnings.push(message.to_owned()),
             |seeds| {
@@ -130,6 +141,10 @@ impl Fixture {
             calls: calls.into_inner(),
             warnings,
         }
+    }
+
+    fn run(&self, fail_at: Option<Call>, strict: bool, max_results: usize) -> Run {
+        self.run_with_gate(fail_at, strict, max_results, WINDOW, WINDOWS, |_, _| true)
     }
 }
 
@@ -209,4 +224,52 @@ fn explicit_mode_stops_at_the_first_gpu_error() {
         assert_eq!(run.calls.last(), Some(&fail_at));
         assert!(run.warnings.is_empty(), "{:?}", run.warnings);
     }
+}
+
+#[test]
+fn measured_gain_gate_hands_off_silently_in_auto_mode_but_not_strict() {
+    use Call::{Finish, Submit};
+    let query = json_query::decode(
+        r#"{"max_depth":2,"requirements":[{"item":"mimic_tooth","select_trinket":true}]}"#,
+    )
+    .unwrap();
+    let plan = QueryPlan::analyze(&query);
+    let total = 1_024_u64;
+    let matching: Vec<_> = (0..total)
+        .map(|v| DungeonSeed::new(v).unwrap())
+        .filter(|&seed| {
+            let world = CanonicalMainWorldGenerator.generate(seed, plan.generation_depth());
+            query.matches(&world)
+        })
+        .collect();
+    let fixture = Fixture {
+        query,
+        plan,
+        matching,
+    };
+
+    // Window 0 has 512 seeds (>= MIN_MEASURED_GAIN_WINDOW). Failing the gate drops GPU
+    // silently without submitting window 1, and finishes on CPU with exact matches.
+    let auto_drop = fixture.run_with_gate(None, false, usize::MAX, 512, 2, |_, _| false);
+    let stats = auto_drop.result.unwrap();
+    assert_eq!(auto_drop.calls, [Submit(0), Finish(0)]);
+    assert!(auto_drop.warnings.is_empty(), "{:?}", auto_drop.warnings);
+    assert_eq!(auto_drop.found, fixture.matching);
+    assert_eq!(stats.tested, total);
+
+    // Passing the gate prefetches window 1 right after window 0 finishes.
+    let auto_keep = fixture.run_with_gate(None, false, usize::MAX, 512, 2, |_, _| true);
+    assert_eq!(
+        auto_keep.calls,
+        [Submit(0), Finish(0), Submit(1), Finish(1)]
+    );
+    assert_eq!(auto_keep.found, fixture.matching);
+
+    // Strict mode ignores the gain gate and prefetches window 1 immediately.
+    let strict_run = fixture.run_with_gate(None, true, usize::MAX, 512, 2, |_, _| false);
+    assert_eq!(
+        strict_run.calls,
+        [Submit(0), Submit(1), Finish(0), Finish(1)]
+    );
+    assert_eq!(strict_run.found, fixture.matching);
 }

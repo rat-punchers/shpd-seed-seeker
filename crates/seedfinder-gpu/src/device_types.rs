@@ -1,6 +1,16 @@
-//! GPU backend selection and error types shared by [`crate::device`].
+//! GPU backend selection, adapter classification, and error types shared by [`crate::device`].
 
 use core::fmt;
+
+/// Hardware tier of a discovered GPU adapter for auto-routing and batch sizing.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum GpuAdapterClass {
+    Discrete,
+    #[default]
+    Integrated,
+    MobileTile,
+    Software,
+}
 
 /// Preferred native GPU graphics/compute API for `wgpu` initialization.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

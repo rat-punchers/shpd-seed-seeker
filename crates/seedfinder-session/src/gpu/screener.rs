@@ -3,67 +3,27 @@
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
-use std::time::Duration;
 
 use shpd_seedfinder_core::feasibility::QueryPlan;
 use shpd_seedfinder_core::flat_abi::FlatSeedBatchHeader;
 use shpd_seedfinder_core::query::SearchQuery;
 use shpd_seedfinder_core::search::{FloorGate as _, ScreenOutcome, Screener};
-use shpd_seedfinder_gpu::GpuPreflightPipeline;
+use shpd_seedfinder_gpu::{
+    AutoRouteDecision, GpuPreflightPipeline, IGPU_HIGH_CORE_WORKER_THRESHOLD,
+    passes_measured_gain_gate, static_auto_route,
+};
 
+#[path = "screener_sizer.rs"]
+mod sizer;
+use self::sizer::WindowSizer;
 use super::manager::{ManagerSnapshot, QueryDecision, QueryKey, manager};
 use super::{GpuMode, GpuReason, GpuState, GpuStatus};
 
-const INITIAL_WINDOW_SEEDS: u32 = 65_536;
-const MIN_WINDOW_SEEDS: u32 = 4_096;
-const MAX_WINDOW_SEEDS: u32 = 2_097_152;
-const TARGET_GPU_MS: f64 = 12.0;
-const CPU_BUDGET_PER_WORKER: f64 = 500.0;
-const MAX_SURVIVAL_NUM: u64 = 3;
-const MAX_SURVIVAL_DEN: u64 = 100;
 const MIN_CACHEABLE_LOW_GAIN_WINDOW: u32 = 512;
-
-struct WindowSizer {
-    current: u32,
-    max_chunk: u32,
-    workers: usize,
-}
-
-impl WindowSizer {
-    fn new(max_chunk: u32, workers: usize) -> Self {
-        let cap = max_chunk.clamp(1, MAX_WINDOW_SEEDS);
-        Self {
-            current: INITIAL_WINDOW_SEEDS.min(cap),
-            max_chunk: cap,
-            workers: workers.max(1),
-        }
-    }
-
-    fn set_max_chunk(&mut self, max_chunk: u32) {
-        self.max_chunk = max_chunk.clamp(1, MAX_WINDOW_SEEDS);
-        self.current = self.current.clamp(1, self.max_chunk);
-    }
-
-    #[allow(
-        clippy::cast_precision_loss,
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss
-    )]
-    fn observe(&mut self, count: u32, survivors: usize, gpu_elapsed: Duration) {
-        let lo = f64::from(MIN_WINDOW_SEEDS.min(self.max_chunk).max(1));
-        let hi = f64::from(self.max_chunk);
-        let gpu_ms = (gpu_elapsed.as_secs_f64() * 1_000.0).max(0.25);
-        let gpu_target = (f64::from(count) * (TARGET_GPU_MS / gpu_ms)).clamp(lo, hi);
-        let survival = (survivors as f64 + 1.0) / f64::from(count.max(1));
-        let cpu_target = ((self.workers as f64 * CPU_BUDGET_PER_WORKER) / survival).clamp(lo, hi);
-        let prev = f64::from(self.current.max(MIN_WINDOW_SEEDS.min(self.max_chunk)));
-        let blended = (prev * 0.5 + gpu_target.min(cpu_target) * 0.5).clamp(prev * 0.5, prev * 2.0);
-        self.current = (blended as u32).clamp(lo as u32, self.max_chunk);
-    }
-}
 
 pub(super) struct SessionScreener {
     query_key: QueryKey,
+    workers: usize,
     required_mask: u8,
     unsatisfiable: bool,
     state: AtomicI64,
@@ -91,17 +51,21 @@ impl SessionScreener {
             challenges: query.challenges.bits(),
             max_depth: plan.generation_depth(),
             wants_vault: plan.wants_vault_treasure(),
+            high_core_workers: workers > IGPU_HIGH_CORE_WORKER_THRESHOLD,
         };
         let mgr = manager();
         let snap = mgr.snapshot();
         let (st, rsn) = compute_initial_status(
             &snap,
+            &query_key,
+            workers,
             required_mask,
             unsatisfiable,
             mgr.query_decision(&query_key),
         );
         Self {
             query_key,
+            workers,
             required_mask,
             unsatisfiable,
             state: AtomicI64::new(st as i64),
@@ -147,6 +111,14 @@ impl SessionScreener {
         }
     }
 
+    fn handle_setup_err(&self, err: (GpuState, GpuReason), mode: GpuMode, stop: &AtomicBool) {
+        let is_off = err.0 == GpuState::Off;
+        self.handle_err(err, manager().mode() == GpuMode::Off);
+        if !is_off {
+            manager().wait_while_mode(mode, stop);
+        }
+    }
+
     /// Reports `state` and blocks until the mode is no longer `mode`.
     fn park(
         &self,
@@ -169,6 +141,8 @@ impl SessionScreener {
 
 fn compute_initial_status(
     snap: &ManagerSnapshot,
+    query_key: &QueryKey,
+    workers: usize,
     required_mask: u8,
     unsatisfiable: bool,
     decision: Option<QueryDecision>,
@@ -184,15 +158,23 @@ fn compute_initial_status(
     if unsatisfiable || (required_mask == 0 && snap.info.state == GpuState::Idle) {
         return (GpuState::Idle, GpuReason::NoFilters);
     }
-    if required_mask != 0
-        && snap.info.state == GpuState::Idle
-        && (snap.checked_pipelines & required_mask) == required_mask
-        && let Some(d) = decision
-    {
-        return match d {
-            QueryDecision::Accepted => (GpuState::Active, GpuReason::None),
-            QueryDecision::LowGain => (GpuState::Idle, GpuReason::LowGain),
-        };
+    if required_mask != 0 && snap.info.state == GpuState::Idle {
+        if let Some(class) = snap.adapter_class
+            && matches!(
+                static_auto_route(class, &query_key.query, workers),
+                AutoRouteDecision::SkipLowGain { .. }
+            )
+        {
+            return (GpuState::Idle, GpuReason::LowGain);
+        }
+        if decision == Some(QueryDecision::LowGain) {
+            return (GpuState::Idle, GpuReason::LowGain);
+        }
+        if (snap.checked_pipelines & required_mask) == required_mask
+            && decision == Some(QueryDecision::Accepted)
+        {
+            return (GpuState::Active, GpuReason::None);
+        }
     }
     (GpuState::Starting, GpuReason::None)
 }
@@ -213,14 +195,29 @@ impl Screener for SessionScreener {
             return self.park(GpuState::Failed, reason, mode, stop);
         }
         if self.unsatisfiable || self.required_mask == 0 {
-            match mgr.ensure_probed(Some(stop)) {
-                Ok(()) => return self.park(GpuState::Idle, GpuReason::NoFilters, mode, stop),
-                Err(err) => self.handle_err(err, mgr.mode() == GpuMode::Off),
-            }
-            mgr.wait_while_mode(mode, stop);
-            return None;
+            return match mgr.ensure_probed(Some(stop)) {
+                Ok(_) => self.park(GpuState::Idle, GpuReason::NoFilters, mode, stop),
+                Err(err) => {
+                    self.handle_setup_err(err, mode, stop);
+                    None
+                }
+            };
         }
         if mgr.query_decision(&self.query_key) == Some(QueryDecision::LowGain) {
+            return self.park(GpuState::Idle, GpuReason::LowGain, mode, stop);
+        }
+        let adapter_class = match mgr.ensure_probed(Some(stop)) {
+            Ok(class) => class,
+            Err(err) => {
+                self.handle_setup_err(err, mode, stop);
+                return None;
+            }
+        };
+        if matches!(
+            static_auto_route(adapter_class, &self.query_key.query, self.workers),
+            AutoRouteDecision::SkipLowGain { .. }
+        ) {
+            mgr.record_query_decision(&self.query_key, QueryDecision::LowGain);
             return self.park(GpuState::Idle, GpuReason::LowGain, mode, stop);
         }
         match mgr.prepare_pipelines(self.query_key.query, self.required_mask, stop) {
@@ -236,11 +233,7 @@ impl Screener for SessionScreener {
                 Some(sizer.current)
             }
             Err(err) => {
-                let is_off = err.0 == GpuState::Off;
-                self.handle_err(err, mgr.mode() == GpuMode::Off);
-                if !is_off {
-                    mgr.wait_while_mode(mode, stop);
-                }
+                self.handle_setup_err(err, mode, stop);
                 None
             }
         }
@@ -266,7 +259,13 @@ impl Screener for SessionScreener {
         self.screened.fetch_add(u64::from(count), Ordering::Relaxed);
         self.passed.fetch_add(n_surv as u64, Ordering::Relaxed);
         if mgr.query_decision(&self.query_key).is_none() {
-            let ok = (n_surv as u64) * MAX_SURVIVAL_DEN <= u64::from(count) * MAX_SURVIVAL_NUM;
+            let ok = passes_measured_gain_gate(
+                mgr.adapter_class(),
+                &self.query_key.query,
+                self.workers,
+                u64::from(count),
+                n_surv,
+            );
             if ok {
                 mgr.record_query_decision(&self.query_key, QueryDecision::Accepted);
                 self.set_status(GpuState::Active, GpuReason::None);
