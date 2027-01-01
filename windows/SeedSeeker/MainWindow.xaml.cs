@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -116,7 +117,13 @@ public sealed partial class MainWindow : Window
         if (Content is FrameworkElement themed)
         {
             ApplyCaptionTheme(themed.ActualTheme);
-            themed.ActualThemeChanged += (sender, _) => ApplyCaptionTheme(sender.ActualTheme);
+            themed.ActualThemeChanged += (sender, _) =>
+            {
+                ApplyCaptionTheme(sender.ActualTheme);
+                // Controls created in code resolve their brushes once. Refresh them
+                // after WinUI finishes propagating the theme through the tree.
+                DispatcherQueue.TryEnqueue(RefreshThemeColours);
+            };
         }
         var scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
         // Resize alone leaves the original cascade offset in place. In a
@@ -174,6 +181,17 @@ public sealed partial class MainWindow : Window
             if (!updateCheckStarted) { updateCheckStarted = true; _ = CheckForUpdatesAsync(); }
             if (pendingLink is string link) { pendingLink = null; _ = ApplySharedLinkAsync(link); }
         };
+    }
+
+    private void RefreshThemeColours()
+    {
+        if (windowClosed) return;
+        BuildBoard();
+        communityLobbyKey = null;
+        RenderCommunityState();
+        // Keep Scout's selection, scroll position and open map intact.
+        foreach (var (group, _) in floorGuide)
+            foreach (var row in group) row.RefreshThemeColours();
     }
 
     /// <summary>
@@ -1969,6 +1987,7 @@ public sealed partial class MainWindow : Window
         if (world.IsFarmingFloor(depth))
         {
             var garden = new TextBlock { Text = "· Garden", FontSize = 12, Foreground = Palette.Green, VerticalAlignment = VerticalAlignment.Center };
+            garden.ActualThemeChanged += (_, _) => garden.Foreground = Palette.Green;
             ToolTipService.SetToolTip(garden, "Dark floor with a garden.");
             title.Children.Add(garden);
         }
@@ -2092,12 +2111,10 @@ public sealed partial class MainWindow : Window
             {
                 Width = 32, Height = 32, Padding = new Thickness(4), CornerRadius = new CornerRadius(6),
                 IsChecked = applied, BorderThickness = new Thickness(applied ? 2 : 1),
-                BorderBrush = applied ? Palette.Green : Palette.TrinketStroke,
-                Background = applied ? Palette.GreenFill : ThemeBrush("CardBackgroundFillColorDefaultBrush", Microsoft.UI.Colors.Transparent),
                 Content = new SpriteView { SpriteIndex = item.SpriteIndex, SpriteSize = 20 },
                 IsTabStop = false,
             };
-            TrinketDeckView.StyleSelection(button);
+            TrinketDeckView.StyleSelection(button, applied);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, item.Name);
             ToolTipService.SetToolTip(button, item.Name);
             button.Click += (_, _) =>
@@ -2145,8 +2162,16 @@ public sealed class ScoutGroup : List<ScoutRow>
     public string Region { get; init; } = "";
 }
 
-public sealed class ScoutRow
+public sealed class ScoutRow : INotifyPropertyChanged
 {
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    internal void RefreshThemeColours()
+    {
+        if (EffectVisibility == Visibility.Visible) PropertyChanged?.Invoke(this, new(nameof(EffectBrush)));
+        if (ResinDonor || MatchVisibility == Visibility.Visible) PropertyChanged?.Invoke(this, new(nameof(RowBackground)));
+    }
+
     public int Depth { get; init; }
     public UIElement? TrinketDeck { get; init; }
     public static ScoutRow Catalyst(ScoutItem catalyst, IReadOnlyList<CatalogItem> order, IReadOnlySet<string> matches, string? selectedTrinket, Action<string> onSelect) => new()
@@ -2165,9 +2190,10 @@ public sealed class ScoutRow
     public Visibility SecretVisibility { get; init; } = Visibility.Collapsed;
     public string Effect { get; init; } = "";
     public Visibility EffectVisibility { get; init; } = Visibility.Collapsed;
-    public Brush EffectBrush { get; init; } = Palette.Teal;
+    private bool CurseEffect { get; init; }
+    public Brush EffectBrush => CurseEffect ? Palette.Danger : Palette.Teal;
     /// <summary>The wash behind a matched row: green, or violet for a resin donor; none otherwise.</summary>
-    public Brush? RowBackground { get; init; }
+    public Brush? RowBackground => ResinDonor ? Palette.VioletWash : MatchVisibility == Visibility.Visible ? Palette.GreenWash : null;
     public string Source { get; init; } = "";
     public string Accessibility { get; init; } = "";
     public Visibility AccessibilityVisibility { get; init; } = Visibility.Collapsed;
@@ -2209,14 +2235,13 @@ public sealed class ScoutRow
             CurseVisibility = x.Cursed ? Visibility.Visible : Visibility.Collapsed,
             SecretVisibility = x.Secret ? Visibility.Visible : Visibility.Collapsed,
             Effect = x.Effect ?? "", EffectVisibility = x.Effect is null ? Visibility.Collapsed : Visibility.Visible,
-            EffectBrush = isCurse ? Palette.Danger : Palette.Teal,
+            CurseEffect = isCurse,
             Source = Labels.Source(x.Source),
             Accessibility = access, AccessibilityVisibility = x.AccessibilityTag == 2 ? Visibility.Visible : Visibility.Collapsed,
             Choice = ScoutChoices.Letter(x.AccessibilityGroup), ChoiceVisibility = x.AccessibilityTag == 1 ? Visibility.Visible : Visibility.Collapsed,
             RowOpacity = dimmed ? .45 : 1,
             MatchVisibility = match && !resinDonor ? Visibility.Visible : Visibility.Collapsed,
             ResinDonor = resinDonor, ResinDonorVisibility = resinDonor ? Visibility.Visible : Visibility.Collapsed,
-            RowBackground = resinDonor ? Palette.VioletWash : match ? Palette.GreenWash : null,
             Weight = match ? FontWeights.SemiBold : FontWeights.Normal,
             SpriteIndex = gems.SpriteIndex(x.Item), TypeIconIndex = x.Item.TypeIconIndex ?? -1,
             GlowColor = glow?.Color ?? default, GlowPeriod = glow?.Period ?? 0,

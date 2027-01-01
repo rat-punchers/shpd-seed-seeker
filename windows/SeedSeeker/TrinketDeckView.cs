@@ -28,10 +28,8 @@ public sealed class TrinketDeckView : StackPanel
                 // same square whatever their names (a toggle button hugs its content by default).
                 HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top,
                 VerticalContentAlignment = VerticalAlignment.Stretch,
-                Background = applied ? Palette.GreenFill : Resource("CardBackgroundFillColorDefaultBrush"),
-                BorderBrush = applied || matched ? Palette.Green : Palette.TrinketStroke,
             };
-            StyleSelection(card);
+            StyleSelection(card, applied, matched);
             AutomationProperties.SetName(card, item.Name + (applied ? ", applied at +3" : "") + (matched ? ", matches requirement" : ""));
             card.Click += (_, _) => { card.IsChecked = applied; onSelect(applied ? "none" : item.Id); };
             ToolTipService.SetToolTip(card, item.Name);
@@ -49,6 +47,11 @@ public sealed class TrinketDeckView : StackPanel
             if (applied)
             {
                 var badge = Palette.Tag("Applied +3", Palette.Green, Palette.GreenFill);
+                badge.ActualThemeChanged += (_, _) =>
+                {
+                    badge.Background = Palette.GreenFill;
+                    ((TextBlock)badge.Child).Foreground = Palette.Green;
+                };
                 badge.HorizontalAlignment = HorizontalAlignment.Center; badge.VerticalAlignment = VerticalAlignment.Top;
                 body.Children.Add(badge);
             }
@@ -73,6 +76,11 @@ public sealed class TrinketDeckView : StackPanel
                 HorizontalAlignment = HorizontalAlignment.Center, BorderThickness = new Thickness(1),
                 BorderBrush = matched ? Palette.Green : null,
                 Background = matched ? Palette.GreenFill : null };
+            if (matched) cell.ActualThemeChanged += (_, _) =>
+            {
+                cell.BorderBrush = Palette.Green;
+                cell.Background = Palette.GreenFill;
+            };
             var sprite = new SpriteView { SpriteIndex = item.SpriteIndex, SpriteSize = 20,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             cell.Child = sprite;
@@ -84,8 +92,16 @@ public sealed class TrinketDeckView : StackPanel
         Children.Add(tail);
     }
 
-    internal static void StyleSelection(ToggleButton button)
+    internal static void StyleSelection(ToggleButton button, bool applied, bool matched = false)
     {
+        ApplyColours(button, applied, matched);
+        button.ActualThemeChanged += (_, _) => ApplyColours(button, applied, matched);
+    }
+
+    private static void ApplyColours(ToggleButton button, bool applied, bool matched)
+    {
+        button.Background = applied ? Palette.GreenFill : Resource("CardBackgroundFillColorDefaultBrush");
+        button.BorderBrush = applied || matched ? Palette.Green : Palette.TrinketStroke;
         // Fluent's checked/hover visual states use these resources instead of
         // BorderBrush. Keep the applied colour green through each state, and
         // never paint an unselected hover as another applied choice.
