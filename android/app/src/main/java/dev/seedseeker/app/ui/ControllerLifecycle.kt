@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
+import java.text.NumberFormat
 import kotlinx.coroutines.delay
 
 // Install above Finder. Opening settings or scouting a match must keep the controller alive.
@@ -38,22 +39,21 @@ internal fun ControllerLifecycle(controller: ControllerSession) {
     }
 }
 
-// Install above top-level screens so switching tabs keeps an active helper alive.
+// Install above top-level screens so switching tabs, backgrounding, or locking the screen keeps
+// an active application-owned helper running under HelperService without forcing the screen awake.
 @Composable
 internal fun HelperLifecycle(helper: HelperSession) {
     val activity = LocalActivity.current
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        if (activity?.isChangingConfigurations != true) {
-            if (helper.status.helping) helper.stop() else helper.clearDraft()
+        if (activity?.isChangingConfigurations != true && !helper.status.helping) {
+            helper.clearDraft()
         }
     }
-    RetainedEffect(helper) { onRetire { helper.close() } }
     val helping = helper.status.helping
-    if (helping) KeepScreenAwake()
     LaunchedEffect(helper, helping) {
         while (helper.status.helping) {
             delay(1_000)
-            if (helper.status.helping) helper.poll()
+            if (helper.status.helping && !helper.serviceActive) helper.poll()
         }
     }
 }
@@ -111,6 +111,58 @@ internal fun ControllerEntry(controller: ControllerSession, onOpen: () -> Unit) 
             Text("Environments", style = MaterialTheme.typography.labelLarge)
             Text(status.entrySummary, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+        }
+    }
+}
+
+internal val HelperStatus.entrySummary: String
+    get() = when (state) {
+        HelperState.IDLE -> ""
+        HelperState.CONNECTING -> "Connecting…"
+        HelperState.READY -> "Ready for searches"
+        HelperState.SEARCHING -> {
+            if (rate > 0.0) {
+                val formatted = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format(rate)
+                "Searching · $formatted/s"
+            } else {
+                "Searching"
+            }
+        }
+        HelperState.DISABLED -> "Disabled by controller"
+        HelperState.RECONNECTING -> "Reconnecting…"
+        HelperState.ERROR -> error ?: "Disconnected"
+    }
+
+@Composable
+internal fun HelperEntry(helper: HelperSession, onOpen: () -> Unit) {
+    val status = helper.status
+    if (status.state == HelperState.IDLE) return
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onOpen,
+        color = when (status.state) {
+            HelperState.ERROR -> colors.errorContainer
+            HelperState.RECONNECTING, HelperState.DISABLED -> colors.tertiaryContainer
+            else -> colors.secondaryContainer
+        },
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+    ) {
+        Row(
+            Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text("Helping", style = MaterialTheme.typography.labelLarge)
+            Text(
+                status.entrySummary,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }
     }

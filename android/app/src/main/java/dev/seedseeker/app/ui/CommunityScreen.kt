@@ -98,12 +98,11 @@ internal fun CommunityScreen(
         refreshing = false
     }
 
-    if (manageLifecycle && status.helping) KeepScreenAwake()
     if (manageLifecycle) {
         LaunchedEffect(helperSession, status.helping) {
             while (helperSession.status.helping) {
                 delay(1_000)
-                helperSession.poll()
+                if (helperSession.status.helping && !helperSession.serviceActive) helperSession.poll()
             }
         }
     }

@@ -137,6 +137,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun FinderScreen(
     cluster: ControllerSession = remember { ControllerSession() },
+    helperSession: HelperSession? = null,
     requirements: List<ItemRequirement>,
     /** The requirement editor's board of [requirements]. */
     board: BoardView,
@@ -381,6 +382,7 @@ internal fun FinderScreen(
         bottomBar = {
             Column {
                 ControllerEntry(cluster, ::openEnvironments)
+                helperSession?.let { HelperEntry(it, ::openEnvironments) }
                 SearchActionBar(
                     canSearch = validationMessage == null,
                     status = status,

@@ -211,4 +211,48 @@ class HelperSessionTest {
         assertEquals("", helper.address)
         assertEquals(link, calls.single().getString("address"))
     }
+
+    @Test fun joinStartsForegroundServiceOnlyOnSuccessAndHandlesServiceFailures() {
+        var starts = 0
+        var failStart: Exception? = null
+        val helper = HelperSession(
+            4,
+            ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+            initialName = "Android",
+            startService = {
+                starts++
+                failStart?.let { throw it }
+            },
+        ) { request ->
+            calls += JSONObject(request.decodeToString())
+            response
+        }
+
+        response = snapshot("error", "Rejected")
+        helper.address = ADDRESS
+        helper.join()
+        assertEquals(0, starts)
+        assertFalse(helper.helpingFlow.value)
+
+        response = snapshot("connecting")
+        helper.join()
+        assertEquals(1, starts)
+        assertTrue(helper.helpingFlow.value)
+
+        helper.interrupt("Stopped by system.")
+        assertFalse(helper.status.helping)
+        assertFalse(helper.helpingFlow.value)
+        assertEquals(HelperState.ERROR, helper.status.state)
+        assertEquals("Stopped by system.", helper.status.error)
+        assertEquals("leave", commands().last())
+
+        failStart = IllegalStateException("blocked")
+        helper.join()
+        assertEquals(2, starts)
+        assertFalse(helper.status.helping)
+        assertFalse(helper.helpingFlow.value)
+        assertEquals(HelperState.ERROR, helper.status.state)
+        assertTrue(helper.status.error.orEmpty().contains("blocked"))
+        assertEquals("leave", commands().last())
+    }
 }

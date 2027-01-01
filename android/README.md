@@ -40,7 +40,7 @@ rustup target add aarch64-linux-android x86_64-linux-android
 If a newer JDK is your shell default, set `JAVA_HOME` to JDK 21 before invoking
 the wrapper. `ANDROID_HOME` or `android/local.properties` must identify the SDK.
 
-The app targets API 36, supports API 23+, opts into edge-to-edge drawing, and uses AndroidX's predictive-back handler for in-app navigation. It uses Internet access for update checks and cluster connections, foreground-service and wake-lock permissions for local background searches, and requests notification permission on Android 13+ when the first search starts. Declining notification permission still allows searching. Android lists the service in its active-apps controls.
+The app targets API 36, supports API 23+, opts into edge-to-edge drawing, and uses AndroidX's predictive-back handler for in-app navigation. It uses Internet access for update checks and cluster connections, foreground-service and wake-lock permissions for local background searches and background cluster helping, and requests notification permission on Android 13+ when the first search or helper session starts. Declining notification permission still allows searching and helping. Android lists active services in its active-apps controls.
 
 ## Environments
 
@@ -50,9 +50,9 @@ Host directly via the embedded Rust hub or join another native app, CLI host, or
 
 Choose **Back to Finder** and start or resume **Search** as usual. Canary and release preserve local GPU Stage-A screening alongside CPU workers when **This device** is enabled (leaving the local GPU idle when **This device** is off), while helpers run CPU workers. The debug demo keeps sample searches local. Tap **Environments** above the search controls to see rates, tested seeds and matches, switch off **This device**, pause a helper, or edit/forget helpers (including offline ones).
 
-**Help** — Open **Help** to scan for nearby controllers on your LAN and tailnet automatically, tap **Refresh** to re-scan, and tap **Join** on a compatible host—or enter a LAN/tailnet IP (`192.168.1.20:46003`) or HTTPS origin in **Host address**, set a device name and CPU worker limit, and tap **Join as helper**. Keep the panel open; closing it or choosing **Stop helping** ends the helper session.
+**Help** — Open **Help** to scan for nearby controllers on your LAN and tailnet automatically, tap **Refresh** to re-scan, and tap **Join** on a compatible host—or enter a LAN/tailnet IP (`192.168.1.20:46003` or `100.x.y.z:46003`) or HTTPS origin in **Host address**, set a device name and CPU worker limit, and tap **Join as helper**. Helping belongs to the application and runs under a `specialUse` foreground service (`HelperService`) with a partial CPU wake lock, a Wi-Fi lock, and an ongoing **Cluster helper** notification with a **Stop** action. The screen does not need to stay awake: closing the sheet, switching apps, removing Seed Seeker from recents, or locking the phone keeps helping until you tap **Stop helping**, tap **Stop** in the notification, or the controller disconnects. Stop helping before starting a local search.
 
-Both roles keep the screen awake and survive rotation. Locking the phone, backgrounding the app or exiting ends either connection. **Disconnect** or leaving the app stops a distributed search. Finder keeps the results and can resume later. Standalone searches continue in the background.
+**Control** keeps the screen awake and survives rotation, while locking the phone, backgrounding the app, or exiting disconnects the controller and stops a distributed search (Finder keeps the results and can resume later). Standalone searches and cluster helping both continue in the background.
 
 ## Motion and screenshots
 
@@ -94,7 +94,7 @@ related/unrelated classification.
 
 Local searches belong to the application and run under a foreground service, so switching apps, recreating the activity, removing its recent-apps task, or locking the screen does not cancel the native engine. The ongoing **Seed searches** notification opens the app and provides a **Stop** action. A partial CPU wake lock is held only while the service is running and released when the search finishes, stops, or is interrupted.
 
-Android's deep Doze mode and manufacturer battery restrictions can still suspend searching. **Settings → Background search → Battery settings** opens Android's battery controls. Exempt Seed Seeker from optimization for uninterrupted locked-screen searching. This increases battery use. The app does not request an exemption automatically. See Android's [Doze documentation](https://developer.android.com/training/monitoring-device-state/doze-standby).
+Android's deep Doze mode and manufacturer battery restrictions can still suspend background searches and cluster helping. **Settings → Background search → Battery settings** opens Android's battery controls. Exempt Seed Seeker from optimization for uninterrupted locked-screen searching and helping. This increases battery use. The app does not request an exemption automatically. See Android's [Doze documentation](https://developer.android.com/training/monitoring-device-state/doze-standby).
 
 Every 15 seconds, a local search cooperatively stops the native workers, drains all matches, atomically saves the exact remaining traversal and full result collection, then resumes. The engine's running cursor is never used as a checkpoint. Queries, trinket recipes, worker count, Target and detached/refine history survive process death. A kill may replay work since the last checkpoint. Overlapping results are deduplicated. A kill before the first checkpoint restarts the fresh traversal or filter. Completed and explicitly stopped searches stay stopped when restored.
 

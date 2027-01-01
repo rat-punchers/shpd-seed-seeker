@@ -251,7 +251,9 @@ internal fun ActiveHelperCard(session: HelperSession) {
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
             Text(
-                "The screen stays awake while helping. Leaving the app stops helping. More workers use more battery.",
+                "Helping continues in the background with the screen off until you stop it or disconnect. " +
+                    "If Android pauses it, allow unrestricted battery use in Settings → Battery settings. " +
+                    "More workers use more battery.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

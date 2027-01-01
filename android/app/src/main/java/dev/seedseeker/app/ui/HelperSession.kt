@@ -9,6 +9,9 @@ import dev.seedseeker.app.engine.JniBindings
 import dev.seedseeker.app.engine.SearchWorkers
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -45,13 +48,14 @@ internal data class HelperStatus(
 }
 
 /**
- * One instance per open panel. Join, status, and teardown commands return immediately on
+ * Application-owned helper session. Join, status, and teardown commands return immediately on
  * the UI thread, while host discovery probes run on [ioDispatcher] (`Dispatchers.IO`).
  */
 internal class HelperSession(
     availableWorkers: Int = SearchWorkers.ceiling,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     initialName: String = defaultDeviceName(),
+    private val startService: () -> Unit = {},
     private val command: (ByteArray) -> ByteArray = { JniBindings.cluster(it) },
 ) {
     val ceiling = availableWorkers.coerceIn(1, 1024)
@@ -65,10 +69,18 @@ internal class HelperSession(
         private set
     var discovering by mutableStateOf(false)
         private set
-    var status by mutableStateOf(HelperStatus())
-        private set
+    private val _helpingFlow = MutableStateFlow(false)
+    val helpingFlow: StateFlow<Boolean> = _helpingFlow.asStateFlow()
+    private var _status by mutableStateOf(HelperStatus())
+    var status: HelperStatus
+        get() = _status
+        private set(value) {
+            _status = value
+            _helpingFlow.value = value.helping
+        }
     var origin by mutableStateOf<String?>(null)
         private set
+    internal var serviceActive = false
 
     private var closed = false
     private var stopping = false
@@ -141,6 +153,31 @@ internal class HelperSession(
                 .put("capacity", capacity)
                 .toString(),
         )
+        if (status.helping) {
+            try {
+                startService()
+            } catch (failure: Exception) {
+                serviceUnavailable(failure)
+            }
+        }
+    }
+
+    /** Called when background foreground-service promotion fails or cannot be started. */
+    fun serviceUnavailable(failure: Exception) {
+        interrupt(
+            "Background helping is unavailable: ${failure.message ?: "could not start foreground service"}.",
+        )
+    }
+
+    /** Called when Android stops or times out the foreground service while helping. */
+    fun interrupt(reason: String) {
+        if (closed) return
+        if (status.helping && !leave()) leave()
+        stopping = false
+        discoveryGeneration++
+        discovering = false
+        origin = null
+        status = HelperStatus(HelperState.ERROR, error = reason)
     }
 
     /** Clears unsubmitted draft state without closing a shared session. */
