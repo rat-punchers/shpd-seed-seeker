@@ -55,8 +55,10 @@ fn targets(host: Option<IpAddr>) -> Vec<(&'static str, IpAddr)> {
 pub(super) async fn bind(
     host: Option<IpAddr>,
     requested: Option<u16>,
-    guided: bool,
 ) -> io::Result<(Vec<TcpListener>, Vec<Endpoint>)> {
+    // Move to a free port only when someone can read the new links. SSH
+    // tunnels (--local) and services rely on the documented port.
+    let movable = host.is_none() && requested.is_none() && crate::picker::terminal();
     let mut port = requested.unwrap_or(46004);
     let mut listeners = Vec::new();
     let mut endpoints = Vec::new();
@@ -64,10 +66,7 @@ pub(super) async fn bind(
         let listener = match TcpListener::bind((ip, port)).await {
             Ok(listener) => listener,
             Err(error)
-                if guided
-                    && requested.is_none()
-                    && listeners.is_empty()
-                    && error.kind() == io::ErrorKind::AddrInUse =>
+                if movable && listeners.is_empty() && error.kind() == io::ErrorKind::AddrInUse =>
             {
                 crate::terminal::warn(format_args!(
                     "Port {port} is in use. Picking a free web port for this session."

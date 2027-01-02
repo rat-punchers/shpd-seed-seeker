@@ -78,7 +78,7 @@ pub(super) fn parse(arguments: &[String]) -> Result<Options, String> {
 
 fn resolve_target(options: &Options) -> Result<Option<(String, Input)>, String> {
     if options.interactive {
-        let crate::picker::Choice::Help(address) = crate::picker::pick(false, false)? else {
+        let Some(address) = crate::picker::pick()? else {
             return Ok(None);
         };
         return Ok(Some((address, Input::for_hosted()?)));

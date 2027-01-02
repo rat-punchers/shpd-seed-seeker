@@ -12,7 +12,7 @@ mod view;
 
 use crate::{
     hub::{self, EmbeddedHub},
-    wire::endpoint,
+    wire::controller_link,
 };
 use search::Run;
 pub use search::{ClusterSearch, start_search, start_search_with_screener};
@@ -156,8 +156,7 @@ impl Controller {
         link: &str,
         hub: Option<EmbeddedHub>,
     ) -> Result<(Self, mpsc::Receiver<()>), &'static str> {
-        let (url, token) = endpoint(link, "/", "host=")
-            .map_err(|()| "Paste the private controller link printed by the cluster host.")?;
+        let (url, token) = controller_link(link)?;
         let origin = hub.as_ref().map_or_else(
             || url.origin().ascii_serialization().replacen("ws", "http", 1),
             |h| h.origin().to_owned(),

@@ -50,6 +50,12 @@ fn ws_scheme(url: &Url) -> Result<&'static str, ()> {
     }
 }
 
+/// Parse a private controller link, with the message shown for an invalid one.
+pub(crate) fn controller_link(link: &str) -> Result<(Url, String), &'static str> {
+    endpoint(link, "/", "host=")
+        .map_err(|()| "Paste the private controller link printed by the cluster host.")
+}
+
 /// Parse a private controller link (`http(s)://<host>/#host=<token>`).
 pub(crate) fn endpoint(link: &str, path: &str, prefix: &str) -> Result<(Url, String), ()> {
     if link.len() > 4096 {

@@ -1,6 +1,8 @@
 //! Exercise the actual CLI, including the startup URL and HTTP authorization.
 #[path = "serve/api.rs"]
 mod api;
+#[path = "serve/roles.rs"]
+mod roles;
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::TcpStream;
@@ -33,6 +35,8 @@ pub(crate) fn spawn_serve(extra: &[&str]) -> (Server, String, String) {
         "--no-gpu",
     ])
     .args(extra)
+    // Never reach the production relay. Nothing listens on this port.
+    .env("SEED_SEEKER_CLOUD_ORIGIN", "http://127.0.0.1:1")
     .stderr(Stdio::piped());
     let mut child = cmd.spawn().unwrap();
     let mut stderr = BufReader::new(child.stderr.take().unwrap());
@@ -154,7 +158,7 @@ fn serves_a_private_native_search_and_keeps_stopped_results() {
 #[test]
 fn unattended_start_uses_one_private_token_and_port_across_interfaces() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_seed-seeker"))
-        .args(["serve", "--no-cluster", "--port", "0", "--no-gpu"])
+        .args(["serve", "--non-interactive", "--port", "0", "--no-gpu"])
         .stdin(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
@@ -195,11 +199,18 @@ fn unattended_start_uses_one_private_token_and_port_across_interfaces() {
 }
 
 #[test]
-fn forced_picker_explains_how_to_allocate_an_ssh_terminal() {
-    let result = Command::new(env!("CARGO_BIN_EXE_seed-seeker"))
-        .args(["serve", "--interactive"])
-        .output()
-        .unwrap();
-    assert!(!result.status.success());
-    assert!(String::from_utf8(result.stderr).unwrap().contains("ssh -t"));
+fn interactive_flags_explain_where_to_choose() {
+    for (args, hint) in [
+        (["serve", "--interactive"], "browser"),
+        (["--cluster-worker", "--interactive"], "ssh -t"),
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_seed-seeker"))
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        let message = String::from_utf8(result.stderr).unwrap();
+        assert!(message.contains(hint), "{message}");
+    }
 }

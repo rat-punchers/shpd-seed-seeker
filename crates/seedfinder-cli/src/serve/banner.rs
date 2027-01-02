@@ -68,11 +68,16 @@ pub(super) fn render(
         )
         .unwrap();
     }
+    writeln!(
+        text,
+        "  Open a link to search, volunteer, help another device or host helpers."
+    )
+    .unwrap();
     if endpoints.iter().any(|e| !e.address.ip().is_loopback()) {
         if options.host.is_none() {
             writeln!(
                 text,
-                "  Open LAN on the same network or Tailnet over Tailscale."
+                "  Use LAN on the same network or Tailnet over Tailscale."
             )
             .unwrap();
         }
@@ -88,42 +93,6 @@ pub(super) fn render(
     )
     .unwrap();
     text
-}
-
-// Only the initial terminal-selected helper reports transitions here.
-// Subsequent role changes are managed in the browser.
-pub(super) async fn helper_status() {
-    let Palette {
-        shattered, reset, ..
-    } = Palette::stderr();
-    let mut previous = "connecting";
-    loop {
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        let snapshot = shpd_seedfinder_cluster::status();
-        if snapshot.state == previous {
-            continue;
-        }
-        previous = snapshot.state;
-        match snapshot.state {
-            "idle" => return,
-            "ready" => {
-                eprintln!(
-                    "{shattered}● Ready to help{reset} · Start a search on the other device."
-                );
-            }
-            "searching" => {
-                eprintln!("{shattered}● Helping{reset} · Watch results on the other device.");
-            }
-            "error" => {
-                crate::terminal::warn(format_args!(
-                    "Could not help. {} Open the private link to try again.",
-                    snapshot.error.as_deref().unwrap_or_default()
-                ));
-                return;
-            }
-            state => eprintln!("Helper · {}", Palette::stderr().state(state)),
-        }
-    }
 }
 
 #[cfg(test)]

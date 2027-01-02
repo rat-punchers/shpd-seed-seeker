@@ -1,11 +1,9 @@
-use super::guild_opts::{self, controller, controller_online, join_helper, new_run_id};
-use super::{job::Job, relay};
+use super::guild_opts::{self, controller, controller_online, new_run_id};
+use super::{job::Job, relay, switch};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use shpd_seedfinder_cluster::{self as cluster, pool};
 use std::time::{Duration, Instant};
-
-const DEFAULT_ROOM_TITLE: &str = "Community seed hunt";
 
 #[derive(Default)]
 pub enum Role {
@@ -37,106 +35,51 @@ struct ShareOptions {
     rotate: bool,
 }
 
-fn open_cloud_room(title: String, enabled: bool, listed: bool) -> Result<Role, String> {
-    let (id, link) = relay::create()?;
-    if let Some(err) = controller(&json!({"type":"control","link":link}))["error"].as_str() {
-        return Err(err.into());
+impl Room {
+    pub(super) const fn new(id: String, title: String, enabled: bool, listed: bool) -> Self {
+        Self {
+            id,
+            title,
+            enabled,
+            listed: enabled && listed,
+            sent: None,
+            run: None,
+        }
     }
-    Ok(Role::Hosting(Room {
-        id,
-        title,
-        enabled,
-        listed: enabled && listed,
-        sent: None,
-        run: None,
-    }))
+
+    /// The title, while other people can join the room.
+    pub(super) fn shared_title(&self) -> Option<&str> {
+        self.enabled.then_some(self.title.as_str())
+    }
 }
 
 impl Role {
     pub fn change(&mut self, action: &str, input: &str, workers: usize) -> Result<Value, String> {
         if action == "leave" {
-            match self {
-                Self::Guild => drop(cluster::guild::stop()),
-                Self::Helping => drop(cluster::leave()),
-                Self::Hosting(_) | Self::Cluster => drop(controller(&json!({"type":"disconnect"}))),
-                Self::Local => (),
-            }
-            *self = Self::Local;
-            return self.snapshot();
+            self.leave();
+        } else {
+            self.ensure_idle()?;
+            let next = switch::Next::prepare(action, input, workers)?;
+            // Opening a room waits for the relay. Helpers may have joined.
+            self.ensure_idle()?;
+            self.leave();
+            *self = next.start()?;
         }
-        if !matches!(self, Self::Local) {
-            return Err("Leave the current room or stop helping first.".into());
-        }
-        *self = match action {
-            "host" | "control" => {
-                guild_opts::start_cluster(action, input)?;
-                Self::Cluster
-            }
-            "assist" => {
-                let d: Value =
-                    serde_json::from_str(input).map_err(|_| "Invalid helper settings.")?;
-                let limit = d["workers"]
-                    .as_u64()
-                    .and_then(|n| usize::try_from(n).ok())
-                    .filter(|n| (1..=workers).contains(n))
-                    .ok_or("Invalid worker limit.")?;
-                join_helper(
-                    d["address"].as_str().unwrap_or_default(),
-                    d["name"].as_str().unwrap_or_default(),
-                    limit,
-                )?;
-                Self::Helping
-            }
-            "join" => {
-                let data: Value = serde_json::from_str(input).map_err(|_| "Invalid invitation.")?;
-                let (room, token) = relay::keys(&data, "joinToken")?;
-                join_helper(
-                    &relay::invitation(&room, &token)?,
-                    "Seed Seeker",
-                    workers.min(64),
-                )?;
-                Self::Helping
-            }
-            "volunteer" => {
-                let opts = guild_opts::parse(input, workers)?;
-                let status = cluster::guild::start(
-                    Some(&relay::origin()?),
-                    opts.workers.unwrap_or(workers),
-                    opts.schedule,
-                );
-                if status.state == "error" {
-                    return Err(status
-                        .error
-                        .unwrap_or_else(|| "Could not start Seed Guild volunteering.".into()));
-                }
-                Self::Guild
-            }
-            "cloud-room" => {
-                let raw = serde_json::from_str::<Value>(input.trim())
-                    .ok()
-                    .and_then(|v| v["title"].as_str().map(str::to_owned))
-                    .unwrap_or_else(|| input.trim().to_owned());
-                let title = pool::sanitize_remote_text(&raw, 80);
-                open_cloud_room(
-                    if title.is_empty() {
-                        DEFAULT_ROOM_TITLE.into()
-                    } else {
-                        title
-                    },
-                    false,
-                    false,
-                )?
-            }
-            "public" | "invite" => {
-                let title = pool::sanitize_remote_text(input.trim(), 80);
-                if title.is_empty() {
-                    return Err("Enter a room title.".into());
-                }
-                open_cloud_room(title, true, action == "public")?
-            }
-            _ => return Err("Unknown community action.".into()),
-        };
         self.snapshot()
+    }
+
+    fn ensure_idle(&self) -> Result<(), String> {
+        switch::blocker(self).map_or(Ok(()), Err)
+    }
+
+    fn leave(&mut self) {
+        match self {
+            Self::Guild => drop(cluster::guild::stop()),
+            Self::Helping => drop(cluster::leave()),
+            Self::Hosting(_) | Self::Cluster => drop(controller(&json!({"type":"disconnect"}))),
+            Self::Local => (),
+        }
+        *self = Self::Local;
     }
 
     pub fn share(&mut self, input: &str, job: Option<&Job>) -> Result<Value, String> {
