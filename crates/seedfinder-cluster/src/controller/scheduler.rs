@@ -19,6 +19,8 @@ use std::{
     time::Instant,
 };
 
+mod pace;
+
 pub(super) struct Scan {
     run: Arc<Run>,
     pool: LocalEngine,
@@ -27,6 +29,7 @@ pub(super) struct Scan {
     sizes: HashMap<(String, usize), u64>,
     quarantined: HashMap<String, &'static str>,
     is_cloud: bool,
+    pace: Option<pace::Pace>,
 }
 
 impl Drop for Scan {
@@ -45,6 +48,7 @@ impl Scan {
             sizes: HashMap::new(),
             quarantined: HashMap::new(),
             is_cloud,
+            pace: None,
             run,
         }
     }
@@ -207,6 +211,7 @@ impl Scan {
             self.run.finish(State::Failed);
             return;
         }
+        self.check_pace(now, out);
         let slots = view.ready_slots(
             &mut self.local,
             self.pool.slot_count(self.run.workers),
