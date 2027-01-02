@@ -17,6 +17,7 @@ import {
   settleRun,
 } from '../../src/features/search/coordinator-state'
 import { $gpuStatus } from '../../src/features/search/gpu'
+import { resetGpu } from '../../src/features/search/gpu-control'
 import {
   buildNativeStartPayload,
   cancelNativeSearch,
@@ -78,12 +79,10 @@ function mockFetch(fn: (url: string) => Response | Promise<Response>) {
 
 function setMeta(on: boolean) {
   document.querySelector('meta[name="seed-native-host"]')?.remove()
-  if (on)
-    document.head.appendChild(
-      Object.assign(document.createElement('meta'), {
-        name: 'seed-native-host',
-      })
-    )
+  if (!on) return
+  const meta = document.createElement('meta')
+  meta.name = 'seed-native-host'
+  document.head.appendChild(meta)
 }
 
 afterEach(() => {
@@ -91,6 +90,7 @@ afterEach(() => {
   resetNativeCoordinatorForTest()
   resetResultsTabs()
   setNativeHostForTest(undefined)
+  resetGpu()
   setMeta(false)
   sessionStorage.removeItem(TOKEN_KEY)
 })
