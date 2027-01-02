@@ -22,14 +22,14 @@ export function HelpSetup({ initial }: { initial?: string }) {
             </dd>
           </div>
           <div>
-            <dt>It’s running seed-seeker serve, on Tailscale</dt>
+            <dt>It’s running seed-seeker serve --cluster, on Tailscale</dt>
             <dd>
               Share its helper port with Tailscale Serve, then enter its{' '}
               <code>https://….ts.net</code> address.
             </dd>
           </div>
           <div className="grid min-w-0 gap-1.5">
-            <dt>It’s running seed-seeker serve, over SSH</dt>
+            <dt>It’s running seed-seeker serve --cluster, over SSH</dt>
             <dd className="grid min-w-0 gap-1.5">
               <span>
                 Run this here with your own user@server, then enter{' '}
