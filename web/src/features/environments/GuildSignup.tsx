@@ -90,7 +90,7 @@ function Settings({
         <p className="text-muted-foreground">
           {native
             ? 'Runs on the host machine. Closing this page keeps volunteering.'
-            : 'Keep this tab open to help.'}
+            : 'Keep this tab open to help. Your GPU joins in when it is faster, unless you turned it off in Settings.'}
         </p>
       </div>
       <VolunteerScheduleEditor

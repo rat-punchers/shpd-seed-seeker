@@ -59,10 +59,12 @@ export type GpuWorkerResponse =
       reason: GpuReason | null
     }
 
-/** Page to scan worker. `on` holds while the running search is `active`. */
+/** Page to scan worker. `on` holds while the GPU screens for `sessionId`; a
+ * worker scanning for any other session does not ask it. */
 export type GpuScanRequest =
   | { type: 'gpu:port'; port: MessagePort }
-  | { type: 'gpu:mode'; on: boolean }
+  | { type: 'gpu:mode'; on: true; sessionId: number }
+  | { type: 'gpu:mode'; on: false }
 
 /** Scan worker to page: the GPU worker left a window unanswered. */
 export interface GpuTimeout {

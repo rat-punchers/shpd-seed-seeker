@@ -159,6 +159,18 @@ cannot match, and the scan workers test only the rest. Results are the same.
 - `GpuScreen` checks the GPU against the CPU before its answers count, and
   declines queries it would not speed up. A GPU that fails leaves the search
   running on the CPU.
+- Helping someone else's search borrows the same GPU worker
+  (`gpu-loan.ts`), for room helpers and Seed Guild volunteers alike. Find
+  always wins: when a search starts here it takes the GPU at once, helpers
+  carry on with the CPU, and they get the GPU back when the search ends.
+  Loans never change what `$gpuStatus` says about a search, only what it says
+  about the hardware. A page that helps twice lends the GPU to the first.
+- Leases and packets with the same query share one GPU session, so setup
+  outlives short jobs. The GPU worker ends with the last helper, unless Find
+  is using it.
+- Hosts reject more than 5 million seeds/s. `environments/pacing.ts` holds
+  reports back to 4.5 million per room lease and 4 million per guild packet.
+  Room reports with a match go out at once.
 - `$gpuStatus` (`gpu.ts`) is not saved, and is not part of the search state,
   which is saved with the results tabs.
 
@@ -197,7 +209,8 @@ cannot match, and the scan workers test only the rest. Results are the same.
   across families. The Advanced editor filters its choices by category.
 - `src/features/search/`: the search coordinator, its workers and the
   search store, and the results tabs (`tabs.ts`), saved to localStorage.
-  `gpu-control.ts` decides when the GPU works for a search; see above.
+  `gpu-control.ts` decides when the GPU works for a search, and `gpu-loan.ts`
+  lends it to helpers; see above.
 - `src/features/analyze/`: seed tabs, the seed field, seed share links,
   result navigation (J/K, swipe), the report worker client, the report view
   (`report/`) and the screenshot reader (`screenshot/`).

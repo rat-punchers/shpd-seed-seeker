@@ -51,7 +51,8 @@ export function nextWindowSize(size: number, times: WindowTimes): number {
  */
 export class ScreenedWindows {
   private port: MessagePort | undefined
-  private on = false
+  /** The session the GPU screens for, if any. */
+  private screening: number | undefined
   private windows: ScreenedWindow[] = []
   private pending: (ScreenRequest & { sentAt: number }) | undefined
   private lastId = 0
@@ -63,7 +64,7 @@ export class ScreenedWindows {
   receive(message: GpuScanRequest): void {
     this.clear()
     if (message.type === 'gpu:mode') {
-      this.on = message.on
+      this.screening = message.on ? message.sessionId : undefined
       return
     }
     this.port?.close()
@@ -84,7 +85,7 @@ export class ScreenedWindows {
     this.pending = undefined
     if (message.type === 'failed') {
       // The page hears why from the GPU worker, and says when to ask again.
-      this.on = false
+      this.screening = undefined
       return
     }
     this.times.answerMs = performance.now() - pending.sentAt
@@ -131,10 +132,11 @@ export class ScreenedWindows {
     if (this.pending) {
       if (performance.now() - this.pending.sentAt < SCREEN_TIMEOUT_MS) return
       this.clear()
-      this.on = false
+      this.screening = undefined
       this.onTimeout(sessionId)
     }
-    if (!this.on || !this.port || this.windows.length > 1) return
+    if (this.screening !== sessionId || !this.port || this.windows.length > 1)
+      return
     const startSeed = Math.max(next, this.windows.at(-1)?.end ?? next)
     if (startSeed >= end) return
     this.size = nextWindowSize(this.size, this.times)

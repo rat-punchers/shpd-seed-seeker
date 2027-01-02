@@ -81,7 +81,7 @@ function screenedBy(keeps: (seed: number) => boolean) {
     } satisfies ScreenResponse)
   }
   windows.receive({ type: 'gpu:port', port: port1 })
-  windows.receive({ type: 'gpu:mode', on: true })
+  windows.receive({ type: 'gpu:mode', on: true, sessionId: 1 })
   return { windows, asked }
 }
 

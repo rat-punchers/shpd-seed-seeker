@@ -8,6 +8,7 @@ import { Input } from '@seed-seeker/design/ui/input'
 import { useStore } from '@tanstack/react-store'
 import { useEffect, useRef, useState } from 'react'
 import { WorkspaceHeading } from '../../shared/ui/WorkspaceHeading'
+import { BorrowedGpu } from '../search/gpu-loan'
 import { type Enrollment, saveToken } from './entry'
 import { HelperStats } from './HelperStats'
 import { Helper, type HelperStatus } from './helper'
@@ -92,7 +93,8 @@ export function JoinPage({
           )
         else if (next.error) saveToken('helper')
         setStatus(next)
-      }
+      },
+      new BorrowedGpu()
     )
     setStatus({ tested: 0, matches: 0, rate: 0, active: 0 })
   }
@@ -224,7 +226,8 @@ export function JoinPage({
             </>
           )}
           <p className="text-muted-foreground">
-            Keep this tab open. Helping uses CPU and battery.{' '}
+            Keep this tab open. Helping uses CPU and battery, and the GPU when
+            it is faster.{' '}
             {embedded ? 'Closing this dialog stops your workers.' : ''}
           </p>
           {status ? (

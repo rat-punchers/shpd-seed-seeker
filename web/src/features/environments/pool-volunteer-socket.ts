@@ -149,7 +149,7 @@ export function dispatchVolunteerEvent(
     })
   }
   if (ev.type === 'idle') {
-    ctx.runner.abort()
+    ctx.runner.rest()
     if (ctx.pendingReconnect()) return ctx.onReconnectForWorkers()
     ctx.onResetPing(false)
     return ctx.onPatch({

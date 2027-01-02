@@ -71,7 +71,9 @@ Use `settleSearchResults(page, count)` before asserting result order.
 - `fake-gpu.ts`: `stubWebGpu(page, present)` gives the page WebGPU or takes it
   away, and `installFakeGpuWorker(page, outcomes)` replaces the GPU worker with
   one that answers the real scan workers on their ports, using the protocol in
-  `web/src/engine/gpu-protocol.ts`.
+  `web/src/engine/gpu-protocol.ts`. `fakeGpuUse(page)` counts its setups and
+  screened windows. `helper-gpu.spec.ts` uses both for rooms and the Seed
+  Guild, against a routed host.
 - `map-fixtures.ts`: `MAP_FIXTURES`, the floor maps with committed canvas
   snapshots (main floors, the Crystal and Gnoll mines, the Imp Vault), and
   the names the app gives their map buttons and dialogs.

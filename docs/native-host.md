@@ -140,7 +140,7 @@ ssh -t -o ExitOnForwardFailure=yes -L 46004:127.0.0.1:46004 -L 46003:127.0.0.1:4
   center**. This opens the
   embedded Seed Seeker web app hosted by the CLI. Only the person controlling
   the host needs this link.
-- **Contribute this browser’s CPU** from **Settings → Environments → Help it
+- **Contribute this browser’s CPU**, and its GPU when that is faster, from **Settings → Environments → Help it
   from here** by entering `127.0.0.1:46003` and choosing **Start helping**. Allow
   local network access when prompted. This optional helper uses the public
   website’s browser engine. Use the CLI’s **Help** panel on a second machine
