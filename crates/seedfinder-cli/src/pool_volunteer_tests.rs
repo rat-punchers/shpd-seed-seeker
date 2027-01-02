@@ -1,4 +1,5 @@
 use super::{Options, Palette, PoolStats, status};
+use crate::gpu_config::{GpuMode, GpuOptions};
 use crate::{Command, help, parse_args};
 use shpd_seedfinder_cluster::schedule::{DayOfWeek, VolunteerSchedule};
 
@@ -50,6 +51,7 @@ fn parses_volunteer_defaults_and_schedule_options() {
             origin: shpd_seedfinder_cluster::pool::DEFAULT_ORIGIN.to_owned(),
             workers: 4,
             schedule: VolunteerSchedule::default(),
+            gpu: GpuOptions::default(),
         }
     );
 
@@ -107,6 +109,33 @@ fn parses_volunteer_defaults_and_schedule_options() {
             && help().contains("--days")
             && help().contains("--hours")
     );
+}
+
+#[test]
+fn volunteers_and_room_helpers_take_the_gpu_flags_of_a_search() {
+    for (args, mode) in [
+        (&[][..], None),
+        (&["--no-gpu"], Some(GpuMode::Off)),
+        (&["--gpu"], Some(GpuMode::On)),
+        (&["--gpu", "off"], Some(GpuMode::Off)),
+        (&["--gpu=metal"], Some(GpuMode::Metal)),
+        (&["--gpu", "--workers", "1"], Some(GpuMode::On)),
+    ] {
+        for command in ["volunteer", "--cluster-worker"] {
+            let all = [&[command], args].concat();
+            let gpu = match parse(&all).unwrap() {
+                Command::Volunteer(options) => options.gpu,
+                Command::ClusterWorker(options) => options.gpu,
+                other => panic!("unexpected {other:?}"),
+            };
+            assert_eq!(gpu.mode, mode, "{all:?}");
+        }
+    }
+    for args in [&["--gpu", "--no-gpu"][..], &["--gpu", "fast"]] {
+        for command in ["volunteer", "--cluster-worker"] {
+            assert!(parse(&[&[command], args].concat()).is_err());
+        }
+    }
 }
 
 #[test]

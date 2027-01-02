@@ -555,7 +555,7 @@ fn help() -> &'static str {
         "  seed-seeker [COMMAND] [OPTIONS]\n\n",
         "Start:\n",
         "  serve                   Start the web UI and print its private links\n",
-        "  volunteer               Contribute idle CPU to community Seed Guild searches\n",
+        "  volunteer               Contribute idle CPU and GPU to community Seed Guild searches\n",
         "  update [--check]        Update to the latest GitHub release (Linux/macOS)\n\n",
         "Search & Scout:\n",
         "  -i, --items FILE        Search for seeds matching a JSON query file\n",

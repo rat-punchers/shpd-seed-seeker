@@ -177,10 +177,13 @@ helpers or custom ports, enter the host address directly (for example
 
 For headless or VPS helpers, download a CLI binary from GitHub Releases or
 build it with
-`cargo build --release --locked -p shpd-seedfinder-cli --no-default-features`
-(`target/release/seed-seeker`). Helpers run CPU workers, starting at one worker
-by default (up to 1,024 per helper). Use matching Seed Seeker versions on both
-ends.
+`cargo build --release --locked -p shpd-seedfinder-cli`
+(`target/release/seed-seeker`). Add `--no-default-features` to leave out GPU
+support. Helpers start at one CPU worker by default (up to 1,024 per helper)
+and also use a GPU for searches it speeds up. In the CLI, `--no-gpu` keeps
+`--cluster-worker` and `volunteer` on the CPU, and `--gpu` stops with an error
+if there is no usable GPU. In the apps, helping follows the GPU setting. Use
+matching Seed Seeker versions on both ends.
 
 ## 4. Start, change or pause a search
 
@@ -195,8 +198,8 @@ ends.
    preserve local GPU Stage-A screening when **Scan on this device** (local
    scanning) is enabled, using the device's GPU setting alongside its CPU
    workers, and keep the local GPU completely idle when off. CLI
-   `--cluster-controller` and all helpers run CPU workers only (pass
-   `--remote-only` in the CLI to leave scans to helpers). A browser controller
+   `--cluster-controller` runs CPU workers only (pass `--remote-only` to leave
+   scans to helpers). A browser controller
    can also use WebGPU in a secure context.
 4. **Pause** stops all assignments. **Resume** continues from the confirmed
    checkpoint. Changing the query starts a fresh traversal. Normal result

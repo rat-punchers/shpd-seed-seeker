@@ -26,6 +26,8 @@ const ACTIVE_PING: Duration = Duration::from_secs(25);
 const IDLE_PING: Duration = Duration::from_secs(45);
 const RX_TIMEOUT: Duration = Duration::from_secs(90);
 const POLL: Duration = Duration::from_millis(250);
+/// A fast packet takes half a second. Send its result without adding to that.
+const ACTIVE_POLL: Duration = Duration::from_millis(20);
 const INITIAL_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
 const HEALTHY_SESSION: Duration = Duration::from_secs(15);
@@ -231,6 +233,7 @@ fn run_session(
     let mut welcomed = false;
     let mut last_ping = Instant::now();
     let mut last_rx = Instant::now();
+    let mut poll = POLL;
     let result = loop {
         if stop.load(Ordering::Relaxed) {
             let _ = socket.close(None);
@@ -256,11 +259,16 @@ fn run_session(
             let _ = socket.close(None);
             break Ok(SessionExit::Reconfigure);
         }
-        let ping_every = if runner.is_active() {
-            ACTIVE_PING
+        let (ping_every, wanted_poll) = if runner.is_active() {
+            (ACTIVE_PING, ACTIVE_POLL)
         } else {
-            IDLE_PING
+            (IDLE_PING, POLL)
         };
+        if std::mem::replace(&mut poll, wanted_poll) != wanted_poll
+            && transport::set_poll(socket, wanted_poll).is_err()
+        {
+            break Ok(SessionExit::Disconnected { welcomed });
+        }
         if last_ping.elapsed() >= ping_every {
             if transport::send(socket, "ping").is_err() {
                 break Ok(SessionExit::Disconnected { welcomed });

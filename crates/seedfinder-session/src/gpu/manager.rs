@@ -7,8 +7,9 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use shpd_seedfinder_core::flat_abi::{FlatPreflightQuery, FlatSeedBatchHeader};
-use shpd_seedfinder_gpu::GpuAdapterClass;
+use shpd_seedfinder_gpu::{GpuAdapterClass, GpuBackendPreference};
 
+use super::driver::WgpuDriver;
 pub(super) use super::manager_state::{ManagerInner, ManagerSnapshot, QueryDecision, QueryKey};
 use super::markers::{PersistedMarker, clear_crash_marker, inspect_state_dir};
 use super::worker::BatchReply;
@@ -71,6 +72,19 @@ impl GpuManager {
         self.lock_inner().query_decisions.insert(*key, decision);
     }
 
+    /// Whether a batch for `key` can be dispatched now, without any setup,
+    /// decision or queued setup of another query in front of it.
+    pub(super) fn is_ready(&self, key: &QueryKey, required_mask: u8) -> bool {
+        if self.mode() == GpuMode::Off {
+            return false;
+        }
+        let inner = self.lock_inner();
+        inner.setups == 0
+            && inner.cached_info.state == GpuState::Idle
+            && (inner.checked_pipelines & required_mask) == required_mask
+            && inner.query_decisions.get(key) == Some(&QueryDecision::Accepted)
+    }
+
     /// Blocks until the mode is no longer `mode` or `stop` is set.
     pub(super) fn wait_while_mode(&self, mode: GpuMode, stop: &AtomicBool) {
         let mut inner = self.lock_inner();
@@ -108,6 +122,7 @@ impl GpuManager {
         };
         let res = worker.call_init(timeout, stop);
         let mut inner = self.lock_inner();
+        inner.setups = inner.setups.saturating_sub(1);
         match res {
             Ok(id) => {
                 let class = id.adapter_class;
@@ -138,6 +153,7 @@ impl GpuManager {
         };
         let res = worker.call_prepare(query, required_mask, timeout, Some(stop));
         let mut inner = self.lock_inner();
+        inner.setups = inner.setups.saturating_sub(1);
         match res {
             Ok((id, checked)) => {
                 let max_chunk = id.max_chunk_seeds.max(1);
@@ -163,7 +179,9 @@ impl GpuManager {
             let Some(worker) = inner.worker.as_ref().map(Arc::clone) else {
                 return Err((GpuState::Failed, GpuReason::DeviceLost));
             };
-            (worker, inner.batch_timeout)
+            // Waiting for another query's setup is not a hung batch.
+            let setups = inner.setup_timeout * inner.setups;
+            (worker, inner.batch_timeout + setups)
         };
         let res = worker.call_screen(header, query, timeout, Some(stop));
         let mut inner = self.lock_inner();
@@ -244,6 +262,11 @@ pub(super) fn retry() {
     inner.adapter_class = None;
     inner.cached_info = GpuInfo::default();
     mgr.mode_cv.notify_all();
+}
+
+/// Restricts later device probes to `preference`.
+pub(super) fn prefer_backend(preference: GpuBackendPreference) {
+    manager().lock_inner().driver_factory = Arc::new(move || Box::new(WgpuDriver(preference)));
 }
 
 #[cfg(test)]

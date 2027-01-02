@@ -57,7 +57,8 @@ fn defaults_to_one_worker_and_accepts_options_in_any_order() {
             host: Some("192.168.1.20:46003".to_owned()),
             interactive: false,
             name: label,
-            capacity
+            capacity,
+            gpu: crate::gpu_config::GpuOptions::default(),
         }))
     );
     assert!(help().contains("--cluster-worker"));
@@ -92,8 +93,7 @@ fn rejects_invalid_labels_counts_and_conflicting_modes() {
         &["--output", "file"],
         &["--json"],
         &["--random-start"],
-        &["--gpu"],
-        &["--no-gpu"],
+        &["--gpu", "--no-gpu"],
         &["--gpu-batch", "1"],
         &["--gpu-info"],
         &["-h"],

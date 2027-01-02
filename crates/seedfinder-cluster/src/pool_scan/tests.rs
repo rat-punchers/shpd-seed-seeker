@@ -36,6 +36,7 @@ fn execute_packet_enforces_range_cap_match_cap_and_watchdog() {
             0,
             MAX_POOL_PACKET_SEEDS + 1,
             2,
+            None,
             &cancel,
             Duration::from_secs(5),
         )
@@ -44,21 +45,29 @@ fn execute_packet_enforces_range_cap_match_cap_and_watchdog() {
     // Dense match query caps matches at MAX_PACKET_MATCHES (256) and returns
     // the exact contiguous scanned prefix without silently dropping matches.
     let (scanned_to, hits) =
-        execute_packet(query, 0, 500, 2, &cancel, Duration::from_secs(10)).unwrap();
+        execute_packet(query, 0, 500, 2, None, &cancel, Duration::from_secs(10)).unwrap();
     assert_eq!(hits.len(), MAX_PACKET_MATCHES);
     assert!(scanned_to > 0 && scanned_to < 500);
     assert!(hits.windows(2).all(|w| w[0].value < w[1].value));
     assert!(hits.last().unwrap().value < scanned_to);
     // Re-scanning [0, scanned_to) single-threaded must yield the exact same hits.
-    let (recheck_to, recheck_hits) =
-        execute_packet(query, 0, scanned_to, 1, &cancel, Duration::from_secs(10)).unwrap();
+    let (recheck_to, recheck_hits) = execute_packet(
+        query,
+        0,
+        scanned_to,
+        1,
+        None,
+        &cancel,
+        Duration::from_secs(10),
+    )
+    .unwrap();
     assert_eq!(recheck_to, scanned_to);
     assert_eq!(
         recheck_hits.iter().map(|m| m.value).collect::<Vec<_>>(),
         hits.iter().map(|m| m.value).collect::<Vec<_>>()
     );
     // Zero watchdog fails cleanly instead of reporting partial work.
-    assert!(execute_packet(query, 0, 128, 2, &cancel, Duration::ZERO).is_err());
+    assert!(execute_packet(query, 0, 128, 2, None, &cancel, Duration::ZERO).is_err());
 }
 
 #[test]
@@ -143,8 +152,16 @@ fn verified_floor_one_canaries_match_expected_seeds() {
         ),
     ];
     for (query, seed, code) in cases {
-        let (to, hits) =
-            execute_packet(query, seed, seed + 1, 1, &cancel, Duration::from_secs(5)).unwrap();
+        let (to, hits) = execute_packet(
+            query,
+            seed,
+            seed + 1,
+            1,
+            None,
+            &cancel,
+            Duration::from_secs(5),
+        )
+        .unwrap();
         assert_eq!(to, seed + 1);
         assert_eq!(hits.len(), 1, "expected canary match for {query}");
         assert_eq!(hits[0].value, seed);

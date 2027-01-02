@@ -1,4 +1,4 @@
-use super::{Assignment, Duration, Pool, Report, Task, Update, mpsc, scan};
+use super::{Assignment, Duration, Pool, Report, Rules, Task, Update, mpsc, scan};
 use crate::wire::Range;
 use std::time::Instant;
 
@@ -34,16 +34,7 @@ fn a_busy_slot_keeps_only_the_latest_assignment() {
 
     let slot = &pool.slots[0];
     // Even an invalid query is skipped before decoding once cancelled.
-    assert!(
-        scan(
-            &first,
-            &slot.current,
-            &pool.output,
-            super::LOCAL_FLUSH_INTERVAL,
-            super::TASK_WATCHDOG,
-        )
-        .is_ok()
-    );
+    assert!(scan(&first, &slot.current, &pool.output, &pool.rules,).is_ok());
     signals.try_recv().unwrap();
     assert_eq!(slot.pending.lock().unwrap().take().unwrap().task.job, -3);
     assert!(signals.try_recv().is_err());
@@ -170,10 +161,7 @@ fn oversized_query_and_expired_watchdog_fail_cleanly() {
         start_seed: 0,
         end_seed_exclusive: 100,
     };
-    let slow = Assignment {
-        task: slow,
-        run_id: 1,
-    };
+    let slow = Assignment::new(slow, 1);
     let current = std::sync::atomic::AtomicU64::new(slow.run_id);
     let (tx, _rx) = mpsc::sync_channel(4);
     assert!(
@@ -181,8 +169,10 @@ fn oversized_query_and_expired_watchdog_fail_cleanly() {
             &slow,
             &current,
             &tx,
-            super::LOCAL_FLUSH_INTERVAL,
-            Duration::ZERO
+            &Rules {
+                watchdog: Duration::ZERO,
+                ..pool.rules.clone()
+            },
         )
         .is_err()
     );
@@ -212,16 +202,7 @@ fn same_job_replacement_cancels_the_old_run_and_ignores_its_final_update() {
     // A cancelled run skips even its invalid query. Its queued final report
     // must neither be published nor clear the new pending assignment.
     let slot = &pool.slots[0];
-    assert!(
-        scan(
-            &old,
-            &slot.current,
-            &pool.output,
-            super::LOCAL_FLUSH_INTERVAL,
-            super::TASK_WATCHDOG
-        )
-        .is_ok()
-    );
+    assert!(scan(&old, &slot.current, &pool.output, &pool.rules,).is_ok());
     assert!(pool.next().is_none());
     assert_eq!(pool.active(), 1);
     signals.try_recv().unwrap();

@@ -53,15 +53,14 @@ impl SessionScreener {
             wants_vault: plan.wants_vault_treasure(),
             high_core_workers: workers > IGPU_HIGH_CORE_WORKER_THRESHOLD,
         };
-        let mgr = manager();
-        let snap = mgr.snapshot();
+        let snap = manager().snapshot();
         let (st, rsn) = compute_initial_status(
             &snap,
             &query_key,
             workers,
             required_mask,
             unsatisfiable,
-            mgr.query_decision(&query_key),
+            manager().query_decision(&query_key),
         );
         Self {
             query_key,
@@ -88,6 +87,11 @@ impl SessionScreener {
         }
     }
 
+    /// Whether the query has any filter the GPU can check.
+    pub(super) const fn can_screen(&self) -> bool {
+        !self.unsatisfiable && self.required_mask != 0
+    }
+
     fn set_status(&self, state: GpuState, reason: GpuReason) {
         if !self.frozen.load(Ordering::Acquire) {
             self.reason.store(reason as i64, Ordering::Release);
@@ -111,12 +115,18 @@ impl SessionScreener {
         }
     }
 
-    fn handle_setup_err(&self, err: (GpuState, GpuReason), mode: GpuMode, stop: &AtomicBool) {
+    fn handle_setup_err(
+        &self,
+        err: (GpuState, GpuReason),
+        mode: GpuMode,
+        stop: &AtomicBool,
+    ) -> Option<u32> {
         let is_off = err.0 == GpuState::Off;
         self.handle_err(err, manager().mode() == GpuMode::Off);
         if !is_off {
             manager().wait_while_mode(mode, stop);
         }
+        None
     }
 
     /// Reports `state` and blocks until the mode is no longer `mode`.
@@ -185,7 +195,7 @@ impl Screener for SessionScreener {
         if stop.load(Ordering::Acquire) {
             return None;
         }
-        // Read once, so a switch during this call ends the wait below at once.
+        // Read once, so a switch during this call ends the wait below.
         let mode = mgr.mode();
         if mode == GpuMode::Off {
             return self.park(GpuState::Off, GpuReason::None, mode, stop);
@@ -194,13 +204,10 @@ impl Screener for SessionScreener {
             let reason = GpuReason::from_raw(self.failed_reason.load(Ordering::Acquire));
             return self.park(GpuState::Failed, reason, mode, stop);
         }
-        if self.unsatisfiable || self.required_mask == 0 {
+        if !self.can_screen() {
             return match mgr.ensure_probed(Some(stop)) {
                 Ok(_) => self.park(GpuState::Idle, GpuReason::NoFilters, mode, stop),
-                Err(err) => {
-                    self.handle_setup_err(err, mode, stop);
-                    None
-                }
+                Err(err) => self.handle_setup_err(err, mode, stop),
             };
         }
         if mgr.query_decision(&self.query_key) == Some(QueryDecision::LowGain) {
@@ -208,10 +215,7 @@ impl Screener for SessionScreener {
         }
         let adapter_class = match mgr.ensure_probed(Some(stop)) {
             Ok(class) => class,
-            Err(err) => {
-                self.handle_setup_err(err, mode, stop);
-                return None;
-            }
+            Err(err) => return self.handle_setup_err(err, mode, stop),
         };
         if matches!(
             static_auto_route(adapter_class, &self.query_key.query, self.workers),
@@ -232,11 +236,15 @@ impl Screener for SessionScreener {
                 self.set_status(next, GpuReason::None);
                 Some(sizer.current)
             }
-            Err(err) => {
-                self.handle_setup_err(err, mode, stop);
-                None
-            }
+            Err(err) => self.handle_setup_err(err, mode, stop),
         }
+    }
+
+    fn ready_window_size(&self) -> Option<u32> {
+        (self.can_screen()
+            && !self.failed_in_session.load(Ordering::Acquire)
+            && manager().is_ready(&self.query_key, self.required_mask))
+        .then(|| self.lock_sizer().current)
     }
 
     fn screen_window(&self, start_seed: u64, count: u32, stop: &AtomicBool) -> ScreenOutcome {

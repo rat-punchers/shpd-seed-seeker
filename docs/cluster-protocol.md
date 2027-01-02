@@ -130,8 +130,7 @@ needs an enabled worker.
 
 When `local` is `true`, native **app** controllers preserve local GPU Stage-A
 screening alongside local CPU workers, and keep the local GPU idle when
-`local` is `false`. CLI `--cluster-controller` and all helpers run CPU workers
-only.
+`local` is `false`. CLI `--cluster-controller` runs CPU workers only.
 
 ### Help another controller
 
@@ -144,6 +143,12 @@ notification and **Stop** action so helping continues with the screen locked
 controller removes it or restarts its session. Pick one worker by
 default and offer up to the available logical CPU count (at most 1,024). The
 device name must be 1–40 UTF-16 code units after trimming.
+
+Helpers, including Seed Guild volunteers, screen seeds on the GPU under the
+same rules as a local search: only while the device's GPU setting is on and
+only for queries it speeds up. CPU workers check every surviving seed and scan
+alone while the GPU is starting, switched off, failed or no faster. Matches and
+confirmed prefixes are the same either way.
 
 - `{"type":"join","address":"192.168.1.20:46003","name":"Desk","capacity":1}`
   (`address` accepts `IPv4`, `IPv4:port`, `http://<private-ipv4>[:port][/join]`,
@@ -180,6 +185,11 @@ configured days and `HH:MM` window (including overnight wrap-around such as
   and/or schedule live without restarting the volunteer session.
 - `{"type":"guildStatus"}` polls the current snapshot without blocking.
 - `{"type":"guildStop"}` cancels work and disconnects.
+
+The pool quarantines a volunteer for an hour when any packet, with or without
+matches, is completed at more than 5M seeds/s of wall-clock time. Volunteers
+delay a packet's result to stay at or below 4M seeds/s, so that is the most one
+native volunteer contributes however fast its CPU and GPU are.
 
 Each returns a UTF-8 JSON snapshot (omitting match counts because pool packets
 include hidden test packets):
@@ -229,6 +239,10 @@ heartbeat. Limit frames to 512 KiB.
    Send `progress` with that job, contiguous absolute `from` and `to` and all
    matches in that prefix, ascending by value. Preserve `selectedTrinket`
    including explicit null. The final prefix ends at `endSeedExclusive`.
+   A controller removes a helper that confirms at least 4,096 seeds of a lease
+   without a match at more than 5M seeds/s, counted from when it assigned the
+   lease. Native helpers therefore hold such reports back to stay at or below
+   4M seeds/s per lease. Reports that contain a match are sent at once.
    On failure send `failed` with the job. A `stop` cancels the specified
    zero-based slot, or all slots if omitted. Between controller and hub,
    commands are wrapped in `{type: "send", id, command}` and helper reports

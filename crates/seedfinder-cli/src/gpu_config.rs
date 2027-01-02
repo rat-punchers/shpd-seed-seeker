@@ -64,6 +64,31 @@ pub(crate) struct GpuOptions {
     pub(crate) batch_size: Option<u32>,
 }
 
+/// Parses `arg` if it chooses the GPU mode, for commands that work for another
+/// device. Returns how many arguments after it were used: one for `--gpu MODE`
+/// when `next` is the mode.
+pub(crate) fn parse_helper_flag(
+    gpu: &mut GpuOptions,
+    arg: &str,
+    next: Option<&str>,
+) -> Result<Option<usize>, String> {
+    let (mode, used) = match arg {
+        "--no-gpu" => (GpuMode::Off, 0),
+        "--gpu" => match next.filter(|value| !value.starts_with('-')) {
+            Some(value) => (GpuMode::parse(value)?, 1),
+            None => (GpuMode::On, 0),
+        },
+        _ => match arg.strip_prefix("--gpu=") {
+            Some(value) => (GpuMode::parse(value)?, 0),
+            None => return Ok(None),
+        },
+    };
+    if gpu.mode.replace(mode).is_some() {
+        return Err("--gpu and --no-gpu may only be specified once".to_owned());
+    }
+    Ok(Some(used))
+}
+
 /// Resolved GPU configuration after merging CLI flags over environment defaults.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ResolvedGpuConfig {
@@ -72,6 +97,30 @@ pub(crate) struct ResolvedGpuConfig {
 }
 
 impl GpuOptions {
+    /// Applies the mode to work this process does for another device. As in a
+    /// search, asking for a GPU outright fails when there is none to use.
+    pub(crate) fn configure_helper(self) -> Result<(), String> {
+        use shpd_seedfinder_session::gpu;
+        let mode = self.resolve()?.mode;
+        if mode == GpuMode::Off {
+            gpu::configure(None, gpu::GpuMode::Off);
+            return Ok(());
+        }
+        #[cfg(feature = "gpu")]
+        gpu::prefer_backend(mode.backend_preference());
+        gpu::configure(None, gpu::GpuMode::Auto);
+        if mode.is_explicit_on() {
+            let info = gpu::info();
+            if info.state != gpu::GpuState::Idle {
+                return Err(format!(
+                    "no usable GPU ({}); pass --no-gpu to help with the CPU only",
+                    info.reason.as_json_str().unwrap_or("unknown")
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn resolve(self) -> Result<ResolvedGpuConfig, String> {
         let mode = match self.mode {
             Some(mode) => mode,

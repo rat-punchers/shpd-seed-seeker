@@ -1,6 +1,7 @@
 //! Headless Seed Guild volunteer daemon (`seed-seeker volunteer`).
 
 use crate::Palette;
+use crate::gpu_config::{GpuOptions, parse_helper_flag};
 use shpd_seedfinder_cluster::pool::{self, PoolConfig, PoolStats};
 use shpd_seedfinder_cluster::schedule::{self, DayOfWeek, VolunteerSchedule};
 use std::sync::{
@@ -14,6 +15,7 @@ pub(super) struct Options {
     pub origin: String,
     pub workers: usize,
     pub schedule: VolunteerSchedule,
+    pub gpu: GpuOptions,
 }
 
 fn default_workers() -> usize {
@@ -32,11 +34,16 @@ fn next_value<'a>(
 }
 
 pub(super) fn parse(arguments: &[String]) -> Result<Options, String> {
-    let mut args = arguments.iter().map(String::as_str);
+    let mut args = arguments.iter().map(String::as_str).peekable();
+    let mut gpu = GpuOptions::default();
     let (mut seen_cmd, mut workers, mut origin, mut days, mut hours) =
         (false, None, None, None, None);
     let max = shpd_seedfinder_cluster::MAX_WORKERS;
     while let Some(arg) = args.next() {
+        if let Some(used) = parse_helper_flag(&mut gpu, arg, args.peek().copied())? {
+            args.by_ref().take(used).for_each(drop);
+            continue;
+        }
         match arg {
             "volunteer" | "--volunteer" if !seen_cmd => seen_cmd = true,
             "--workers" if workers.is_none() => {
@@ -68,7 +75,7 @@ pub(super) fn parse(arguments: &[String]) -> Result<Options, String> {
             }
             _ => {
                 return Err(
-                    "volunteer accepts only [--workers N] [--url URL] [--days SPEC] [--hours START-END]"
+                    "volunteer accepts only [--workers N] [--url URL] [--days SPEC] [--hours START-END] [--gpu [MODE] | --no-gpu]"
                         .to_owned(),
                 );
             }
@@ -91,10 +98,12 @@ pub(super) fn parse(arguments: &[String]) -> Result<Options, String> {
         origin: origin.unwrap_or_else(|| pool::DEFAULT_ORIGIN.to_owned()),
         workers: workers.unwrap_or_else(default_workers),
         schedule,
+        gpu,
     })
 }
 
 pub(super) fn run(options: &Options) -> Result<(), String> {
+    options.gpu.configure_helper()?;
     let stop = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stop);
     ctrlc::set_handler(move || {

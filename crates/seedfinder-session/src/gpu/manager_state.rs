@@ -7,7 +7,9 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use shpd_seedfinder_core::flat_abi::FlatPreflightQuery;
-use shpd_seedfinder_gpu::{GPU_BATCH_TIMEOUT, GPU_SETUP_TIMEOUT, GpuAdapterClass};
+use shpd_seedfinder_gpu::{
+    GPU_BATCH_TIMEOUT, GPU_SETUP_TIMEOUT, GpuAdapterClass, GpuBackendPreference,
+};
 
 use super::driver::{DeviceIdentity, GpuBackendDriver, WgpuDriver};
 use super::markers::{engine_version_key, write_check_failed};
@@ -51,6 +53,8 @@ pub(super) struct ManagerInner {
     pub(super) transient_failures: u8,
     pub(super) allow_one_auto_retry: bool,
     pub(super) query_decisions: HashMap<QueryKey, QueryDecision>,
+    /// Probes and pipeline setups queued on the worker or running there.
+    pub(super) setups: u32,
     pub(super) worker: Option<Arc<GpuWorkerClient>>,
     pub(super) driver_factory: DriverFactory,
     pub(super) setup_timeout: Duration,
@@ -69,8 +73,9 @@ impl ManagerInner {
             transient_failures: 0,
             allow_one_auto_retry: false,
             query_decisions: HashMap::new(),
+            setups: 0,
             worker: None,
-            driver_factory: Arc::new(|| Box::new(WgpuDriver)),
+            driver_factory: Arc::new(|| Box::new(WgpuDriver(GpuBackendPreference::Auto))),
             setup_timeout: GPU_SETUP_TIMEOUT,
             batch_timeout: GPU_BATCH_TIMEOUT,
         }
@@ -105,6 +110,7 @@ impl ManagerInner {
             return Err((state, reason));
         }
         let used_retry = std::mem::take(&mut self.allow_one_auto_retry);
+        self.setups += 1;
         Ok((self.ensure_worker(mode_off), self.setup_timeout, used_retry))
     }
 

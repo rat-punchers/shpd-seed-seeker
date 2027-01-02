@@ -80,6 +80,12 @@ pub(crate) fn connect(url: &url::Url, poll: Duration) -> Result<Socket, Fault> {
             }
             _ => Fault::Offline,
         })?;
+    set_poll(&socket, poll)?;
+    Ok(socket)
+}
+
+/// How long a read waits for the next message before it times out.
+pub(crate) fn set_poll(socket: &Socket, poll: Duration) -> Result<(), Fault> {
     let stream = match socket.get_ref() {
         MaybeTlsStream::Plain(tcp) => tcp,
         MaybeTlsStream::Rustls(tls) => &tls.sock,
@@ -87,8 +93,7 @@ pub(crate) fn connect(url: &url::Url, poll: Duration) -> Result<Socket, Fault> {
     };
     stream
         .set_read_timeout(Some(poll))
-        .map_err(|_| Fault::Offline)?;
-    Ok(socket)
+        .map_err(|_| Fault::Offline)
 }
 
 pub(crate) fn send(

@@ -31,7 +31,7 @@ pub(super) trait GpuBackendDriver: Send + 'static {
     fn init(&self) -> Result<Box<dyn LiveGpuHandle>, WorkerErr>;
 }
 
-pub(super) struct WgpuDriver;
+pub(super) struct WgpuDriver(pub(super) GpuBackendPreference);
 
 struct LiveWgpuHandle {
     ctx: GpuContext,
@@ -64,7 +64,7 @@ impl From<GpuError> for WorkerErr {
 
 impl GpuBackendDriver for WgpuDriver {
     fn init(&self) -> Result<Box<dyn LiveGpuHandle>, WorkerErr> {
-        let ctx = GpuContext::probe_with_backend(GpuBackendPreference::Auto)?;
+        let ctx = GpuContext::probe_with_backend(self.0)?;
         let pipeline = GpuPreflightPipeline::new(&ctx, &ctx.luts)?;
         let identity = DeviceIdentity {
             device_name: clean_device_name(&ctx.info.adapter_name),

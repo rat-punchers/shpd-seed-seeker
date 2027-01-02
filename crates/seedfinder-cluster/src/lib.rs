@@ -15,6 +15,7 @@ mod controller;
 mod discovery;
 pub mod guild;
 pub mod hub;
+mod pacing;
 pub mod pool;
 mod pool_cache;
 mod pool_scan;
@@ -30,7 +31,9 @@ pub use discovery::{DiscoveredHost, discover};
 pub use guild::GuildSnapshot;
 pub use schedule::{DayOfWeek, LocalWallClock, VolunteerSchedule};
 mod scan;
+mod screening;
 mod wire;
+pub use screening::{ScreenerFactory, helper_screener, set_helper_screener};
 pub use wire::MAX_WORKERS;
 
 use wire::JoinTarget;
