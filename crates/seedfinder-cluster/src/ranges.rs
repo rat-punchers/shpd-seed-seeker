@@ -16,7 +16,9 @@ use std::time::{Duration, Instant};
 
 pub(crate) const INITIAL_SIZE: u64 = 256;
 pub(crate) const MAX_REMOTE_SLOTS: usize = 64;
-const MAX_LOCAL_LEASE_SIZE: u64 = 16_777_216;
+/// Two seconds of a GPU screening 17 G seeds/s. Local leases report as they go,
+/// so their size limits neither progress updates nor cancellation.
+const MAX_LOCAL_LEASE_SIZE: u64 = 1 << 35;
 pub(crate) const MAX_REMOTE_LEASE_SIZE: u64 = 1_048_576;
 pub(crate) const MAX_REMOTE_GROWTH: u64 = 4;
 pub(crate) const LOCAL_LEASE_MS: u128 = 2_000;

@@ -12,9 +12,9 @@ use crate::query::{EffectRequirement, Requirement, TierRequirement, UpgradeRequi
 use crate::quests::QuestSummary;
 use crate::run::RingGems;
 
-struct ModGenerator {
-    modulus: u64,
-    delay: Duration,
+pub(super) struct ModGenerator {
+    pub(super) modulus: u64,
+    pub(super) delay: Duration,
 }
 
 impl WorldGenerator for ModGenerator {
@@ -47,7 +47,7 @@ impl WorldGenerator for ModGenerator {
     }
 }
 
-fn ring_query() -> SearchQuery {
+pub(super) fn ring_query() -> SearchQuery {
     SearchQuery {
         floor_requirements: Vec::new(),
         auto_apply_trinket: false,

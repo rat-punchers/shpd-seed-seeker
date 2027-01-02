@@ -2,6 +2,7 @@
 
 use super::{
     local_gpu_runner::{GpuUpdate, run_lease, send_update},
+    local_screener::LocalScreener,
     search::Run,
 };
 use crate::{
@@ -27,11 +28,12 @@ pub(super) struct LocalGpuPool {
     wake: Option<SyncSender<()>>,
     reports: Option<Receiver<GpuUpdate>>,
     output: SyncSender<GpuUpdate>,
-    screener: Arc<dyn Screener>,
+    screener: Arc<LocalScreener>,
     search: SearchQuery,
     plan: QueryPlan,
     workers: usize,
     worker: Option<JoinHandle<()>>,
+    setup: Option<JoinHandle<()>>,
 }
 
 impl LocalGpuPool {
@@ -43,17 +45,26 @@ impl LocalGpuPool {
             wake: None,
             reports: Some(reports),
             output,
-            screener,
+            screener: Arc::new(LocalScreener::new(screener)),
             search: run.search.clone(),
             plan: run.plan.clone(),
             workers: run.workers,
             worker: None,
+            setup: None,
         }
     }
 
     fn ensure_worker(&mut self) -> Result<(), ()> {
         if self.wake.is_some() {
             return Ok(());
+        }
+        if self.setup.is_none() {
+            let screener = Arc::clone(&self.screener);
+            let setup = thread::Builder::new()
+                .name("seed-local-setup".into())
+                .spawn(move || screener.run_setup())
+                .map_err(|_| ())?;
+            self.setup = Some(setup);
         }
         let (wake, signals) = mpsc::sync_channel(1);
         let current_job = Arc::clone(&self.current_job);
@@ -115,6 +126,7 @@ impl LocalGpuPool {
         self.ensure_worker()?;
         let wake = self.wake.as_ref().ok_or(())?;
         self.current_job.store(task.job, Ordering::Relaxed);
+        self.screener.resume();
         *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = Some(task);
         match wake.try_send(()) {
             Ok(()) | Err(TrySendError::Full(())) => Ok(()),
@@ -129,7 +141,7 @@ impl LocalGpuPool {
         if slot.is_none_or(|s| s == 0) {
             self.current_job.store(0, Ordering::Relaxed);
             *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = None;
-            self.screener.wake();
+            self.screener.halt();
         }
     }
 
@@ -150,9 +162,12 @@ impl LocalGpuPool {
         self.stop(None);
         self.wake.take();
         self.reports.take();
-        self.screener.wake();
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+        self.screener.close();
+        for thread in [self.worker.take(), self.setup.take()]
+            .into_iter()
+            .flatten()
+        {
+            let _ = thread.join();
         }
     }
 }

@@ -2,6 +2,9 @@
 
 #[path = "search_batch_screen.rs"]
 mod search_batch_screen;
+#[cfg(test)]
+#[path = "search_live_coverage_tests.rs"]
+mod search_live_coverage_tests;
 #[path = "search_pending.rs"]
 mod search_pending;
 #[path = "search_screener.rs"]
@@ -555,10 +558,10 @@ impl StreamingSearchHandle {
     /// fully recorded: every one of the first `scanned_prefix()` seeds visited
     /// by this traversal was either rejected, pruned, or delivered as a match.
     ///
-    /// The value is only meaningful once [`Self::is_finished`] is true: while
-    /// workers are still running it can transiently overshoot by up to one
-    /// claimed-but-unstarted chunk per worker, because a chunk is claimed
-    /// from the cursor before the worker marks it pending.
+    /// While workers are still running this is a lower bound that can briefly
+    /// move backwards: a worker about to claim a chunk holds the prefix at its
+    /// previous claim. The reads below go from the cursor to the windows to
+    /// the workers, the same way work is handed over, so none slips past.
     fn scanned_prefix(&self) -> u64 {
         if self.shared.unsatisfiable {
             // No worker ever ran: the pre-seeded cursor exists to complete
@@ -587,10 +590,10 @@ impl StreamingSearchHandle {
 
     /// Where and how much a follow-up traversal must scan to complete this
     /// traversal's coverage, derived from one coherent snapshot of the
-    /// scanned prefix. Read it only after the search has finished: every
-    /// terminal [`StreamingSearchState`] implies [`Self::is_finished`], and a
-    /// snapshot taken from a running search may overshoot the work actually
-    /// done, so it must never be resumed from.
+    /// scanned prefix. It is exact once the search has finished, which every
+    /// terminal [`StreamingSearchState`] implies. A snapshot of a running
+    /// search never overstates the work done, and every match inside its
+    /// prefix can already be drained, but a later snapshot may be smaller.
     #[must_use]
     pub fn resume_coverage(&self) -> ResumeCoverage {
         let prefix = self.scanned_prefix();
@@ -835,6 +838,7 @@ fn streaming_worker<G: WorldGenerator>(
     let mut stride = StreamingStride::new(shared, use_stage_a);
     let mut seeds = Vec::new();
     let mut local_results = Vec::new();
+    let mut claimed_through = 0;
     // The result cap gates *claiming*: a claimed chunk always runs to
     // completion (unless cancelled), so every pass that claims at least one
     // chunk advances the recorded coverage — resumed passes are guaranteed to
@@ -867,14 +871,20 @@ fn streaming_worker<G: WorldGenerator>(
         }
 
         let claim_size = stride.claim(shared);
-        let logical_start = shared.cursor.fetch_add(claim_size, Ordering::Relaxed);
+        // The cursor never falls behind an earlier claim of this worker. Publish
+        // that bound before claiming, so that whoever sees the cursor advance
+        // also sees this worker holding the prefix back.
+        low_water.store(claimed_through, Ordering::Relaxed);
+        let logical_start = shared.cursor.fetch_add(claim_size, Ordering::AcqRel);
         if logical_start >= shared.total {
+            low_water.store(NO_PENDING_CHUNK, Ordering::Release);
             if shared.pending.is_some() {
                 continue;
             }
             return;
         }
         let logical_end = logical_start.saturating_add(claim_size).min(shared.total);
+        claimed_through = logical_end;
         // Claim the whole chunk as pending so a panic anywhere inside it keeps
         // the recorded scanned prefix conservative.
         low_water.store(logical_start, Ordering::Release);

@@ -1,4 +1,4 @@
-use super::finalize_sub_chunk;
+use super::finalize_progress;
 use crate::{
     ranges::{Outcome, Ranges},
     scan::Report,
@@ -9,7 +9,7 @@ use shpd_seedfinder_core::{
 use std::time::Instant;
 
 #[test]
-fn finalize_sub_chunk_caps_overshoot_and_pulls_confirmed_to_without_invalid_progress() {
+fn finalize_progress_caps_overshoot_and_pulls_confirmed_to_without_invalid_progress() {
     let cursor = 100;
     let sub_len = u64::try_from(MAX_RESULTS + 64).unwrap();
     let confirmed_to = cursor + sub_len;
@@ -34,7 +34,7 @@ fn finalize_sub_chunk_caps_overshoot_and_pulls_confirmed_to_without_invalid_prog
         trinket: None,
     });
 
-    let chunk = finalize_sub_chunk(cursor, confirmed_to, recipes, MAX_RESULTS);
+    let chunk = finalize_progress(cursor, confirmed_to, recipes, MAX_RESULTS);
     let expected_last = cursor + u64::try_from(MAX_RESULTS - 1).unwrap();
     assert_eq!(chunk.matches.len(), MAX_RESULTS);
     assert_eq!(chunk.matches.first().unwrap().value, cursor);
