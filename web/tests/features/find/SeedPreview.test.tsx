@@ -112,6 +112,19 @@ it('shows each matched transmutation once, with its position in the relevant dec
   expect(offers?.children.length).toBe(4)
 })
 
+it('shows the matching Catalyst offer as the match, not the Catalyst', async () => {
+  await settle()
+  expect(named('Mimic Tooth, matches the query')).not.toBeNull()
+  expect(host.querySelector('[aria-label^="Magical catalyst"]')).toBeNull()
+  const offers = host.querySelector('[aria-label="Catalyst offers"]')
+  const marked = [...(offers?.querySelectorAll('[data-matched]') ?? [])]
+  expect(marked.map((offer) => offer.textContent)).toEqual([
+    'Mimic Tooth, matches the query',
+  ])
+  const source = offers?.parentElement?.querySelector('.match-source')
+  expect(source?.textContent).toContain('Magical catalyst')
+})
+
 it('makes the requested normal floor reachable and offers quest maps', async () => {
   await settle()
   const jump = named('Jump to Floor 8, Normal floor')

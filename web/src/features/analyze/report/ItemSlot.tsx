@@ -15,6 +15,7 @@ import {
   type RingGems,
 } from '../../../shared/sprites/sprites'
 import { ItemSprite } from '../../../shared/ui/ItemSprite'
+import { isQueryMatch } from './floor-items'
 import {
   scheduleHideItemDetail,
   showItemDetail,
@@ -138,10 +139,11 @@ export function ItemSlot({
       : `${quantity.min}–${quantity.max}`
     : null
   const title = itemTitle(item)
+  const matched = isQueryMatch(item)
   const label = [
     quantityText ? `${quantityText} × ${title}` : title,
     item.cursed ? 'cursed' : null,
-    item.matched ? 'matches the query' : null,
+    matched ? 'matches the query' : null,
   ]
     .filter(Boolean)
     .join(', ')
@@ -152,7 +154,7 @@ export function ItemSlot({
       type="button"
       data-slot="item-box"
       data-cursed={item.cursed || undefined}
-      data-matched={item.matched || undefined}
+      data-matched={matched || undefined}
       data-prediction={item.prediction}
       aria-label={label}
       aria-haspopup="dialog"
@@ -172,7 +174,7 @@ export function ItemSlot({
       onClick={(event) => togglePinItemDetail(event.currentTarget, subject)}
     >
       <ItemSprite art={art} size={16 * scale} glow={itemGlow(item.effect)} />
-      {item.matched ? (
+      {matched ? (
         <PixelCheck
           className={
             previewMatch

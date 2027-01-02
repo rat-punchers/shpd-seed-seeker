@@ -10,6 +10,8 @@ import type {
 } from '../../../engine/types/report'
 import { hasSection } from './report-text'
 
+const CATALYST = 'trinket_catalyst'
+
 /** Notable at any upgrade. */
 const ALWAYS_CATEGORIES = new Set(['wand', 'ring', 'artifact', 'trinket'])
 
@@ -25,7 +27,7 @@ const ALWAYS_ITEMS = new Set([
   'stone_of_enchantment',
   'arcane_stylus',
   'stylus',
-  'trinket_catalyst',
+  CATALYST,
 ])
 
 function upgraded(item: ReportItem): boolean {
@@ -42,6 +44,32 @@ export function isNotable(item: ReportItem): boolean {
   if (ALWAYS_CATEGORIES.has(item.category)) return true
   if (EQUIPMENT_CATEGORIES.has(item.category) && upgraded(item)) return true
   return ALWAYS_ITEMS.has(item.id)
+}
+
+/**
+ * Whether the item itself is a query match. The Catalyst is only flagged on
+ * behalf of an offer it holds, so the offer is the match.
+ */
+export function isQueryMatch(item: ReportItem): boolean {
+  return item.matched && item.id !== CATALYST
+}
+
+/** The offers that make a listed Catalyst match, as items found where it lies. */
+export function matchedOffers(
+  item: ReportItem,
+  report: SeedReport
+): ReportItem[] {
+  if (item.id !== CATALYST || !item.matched) return []
+  if (!hasSection(report, 'trinketOffers')) return []
+  return report.trinkets.offers
+    .filter((offer) => offer.matched)
+    .map(({ id, name, description, spriteIndex }) => ({
+      ...item,
+      id,
+      name,
+      description,
+      spriteIndex,
+    }))
 }
 
 export interface FloorItemGroups {

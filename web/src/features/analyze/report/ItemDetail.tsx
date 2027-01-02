@@ -7,6 +7,7 @@ import type { ReportIdentity, ReportItem } from '../../../engine/types/report'
 import { type ItemArt, itemArt } from '../../../shared/sprites/sprites'
 import { CurseBadge } from '../../../shared/ui/CurseBadge'
 import { ItemSprite } from '../../../shared/ui/ItemSprite'
+import { isQueryMatch } from './floor-items'
 import { ItemName } from './ItemName'
 import { ItemRangeDetails } from './ItemRangeDetails'
 import {
@@ -56,7 +57,7 @@ export function ItemDetail({ item, art }: { item: ReportItem; art?: ItemArt }) {
             {item.prediction === 'variable' ? (
               <Badge variant="warning">Varies with play</Badge>
             ) : null}
-            {item.matched ? <Badge>Matches the query</Badge> : null}
+            {isQueryMatch(item) ? <Badge>Matches the query</Badge> : null}
             {item.resinDonor ? (
               <Badge variant="secondary">Resin donor</Badge>
             ) : null}

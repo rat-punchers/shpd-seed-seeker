@@ -48,6 +48,21 @@ describe('search within a seed report', () => {
     expect(depths('crystal mine')).toEqual([13])
   })
 
+  it('names the matching offer on the Catalyst instead of calling it a match', async () => {
+    const report = await realReport('aaa-aaa-aaa.json')
+    const [offer] = report.trinkets.offers
+    const catalyst = report.floors
+      .flatMap((floor) => floor.items)
+      .find((item) => item.id === 'trinket_catalyst')
+    if (!offer || !catalyst) throw new Error('Missing Catalyst')
+    offer.matched = true
+    catalyst.matched = true
+    const [hit] = reportHits(reportIndex(report), offer.name)
+    expect(hit?.title).toBe('Magical catalyst')
+    expect(hit?.detail).toContain(`Offers ${offer.name}`)
+    expect(hit?.detail).not.toContain('Query match')
+  })
+
   it('offers query matches and landmarks before typing', async () => {
     const report = await realReport('aaa-aaa-aaa.json')
     const slot = report.floors[0]?.items.find(isListed)

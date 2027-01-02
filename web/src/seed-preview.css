@@ -182,6 +182,23 @@
   background: #9bef9d;
   box-shadow: 0 0 0 1px #152515;
 }
+.catalyst-offer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px 3px 0;
+  &[data-matched] {
+    margin-left: -6px;
+    padding-left: 6px;
+    font-weight: 600;
+    background: color-mix(in oklab, var(--primary) 18%, transparent);
+    box-shadow: inset 0 0 0 1px
+      color-mix(in oklab, var(--primary) 50%, transparent);
+    & svg {
+      color: var(--primary);
+    }
+  }
+}
 .match-source {
   margin-top: 4px;
   flex-wrap: wrap;

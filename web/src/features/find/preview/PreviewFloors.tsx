@@ -1,4 +1,5 @@
 import { regionOf } from '@seed-seeker/design/lib/regions'
+import { PixelCheck } from '@seed-seeker/design/spd/pixel-icons'
 import { Sprite } from '@seed-seeker/design/spd/sprite'
 import { Badge } from '@seed-seeker/design/ui/badge'
 import type { ReactNode } from 'react'
@@ -42,6 +43,7 @@ function Match({
   source?: ReactNode
   offers?: ReportItemRef[]
 }) {
+  const catalystOffers = item.category === 'trinket' ? offers : undefined
   return (
     <div className="preview-match">
       <ItemSlot item={item} ringGems={ringGems} previewMatch />
@@ -56,19 +58,32 @@ function Match({
               {itemLocation(item)}
             </>
           )}
+          {catalystOffers && item.id !== 'trinket_catalyst'
+            ? ' · Magical catalyst'
+            : null}
           {item.cursed ? <CurseBadge compact /> : null}
           {item.resinDonor ? ' · Resin donor' : null}
           {item.prediction === 'variable' ? ' · Varies with play' : null}
         </div>
-        {item.id === 'trinket_catalyst' && offers?.length ? (
+        {catalystOffers?.length ? (
           <ul
             aria-label="Catalyst offers"
-            className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs"
+            className="mt-2 grid grid-cols-2 gap-x-2 gap-y-0.5 text-xs"
           >
-            {offers.map((offer) => (
-              <li key={offer.id} className="flex items-center gap-1.5">
+            {catalystOffers.map((offer) => (
+              <li
+                key={offer.id}
+                data-matched={offer.matched || undefined}
+                className="catalyst-offer"
+              >
                 <ItemSprite art={itemArt(offer.spriteIndex)} size={16} />
                 {offer.name}
+                {offer.matched ? (
+                  <>
+                    <PixelCheck className="size-3.5" />
+                    <span className="sr-only">, matches the query</span>
+                  </>
+                ) : null}
               </li>
             ))}
           </ul>

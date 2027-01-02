@@ -1,3 +1,4 @@
+import { PixelCheck } from '@seed-seeker/design/spd/pixel-icons'
 import {
   ToggleGroup,
   ToggleGroupItem,
@@ -118,7 +119,10 @@ export function TrinketChoiceBand({
             <ToggleGroupItem
               key={offer.id}
               value={offer.id}
-              aria-label={offer.name}
+              aria-label={
+                offer.matched ? `${offer.name}, matches the query` : offer.name
+              }
+              data-matched={offer.matched || undefined}
               className="h-auto min-w-0 cursor-pointer flex-col justify-start gap-1 px-2 py-2 whitespace-normal data-[state=on]:bg-accent"
               onPointerMove={(event) => {
                 if (event.pointerType === 'touch') return
@@ -134,7 +138,12 @@ export function TrinketChoiceBand({
                 scheduleHideItemDetail(event.currentTarget)
               }
             >
-              <ItemSprite art={itemArt(offer.spriteIndex)} size={32} />
+              <span className="relative grid">
+                <ItemSprite art={itemArt(offer.spriteIndex)} size={32} />
+                {offer.matched ? (
+                  <PixelCheck className="slot-match absolute -bottom-1 -left-2 size-4" />
+                ) : null}
+              </span>
               <span className="text-foreground text-center leading-tight">
                 {offer.name}
               </span>
