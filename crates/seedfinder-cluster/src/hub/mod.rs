@@ -63,7 +63,11 @@ pub fn default_host_name() -> String {
     "Seed Seeker".to_owned()
 }
 
-pub(crate) fn parse_bind_host(host: Option<&str>) -> Result<Ipv4Addr, &'static str> {
+/// Check the IPv4 address a hub may listen on. Blank means all interfaces.
+///
+/// # Errors
+/// Returns a message when the address is public or not IPv4.
+pub fn parse_bind_host(host: Option<&str>) -> Result<Ipv4Addr, &'static str> {
     let Some(raw) = host.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(Ipv4Addr::UNSPECIFIED);
     };

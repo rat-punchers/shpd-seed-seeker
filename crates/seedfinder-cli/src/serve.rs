@@ -11,9 +11,9 @@ mod network;
 mod options;
 pub(super) use options::{Options, parse};
 mod relay;
+mod switch;
 mod web_meta;
 
-use crate::picker::{self, Choice};
 use std::io::Write as _;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -93,31 +93,19 @@ fn routes(host: Arc<Host>) -> Router {
         .with_state(host)
 }
 
-pub(super) fn run(mut options: Options) -> Result<(), String> {
-    let guided = options.interactive.unwrap_or_else(picker::terminal);
-    let choice = if guided {
-        picker::pick(true, options.cluster != options::Cluster::Off)?
-    } else {
-        Choice::Serve
-    };
-    if choice == Choice::Cancel {
-        return Ok(());
-    }
-    if choice == Choice::Solo {
-        options.cluster = options::Cluster::Off;
-    }
+pub(super) fn run(options: Options) -> Result<(), String> {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .max_blocking_threads(16)
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?
-        .block_on(listen(options, choice, guided))
+        .block_on(listen(options))
         .map_err(|e| e.to_string())
 }
 
-async fn listen(options: Options, choice: Choice, guided: bool) -> std::io::Result<()> {
-    let (listeners, endpoints) = network::bind(options.host, options.port, guided).await?;
+async fn listen(options: Options) -> std::io::Result<()> {
+    let (listeners, endpoints) = network::bind(options.host, options.port).await?;
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(|e| std::io::Error::other(e.to_string()))?;
     let token = u128::from_le_bytes(bytes);
@@ -130,30 +118,9 @@ async fn listen(options: Options, choice: Choice, guided: bool) -> std::io::Resu
         assets::Assets::new(options.web_dir.clone()),
     ));
     gpu::configure(None, options.gpu);
-    let helpers = if let Choice::Help(address) = choice {
-        let name = shpd_seedfinder_cluster::hub::default_host_name();
-        let data = json!({"address": address, "name": name, "workers": host.workers()});
-        host.dispatch("assist", &data.to_string())
-            .map_err(std::io::Error::other)?;
-        let p = crate::Palette::stderr();
-        eprintln!("Connecting as {}…", p.paint(p.title, name));
-        tokio::spawn(banner::helper_status());
-        None
-    } else {
-        match options.cluster {
-            options::Cluster::Auto if endpoints.len() > 1 => {
-                let port = shpd_seedfinder_cluster::hub::DEFAULT_PORT;
-                match start_cluster(&host, port) {
-                    Ok(origin) => origin,
-                    Err(error) => {
-                        crate::terminal::warn(format_args!("Starting without helpers. {error}"));
-                        None
-                    }
-                }
-            }
-            options::Cluster::Port(port) => start_cluster(&host, port)?,
-            options::Cluster::Auto | options::Cluster::Off => None,
-        }
+    let helpers = match options.cluster {
+        Some(port) => start_cluster(&host, port)?,
+        None => None,
     };
     let banner = banner::render(
         &options,

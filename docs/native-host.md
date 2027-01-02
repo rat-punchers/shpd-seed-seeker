@@ -6,8 +6,9 @@ SSH into the machine that will do the work and run
 seed-seeker serve
 ```
 
-Use ↑ and ↓ to highlight an option, Enter to select, or Esc to cancel.
-Leave SSH connected while working. Ctrl+C stops the process.
+It prints private links and asks nothing. Open one and choose in the browser
+whether this machine searches, volunteers, helps another device or hosts
+helpers. Leave SSH connected while working. Ctrl+C stops the process.
 
 ## Where will you start the search?
 
@@ -15,26 +16,25 @@ Leave SSH connected while working. Ctrl+C stops the process.
 
 1. On the phone or Mac, choose **Environments → Control → Start hosting**.
    Leave the app running. The helper count starts at zero.
-2. In the server terminal, select **Help** followed by that device’s name.
-   If it is missing, choose **Refresh list** or **Help by entering a host
-   address** and paste the address shown by the app. Use its Tailscale IPv4
-   with the same port when away from the LAN.
+2. On the server, run `seed-seeker --cluster-worker -i` and select **Help**
+   followed by that device’s name. If it is missing, choose **Refresh list** or
+   **Help by entering a host address** and paste the address shown by the app.
+   Use its Tailscale IPv4 with the same port when away from the LAN. You can
+   also run `seed-seeker serve` and help the device from the browser.
 3. When the server appears under **Helpers**, start a search in the app’s
    main window. Results appear there. Turn off **Scan on this device** if
    only the server should work. Native helpers contribute CPU workers.
 
 **In a browser, using the server’s native engine**
 
-1. Select **Host searches here** for LAN and Tailnet helpers, or **Search
-   solo or use Community** for local searches, volunteering or public rooms.
+1. Run `seed-seeker serve`.
 2. Open the private **LAN** link on the same trusted network, **Tailnet**
    over Tailscale, or **Local** on the server itself. Open the entire link,
    including the part after `#`. Anyone with the link can control the host.
 3. Use the full Seed Seeker web app — **Find** (Simple and Advanced boards),
    **Analyze** (seed reports, trinkets, and interactive **Level Map**),
    **Community**, **Seed Guild**, and **Environments** — backed directly by
-   the server’s native CLI engine. To change cluster or community roles, stop
-   the search and choose **Stop hosting** or **Stop helping** first.
+   the server’s native CLI engine.
 
 The browser needs no installation, search WebAssembly, or WebGPU. Release
 binaries embed the built Seed Seeker web app directly and run searches,
@@ -46,27 +46,29 @@ embedded bundle.
 
 ## Direct commands and network access
 
-- `seed-seeker serve --non-interactive` skips the menu. This is automatic
-  without a terminal. Use `ssh -t` to get the menu from a single SSH command.
-- `seed-seeker --cluster-worker -i` opens just the device picker, without a web
-  server. For a known host, use `seed-seeker --cluster-worker --host
-  192.168.1.5:46003 --name Server --workers 4`. Replace the example address.
-- Automatic setup binds the web app on port 46004 on loopback and detected LAN
-  and Tailscale IPv4 addresses. Restart after changing networks. Hosting starts
-  a separate helper hub on port 46003 when a private interface is available. If
-  that port is busy, the CLI warns and continues without helpers. Helpers
-  receive the search query. Use `--no-cluster` to skip the hub.
+- `seed-seeker serve` has no terminal menu, so `serve -i` is an error.
+  `--non-interactive` is still accepted and changes nothing.
+- `seed-seeker --cluster-worker -i` opens a device picker, without a web
+  server. Over a single SSH command it needs `ssh -t`. For a known host, use
+  `seed-seeker --cluster-worker --host 192.168.1.5:46003 --name Server
+  --workers 4`. Replace the example address.
+- By default the web app binds port 46004 on loopback and detected LAN and
+  Tailscale IPv4 addresses. Restart after changing networks.
+- `--cluster` also starts the helper hub on port 46003, so other devices can
+  find this host and help it straight away. Without it, start hosting from the
+  browser. Helpers receive the search query. `--no-cluster` is still accepted
+  and is the default.
 - `--local` restricts web access to loopback. `--host IP` binds one address,
   `--lan` explicitly binds all IPv4 interfaces, including any public ones.
-  These three options leave the helper hub off unless you add `--cluster`.
-  Change the web port with `--port`. A port of 0 picks a free port. Guided
-  setup also picks a free web port when the default is busy.
+  Change the web port with `--port`. A port of 0 picks a free port. Without
+  any of these options, `serve` in a terminal also picks a free web port when
+  the default is busy.
 - Direct access uses plain HTTP. Use only trusted networks. For an SSH
   tunnel with no LAN listeners, run this from your laptop and open the
   **Local** link. The private link changes on every start.
 
 ```sh
-ssh -t -o ExitOnForwardFailure=yes -L 46004:127.0.0.1:46004 user@box seed-seeker serve --local --non-interactive
+ssh -t -o ExitOnForwardFailure=yes -L 46004:127.0.0.1:46004 user@box seed-seeker serve --local
 ```
 
 All connected browsers share one in-memory search on the host. Build simple or
@@ -108,9 +110,15 @@ search.
   closing the room.
 
 Controllers can change helper worker counts, disable or remove helpers, and
-turn off local work to search exclusively on helpers. Stop the active search
-before switching roles. Closing the browser leaves the CLI running, including
-any volunteering. Use **Stop helping** or stop the process to end it.
+turn off local work to search exclusively on helpers.
+
+To switch roles, choose the new one. A cluster with no connected helpers, or a
+cloud room that is not shared, closes automatically. The host refuses and names
+what to stop while a search is running, helpers are connected, a room is
+shared, or the machine is helping or volunteering.
+
+Closing the browser leaves the CLI running, including any volunteering. Use
+**Stop helping** or stop the process to end it.
 
 For an SSH-only setup, keep the browser on loopback and start hosting from
 **Control**. Only the cluster needs a reachable private address. Discovery

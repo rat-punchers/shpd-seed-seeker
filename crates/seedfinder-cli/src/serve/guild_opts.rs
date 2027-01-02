@@ -53,22 +53,27 @@ pub(super) fn new_run_id() -> Result<String, String> {
     Ok(id)
 }
 
-pub(super) fn start_cluster(action: &str, input: &str) -> Result<(), String> {
-    let cmd = if action == "host" {
-        let d: Value = serde_json::from_str(input).map_err(|_| "Invalid cluster settings.")?;
-        let host = d["host"].as_str().ok_or("Enter a bind IPv4.")?;
-        let port = d["port"]
-            .as_u64()
-            .filter(|n| *n <= 65535)
-            .ok_or("Invalid port.")?;
-        json!({"type":"host","host":host,"port":port})
-    } else {
-        json!({"type":"control","link":input.trim()})
-    };
-    if let Some(error) = controller(&cmd)["error"].as_str() {
-        return Err(error.into());
+/// Check the settings of a cluster to host or control, without starting it.
+pub(super) fn cluster_command(action: &str, input: &str) -> Result<Value, String> {
+    if action != "host" {
+        let link = input.trim();
+        cluster::check_link(link)?;
+        return Ok(json!({"type":"control","link":link}));
     }
-    Ok(())
+    let d: Value = serde_json::from_str(input).map_err(|_| "Invalid cluster settings.")?;
+    let host = d["host"].as_str().ok_or("Enter a bind IPv4.")?;
+    cluster::hub::parse_bind_host(Some(host))?;
+    let port = d["port"]
+        .as_u64()
+        .filter(|n| *n <= 65535)
+        .ok_or("Invalid port.")?;
+    Ok(json!({"type":"host","host":host,"port":port}))
+}
+
+pub(super) fn start_cluster(command: &Value) -> Result<(), String> {
+    controller(command)["error"]
+        .as_str()
+        .map_or(Ok(()), |error| Err(error.into()))
 }
 
 pub(super) fn join_helper(address: &str, name: &str, workers: usize) -> Result<(), String> {

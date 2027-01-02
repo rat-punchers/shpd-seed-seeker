@@ -123,7 +123,7 @@ impl Host {
                     job.refresh();
                 }
                 if slot.as_ref().is_some_and(job::Job::running) {
-                    return Err("Stop the search before switching rooms.".into());
+                    return Err("A search is running. Stop it before you volunteer, help, host or disconnect.".into());
                 }
                 return role.change(action, input, self.workers.get());
             }

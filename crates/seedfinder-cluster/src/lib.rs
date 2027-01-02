@@ -138,6 +138,22 @@ fn current() -> MutexGuard<'static, Lifecycle> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Check the input of [`join`] without connecting or changing the active role.
+///
+/// # Errors
+/// Returns the message `join` would report for an invalid address, name or limit.
+pub fn check_join(address: &str, name: &str, capacity: usize) -> Result<(), &'static str> {
+    JoinTarget::new(address, name, capacity).map(drop)
+}
+
+/// Check a private controller link without connecting or changing the active role.
+///
+/// # Errors
+/// Returns the message a `control` command would report for an invalid link.
+pub fn check_link(link: &str) -> Result<(), &'static str> {
+    wire::controller_link(link).map(drop)
+}
+
 /// Join an open cluster by address or origin. If already helping, return the
 /// active snapshot without starting another connection or increasing CPU limit.
 #[must_use]
