@@ -1,7 +1,9 @@
-//! Sub-chunk lease execution for [`super::local_gpu::LocalGpuPool`].
+//! Runs each lease of [`super::local_gpu::LocalGpuPool`] as one multicore search
+//! and reports its contiguous confirmed prefix while the search goes on.
 
+use super::local_screener::LocalScreener;
 use crate::{
-    scan::{Match, Report},
+    scan::{LOCAL_FLUSH_INTERVAL, Match, Report},
     wire::Task,
 };
 use shpd_seedfinder_core::{
@@ -9,10 +11,11 @@ use shpd_seedfinder_core::{
     catalog::item,
     feasibility::QueryPlan,
     main_world::{CanonicalMainWorldGenerator, ConfiguredMainWorldGenerator},
+    model::GeneratedWorld,
     query::SearchQuery,
     results_export::MAX_RESULTS,
     search::{
-        ScreenOutcome, Screener, SearchOptions, StreamingSearchState as State,
+        Screener, SearchOptions, StreamingSearchState as State,
         spawn_partial_streaming_search_with_screener,
     },
     seed::TOTAL_SEEDS,
@@ -21,41 +24,23 @@ use std::{
     num::NonZeroUsize,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicI64, Ordering},
+        atomic::{AtomicI64, Ordering},
         mpsc::{SyncSender, TrySendError},
     },
     thread,
     time::{Duration, Instant},
 };
 
-const INITIAL_SUB_CHUNK: u64 = 4_096;
-const MIN_SUB_CHUNK: u64 = 64;
-const MAX_SUB_CHUNK: u64 = 1_048_576;
-const TARGET_SUB_CHUNK_MS: u128 = 250;
 const POLL_SLEEP: Duration = Duration::from_millis(5);
+const MIN_CHUNK: u64 = 4;
+const MAX_CHUNK: u64 = 1_024;
+/// Leases aim for two seconds, which makes a chunk about 8 ms of work.
+const CHUNKS_PER_WORKER: u64 = 256;
 
 pub(super) struct GpuUpdate {
     pub job: i64,
     pub message: String,
     pub last: bool,
-}
-
-struct LeaseScreener(Arc<dyn Screener>);
-
-impl Screener for LeaseScreener {
-    fn next_window_size(&self, stop: &AtomicBool) -> Option<u32> {
-        self.0.next_window_size(stop)
-    }
-
-    fn screen_window(&self, start_seed: u64, count: u32, stop: &AtomicBool) -> ScreenOutcome {
-        self.0.screen_window(start_seed, count, stop)
-    }
-
-    fn wake(&self) {
-        self.0.wake();
-    }
-
-    fn on_search_end(&self) {}
 }
 
 pub(super) fn send_update(
@@ -79,28 +64,17 @@ pub(super) fn send_update(
     }
 }
 
-struct ChunkOutput {
+struct Confirmed {
     confirmed_to: u64,
     matches: Vec<Match>,
 }
 
-struct ChunkContext<'a> {
-    generator: &'a Arc<ConfiguredMainWorldGenerator>,
-    search: &'a SearchQuery,
-    plan: &'a QueryPlan,
-    options: SearchOptions,
-    screener: &'a Arc<dyn Screener>,
-    lease_screener: &'a Arc<dyn Screener>,
-    current_job: &'a AtomicI64,
-    job: i64,
-}
-
-fn finalize_sub_chunk(
+fn finalize_progress(
     cursor: u64,
     mut confirmed_to: u64,
     mut recipes: Vec<SeedRecipe>,
     cap: usize,
-) -> ChunkOutput {
+) -> Confirmed {
     recipes.retain(|r| (cursor..confirmed_to).contains(&r.seed.value()));
     recipes.sort_by_key(|r| r.seed.value());
     recipes.dedup_by_key(|r| r.seed.value());
@@ -116,178 +90,164 @@ fn finalize_sub_chunk(
             selected_trinket: recipe.trinket.map(|id| item(id).stable_id),
         })
         .collect();
-    ChunkOutput {
+    Confirmed {
         confirmed_to,
         matches,
     }
 }
 
-fn run_sub_chunk(
-    ctx: &ChunkContext<'_>,
+/// Lease sizes follow the measured speed. Fast searches get chunks large enough
+/// to keep workers off the shared cursor. Slow ones get small chunks, so that
+/// the confirmed prefix keeps moving and a cancellation loses little work.
+fn chunk_size(seeds: u64, workers: usize) -> NonZeroUsize {
+    let chunks = (workers as u64).saturating_mul(CHUNKS_PER_WORKER);
+    let chunk = (seeds / chunks).clamp(MIN_CHUNK, MAX_CHUNK);
+    usize::try_from(chunk)
+        .ok()
+        .and_then(NonZeroUsize::new)
+        .expect("between the chunk limits")
+}
+
+struct LeaseRun<'a> {
+    task: &'a Task,
+    current_job: &'a AtomicI64,
+    output: &'a SyncSender<GpuUpdate>,
+    query: &'a SearchQuery,
+    plan: &'a QueryPlan,
+    workers: NonZeroUsize,
+    generator: Arc<ConfiguredMainWorldGenerator>,
+    /// Every seed of the lease before this one has been reported.
     cursor: u64,
-    sub_len: u64,
-) -> Result<Option<ChunkOutput>, ()> {
-    let cancelled = || ctx.current_job.load(Ordering::Relaxed) != ctx.job;
-    let handle = spawn_partial_streaming_search_with_screener(
-        ctx.generator,
-        ctx.search.clone(),
-        ctx.options,
-        cursor,
-        sub_len,
-        Some(Arc::clone(ctx.lease_screener)),
-    )
-    .map_err(|_| ())?;
-    while !handle.is_finished() {
-        if cancelled() {
-            handle.cancel();
-            ctx.screener.wake();
-            drop(handle);
-            return Ok(None);
+    matches: usize,
+}
+
+impl LeaseRun<'_> {
+    fn cancelled(&self) -> bool {
+        self.current_job.load(Ordering::Relaxed) != self.task.job
+    }
+
+    /// Reports the seeds up to `to`. Returns `false` once the lease is over.
+    fn report(&mut self, to: u64, recipes: Vec<SeedRecipe>) -> bool {
+        let cap = MAX_RESULTS - self.matches;
+        let confirmed = finalize_progress(self.cursor, to, recipes, cap);
+        self.matches += confirmed.matches.len();
+        let message = serde_json::to_string(&Report::Progress {
+            job: self.task.job,
+            from: self.cursor,
+            to: confirmed.confirmed_to,
+            matches: confirmed.matches,
+        })
+        .expect("plain JSON report");
+        self.cursor = confirmed.confirmed_to;
+        let last = self.cursor == self.task.range.end_seed_exclusive || self.matches == MAX_RESULTS;
+        let job = self.task.job;
+        let update = GpuUpdate { job, message, last };
+        send_update(self.output, self.current_job, job, update) && !last
+    }
+
+    /// Searches the rest of the lease, or until the result cap. Returns `false`
+    /// once the lease is over. Dropping the search stops its workers.
+    fn search(&mut self, screener: Option<Arc<dyn Screener>>) -> Result<bool, ()> {
+        let end = self.task.range.end_seed_exclusive;
+        let options = SearchOptions {
+            start_seed: 0,
+            end_seed_exclusive: TOTAL_SEEDS,
+            workers: self.workers,
+            chunk_size: chunk_size(end - self.cursor, self.workers.get()),
+            max_results: NonZeroUsize::new(MAX_RESULTS).expect("nonzero max results"),
+        };
+        let search = spawn_partial_streaming_search_with_screener(
+            &self.generator,
+            self.query.clone(),
+            options,
+            self.cursor,
+            end - self.cursor,
+            screener,
+        )
+        .map_err(|_| ())?;
+        let mut flushed = Instant::now();
+        // Matches found beyond the confirmed prefix.
+        let mut ahead: Vec<GeneratedWorld> = Vec::new();
+        loop {
+            if self.cancelled() {
+                return Ok(false);
+            }
+            let finished = search.is_finished();
+            if !finished && flushed.elapsed() < LOCAL_FLUSH_INTERVAL {
+                thread::sleep(POLL_SLEEP);
+                continue;
+            }
+            flushed = Instant::now();
+            // Read the prefix first: every match inside it is then available.
+            let confirmed = end - search.resume_coverage().remaining;
+            ahead.extend(search.drain_results(usize::MAX));
+            if finished && search.state() != State::Completed {
+                return Err(());
+            }
+            if confirmed > self.cursor {
+                let (ready, rest) = ahead
+                    .into_iter()
+                    .partition(|world| world.seed.value() < confirmed);
+                ahead = rest;
+                let recipes = auto_trinkets::finish_matches(
+                    self.generator.as_ref(),
+                    self.query,
+                    self.plan,
+                    ready,
+                )
+                .into_iter()
+                .map(|found| found.recipe)
+                .collect();
+                if self.cancelled() || !self.report(confirmed, recipes) {
+                    return Ok(false);
+                }
+            }
+            if finished {
+                return Ok(true);
+            }
         }
-        thread::sleep(POLL_SLEEP);
     }
-    if cancelled() {
-        drop(handle);
-        return Ok(None);
-    }
-    let worlds = handle.drain_results(usize::MAX);
-    match handle.state() {
-        State::Completed => {}
-        State::Cancelled => return Ok(None),
-        State::Failed | State::Running => return Err(()),
-    }
-    let remaining = handle.resume_coverage().remaining;
-    drop(handle);
-    let confirmed_to = cursor + sub_len.saturating_sub(remaining);
-    if confirmed_to == cursor {
-        return Ok(Some(ChunkOutput {
-            confirmed_to,
-            matches: Vec::new(),
-        }));
-    }
-    let worlds: Vec<_> = worlds
-        .into_iter()
-        .filter(|w| (cursor..confirmed_to).contains(&w.seed.value()))
-        .collect();
-    let recipes: Vec<_> =
-        auto_trinkets::finish_matches(ctx.generator.as_ref(), ctx.search, ctx.plan, worlds)
-            .into_iter()
-            .map(|m| m.recipe)
-            .collect();
-    Ok(Some(finalize_sub_chunk(
-        cursor,
-        confirmed_to,
-        recipes,
-        MAX_RESULTS,
-    )))
 }
 
 pub(super) fn run_lease(
     task: &Task,
     current_job: &AtomicI64,
     output: &SyncSender<GpuUpdate>,
-    screener: &Arc<dyn Screener>,
-    search: &SearchQuery,
+    screener: &Arc<LocalScreener>,
+    query: &SearchQuery,
     plan: &QueryPlan,
     workers: usize,
 ) -> Result<(), ()> {
-    let cancelled = || current_job.load(Ordering::Relaxed) != task.job;
-    if cancelled() {
-        return Ok(());
-    }
-    let end = task.range.end_seed_exclusive;
-    let mut cursor = task.range.start_seed;
-    if plan.is_unsatisfiable() {
-        let message = serde_json::to_string(&Report::Progress {
-            job: task.job,
-            from: cursor,
-            to: end,
-            matches: Vec::new(),
-        })
-        .expect("plain JSON report");
-        let _ = send_update(
-            output,
-            current_job,
-            task.job,
-            GpuUpdate {
-                job: task.job,
-                message,
-                last: true,
-            },
-        );
-        return Ok(());
-    }
-    let generator = Arc::new(CanonicalMainWorldGenerator::with_challenges(
-        search.challenges,
-    ));
-    let lease_screener: Arc<dyn Screener> = Arc::new(LeaseScreener(Arc::clone(screener)));
-    let ctx = ChunkContext {
-        generator: &generator,
-        search,
-        plan,
-        options: SearchOptions {
-            start_seed: 0,
-            end_seed_exclusive: TOTAL_SEEDS,
-            workers: NonZeroUsize::new(workers.max(1)).expect("at least one worker"),
-            chunk_size: NonZeroUsize::new(4).expect("nonzero chunk size"),
-            max_results: NonZeroUsize::new(MAX_RESULTS).expect("nonzero max results"),
-        },
-        screener,
-        lease_screener: &lease_screener,
+    let mut run = LeaseRun {
+        task,
         current_job,
-        job: task.job,
+        output,
+        query,
+        plan,
+        workers: NonZeroUsize::new(workers).unwrap_or(NonZeroUsize::MIN),
+        generator: Arc::new(CanonicalMainWorldGenerator::with_challenges(
+            query.challenges,
+        )),
+        cursor: task.range.start_seed,
+        matches: 0,
     };
-    let mut sub_chunk = INITIAL_SUB_CHUNK;
-    while cursor < end && !cancelled() {
-        let sub_end = (cursor + sub_chunk).min(end);
-        let sub_len = sub_end - cursor;
-        let started = Instant::now();
-        let Some(chunk) = run_sub_chunk(&ctx, cursor, sub_len)? else {
-            return Ok(());
-        };
-        if chunk.confirmed_to == cursor {
-            sub_chunk = (sub_chunk / 2).max(1);
-            continue;
+    let end = task.range.end_seed_exclusive;
+    if plan.is_unsatisfiable() {
+        if !run.cancelled() {
+            run.report(end, Vec::new());
         }
-        if cancelled() {
-            return Ok(());
-        }
-        let saturated = chunk.confirmed_to < sub_end && chunk.matches.len() >= MAX_RESULTS;
-        let message = serde_json::to_string(&Report::Progress {
-            job: task.job,
-            from: cursor,
-            to: chunk.confirmed_to,
-            matches: chunk.matches,
-        })
-        .expect("plain JSON report");
-        if !send_update(
-            output,
-            current_job,
-            task.job,
-            GpuUpdate {
-                job: task.job,
-                message,
-                last: chunk.confirmed_to == end || saturated,
-            },
-        ) {
-            return Ok(());
-        }
-        cursor = chunk.confirmed_to;
-        if saturated {
-            break;
-        }
-        if chunk.confirmed_to < sub_end {
-            sub_chunk = (sub_chunk / 2).max(1);
-        } else if sub_len == sub_chunk {
-            let elapsed = started.elapsed().as_millis().max(1);
-            let target = u128::from(sub_len) * TARGET_SUB_CHUNK_MS / elapsed;
-            sub_chunk =
-                u64::try_from(target.clamp(u128::from(MIN_SUB_CHUNK), u128::from(MAX_SUB_CHUNK)))
-                    .unwrap_or(INITIAL_SUB_CHUNK);
-        }
+        return Ok(());
+    }
+    let mut screener = Some(Arc::clone(screener) as Arc<dyn Screener>);
+    while run.cursor < end && run.search(screener.take())? {
+        // The result cap stopped this search, and a window still being screened
+        // can leave most of its matches unconfirmed. Matches this common need no
+        // screening, and workers on their own confirm every chunk they claim.
     }
     Ok(())
 }
 
+#[cfg(test)]
+mod lease_tests;
 #[cfg(test)]
 mod tests;
