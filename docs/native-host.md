@@ -127,19 +127,20 @@ ssh -t -o ExitOnForwardFailure=yes -L 46004:127.0.0.1:46004 -L 46003:127.0.0.1:4
 ```
 
 - **Run searches on the remote CPU or GPU** by opening the private link
-  printed by the CLI. You can also paste it into **Community → LAN & Tailnet**
-  on the public website and choose **Open control center**. This opens the
+  printed by the CLI. You can also paste it into **Settings → Environments →
+  Server or faster PC** on the public website and choose **Open control
+  center**. This opens the
   embedded Seed Seeker web app hosted by the CLI. Only the person controlling
   the host needs this link.
-- **Contribute this browser’s CPU** from **Community → LAN & Tailnet** by
-  entering `127.0.0.1:46003` and choosing **Help this cluster**. Allow
+- **Contribute this browser’s CPU** from **Settings → Environments → Help it
+  from here** by entering `127.0.0.1:46003` and choosing **Start helping**. Allow
   local network access when prompted. This optional helper uses the public
   website’s browser engine. Use the CLI’s **Help** panel on a second machine
   to contribute native CPU workers instead.
 - **Use Tailscale Serve** as an alternative to forwarding the helper port.
   With the native cluster listening on loopback or all interfaces, run
   `tailscale serve http://127.0.0.1:46003` on the host. Enter the resulting
-  `https://machine.tailnet.ts.net` address in the site’s LAN & Tailnet panel.
+  `https://machine.tailnet.ts.net` address in the same place.
   Keep the service private to your tailnet. Do not use Funnel.
 
 Use matching versions of the public web app and native engine. HTTPS pages

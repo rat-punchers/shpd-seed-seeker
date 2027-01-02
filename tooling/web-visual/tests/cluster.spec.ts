@@ -6,12 +6,13 @@ import {
   expectNoBrowserErrors,
 } from './helpers/browser-errors'
 import { openPrivateLink, withCluster } from './helpers/cluster'
+import { closeSettings } from './helpers/settings'
 import { test as base, expect, type Page } from './helpers/test'
 
 const environments = (page: Page) =>
   page.getByRole('button', { name: /^Environments/ })
-const dialog = (page: Page) =>
-  page.getByRole('dialog', { name: 'Environments' })
+const devices = (page: Page) =>
+  page.getByRole('region', { name: 'Environments', exact: true })
 
 async function openHost(page: Page, link: string) {
   // A paused tab with two 256-seed assignments and one slot per device.
@@ -69,12 +70,19 @@ test.use({ trace: 'off', screenshot: 'off' })
 
 async function pairPhone(page: Page, phone: Page) {
   await environments(page).click()
-  const joinUrl = await dialog(page).getByLabel('Helper join URL').inputValue()
+  await devices(page).getByRole('button', { name: 'Phone or computer' }).click()
+  const guide = page.getByRole('dialog', { name: 'Add a device' })
+  const joinUrl = await guide
+    .getByRole('textbox', { name: 'Helper join URL' })
+    .inputValue()
+  await expect(guide).toContainText('Waiting for a device')
   await phone.goto(joinUrl)
   await phone.getByLabel('Device name').fill('Pocket')
   await phone.getByRole('button', { name: 'Join cluster' }).click()
   await expect(phone.getByRole('status')).toContainText('Ready for searches')
-  await expect(dialog(page)).toContainText('2 ready')
+  await expect(guide).toContainText('Pocket connected')
+  await guide.getByRole('button', { name: 'See your devices' }).click()
+  await expect(devices(page)).toContainText('2 ready')
 }
 
 test('a phone joins, supplies real matches to Find and can be disabled and removed', async ({
@@ -82,7 +90,7 @@ test('a phone joins, supplies real matches to Find and can be disabled and remov
   phone,
 }) => {
   await pairPhone(page, phone)
-  await dialog(page).getByRole('button', { name: 'Close' }).click()
+  await closeSettings(page)
   await page.getByRole('button', { name: 'Resume search' }).click()
   await expect(page.getByTitle('512 seeds tested')).toBeVisible()
   await expect(page.getByText('Completed', { exact: true })).toBeVisible()
@@ -90,27 +98,31 @@ test('a phone joins, supplies real matches to Find and can be disabled and remov
     'AAA-AAA-AAH'
   )
   await environments(page).click()
-  const pocket = dialog(page).getByRole('region', { name: 'Pocket' })
+  const pocket = devices(page).getByRole('region', { name: 'Pocket' })
   await expect(pocket).toContainText('256 tested')
   await expect(pocket).toContainText('35 matches')
   await expect(
-    dialog(page).getByRole('region', { name: 'This device' })
+    devices(page).getByRole('region', { name: 'This device' })
   ).toContainText('37 matches')
   const use = pocket.getByRole('switch')
   await use.click()
   await expect(phone.getByRole('status')).toContainText(
     'Disabled by controller'
   )
-  await pocket.getByRole('button', { name: 'Edit Pocket' }).click()
-  await pocket.getByLabel('Environment name').fill('Pocket II')
-  await pocket.getByRole('button', { name: 'Save' }).click()
+  await pocket.getByRole('button', { name: 'Manage Pocket' }).click()
+  await devices(page).getByLabel('Device name').fill('Pocket II')
+  await devices(page).getByRole('button', { name: 'Rename' }).click()
   await expect(phone.getByRole('status')).toContainText('Pocket II')
   await page.setViewportSize({ width: 320, height: 568 })
-  await dialog(page).getByRole('button', { name: 'Edit Pocket II' }).click()
-  await dialog(page).getByRole('button', { name: 'Forget…' }).click()
-  await dialog(page).getByRole('button', { name: 'Forget device' }).click()
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth
+    )
+  ).toBeLessThanOrEqual(0)
+  await devices(page).getByRole('button', { name: 'Forget…' }).click()
+  await devices(page).getByRole('button', { name: 'Forget device' }).click()
   await expect(phone.getByRole('alert')).toContainText('Removed')
-  await expect(dialog(page)).not.toContainText('Pocket')
+  await expect(devices(page)).not.toContainText('Pocket')
   // The helper's final discovery survived in the ordinary saved tab.
   await expect
     .poll(() =>
@@ -147,12 +159,11 @@ test('a remote-only search shows live rate and finishes its unconfirmed range af
   })
 
   await pairPhone(page, phone)
-  const local = dialog(page).getByRole('region', { name: 'This device' })
-  const pocket = dialog(page).getByRole('region', { name: 'Pocket' })
-  const close = dialog(page).getByRole('button', { name: 'Close' })
+  const local = devices(page).getByRole('region', { name: 'This device' })
+  const pocket = devices(page).getByRole('region', { name: 'Pocket' })
   await local.getByRole('switch').click()
   await expect(local).toContainText('Disabled')
-  await close.click()
+  await closeSettings(page)
   await page.getByRole('button', { name: 'Resume search' }).click()
   await expect(page.getByTitle('256 seeds tested')).toBeVisible()
   await expect(
@@ -165,7 +176,7 @@ test('a remote-only search shows live rate and finishes its unconfirmed range af
 
   await expect.poll(() => droppedProgress).toBe(true)
   await phone.reload()
-  await expect(dialog(page)).toContainText('Waiting for workers')
+  await expect(devices(page)).toContainText('Waiting for workers')
   await expect(pocket).toContainText('Offline')
   await expect(pocket.getByText('0 seeds/s', { exact: true })).toBeVisible()
   await phone.getByRole('button', { name: 'Reconnect' }).click()
@@ -173,7 +184,7 @@ test('a remote-only search shows live rate and finishes its unconfirmed range af
   await expect(pocket).toContainText('72 matches')
   await expect(phone.getByText('256', { exact: true })).toBeVisible()
   await expect(local).not.toContainText('tested')
-  await close.click()
+  await closeSettings(page)
   await expect(page.getByText('Completed', { exact: true })).toBeVisible()
   await expect(page.getByTitle('512 seeds tested')).toBeVisible()
   await expect(
@@ -216,8 +227,13 @@ test('a native CLI contributes real matches and unpairs on Ctrl+C', async ({
   await withCluster(async (link) => {
     await openHost(page, link)
     await environments(page).click()
-    const panel = dialog(page)
-    const joinUrl = await panel.getByLabel('Helper join URL').inputValue()
+    const panel = devices(page)
+    await panel.getByRole('button', { name: 'Phone or computer' }).click()
+    const guide = page.getByRole('dialog', { name: 'Add a device' })
+    const joinUrl = await guide
+      .getByRole('textbox', { name: 'Helper join URL' })
+      .inputValue()
+    await page.keyboard.press('Escape')
     const worker = spawn(
       cli ?? '',
       ['--cluster-worker', '--host', joinUrl, '--name', 'Native'],
@@ -229,7 +245,7 @@ test('a native CLI contributes real matches and unpairs on Ctrl+C', async ({
     try {
       const native = panel.getByRole('region', { name: 'Native' })
       await expect(native).toContainText('Ready')
-      await panel.getByRole('button', { name: 'Close' }).click()
+      await closeSettings(page)
       await page.getByRole('button', { name: 'Resume search' }).click()
       await expect(page.getByTitle('512 seeds tested')).toBeVisible()
       await expect(

@@ -1,7 +1,6 @@
 import {
   CloudIcon,
   LinkBreakIcon,
-  NetworkIcon,
   PlugsConnectedIcon,
   PlusIcon,
   QrCodeIcon,
@@ -10,6 +9,7 @@ import { Button } from '@seed-seeker/design/ui/button'
 import { Dialog, DialogContent } from '@seed-seeker/design/ui/dialog'
 import { useStore } from '@tanstack/react-store'
 import { useState } from 'react'
+import { openSettings } from '../../app/store/mode'
 import { isNativeHost } from '../../engine/native-host'
 import { compactNumber, formatRate } from '../../shared/format'
 import { Brazier } from '../../shared/ui/WorkspaceHeading'
@@ -25,9 +25,7 @@ import type { PublicSearchListing } from './protocol'
 import { useCommunity } from './use-community'
 
 export function CommunityWorkspace() {
-  const [dialog, setDialog] = useState<
-    'host' | 'join' | 'network' | PublicSearchListing
-  >()
+  const [dialog, setDialog] = useState<'host' | 'join' | PublicSearchListing>()
   const state = useCommunity(!dialog)
   const { rate, helpers, running, reporting } = totals(state.data)
   const { room, status } = useStore(controller)
@@ -80,11 +78,6 @@ export function CommunityWorkspace() {
             </Button>
           </div>
         </header>
-        <div className="flex justify-center px-4 pt-3">
-          <Button variant="outline" onClick={() => setDialog('network')}>
-            <NetworkIcon aria-hidden /> LAN &amp; Tailnet
-          </Button>
-        </div>
         {isNativeHost() && nativeHelper ? (
           <section
             aria-label="Helping a search"
@@ -144,13 +137,17 @@ export function CommunityWorkspace() {
         }}
       >
         <DialogContent className="max-h-[90dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto overscroll-contain sm:max-w-lg">
-          <HostPanel />
+          <HostPanel
+            onDevices={() => {
+              close()
+              openSettings('environments')
+            }}
+          />
         </DialogContent>
       </Dialog>
       {dialog && dialog !== 'host' && (
         <JoinDialog
           room={typeof dialog === 'string' ? undefined : dialog}
-          privateNetwork={dialog === 'network'}
           onClose={close}
         />
       )}

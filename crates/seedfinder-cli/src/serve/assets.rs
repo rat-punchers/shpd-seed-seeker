@@ -166,6 +166,7 @@ fn shell_target(path: &str) -> Option<&'static str> {
         "/find/advanced" => Some("/find/advanced.html"),
         "/analyze" => Some("/analyze.html"),
         "/community" => Some("/community.html"),
+        "/settings" => Some("/settings.html"),
         "/help" => Some("/help.html"),
         _ => None,
     }

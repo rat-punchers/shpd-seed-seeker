@@ -167,7 +167,7 @@ it('notes the first speed-up after 2 seconds, once per device', () => {
   wait(1)
   expect(note()?.textContent).toBe(
     'Sped up by your GPU' +
-      'Results stay the same. You can turn this off in Advanced, under Performance.' +
+      'Results stay the same. You can turn this off in Settings.' +
       'Got it'
   )
   expect($gpuIntroSeen.get()).toBe(true)

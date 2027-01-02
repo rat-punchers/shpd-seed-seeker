@@ -10,6 +10,22 @@ This supports **one controller** and any number of helpers (bounded only by the
 512 KiB roster frame). macOS, Linux, Windows, Android, iPhone, iPad, the native
 CLI and the web browser can each control a search or help another device.
 
+## Your own devices on the web
+
+Open **Settings → Environments** from the gear at the top of any page. The map
+shows every device working on your search, whether it is ready, searching or
+offline, and its seeds/s.
+
+- **Phone or computer** creates a private room with a QR code and link. Open it
+  on the other device and confirm to start helping.
+- **Server or faster PC** walks through installing the CLI, running
+  `seed-seeker serve` and opening its private link over your LAN, Tailscale or
+  SSH.
+- **Help it from here** lends this browser’s CPU to a search running elsewhere.
+  It keeps helping while you use the rest of the site. Keep the tab open.
+- Select a connected device to rename it, limit its workers or forget it. Its
+  switch pauses it. **Who can join** manages the link and public listing.
+
 ## Community on the web
 
 Open **Community** at `/community` (or `/help`) to see public searches, shared
@@ -18,7 +34,7 @@ finds, speed stats, and the all-time helper leaderboard.
 - **Help** opens the CPU and device settings; work starts only after **Start
   helping**. Close the dialog or choose **Stop helping** to disconnect.
 - **Join by link** accepts a same-site cloud room link or QR scan (camera or
-  image). Open links for other hosts directly.
+  image). A private host’s link opens the matching guide from Settings.
 - **Host a search → Create private room** starts a cloud room. Choose **Create
   reusable link** to share privately with friends (with QR code and link
   rotation) or **List in Community** to publish the room so anyone can join.
@@ -136,8 +152,9 @@ public tunnels and port forwarding.
   disable local scans or `--seeds 512` for a short run starting at
   `AAA-AAA-AAA`. Matches go to stdout; status goes to stderr.
 - **Browser (Bun web host)** — Keep the host terminal running, open the printed
-  private controller link in one tab, and open **Find → Environments** to see
-  connected helpers and copy the `/join` URL for browser helpers. Anyone with
+  private controller link in one tab, and open **Settings → Environments** to
+  see connected helpers. **Phone or computer** there shows the `/join` URL for
+  browser helpers. Anyone with
   that `#host=` link can take control of the Bun host.
 
 ## 3. Join as a helper

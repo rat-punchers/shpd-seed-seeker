@@ -2,12 +2,7 @@ import { afterEach, beforeEach, expect, it } from 'bun:test'
 import { TooltipProvider } from '@seed-seeker/design/ui/tooltip'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import {
-  $query,
-  $workerCount,
-  setQuery,
-  setWorkerCount,
-} from '../../../src/app/store/query'
+import { $query, setQuery } from '../../../src/app/store/query'
 import { AdvancedQuery } from '../../../src/features/advanced'
 import { challengeEffect } from '../../../src/features/advanced/settings/Challenges'
 import {
@@ -110,7 +105,6 @@ it('keeps the floor limit visible and folds the other settings into More options
     'Wandmaker',
     'Blacksmith',
     'Rooms and feelings',
-    'Performance',
     'Challenges',
   ])
   for (const name of titles)
@@ -253,26 +247,6 @@ it('toggles the three farming floors, and lists and removes other floor requirem
     container.querySelector('[aria-label="Remove floor 3 requirement"]')
   )
   expect($query.get().floorRequirements).toEqual([])
-})
-
-it('sets the worker count, and has no Workers slider on one core', async () => {
-  setWorkerCount(8)
-  await render()
-  const workers = section('Performance')?.querySelector<HTMLElement>(
-    '[role="slider"]'
-  ) as HTMLElement
-  expect(section('Performance')?.textContent).toContain('8 of 8 cores')
-  await slide(workers, 2)
-  expect($workerCount.get()).toBe(3)
-  expect(section('Performance')?.textContent).toContain('3 of 8 cores')
-  act(() => root?.unmount())
-  setWorkerCount(8)
-  stubCores(1)
-  await render()
-  // The section stays for the GPU setting.
-  expect(control('GPU acceleration')).not.toBeNull()
-  expect(section('Performance')?.querySelector('[role="slider"]')).toBeNull()
-  expect(container.textContent).not.toContain('Workers')
 })
 
 it('toggles challenges and says what each changes', async () => {

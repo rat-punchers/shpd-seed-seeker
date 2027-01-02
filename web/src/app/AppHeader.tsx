@@ -21,6 +21,7 @@ import {
   githubStarLabel,
   useGitHubStars,
 } from './github-stars'
+import { SettingsButton } from './SettingsButton'
 import { ThemeToggle } from './ThemeToggle'
 import { preloadWorkspace } from './workspaces'
 
@@ -161,6 +162,7 @@ export function AppHeader() {
               </span>
             </a>
           </Button>
+          <SettingsButton />
           <ThemeToggle className="size-10 border-transparent bg-transparent hover:bg-white/10" />
         </div>
       </div>

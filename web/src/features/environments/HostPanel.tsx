@@ -1,42 +1,30 @@
-import { BinocularsIcon, CloudIcon, LinkBreakIcon } from '@phosphor-icons/react'
+import {
+  BinocularsIcon,
+  CloudIcon,
+  LinkBreakIcon,
+  NetworkIcon,
+} from '@phosphor-icons/react'
 import { Button } from '@seed-seeker/design/ui/button'
 import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@seed-seeker/design/ui/dialog'
-import { useStore } from '@tanstack/react-store'
 import { useState } from 'react'
 import { setMode } from '../../app/store/mode'
-import { $nativeHost, isNativeHost } from '../../engine/native-host'
+import { isNativeHost } from '../../engine/native-host'
 import { useSearchRunning } from '../search/use-search-running'
 import { CommunityShare } from './CommunityShare'
-import { $contributions, controller } from './controller'
-import { EnvironmentRow } from './EnvironmentRow'
 import { disconnectCloud, startCloudCluster } from './entry'
-import { urlHost } from './native-protocol'
-import { PrivateNetwork } from './PrivateNetwork'
+import { useSummary } from './environment-status'
 import { ShareHost } from './ShareHost'
 
-export function HostPanel() {
-  const { status, peers, local, cloud, nativeOrigin, nativeInviteLink } =
-    useStore(controller)
-  const live = useStore($contributions)
+export function HostPanel({ onDevices }: { onDevices: () => void }) {
+  const { status, cloud, standalone, ready, hostDisplay } = useSummary()
   const native = isNativeHost()
-  const hostName = useStore($nativeHost, (state) => state.info?.name)
-  const hostDisplay = !native
-    ? location.host
-    : cloud
-      ? (urlHost(nativeInviteLink) ?? hostName ?? location.host)
-      : (urlHost(nativeOrigin) ?? location.host)
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState<string>()
   const searching = useSearchRunning()
-  const standalone = status === 'standalone'
-  const ready =
-    peers.filter(
-      (peer) => peer.online && peer.enabled && !live?.byId[peer.id]?.error
-    ).length + Number(local && !live?.byId.local?.error)
 
   async function startCloud() {
     setStarting(true)
@@ -103,7 +91,12 @@ export function HostPanel() {
             </Button>
           </div>
 
-          <PrivateNetwork />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p>Just want your own devices to help?</p>
+            <Button type="button" variant="outline" onClick={onDevices}>
+              <NetworkIcon aria-hidden /> Add your devices
+            </Button>
+          </div>
         </div>
       ) : (
         <div className="grid min-w-0 gap-4">
@@ -140,12 +133,9 @@ export function HostPanel() {
             {searching ? 'View search in Find' : 'Choose items in Find'}
           </Button>
           {cloud ? <CommunityShare /> : <ShareHost />}
-          <div className="stone min-w-0 divide-y border bg-card px-3">
-            <EnvironmentRow />
-            {peers.map((peer) => (
-              <EnvironmentRow key={peer.id} peer={peer} />
-            ))}
-          </div>
+          <Button type="button" variant="outline" onClick={onDevices}>
+            <NetworkIcon aria-hidden /> Manage devices
+          </Button>
         </div>
       )}
     </section>

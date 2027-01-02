@@ -8,11 +8,11 @@ import {
   setGpuEnabled,
 } from '../../../src/app/store/query'
 import type { GpuInfo } from '../../../src/engine/gpu-protocol'
-import { gpuLine } from '../../../src/features/advanced/settings/gpu-line'
-import { Performance } from '../../../src/features/advanced/settings/Performance'
 import { initialCoordinatorState } from '../../../src/features/search/coordinator-state'
 import { $gpuStatus, type GpuStatus } from '../../../src/features/search/gpu'
 import { searchStore } from '../../../src/features/search/store'
+import { gpuLine } from '../../../src/features/settings/gpu-line'
+import { Performance } from '../../../src/features/settings/Performance'
 import {
   fromGpu,
   gpuWorkers,
@@ -141,23 +141,16 @@ describe('the setting', () => {
     expect(gpuSwitch()?.getAttribute('aria-checked')).toBe('true')
   })
 
-  it('loads the GPU only once Performance opens with the switch on', async () => {
+  it('loads the GPU once the setting shows with the switch on', async () => {
+    await act(async () => setGpuEnabled(false))
     await render()
     expect(gpuWorkers()).toEqual([])
-    await act(async () => setGpuEnabled(false))
-    await click(button('Performance'))
-    expect(gpuWorkers()).toEqual([])
-    await click(button('Performance'))
+    act(() => root?.unmount())
     await act(async () => $gpuEnabled.set(true))
+    await render()
     expect(gpuWorkers()).toHaveLength(1)
     await act(async () => fromGpu({ type: 'gpu:info', info: READY }))
     expect(setting()?.textContent).toBe(`GPU acceleration${HELP}Apple GPU`)
-  })
-
-  it('opens with the switch on and shows the device', async () => {
-    await render()
-    await click(button('Performance'))
-    expect(gpuWorkers()).toHaveLength(1)
   })
 
   it('saves the switch and stays usable during a search', async () => {
@@ -190,7 +183,6 @@ describe('the setting', () => {
 
   it('blames the graphics chip when the browser has WebGPU', async () => {
     await render()
-    await click(button('Performance'))
     await act(async () =>
       fromGpu({
         type: 'gpu:info',
@@ -217,7 +209,6 @@ describe('the setting', () => {
 
   it('starts over with Try Again after a driver problem', async () => {
     await render()
-    await click(button('Performance'))
     await act(async () =>
       fromGpu({
         type: 'gpu:info',

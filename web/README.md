@@ -7,7 +7,7 @@ React 19, Vite, Tailwind CSS v4 and `@seed-seeker/design` components.
   a category or select **Custom item**. **Presets & files** lists built-in
   and saved searches alongside file imports. Choosing a preset loads the
   whole search for editing. **More options** includes blanket requirements,
-  quests, room filters, challenges and performance. Choose a region to search
+  quests, room filters and challenges. Choose a region to search
   through its last loot floor or use the slider for an exact limit.
   **Compare odds** shows the estimated odds for each region. Simple offers a
   shorter item list with per-item floors. Its built-in presets open in
@@ -18,6 +18,9 @@ React 19, Vite, Tailwind CSS v4 and `@seed-seeker/design` components.
   runs locally. **New seed** opens the input again. Search a report or a map
   to find an item. **Identities** reveals the potion, scroll and ring key.
   **Run settings** changes the challenges and journal for the current seed.
+- **Settings**, from the gear in the header, holds what applies to every
+  search: the worker count, GPU acceleration and **Environments**, a map of
+  the devices sharing your search. Closing it returns to the last workspace.
 
 Find shows scan statistics and the requested items until the first match.
 The count beside **Matching seeds** updates as new seeds arrive. A green
@@ -59,8 +62,8 @@ separate upgraded wand. The main +4 wand cannot fill both roles.
 
 ## Routes and share links
 
-The build serves static shells at `/`, `/analyze`, `/find`, and
-`/find/advanced`. The root respects saved mode and view preferences and
+The build serves static shells at `/`, `/analyze`, `/find`,
+`/find/advanced`, `/community` and `/settings`. The root respects saved mode and view preferences and
 otherwise opens `/find/advanced`. Explicit `/find` links still open Simple.
 The browser reads the route on document load, then TanStack stores drive
 navigation and update the address bar.
@@ -127,7 +130,8 @@ the normal app via `src/start.tsx`. Cloud connections start when hosting,
 resuming a room, or confirming a join. `scripts/cluster/` serves the static
 files, LAN discovery beacon, `/cluster/info`, and WebSocket routing.
 `src/features/environments/` owns controller/helper sessions, worker limits,
-range assignment and progress. Find keeps the checkpoints in the ordinary
+range assignment and progress. `EnvironmentsOverview.tsx` is the map in
+Settings, and `guides.ts` opens the setup guides over any page. Find keeps the checkpoints in the ordinary
 results tabs. See the [wire format](../docs/cluster-protocol.md).
 
 ## Loading and search
@@ -143,12 +147,11 @@ without discarding the query.
 
 ## GPU acceleration
 
-With WebGPU and the switch in Advanced, under Performance, on, the GPU rules
-out seeds that cannot match, and the scan workers test only the rest. Results
-are the same.
+With WebGPU and the switch in Settings on, the GPU rules out seeds that
+cannot match, and the scan workers test only the rest. Results are the same.
 
 - The GPU worker is the only module that loads `gpu-pkg`. It starts with the
-  first search, or when Performance opens. Without WebGPU, or with the switch
+  first search, or when Settings opens. Without WebGPU, or with the switch
   off, nothing is downloaded.
 - Each scan worker asks the GPU worker about the seeds ahead of it over its
   own `MessagePort` (`screened-windows.ts`). It never waits: without an answer

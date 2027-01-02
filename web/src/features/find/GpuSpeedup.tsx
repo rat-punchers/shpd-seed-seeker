@@ -79,8 +79,7 @@ export function GpuNote() {
     <Alert variant="info">
       <AlertTitle>Sped up by your GPU</AlertTitle>
       <AlertDescription>
-        Results stay the same. You can turn this off in Advanced, under
-        Performance.
+        Results stay the same. You can turn this off in Settings.
       </AlertDescription>
       <Button
         type="button"

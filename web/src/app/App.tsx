@@ -5,10 +5,11 @@ import { useStore } from '@tanstack/react-store'
 import { useEffect } from 'react'
 import { $nativeHost } from '../engine/native-host'
 import { controller } from '../features/environments/controller'
+import { EnvironmentSetup } from '../features/environments/Environments'
 import { disconnectCloud } from '../features/environments/entry'
 import { AppHeader } from './AppHeader'
 import { SiteFooter } from './SiteFooter'
-import { $mode, isAppMode, setMode } from './store/mode'
+import { $mode, isWorkspace, setMode } from './store/mode'
 import { preloadWorkspace, workspaces } from './workspaces'
 
 /** Each workspace controls the transition between input and results. */
@@ -70,7 +71,7 @@ export function App() {
       <Tabs
         value={mode}
         onValueChange={(value) => {
-          if (isAppMode(value)) setMode(value)
+          if (isWorkspace(value)) setMode(value)
         }}
         className="dungeon min-h-svh w-full gap-0"
       >
@@ -88,7 +89,9 @@ export function App() {
             ? 'search'
             : mode === 'community'
               ? 'community'
-              : 'analysis'}
+              : mode === 'settings'
+                ? 'settings'
+                : 'analysis'}
         </button>
         <AppHeader />
         <main
@@ -101,6 +104,7 @@ export function App() {
           </TabsContent>
         </main>
         <SiteFooter />
+        <EnvironmentSetup />
       </Tabs>
     </TooltipProvider>
   )

@@ -1,4 +1,8 @@
-import { BookOpenTextIcon, CompassIcon } from '@phosphor-icons/react'
+import {
+  BookOpenTextIcon,
+  CompassIcon,
+  GearSixIcon,
+} from '@phosphor-icons/react'
 import { PixelMap } from '@seed-seeker/design/spd/pixel-icons'
 import { Button } from '@seed-seeker/design/ui/button'
 import {
@@ -64,7 +68,7 @@ export function Guide() {
         <DialogHeader>
           <DialogTitle>Seed Seeker guide</DialogTitle>
           <DialogDescription>
-            Searches run on this device unless you pair helpers in Environments.
+            Searches run on this device unless you add others in Settings.
             Screenshots, presets and seed tabs stay on this device.
           </DialogDescription>
         </DialogHeader>
@@ -116,6 +120,18 @@ export function Guide() {
             your search in Find. Rooms are private until you list them. Under{' '}
             <strong>Profile</strong> you can link devices for the all-time
             leaderboard.
+          </p>
+        </section>
+        <section className="space-y-2">
+          <h3 className="flex items-center gap-2 font-semibold">
+            <GearSixIcon aria-hidden className="text-primary size-5" />
+            Settings
+          </h3>
+          <p>
+            Open <strong>Settings</strong> at the top of the page to choose how
+            many cores to use and whether the GPU helps. Under{' '}
+            <strong>Environments</strong>, add a phone, computer or server to
+            your search and manage the ones already connected.
           </p>
         </section>
         <div className="border-t pt-4">

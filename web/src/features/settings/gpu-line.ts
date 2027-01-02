@@ -1,6 +1,6 @@
-import { hasWebGpu } from '../../../engine/gpu-protocol'
-import { $nativeHost, isNativeHost } from '../../../engine/native-host'
-import { type GpuStatus, gpuName } from '../../search/gpu'
+import { hasWebGpu } from '../../engine/gpu-protocol'
+import { $nativeHost, isNativeHost } from '../../engine/native-host'
+import { type GpuStatus, gpuName } from '../search/gpu'
 
 /** The line under the GPU switch, and whether Try Again goes with it. */
 export interface GpuLine {

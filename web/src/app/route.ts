@@ -16,7 +16,7 @@ import { hasShareCode } from '../features/query/share-link'
 import { $findView, setFindView } from './store/find-view'
 import { $mode, setMode } from './store/mode'
 
-const { analyze, find, advanced, community } = CONFIG.routes
+const { analyze, find, advanced, community, settings } = CONFIG.routes
 
 export interface InitialRoute {
   seed?: SeedLink
@@ -38,6 +38,8 @@ export function readInitialRoute(url: URL): InitialRoute {
       setMode('find')
     } else if (path === community || path === HELP_PATH) {
       setMode('community')
+    } else if (path === settings) {
+      setMode('settings')
     } else if (path === analyze) {
       setMode('analyze')
       const seed = readSeedLink(url.searchParams)
@@ -81,9 +83,7 @@ export function syncBrowserRoute(initial: URL): void {
         ? $findView.get() === 'advanced'
           ? 'advanced'
           : 'find'
-        : mode === 'community'
-          ? 'community'
-          : 'analyze'
+        : mode
     const path =
       screen === 'analyze'
         ? seedPath(findSession($activeSeedId.get()))

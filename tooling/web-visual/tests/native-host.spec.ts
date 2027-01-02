@@ -15,6 +15,7 @@ import {
   spawnNativeHost,
   trackNativeRequests,
 } from './helpers/native-host'
+import { openSettingsPage } from './helpers/settings'
 import { expect, test } from './helpers/test'
 
 test.use({ trace: 'off', screenshot: 'off' })
@@ -202,12 +203,8 @@ test('two native hosts share work through a public room, volunteer for Seed Guil
       )
       .toBe('Wand of Fireblast')
     await pauseIfRunning(host)
-    await host.getByRole('button', { name: /Environments/ }).click()
-    await host
-      .getByRole('dialog')
-      .getByRole('button', { name: 'Disconnect' })
-      .click()
-    await host.keyboard.press('Escape')
+    await host.getByRole('button', { name: /^Environments/ }).click()
+    await host.getByRole('button', { name: 'Disconnect' }).click()
     await helping.getByRole('button', { name: 'Stop helping' }).click()
     await expect(helping).toHaveCount(0)
 
@@ -236,30 +233,32 @@ test('two native hosts share work through a public room, volunteer for Seed Guil
     await expect(guild.getByRole('button', { name: 'Volunteer' })).toBeVisible()
 
     // LAN cluster flow
-    await host.getByRole('tab', { name: 'Community' }).click()
-    await host.getByRole('button', { name: 'LAN & Tailnet' }).click()
-    const lanHost = host.getByRole('dialog')
-    await lanHost.getByLabel('Bind IPv4').fill('127.0.0.1')
-    await lanHost.getByLabel('Port', { exact: true }).fill('0')
-    await lanHost.getByRole('button', { name: 'Start LAN cluster' }).click()
-    const urlField = lanHost.getByLabel('Helper join URL')
+    const lanHost = await openSettingsPage(host, 'Environments')
+    await lanHost.getByRole('button', { name: 'Phone or computer' }).click()
+    const guide = host.getByRole('dialog', { name: 'Add a device' })
+    await guide.getByText('Network address').click()
+    await guide.getByLabel('Listen on IPv4').fill('127.0.0.1')
+    await guide.getByLabel('Port', { exact: true }).fill('0')
+    await guide.getByRole('button', { name: 'Let nearby devices join' }).click()
+    const urlField = guide.getByRole('textbox', { name: 'Helper join URL' })
     await expect(urlField).toHaveValue(/^http:\/\/127\.0\.0\.1:\d+$/)
     const lanOrigin = await urlField.inputValue()
 
-    await helper.getByRole('button', { name: 'LAN & Tailnet' }).click()
-    const lanHelper = helper.getByRole('dialog')
-    await lanHelper.getByLabel('Cluster address').fill(lanOrigin)
-    await lanHelper.getByRole('button', { name: 'Help this cluster' }).click()
+    const lanHelper = await openSettingsPage(helper, 'Environments')
+    await lanHelper.getByRole('button', { name: 'Help it from here' }).click()
+    await helper.getByLabel('Address or joining link').fill(lanOrigin)
+    await helper.getByRole('button', { name: 'Start helping' }).click()
     await expect(
       lanHelper.getByRole('button', { name: 'Stop helping' })
     ).toBeVisible()
+    await guide.getByRole('button', { name: 'See your devices' }).click()
     await expect(lanHost).toContainText('2 ready')
 
     const localSwitch = lanHost.getByRole('switch').first()
     await localSwitch.click()
     await expect(localSwitch).not.toBeChecked()
     await expect(lanHost).toContainText('Only helpers scan new ranges.')
-    await lanHost.getByRole('button', { name: 'Choose items in Find' }).click()
+    await host.getByRole('tab', { name: 'Find' }).click()
     await host.getByRole('button', { name: 'Clear results' }).click()
     await editItem(host, 1, { item: 'Any ring', floor: 4 })
     await host.getByRole('button', { name: 'Find seeds', exact: true }).click()
@@ -272,11 +271,8 @@ test('two native hosts share work through a public room, volunteer for Seed Guil
 
     await pauseIfRunning(host)
     await lanHelper.getByRole('button', { name: 'Stop helping' }).click()
-    await host.getByRole('button', { name: /Environments/ }).click()
-    await host
-      .getByRole('dialog')
-      .getByRole('button', { name: 'Disconnect' })
-      .click()
+    await host.getByRole('button', { name: /^Environments/ }).click()
+    await host.getByRole('button', { name: 'Disconnect' }).click()
     expect(a.wasm).toEqual([])
     expect(b.wasm).toEqual([])
     expectNoBrowserErrors(a.errors)
