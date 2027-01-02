@@ -64,6 +64,8 @@ export default function GuideDialog() {
         onCloseAutoFocus={(event) => {
           event.preventDefault()
           restoreOpenerFocus()
+          // Forget any pasted link along with the guide.
+          setShown(undefined)
         }}
       >
         <DialogHeader>

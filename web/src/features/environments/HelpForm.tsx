@@ -1,14 +1,16 @@
 import { PlugsConnectedIcon } from '@phosphor-icons/react'
 import { Button } from '@seed-seeker/design/ui/button'
 import { Input } from '@seed-seeker/design/ui/input'
+import { useStore } from '@tanstack/react-store'
 import { useId, useState } from 'react'
+import { type HelpTarget, startBrowserHelper } from './browser-helper'
 import { showDevices } from './guides'
-import { startPrivateHelper } from './private-helper'
+import { $profile } from './profile'
 import { MAX_NAME, MAX_WORKERS, validName } from './protocol'
 import { WorkerSelect } from './WorkerSelect'
 
 /** Nothing runs here until the person at this device agrees to a CPU limit. */
-export function HelpForm({ origin, host }: { origin: string; host: string }) {
+export function HelpForm({ target }: { target: HelpTarget }) {
   const field = useId()
   const max = Math.max(
     1,
@@ -16,11 +18,15 @@ export function HelpForm({ origin, host }: { origin: string; host: string }) {
   )
   const [name, setName] = useState('My device')
   const [workers, setWorkers] = useState(1)
+  const profile = useStore($profile)
+  const [ranked, setRanked] = useState(true)
+  const { origin, room } = target.endpoint
   return (
     <div className="stone grid min-w-0 gap-3 border bg-card p-3">
       <p className="wrap-anywhere">
-        Lend this browser’s CPU to <strong>{host}</strong>. The host sees your
-        device name and receives your matches.
+        Lend this browser’s CPU to{' '}
+        {room ? 'this search' : <strong>{new URL(origin).host}</strong>}. The
+        host sees your device name and receives your matches.
       </p>
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
         <label htmlFor={field} className="grid gap-1 text-xs font-semibold">
@@ -42,12 +48,23 @@ export function HelpForm({ origin, host }: { origin: string; host: string }) {
           />
         </div>
       </div>
+      {room && profile && (
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={ranked}
+            onChange={(event) => setRanked(event.target.checked)}
+            className="size-4 shrink-0 accent-primary"
+          />
+          Count public work on the all-time leaderboard
+        </label>
+      )}
       <Button
         type="button"
         size="lg"
         disabled={!validName(name)}
         onClick={() => {
-          startPrivateHelper(origin, name, workers)
+          startBrowserHelper(target, { name, capacity: workers }, ranked)
           showDevices()
         }}
       >

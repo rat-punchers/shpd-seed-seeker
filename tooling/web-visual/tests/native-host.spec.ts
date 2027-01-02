@@ -192,7 +192,7 @@ test('two native hosts share work through a public room, volunteer for Seed Guil
     await host.getByRole('button', { name: 'Find seeds', exact: true }).click()
 
     const helping = helper.getByRole('region', { name: 'Helping a search' })
-    await expect(helping).toContainText(/[1-9][\d.,KkMm]* tested/, {
+    await expect(helping).toContainText(/[1-9][\d.,\sKkMm]* tested/, {
       timeout: 30_000,
     })
     await expect

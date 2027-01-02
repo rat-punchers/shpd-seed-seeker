@@ -18,6 +18,9 @@ export function RoomInvite() {
   const [error, setError] = useState<string>()
   const online = status === 'online'
   const invited = Boolean(community?.invite)
+  // A returning host learns how its room is shared only after connecting.
+  // Inviting before that could take a public room off Community.
+  const known = status === 'standalone' || (online && Boolean(community))
 
   useEffect(() => {
     if (step === 'idle') return
@@ -129,7 +132,7 @@ export function RoomInvite() {
         type="button"
         size="lg"
         variant={isNativeHost() ? 'outline' : 'default'}
-        disabled={step !== 'idle'}
+        disabled={step !== 'idle' || !known}
         onClick={() => void create()}
       >
         <QrCodeIcon aria-hidden />

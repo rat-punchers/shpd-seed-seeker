@@ -2,16 +2,16 @@ import { DesktopIcon, LinkBreakIcon } from '@phosphor-icons/react'
 import { Button } from '@seed-seeker/design/ui/button'
 import { isNativeHost } from '../../engine/native-host'
 import { formatRate } from '../../shared/format'
+import { stopBrowserHelper } from './browser-helper'
 import { useLocalName } from './environment-status'
 import { openGuide } from './guides'
 import { HelperStats } from './HelperStats'
 import type { Helping } from './helping'
 import { MapFrame } from './MapFrame'
 import { leaveNativeRole } from './native-environments'
-import { stopPrivateHelper } from './private-helper'
 import { useTask } from './use-task'
 
-export function HelpingMap({ host, status }: Helping) {
+export function HelpingMap({ origin, status }: Helping) {
   const name = useLocalName()
   const { busy, error, run } = useTask()
   const { peer, active, rate } = status
@@ -29,7 +29,7 @@ export function HelpingMap({ host, status }: Helping) {
   return (
     <div className="grid min-w-0 gap-4">
       <MapFrame
-        title={host ?? 'Another device'}
+        title={origin ? new URL(origin).host : 'Another device'}
         detail={searching ? 'Searching' : 'Runs the search'}
         active={searching}
         rows={[
@@ -75,8 +75,8 @@ export function HelpingMap({ host, status }: Helping) {
           onClick={() =>
             void run(async () => {
               if (isNativeHost()) await leaveNativeRole()
-              else stopPrivateHelper()
-              if (status.error) openGuide('help')
+              else stopBrowserHelper()
+              if (status.error) openGuide('help', origin)
             })
           }
         >

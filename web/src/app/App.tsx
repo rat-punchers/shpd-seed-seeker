@@ -70,6 +70,8 @@ export function App() {
     <TooltipProvider delayDuration={200}>
       <Tabs
         value={mode}
+        // Settings has no tab. Focusing one on the way past must not leave it.
+        activationMode={mode === 'settings' ? 'manual' : 'automatic'}
         onValueChange={(value) => {
           if (isWorkspace(value)) setMode(value)
         }}
@@ -99,7 +101,15 @@ export function App() {
           tabIndex={-1}
           className="mx-auto w-full min-w-0 max-w-[76rem] flex-1 scroll-mt-(--app-bar) focus:outline-none"
         >
-          <TabsContent value={mode} key={mode} className="min-h-full">
+          <TabsContent
+            value={mode}
+            key={mode}
+            className="min-h-full"
+            {...(mode === 'settings' && {
+              'aria-label': 'Settings',
+              'aria-labelledby': undefined,
+            })}
+          >
             <Content />
           </TabsContent>
         </main>

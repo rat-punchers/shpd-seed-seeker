@@ -12,7 +12,9 @@ export function SettingsButton() {
   const { standalone, ready, summary } = useSummary()
   const helping = useHelping()
   const state = helping
-    ? 'helping another device'
+    ? helping.status.error
+      ? 'could not help the other device'
+      : 'helping another device'
     : standalone
       ? undefined
       : `devices: ${summary}`
@@ -44,7 +46,7 @@ export function SettingsButton() {
           aria-hidden
           className="absolute top-0.5 right-0.5 grid h-4 min-w-4 place-items-center bg-primary px-1 text-[11px] leading-none font-bold text-primary-foreground tabular-nums"
         >
-          {helping ? '↑' : ready}
+          {helping ? (helping.status.error ? '!' : '↑') : ready}
         </span>
       )}
     </Button>

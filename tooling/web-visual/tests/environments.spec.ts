@@ -187,3 +187,58 @@ test('a private link pasted in Community opens its guide', async ({ page }) => {
     guide.getByRole('button', { name: 'Open control center' })
   ).toBeVisible()
 })
+
+test('the keyboard passes the header tabs without leaving Settings', async ({
+  page,
+}) => {
+  await page.goto('/settings')
+  await expect(page.getByRole('tabpanel', { name: 'Settings' })).toBeVisible()
+  await settingsButton(page).focus()
+  for (let step = 0; step < 4; step++) await page.keyboard.press('Shift+Tab')
+  await expect(page).toHaveURL(/\/settings$/)
+  const analyze = page.getByRole('tab', { name: 'Analyze' })
+  await analyze.focus()
+  await expect(page).toHaveURL(/\/settings$/)
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/analyze$/)
+})
+
+test('a joining link pasted in the guide keeps helping from any page', async ({
+  page,
+}) => {
+  await serveCommunity(page)
+  const sent: string[] = []
+  await page.routeWebSocket('**/cluster/socket*', (socket) =>
+    socket.onMessage((data) => {
+      const message = JSON.parse(String(data))
+      sent.push(message.type)
+      if (message.type !== 'hello') return
+      const paired = peer('me', message.device.name, { workers: 1 })
+      socket.send(
+        JSON.stringify({
+          type: 'paired',
+          token: 'a'.repeat(32),
+          peer: { ...paired, capacity: message.device.capacity },
+        })
+      )
+    })
+  )
+  await page.goto('/settings')
+  await page.getByRole('button', { name: 'Help it from here' }).click()
+  const field = page.getByLabel('Link or address from the other device')
+  const { origin } = new URL(page.url())
+  await field.fill(
+    `${origin}/join?room=${'w'.repeat(24)}#join=${'b'.repeat(32)}`
+  )
+  await expect(field).toHaveAttribute('type', 'password')
+  await page.getByRole('button', { name: 'Start helping' }).click()
+  await expect(page.getByText('Ready for searches')).toBeVisible()
+  await page.getByRole('tab', { name: 'Community' }).click()
+  await expect(settingsButton(page)).toHaveAccessibleName(
+    'Settings (helping another device)'
+  )
+  expect(sent).toEqual(['hello'])
+  await settingsButton(page).click()
+  await page.getByRole('button', { name: 'Stop helping' }).click()
+  await expect.poll(() => sent).toEqual(['hello', 'leave'])
+})

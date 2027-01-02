@@ -10,7 +10,7 @@ import {
 } from '../../../src/app/store/mode'
 import { $workerCount, setWorkerCount } from '../../../src/app/store/query'
 import { controller } from '../../../src/features/environments/controller'
-import { $privateHelper } from '../../../src/features/environments/helping'
+import { $browserHelper } from '../../../src/features/environments/helping'
 import { SettingsWorkspace } from '../../../src/features/settings/SettingsWorkspace'
 import { installFakeGpu } from '../search/gpu-harness'
 
@@ -46,7 +46,7 @@ afterEach(() => {
   act(() => root?.unmount())
   root = undefined
   document.body.innerHTML = ''
-  $privateHelper.set(undefined)
+  $browserHelper.set(undefined)
   controller.disconnect()
   Reflect.deleteProperty(navigator, 'hardwareConcurrency')
   setMode('find')
@@ -123,13 +123,13 @@ it('offers setup guides alone, and switches once devices connect', async () => {
 
 it('shows whom this browser helps, and why it cannot', async () => {
   const status = { tested: 0, matches: 0, rate: 0, active: 0 }
-  $privateHelper.set({ host: 'box.example.ts.net', status })
+  $browserHelper.set({ origin: 'https://box.example.ts.net', status })
   await render()
   expect(container.textContent).toContain('box.example.ts.net')
   expect(container.textContent).toContain('Connecting…')
   await act(async () =>
-    $privateHelper.set({
-      host: 'box.example.ts.net',
+    $browserHelper.set({
+      origin: 'https://box.example.ts.net',
       status: { ...status, error: 'Could not reach the cluster.' },
     })
   )
@@ -137,4 +137,5 @@ it('shows whom this browser helps, and why it cannot', async () => {
     'Could not reach the cluster.'
   )
   expect(container.textContent).toContain('Try another address')
+  expect(container.textContent).not.toContain('is working for another search')
 })

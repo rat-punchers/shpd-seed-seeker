@@ -1,5 +1,6 @@
 import { openSettings } from '../../app/store/mode'
 import { AppStore } from '../../shared/store/persistent'
+import { controller } from './controller'
 
 /** Each guide sets up one kind of connection. The map in Settings shows the
  * result. */
@@ -12,6 +13,11 @@ export interface OpenGuide {
 }
 
 export const $guide = new AppStore<OpenGuide | undefined>(undefined)
+
+// Losing the room replaces the page. Its guide must not return with it.
+controller.subscribe(({ status }) => {
+  if (status === 'closed') closeGuide()
+})
 
 let opener: HTMLElement | undefined
 

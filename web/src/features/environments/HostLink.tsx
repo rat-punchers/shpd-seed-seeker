@@ -3,9 +3,7 @@ import { Button } from '@seed-seeker/design/ui/button'
 import { Input } from '@seed-seeker/design/ui/input'
 import { useId, useState } from 'react'
 import clusterEngine from '../../generated/cluster-engine.json'
-import type { Enrollment } from './entry'
 import { HelpForm } from './HelpForm'
-import { JoinPage } from './JoinPage'
 import { parseJoinLink } from './join-link'
 import { type PrivateTarget, privateTarget } from './private-host'
 
@@ -24,18 +22,16 @@ export function HostLink({
 }) {
   const field = useId()
   const [value, setValue] = useState(initial)
-  const [room, setRoom] = useState<Enrollment>()
   const target = privateTarget(value)
   const invitation = parseJoinLink(value, location.origin, clusterEngine.wasm)
-  if (room)
-    return <JoinPage {...room} embedded onBack={() => setRoom(undefined)} />
   return (
     <div className="grid min-w-0 gap-3">
       <label htmlFor={field} className="grid min-w-0 gap-1 font-semibold">
         {label}
         <Input
           id={field}
-          type={secret ? 'password' : 'text'}
+          // Any link with a fragment carries a credential.
+          type={secret || value.includes('#') ? 'password' : 'text'}
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
@@ -46,22 +42,21 @@ export function HostLink({
         />
       </label>
       {!value.trim() ? null : typeof invitation !== 'string' ? (
-        <Button
-          type="button"
-          size="lg"
-          onClick={() => {
-            setValue('')
-            setRoom(invitation)
-          }}
-        >
-          Join this search
-        </Button>
+        <HelpForm target={invitation} />
       ) : typeof target === 'string' ? (
         <p role="alert" className="text-warning">
           {target}
         </p>
       ) : target.kind === 'native' ? (
-        <HelpForm origin={target.url.origin} host={target.url.host} />
+        <HelpForm
+          target={{
+            endpoint: {
+              origin: target.url.origin,
+              engine: clusterEngine.native,
+              privateHost: true,
+            },
+          }}
+        />
       ) : (
         <OpenHost {...target} onOpen={() => setValue('')} />
       )}

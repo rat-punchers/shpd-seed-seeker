@@ -16,7 +16,10 @@ import { useHelping } from './helping'
 export function useEnvironmentsSummary() {
   const helping = useHelping()
   const { standalone, peers } = useSummary()
-  if (helping) return 'This device is working for another search.'
+  if (helping)
+    return helping.status.error
+      ? 'This device could not help the other search.'
+      : 'This device is working for another search.'
   if (standalone)
     return 'Searches run on this device. Add more to find seeds faster.'
   return peers.length
@@ -50,7 +53,7 @@ export function EnvironmentsOverview() {
 
 /** Where the connected devices meet, and the way out. */
 function HostBar() {
-  const { cloud, summary, hostDisplay } = useSummary()
+  const { cloud, status, summary, hostDisplay } = useSummary()
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <span className="font-semibold text-primary">{summary}</span>
@@ -63,6 +66,7 @@ function HostBar() {
             type="button"
             size="sm"
             variant="outline"
+            disabled={status !== 'online'}
             onClick={() => openGuide('sharing')}
           >
             <GlobeHemisphereWestIcon aria-hidden /> Who can join

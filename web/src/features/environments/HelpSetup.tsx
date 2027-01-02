@@ -17,8 +17,8 @@ export function HelpSetup({ initial }: { initial?: string }) {
           <div>
             <dt>It’s searching on this website</dt>
             <dd>
-              There, open Environments and choose Phone or computer. Copy the
-              joining link.
+              There, open Settings and add a device under Environments. Create a
+              joining code and copy its link.
             </dd>
           </div>
           <div>
