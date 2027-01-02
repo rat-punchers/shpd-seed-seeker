@@ -15,6 +15,7 @@ import { ProfileDialog } from './ProfileDialog'
 import { $profile } from './profile'
 import { MAX_NAME, MAX_WORKERS, validName } from './protocol'
 import { WorkerSelect } from './WorkerSelect'
+import { keepAwake } from './wake-lock'
 
 export interface JoinPageProps extends Enrollment {
   embedded?: boolean
@@ -49,48 +50,11 @@ export function JoinPage({
     return () => {
       window.removeEventListener('pagehide', onPageHide)
       helper.current?.close(embedded)
-      if (embedded && !endpoint.privateHost && helper.current)
-        saveToken('helper')
+      if (embedded && helper.current) saveToken('helper')
     }
-  }, [embedded, endpoint.privateHost])
+  }, [embedded])
   useEffect(() => {
-    if (!helping || !navigator.wakeLock) return
-    let cancelled = false
-    let requesting = false
-    let lock: WakeLockSentinel | undefined
-    async function acquire() {
-      if (cancelled || requesting || document.visibilityState !== 'visible')
-        return
-      requesting = true
-      try {
-        const next = await navigator.wakeLock.request('screen')
-        if (cancelled) {
-          void next.release().catch(() => {})
-          return
-        }
-        const previous = lock
-        lock = next
-        void previous?.release().catch(() => {})
-        next.addEventListener('release', () => {
-          if (lock === next) lock = undefined
-        })
-      } catch {
-        // Plain HTTP origins or battery policies may decline screen wake locks.
-      } finally {
-        requesting = false
-      }
-    }
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible' && !lock) void acquire()
-    }
-    void acquire()
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => {
-      cancelled = true
-      document.removeEventListener('visibilitychange', onVisibility)
-      void lock?.release().catch(() => {})
-      lock = undefined
-    }
+    if (helping) return keepAwake()
   }, [helping])
 
   function join() {
@@ -117,7 +81,7 @@ export function JoinPage({
           type: 'module',
         }),
       (next, token) => {
-        if (!endpoint.privateHost && token && next.peer)
+        if (token && next.peer)
           saveToken(
             'helper',
             JSON.stringify({
@@ -126,7 +90,7 @@ export function JoinPage({
               ...(endpoint.room ? { room: endpoint.room } : {}),
             })
           )
-        else if (!endpoint.privateHost && next.error) saveToken('helper')
+        else if (next.error) saveToken('helper')
         setStatus(next)
       }
     )
@@ -136,7 +100,7 @@ export function JoinPage({
   function leave() {
     helper.current?.close(true)
     helper.current = undefined
-    if (!endpoint.privateHost) saveToken('helper')
+    saveToken('helper')
     setSaved(undefined)
     setLeft(true)
   }
@@ -144,7 +108,7 @@ export function JoinPage({
   function reset() {
     helper.current?.close(false)
     helper.current = undefined
-    if (!endpoint.privateHost) saveToken('helper')
+    saveToken('helper')
     setSaved(undefined)
     setStatus(undefined)
     setLeft(false)
@@ -184,14 +148,13 @@ export function JoinPage({
               </p>
             ) : null}
           </div>
-          {openLocal && !endpoint.privateHost ? (
+          {openLocal ? (
             <Button size="lg" onClick={reset}>
               <PlugsConnectedIcon /> Join again
             </Button>
           ) : onBack ? (
             <Button type="button" variant="outline" onClick={onBack}>
-              <ArrowLeftIcon aria-hidden />{' '}
-              {endpoint.privateHost ? 'Change host' : 'Back to searches'}
+              <ArrowLeftIcon aria-hidden /> Back to searches
             </Button>
           ) : null}
         </div>

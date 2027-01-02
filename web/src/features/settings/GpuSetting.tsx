@@ -1,12 +1,12 @@
 import { Button } from '@seed-seeker/design/ui/button'
 import { useStore } from '@tanstack/react-store'
-import { $gpuEnabled, setGpuEnabled } from '../../../app/store/query'
-import { isSearchActive } from '../../search/coordinator-state'
-import { $gpuStatus } from '../../search/gpu'
-import { retryGpu } from '../../search/gpu-control'
-import { resultsTabsStore } from '../../search/tabs'
+import { $gpuEnabled, setGpuEnabled } from '../../app/store/query'
+import { SettingCaption, SettingSwitch } from '../advanced/settings/parts'
+import { isSearchActive } from '../search/coordinator-state'
+import { $gpuStatus } from '../search/gpu'
+import { retryGpu } from '../search/gpu-control'
+import { resultsTabsStore } from '../search/tabs'
 import { gpuLine } from './gpu-line'
-import { SettingCaption, SettingSwitch } from './parts'
 
 /**
  * Whether searches may use the GPU, and what it does. Without a usable GPU the

@@ -12,17 +12,20 @@ test('a private control link opens on its own host only after confirmation', asy
   context,
 }) => {
   await serveCommunity(page)
-  await page.goto('/community')
-  await page.getByRole('button', { name: 'LAN & Tailnet' }).click()
-  const field = page.getByLabel('Host address or private link')
-  await field.fill('192.168.2.10:46003')
+  await page.goto('/settings')
+  await page.getByRole('button', { name: 'Help it from here' }).click()
+  const address = page.getByLabel('Link or address from the other device')
+  await address.fill('192.168.2.10:46003')
   await expect(page.getByRole('alert')).toContainText(
     'forward its cluster port'
   )
-  await field.fill('https://box.example.ts.net')
+  await address.fill('https://box.example.ts.net')
   await expect(
-    page.getByRole('button', { name: 'Help this cluster' })
+    page.getByRole('button', { name: 'Start helping' })
   ).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Server or faster PC' }).click()
+  const field = page.getByLabel('Private link')
   const origin = 'http://127.0.0.1:46004'
   const link = `${origin}/#${'a'.repeat(32)}`
   let contacted = false
@@ -102,14 +105,16 @@ test('the public HTTPS interface helps a real native cluster over loopback', asy
         headers: { ...response.headers(), 'content-security-policy': policy },
       })
     })
-    await page.goto(`${origin}/community`)
-    await page.getByRole('button', { name: 'LAN & Tailnet' }).click()
+    await page.goto(`${origin}/settings`)
+    await page.getByRole('button', { name: 'Help it from here' }).click()
     await page
-      .getByLabel('Host address or private link')
+      .getByLabel('Link or address from the other device')
       .fill(cluster.stats.origin)
-    await page.getByRole('button', { name: 'Help this cluster' }).click()
     await page.getByRole('button', { name: 'Start helping' }).click()
     await expect(page.getByText('Ready for searches')).toBeVisible()
+    // Helping outlives the guide, and the page that started it.
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.getByRole('tab', { name: 'Community' }).click()
     await api('start-cluster', {
       max_depth: 1,
       requirements: [{ kind: 'ring' }],
@@ -118,6 +123,7 @@ test('the public HTTPS interface helps a real native cluster over loopback', asy
       .poll(async () => (await api('status')).matches.length)
       .toBeGreaterThan(0)
     await api('stop')
+    await page.getByRole('button', { name: /^Settings \(helping/ }).click()
     await page.getByRole('button', { name: 'Stop helping' }).click()
     await expect
       .poll(async () => (await api('community')).stats.peers.length)

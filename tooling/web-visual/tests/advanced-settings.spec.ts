@@ -4,6 +4,7 @@ import {
   collectBrowserErrors,
   expectNoBrowserErrors,
 } from './helpers/browser-errors'
+import { closeSettings, openSettingsPage } from './helpers/settings'
 import { expect, type Page, test } from './helpers/test'
 
 const viewTab = (page: Page, name: 'Simple' | 'Advanced') =>
@@ -128,15 +129,16 @@ test('the worker count is its own setting, kept across reloads', async ({
     Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 4 })
   )
   await openApp(page, { mode: 'find', 'find-view': 'advanced' })
-  const performance = await openSettings(page, 'Performance')
+  const performance = await openSettingsPage(page, 'Performance')
   await expect(performance).toContainText('4 of 4 cores')
   await performance.getByRole('slider', { name: 'Workers' }).focus()
   await page.keyboard.press('Home')
   await expect(performance).toContainText('1 of 4 cores')
+  // The page has its own address, and closing it returns to the workspace.
+  await expect(page).toHaveURL(/\/settings$/)
   await page.reload()
-  await openOptions(page)
-  await expect(page.getByRole('region', { name: 'Performance' })).toContainText(
-    '1 of 4 cores'
-  )
+  await expect(performance).toContainText('1 of 4 cores')
+  await closeSettings(page)
+  await expect(page).toHaveURL(/\/find\/advanced$/)
   expectNoBrowserErrors(errors)
 })

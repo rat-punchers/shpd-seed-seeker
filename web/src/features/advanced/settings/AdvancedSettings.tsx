@@ -4,7 +4,6 @@ import type { ReactNode } from 'react'
 import { $query } from '../../../app/store/query'
 import { Challenges } from './Challenges'
 import { FarmingFloors } from './FarmingFloors'
-import { Performance } from './Performance'
 import { BlacksmithSettings, WandmakerSettings } from './QuestSettings'
 import { FloorLimit, TrinketSetting } from './SearchScope'
 
@@ -62,7 +61,6 @@ export function AdvancedSettings({
           <WandmakerSettings />
           <BlacksmithSettings />
           <FarmingFloors />
-          <Performance />
           <Challenges />
         </div>
       </details>

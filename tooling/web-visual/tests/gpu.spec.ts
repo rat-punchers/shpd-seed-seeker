@@ -1,11 +1,11 @@
 import type { Locator, Page } from '@playwright/test'
-import { openOptions, sectionToggle } from './helpers/advanced'
 import { openApp, STORAGE_PREFIX } from './helpers/app'
 import {
   collectBrowserErrors,
   expectNoBrowserErrors,
 } from './helpers/browser-errors'
 import { installFakeGpuWorker, stubWebGpu } from './helpers/fake-gpu'
+import { closeSettings, openSettingsPage } from './helpers/settings'
 import { expect, test } from './helpers/test'
 
 // Two rows that rarely meet, so the search is still scanning when asserted.
@@ -31,16 +31,17 @@ const openAdvanced = (page: Page, storage: Record<string, string> = {}) =>
     ...storage,
   })
 
-async function openPerformance(page: Page): Promise<void> {
-  await openOptions(page)
-  await sectionToggle(page, 'Performance').click()
-}
+const openPerformance = (page: Page) => openSettingsPage(page, 'Performance')
 
-/** The editor is out of reach while a search runs. */
 async function stopAndOpenPerformance(page: Page): Promise<void> {
   await pause(page)
-  await page.getByRole('button', { name: 'Edit search' }).click()
   await openPerformance(page)
+}
+
+/** Back from Settings to the query, to run it again. */
+async function returnToQuery(page: Page): Promise<void> {
+  await closeSettings(page)
+  await page.getByRole('button', { name: 'Edit search' }).click()
 }
 
 async function startSearch(page: Page): Promise<void> {
@@ -67,7 +68,8 @@ const saved = (page: Page, key: string) =>
 function gpuDownloads(page: Page): string[] {
   const urls: string[] = []
   page.on('request', (request) => {
-    if (/gpu/i.test(new URL(request.url()).pathname)) urls.push(request.url())
+    if (/gpu\.worker|seedfinder_gpu/.test(request.url()))
+      urls.push(request.url())
   })
   return urls
 }
@@ -117,6 +119,7 @@ for (const theme of THEMES) {
     await expect(setting(page)).toHaveText(
       `GPU acceleration${HELP}Apple M4 Pro`
     )
+    await closeSettings(page)
     await startSearch(page)
     await expect(tag(page)).toHaveText('GPU')
     // The page background fades in, so wait for it to settle.
@@ -136,7 +139,7 @@ for (const theme of THEMES) {
     )
 
     await expect(note(page)).toContainText(
-      'Results stay the same. You can turn this off in Advanced, under Performance.'
+      'Results stay the same. You can turn this off in Settings.'
     )
     expect(await contrast(note(page).getByText('Sped up'))).toBeGreaterThan(4.5)
     const spill = await note(page).evaluate(
@@ -175,6 +178,7 @@ test('a driver problem leaves the search running and offers Try Again', async ({
   const retry = setting(page).getByRole('button', { name: 'Try Again' })
   await retry.click()
   await expect(setting(page)).toHaveText(`GPU acceleration${HELP}Apple M4 Pro`)
+  await returnToQuery(page)
   await startSearch(page)
   await expect(tag(page)).toBeVisible()
   await pause(page)
@@ -192,6 +196,7 @@ test('a browser without WebGPU shows the switch off', async ({ page }) => {
   )
   await expect(gpuSwitch(page)).toBeDisabled()
   await expect(gpuSwitch(page)).not.toBeChecked()
+  await closeSettings(page)
   await startSearch(page)
   await expect(page.getByText(/\d.*\/s$/)).toBeVisible()
   await expect(tag(page)).toBeHidden()
@@ -212,12 +217,12 @@ test('the switch keeps searches on the CPU, and saves its choice', async ({
   await openPerformance(page)
   await gpuSwitch(page).click()
   await expect(setting(page)).toHaveText(`GPU acceleration${HELP}`)
+  await closeSettings(page)
   await startSearch(page)
   await expect(page.getByText(/\d.*\/s$/)).toBeVisible()
   await expect(tag(page)).toBeHidden()
   await pause(page)
   await page.reload()
-  await page.getByRole('button', { name: 'Edit search' }).click()
   await openPerformance(page)
   await expect(gpuSwitch(page)).not.toBeChecked()
   // Whoever used the switch needs no note about it.
@@ -235,7 +240,7 @@ for (const [outcome, line] of [
     'Apple M4 Pro gave different results in a check, so searches use the CPU.',
   ],
 ] as const)
-  test(`${outcome} only changes the line in Performance`, async ({ page }) => {
+  test(`${outcome} only changes the line in Settings`, async ({ page }) => {
     await stubWebGpu(page, true)
     await installFakeGpuWorker(page, [outcome])
     await openAdvanced(page)
@@ -247,9 +252,7 @@ for (const [outcome, line] of [
     await expect(gpuSwitch(page)).toBeEnabled()
   })
 
-test('the real GPU package loads only when Performance opens', async ({
-  page,
-}) => {
+test('the real GPU package loads only when Settings open', async ({ page }) => {
   const downloads = gpuDownloads(page)
   // What it finds depends on the machine, but it must start and answer.
   await stubWebGpu(page, true)

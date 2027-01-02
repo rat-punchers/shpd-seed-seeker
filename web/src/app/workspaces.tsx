@@ -39,12 +39,14 @@ const loaders = {
   find: () => import('./find-chunk'),
   analyze: () => import('./analyze-chunk'),
   community: () => import('./community-chunk'),
+  settings: () => import('./settings-chunk'),
 }
 
 export const workspaces = {
   find: new AppStore<Workspace>(loading),
   analyze: new AppStore<Workspace>(loading),
   community: new AppStore<Workspace>(loading),
+  settings: new AppStore<Workspace>(loading),
 }
 
 const pending: Partial<Record<AppMode, Promise<void>>> = {}
