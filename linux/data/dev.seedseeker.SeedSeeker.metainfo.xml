@@ -40,9 +40,9 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="0.27.0" date="2027-01-01">
+    <release version="0.27.1" date="2027-01-02">
       <description>
-        <p>Join cloud community searches and the Seed Guild volunteer pool, browse shared discoveries, and connect native apps to public rooms.</p>
+        <p>Add native Seed Guild volunteering with recurring schedules, refresh native app layouts, speed up CPU and GPU search, and serve the web UI from the CLI.</p>
       </description>
     </release>
     <release version="0.9.1" date="2026-09-07">
