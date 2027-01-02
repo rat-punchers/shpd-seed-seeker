@@ -23,7 +23,8 @@ helpers. Leave SSH connected while working. Ctrl+C stops the process.
    also run `seed-seeker serve` and help the device from the browser.
 3. When the server appears under **Helpers**, start a search in the app’s
    main window. Results appear there. Turn off **Scan on this device** if
-   only the server should work. Native helpers contribute CPU workers.
+   only the server should work. Native helpers contribute CPU workers
+   and, for searches it speeds up, their GPU.
 
 **In a browser, using the server’s native engine**
 
@@ -144,7 +145,7 @@ ssh -t -o ExitOnForwardFailure=yes -L 46004:127.0.0.1:46004 -L 46003:127.0.0.1:4
   from here** by entering `127.0.0.1:46003` and choosing **Start helping**. Allow
   local network access when prompted. This optional helper uses the public
   website’s browser engine. Use the CLI’s **Help** panel on a second machine
-  to contribute native CPU workers instead.
+  to contribute its native CPU workers and GPU instead.
 - **Use Tailscale Serve** as an alternative to forwarding the helper port.
   With the native cluster listening on loopback or all interfaces, run
   `tailscale serve http://127.0.0.1:46003` on the host. Enter the resulting

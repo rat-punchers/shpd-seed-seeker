@@ -7,6 +7,7 @@ use crate::transport::{
 use crate::{
     Control,
     scan::{CLOUD_FLUSH_INTERVAL, LOCAL_FLUSH_INTERVAL, Pool},
+    screening::Screening,
     wire::{Event, JoinTarget, Peer},
 };
 use std::time::{Duration, Instant};
@@ -28,7 +29,7 @@ fn helper_pool(target: &JoinTarget) -> Pool {
     } else {
         LOCAL_FLUSH_INTERVAL
     };
-    Pool::with_flush_interval(target.capacity, flush)
+    Pool::for_helper(target.capacity, flush, Screening::new(target.capacity))
 }
 
 impl Session {
@@ -46,6 +47,7 @@ impl Session {
                     target.capacity = peer.capacity;
                     self.pool = helper_pool(target);
                 }
+                self.pool.set_workers(peer.workers);
                 self.peer = Some(peer);
             }
             Event::Settings { peer }
@@ -56,6 +58,7 @@ impl Session {
                     && peer.capacity == target.capacity
                     && peer.valid(target.capacity) =>
             {
+                self.pool.set_workers(peer.workers);
                 self.pool.limit(if peer.enabled { peer.workers } else { 0 });
                 self.peer = Some(peer);
             }

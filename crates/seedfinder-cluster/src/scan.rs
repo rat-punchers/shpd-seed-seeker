@@ -1,14 +1,15 @@
 //! One long-lived thread per CPU slot with bounded queues.
 
-use crate::wire::Task;
+use crate::{screening::Screening, wire::Task};
 use serde::Serialize;
 use std::{
+    panic::{AssertUnwindSafe, catch_unwind},
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, Receiver, SyncSender, TrySendError},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 mod worker;
@@ -39,6 +40,30 @@ pub(crate) enum Report {
 struct Assignment {
     task: Task,
     run_id: u64,
+    received: Instant,
+    /// Ends a GPU dispatch for this assignment. Everything else compares `run_id`.
+    stop: Arc<AtomicBool>,
+}
+
+impl Assignment {
+    fn new(task: Task, run_id: u64) -> Self {
+        Self {
+            task,
+            run_id,
+            received: Instant::now(),
+            stop: Arc::default(),
+        }
+    }
+}
+
+/// How a pool scans its assignments and reports on them.
+#[derive(Clone)]
+struct Rules {
+    flush_interval: Duration,
+    watchdog: Duration,
+    /// Set for work from another device: it may use the GPU, and its reports
+    /// stay below the speed that device accepts.
+    helper: Option<Arc<Screening>>,
 }
 
 pub(crate) struct Update {
@@ -86,10 +111,11 @@ struct Slot {
     current: Arc<AtomicU64>,
     pending: Arc<Mutex<Option<Assignment>>>,
     wake: Option<SyncSender<()>>,
+    stop: Arc<AtomicBool>,
 }
 
 impl Slot {
-    fn open(&mut self, output: SyncSender<Update>, flush_interval: Duration) -> Result<(), ()> {
+    fn open(&mut self, output: SyncSender<Update>, rules: Rules) -> Result<(), ()> {
         let (wake, signals) = mpsc::sync_channel(1);
         let current = Arc::clone(&self.current);
         let pending = Arc::clone(&self.pending);
@@ -104,15 +130,9 @@ impl Slot {
                     else {
                         continue;
                     };
-                    let result = std::panic::catch_unwind(|| {
-                        scan(
-                            &assignment,
-                            &current,
-                            &output,
-                            flush_interval,
-                            TASK_WATCHDOG,
-                        )
-                    });
+                    let result = catch_unwind(AssertUnwindSafe(|| {
+                        scan(&assignment, &current, &output, &rules)
+                    }));
                     if !matches!(result, Ok(Ok(())))
                         && current.load(Ordering::Relaxed) == assignment.run_id
                     {
@@ -133,8 +153,10 @@ impl Slot {
         let run_id = self.run_id.checked_add(1).ok_or_else(|| self.stop())?;
         self.run_id = run_id;
         self.current.store(run_id, Ordering::Relaxed);
-        *self.pending.lock().unwrap_or_else(PoisonError::into_inner) =
-            Some(Assignment { task, run_id });
+        let assignment = Assignment::new(task, run_id);
+        self.stop.store(true, Ordering::SeqCst);
+        self.stop = Arc::clone(&assignment.stop);
+        *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = Some(assignment);
         // Only wakeups are queued. An outstanding signal will pick up the
         // latest assignment even if several scans were cancelled meanwhile.
         match wake.try_send(()) {
@@ -149,6 +171,7 @@ impl Slot {
 
     fn stop(&self) {
         self.current.store(0, Ordering::Relaxed);
+        self.stop.store(true, Ordering::SeqCst);
         *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 }
@@ -157,21 +180,42 @@ pub(crate) struct Pool {
     slots: Vec<Slot>,
     reports: Receiver<Update>,
     output: SyncSender<Update>,
-    flush_interval: Duration,
+    rules: Rules,
 }
 
 impl Pool {
+    /// Scans for a controller in this process, on the CPU and at full speed.
     pub fn new(capacity: usize) -> Self {
-        Self::with_flush_interval(capacity, LOCAL_FLUSH_INTERVAL)
+        Self::with_rules(capacity, LOCAL_FLUSH_INTERVAL, None)
     }
 
-    pub fn with_flush_interval(capacity: usize, flush_interval: Duration) -> Self {
+    /// Scans for another device.
+    pub fn for_helper(capacity: usize, flush_interval: Duration, screening: Screening) -> Self {
+        Self::with_rules(capacity, flush_interval, Some(Arc::new(screening)))
+    }
+
+    fn with_rules(
+        capacity: usize,
+        flush_interval: Duration,
+        helper: Option<Arc<Screening>>,
+    ) -> Self {
         let (output, reports) = mpsc::sync_channel(2 * capacity);
         Self {
             slots: (0..capacity).map(|_| Slot::default()).collect(),
             reports,
             output,
-            flush_interval,
+            rules: Rules {
+                flush_interval,
+                watchdog: TASK_WATCHDOG,
+                helper,
+            },
+        }
+    }
+
+    /// Tells the GPU policy how many slots the controller is using.
+    pub fn set_workers(&self, workers: usize) {
+        if let Some(screening) = &self.rules.helper {
+            screening.set_workers(workers);
         }
     }
 
@@ -197,9 +241,11 @@ impl Pool {
     pub fn start(&mut self, task: Task) -> Result<(), ()> {
         let slot = self.slots.get_mut(task.slot).ok_or(())?;
         if slot.wake.is_none() {
-            slot.open(self.output.clone(), self.flush_interval)?;
+            slot.open(self.output.clone(), self.rules.clone())?;
         }
-        slot.start(task)
+        slot.start(task)?;
+        self.wake_gpu();
+        Ok(())
     }
 
     pub fn stop(&self, slot: Option<usize>) {
@@ -208,6 +254,7 @@ impl Pool {
                 if let Some(slot) = self.slots.get(index) {
                     slot.stop();
                 }
+                self.wake_gpu();
             }
             None => self.limit(0),
         }
@@ -215,6 +262,13 @@ impl Pool {
 
     pub fn limit(&self, workers: usize) {
         self.slots.iter().skip(workers).for_each(Slot::stop);
+        self.wake_gpu();
+    }
+
+    fn wake_gpu(&self) {
+        if let Some(screening) = &self.rules.helper {
+            screening.wake();
+        }
     }
 
     pub fn next(&self) -> Option<Update> {

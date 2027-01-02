@@ -1,6 +1,7 @@
 use super::{PACKET_WATCHDOG, PacketOutcome, execute_packet};
+use crate::{pacing, screening::Screening};
 use std::{
-    panic::catch_unwind,
+    panic::{AssertUnwindSafe, catch_unwind},
     sync::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
@@ -16,28 +17,32 @@ struct PendingPacket {
     from: u64,
     to: u64,
     query_json: String,
+    received: Instant,
     cancel: Arc<AtomicBool>,
     result: SyncSender<PacketOutcome>,
 }
 
 impl PendingPacket {
-    fn run(self, workers: usize) {
-        let started = Instant::now();
+    fn run(self, workers: usize, screening: &Screening) {
         let run = || {
             execute_packet(
                 &self.query_json,
                 self.from,
                 self.to,
                 workers,
+                Some(screening),
                 &self.cancel,
                 PACKET_WATCHDOG,
             )
         };
-        let res = catch_unwind(run).unwrap_or(Err(()));
-        if self.cancel.load(Ordering::Relaxed) {
+        let res = catch_unwind(AssertUnwindSafe(run)).unwrap_or(Err(()));
+        let cancelled = || self.cancel.load(Ordering::Relaxed);
+        // The server checks the speed of every packet, even one with matches.
+        let tested = res.as_ref().map_or(0, |(to, _)| to - self.from);
+        if !pacing::wait(self.received, tested, cancelled) {
             return;
         }
-        let elapsed_ms = u64::try_from(started.elapsed().as_millis())
+        let elapsed_ms = u64::try_from(self.received.elapsed().as_millis())
             .unwrap_or(u64::MAX)
             .max(1);
         let outcome = match res {
@@ -70,10 +75,20 @@ pub(crate) struct PacketRunner {
     wake: Option<SyncSender<()>>,
     worker: Option<JoinHandle<()>>,
     active: Option<ActivePacket>,
+    screening: Arc<Screening>,
 }
 
 impl PacketRunner {
     pub(crate) fn new(workers: usize) -> Result<Self, &'static str> {
+        Self::with_screening(workers, Screening::new(workers))
+    }
+
+    pub(crate) fn with_screening(
+        workers: usize,
+        screening: Screening,
+    ) -> Result<Self, &'static str> {
+        let screening = Arc::new(screening);
+        let worker_screening = Arc::clone(&screening);
         let pending: Arc<Mutex<Option<PendingPacket>>> = Arc::new(Mutex::new(None));
         let (wake, signals) = mpsc::sync_channel(1);
         let shared = Arc::clone(&pending);
@@ -84,7 +99,7 @@ impl PacketRunner {
                     // Never hold the pending lock while running or reporting a scan.
                     let packet = shared.lock().unwrap_or_else(PoisonError::into_inner).take();
                     if let Some(packet) = packet {
-                        packet.run(workers);
+                        packet.run(workers, &worker_screening);
                     }
                 }
             })
@@ -94,6 +109,7 @@ impl PacketRunner {
             wake: Some(wake),
             worker: Some(worker),
             active: None,
+            screening,
         })
     }
 
@@ -129,6 +145,7 @@ impl PacketRunner {
             from,
             to,
             query_json,
+            received: Instant::now(),
             cancel,
             result,
         };
@@ -150,7 +167,8 @@ impl PacketRunner {
 
     pub(crate) fn cancel_all(&mut self) {
         if let Some(packet) = self.active.take() {
-            packet.cancel.store(true, Ordering::Relaxed);
+            packet.cancel.store(true, Ordering::SeqCst);
+            self.screening.wake();
         }
         *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }

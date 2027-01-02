@@ -29,6 +29,13 @@ pub trait Screener: Send + Sync {
     /// [`Self::wake`] notifies.
     fn next_window_size(&self, stop: &AtomicBool) -> Option<u32>;
 
+    /// Window length for a dispatch right now, or `None` while
+    /// [`Self::next_window_size`] would have to set up, decide or wait.
+    /// Never blocks on the backend, so CPU workers can ask between batches.
+    fn ready_window_size(&self) -> Option<u32> {
+        None
+    }
+
     /// Screens `[start_seed, start_seed + count)`. Must return promptly with
     /// [`ScreenOutcome::Fallback`] if `stop` becomes true or the backend fails.
     fn screen_window(&self, start_seed: u64, count: u32, stop: &AtomicBool) -> ScreenOutcome;

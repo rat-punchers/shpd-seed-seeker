@@ -2,6 +2,7 @@
 //! an explicit `--host` address directly without invite links.
 
 use crate::Palette;
+use crate::gpu_config::{GpuOptions, parse_helper_flag};
 use std::io::{self, IsTerminal as _};
 use std::time::{Duration, Instant};
 
@@ -15,6 +16,7 @@ pub(super) struct Options {
     interactive: bool,
     name: String,
     capacity: usize,
+    pub(super) gpu: GpuOptions,
 }
 
 fn default_name() -> String {
@@ -26,7 +28,8 @@ fn valid_name(name: &str) -> bool {
 }
 
 pub(super) fn parse(arguments: &[String]) -> Result<Options, String> {
-    let mut args = arguments.iter().map(String::as_str);
+    let mut args = arguments.iter().map(String::as_str).peekable();
+    let mut gpu = GpuOptions::default();
     let mut worker = false;
     let mut host = None;
     let mut interactive = false;
@@ -34,6 +37,10 @@ pub(super) fn parse(arguments: &[String]) -> Result<Options, String> {
     let mut workers = None;
     let max = cluster::MAX_WORKERS;
     while let Some(arg) = args.next() {
+        if let Some(used) = parse_helper_flag(&mut gpu, arg, args.peek().copied())? {
+            args.by_ref().take(used).for_each(drop);
+            continue;
+        }
         match arg {
             "--cluster-worker" => super::parse_flag(&mut worker, arg)?,
             "--interactive" | "-i" if host.is_none() => super::parse_flag(&mut interactive, arg)?,
@@ -62,7 +69,7 @@ pub(super) fn parse(arguments: &[String]) -> Result<Options, String> {
             }
             _ => {
                 return Err(
-                    "--cluster-worker accepts --host or --interactive, --name and --workers once each"
+                    "--cluster-worker accepts --host or --interactive, --name, --workers and --gpu or --no-gpu once each"
                         .to_owned(),
                 );
             }
@@ -73,6 +80,7 @@ pub(super) fn parse(arguments: &[String]) -> Result<Options, String> {
         interactive,
         name: name.unwrap_or_else(default_name),
         capacity: workers.unwrap_or(1),
+        gpu,
     })
 }
 
@@ -140,6 +148,7 @@ fn resolve_target(options: &Options) -> Result<Option<(String, Input)>, String> 
 }
 
 pub(super) fn run(options: &Options) -> Result<(), String> {
+    options.gpu.configure_helper()?;
     let Some((address, input)) = resolve_target(options)? else {
         return Ok(());
     };
