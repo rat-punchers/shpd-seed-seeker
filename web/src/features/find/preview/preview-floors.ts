@@ -14,6 +14,7 @@ import type {
 } from '../../../engine/types'
 import {
   isListed,
+  matchedOffers,
   type QuestItemGroups,
   questItemGroup,
   questItemGroups,
@@ -27,7 +28,10 @@ export interface PreviewQuest extends QuestItemGroups {
 
 export interface PreviewFloor {
   depth: number
-  /** Matched items outside the quests listed on this floor. */
+  /**
+   * Matched items outside the quests listed on this floor. A matched
+   * Catalyst offer stands in for the Catalyst.
+   */
   items: ReportItem[]
   /** Asked-for rooms the floor has, in the order the query lists them. */
   rooms: string[]
@@ -69,12 +73,17 @@ export function previewFloors(
           ? questItemGroups(floor, quest)
           : { rewards: [], vaultTreasure: [] }),
       }))
-    const items = (equipment ? floor.items : []).filter(
-      (item) =>
-        item.matched &&
-        isListed(item) &&
-        !floorQuests.some(({ quest }) => questItemGroup(item, quest))
-    )
+    const items = (equipment ? floor.items : [])
+      .filter(
+        (item) =>
+          item.matched &&
+          isListed(item) &&
+          !floorQuests.some(({ quest }) => questItemGroup(item, quest))
+      )
+      .flatMap((item) => {
+        const offers = matchedOffers(item, report)
+        return offers.length ? offers : [item]
+      })
     const wanted = wantedRooms(query, floor.depth)
     const rooms = hasSection(report, 'rooms')
       ? [...new Set(wanted.rooms)].filter((room) => floor.rooms.includes(room))

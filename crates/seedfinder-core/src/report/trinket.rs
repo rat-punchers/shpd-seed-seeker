@@ -62,7 +62,7 @@ pub struct TrinketTiming {
 /// Floors list the Magical Catalyst itself; its four offers are in
 /// `trinkets.offers`. The world carries the offers in the Catalyst's place,
 /// so the first offer becomes the Catalyst and later offers return `None`
-/// after adding their query marks to it.
+/// after adding their query marks to it. `offers` marks the matching offer.
 pub(super) fn listed_world_item<'a>(
     world_item: &'a WorldItem,
     marks: Marks,
@@ -104,8 +104,20 @@ pub(super) fn trinkets(
 ) -> Trinkets {
     let order = crate::trinkets::trinket_order(world.seed);
     let transmuted = |step: usize| marks.is_some_and(|marks| marks.transmuted_trinkets[step]);
+    let offered = |id: ItemId| {
+        marks.is_some_and(|marks| {
+            world
+                .items
+                .iter()
+                .zip(&marks.matched)
+                .any(|(entry, &matched)| matched && entry.item == id)
+        })
+    };
     Trinkets {
-        offers: order[..4].iter().map(|&id| item_ref(id, false)).collect(),
+        offers: order[..4]
+            .iter()
+            .map(|&id| item_ref(id, offered(id)))
+            .collect(),
         selected: selected.map(|id| item(id).stable_id.to_owned()),
         transmutation_order: order[4..]
             .iter()

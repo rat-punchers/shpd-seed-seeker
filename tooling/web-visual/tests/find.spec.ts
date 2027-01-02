@@ -251,3 +251,40 @@ test('a cursed match keeps its green check, red slot and skull badge', async ({
   await expect(detail.locator('.curse-mark')).toBeVisible()
   await expect(detail).toContainText('Matches the query')
 })
+
+test('a matching Catalyst offer leads its floor and stands out in the offers', async ({
+  page,
+}) => {
+  const query = {
+    max_depth: 4,
+    requirements: [{ item: 'dimensional_sundial' }],
+  }
+  const search = {
+    state: 'completed',
+    query,
+    queryJson: JSON.stringify(query),
+    matches: [{ code: 'AAA-AAA-AAA', value: 0 }],
+  }
+  await openApp(page, {
+    mode: 'find',
+    query: JSON.stringify(query),
+    'results-tabs': JSON.stringify({
+      version: 1,
+      activeId: 1,
+      nextId: 2,
+      tabs: [{ id: 1, search }],
+    }),
+  })
+  const preview = page.getByRole('complementary', { name: 'Seed preview' })
+  await expect(
+    preview.getByRole('heading', { name: 'Dimensional Sundial' })
+  ).toBeVisible()
+  await expect(
+    preview.getByRole('button', { name: /^Magical catalyst/ })
+  ).toHaveCount(0)
+  const offers = preview.getByRole('list', { name: 'Catalyst offers' })
+  await expect(offers.getByRole('listitem')).toHaveCount(4)
+  await expect(offers.locator('[data-matched]')).toHaveText(
+    'Dimensional Sundial, matches the query'
+  )
+})

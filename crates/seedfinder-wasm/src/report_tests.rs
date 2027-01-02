@@ -167,7 +167,11 @@ fn trinket_wire_order_catalog_and_or_search_agree() {
     assert_eq!(order[1]["id"], "mimic_tooth");
     assert_eq!(order[16]["id"], "salt_cube");
     assert_eq!(output["query"]["matchedRequirements"], 1);
-    // The matching Mimic Tooth offer marks the Catalyst that stands for it.
+    // The matching Mimic Tooth offer is marked, and so is the Catalyst that holds it.
+    let offers = trinkets["offers"].as_array().unwrap();
+    let marked: Vec<&Value> = offers.iter().filter(|o| o["matched"] == true).collect();
+    assert_eq!(marked.len(), 1);
+    assert_eq!(marked[0]["id"], "mimic_tooth");
     assert_eq!(catalyst(&output)["matched"], true);
     let catalog: Value = serde_json::from_str(include_str!(
         "../../../android/app/src/main/assets/third_party/shattered-pixel-dungeon/catalog-v4.0.4.json"

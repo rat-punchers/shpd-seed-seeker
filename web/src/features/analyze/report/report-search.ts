@@ -8,7 +8,7 @@ import type {
 import { matchesSearch } from '../../../shared/matches-search'
 import { BLACKSMITH_TARGETS } from './art'
 import { bossOf } from './FloorBanner'
-import { isListed } from './floor-items'
+import { isListed, isQueryMatch, matchedOffers } from './floor-items'
 import {
   branchTitle,
   hasSection,
@@ -109,11 +109,13 @@ export function reportIndex(report: SeedReport): ReportHit[] {
 
     for (const item of floor.items) {
       if (!isListed(item)) continue
+      const offers = matchedOffers(item, report).map(({ name }) => name)
       const detail = [
         labels.get(item.name.toLowerCase()),
         itemLocation(item),
         item.cursed && 'Cursed',
-        item.matched && 'Query match',
+        isQueryMatch(item) && 'Query match',
+        offers.length > 0 && `Offers ${offers.join(', ')}`,
         item.prediction === 'variable' && 'Varies with play',
       ]
         .filter(Boolean)
