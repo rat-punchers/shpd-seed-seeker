@@ -19,7 +19,7 @@ afterEach(() => {
   timeouts.length = 0
 })
 
-function connect() {
+function connect(sessionId = 1) {
   const windows = new ScreenedWindows((session) => timeouts.push(session))
   const asked: ScreenRequest[] = []
   const { port1, port2 } = new MessageChannel()
@@ -27,7 +27,7 @@ function connect() {
   port2.onmessage = (event: MessageEvent<ScreenRequest>) =>
     asked.push(event.data)
   windows.receive({ type: 'gpu:port', port: port1 })
-  windows.receive({ type: 'gpu:mode', on: true })
+  windows.receive({ type: 'gpu:mode', on: true, sessionId })
   const answer = (message: ScreenResponse) => port2.postMessage(message)
   return { windows, asked, answer, port: port2 }
 }
@@ -44,7 +44,7 @@ async function screened(...offsets: number[]) {
 }
 
 it('asks for one window at a time, and never past the segment', async () => {
-  const { windows, asked } = connect()
+  const { windows, asked } = connect(9)
   windows.request(9, 100, 300)
   windows.request(9, 200, 300)
   await Bun.sleep(5)
@@ -111,8 +111,18 @@ describe('stops asking', () => {
     expect(asked).toHaveLength(1)
   })
 
+  it('for a session the GPU does not screen for, until it does', async () => {
+    const { windows, asked } = connect(1)
+    windows.request(2, 0, 10)
+    await Bun.sleep(5)
+    expect(asked).toEqual([])
+    windows.receive({ type: 'gpu:mode', on: true, sessionId: 2 })
+    windows.request(2, 0, 10)
+    await waitFor(() => expect(asked).toHaveLength(1))
+  })
+
   it('after 5 seconds without an answer, and reports it once', async () => {
-    const { windows, asked } = connect()
+    const { windows, asked } = connect(3)
     windows.request(3, 0, 10)
     const now = performance.now()
     const clock = spyOn(performance, 'now')

@@ -1,66 +1,26 @@
 import type { ParsedSeed } from '../../engine/types'
-import { AppStore } from '../../shared/store/persistent'
+import { BorrowedGpu, type HelperGpu } from '../search/gpu-loan'
 import type {
   SearchWorkerRequest,
   SearchWorkerResponse,
 } from '../search/protocol'
 import { distributeSegments } from '../search/refine'
+import { GUILD_PACE, paceDelay } from './pacing'
 
 export {
   cachePoolQuery,
   MAX_CACHED_QUERIES,
   MAX_CACHED_QUERY_BYTES,
 } from './pool-query-cache'
+export { $poolVolunteer, type PoolVolunteerState } from './pool-volunteer-state'
 
 const WATCHDOG_MS = 5 * 60_000
 export const MAX_PACKET_MATCHES = 256
 export const MAX_PACKET_MATCH_BYTES = 64 * 1024
+/** The guild counts a packet cut short sooner than 500 ms as failed, unless
+ * its matches are at the limit. */
+const MIN_PARTIAL_MS = 550
 const utf8 = new TextEncoder()
-
-export interface PoolVolunteerState {
-  active: boolean
-  pausedBySearch: boolean
-  pausedBySchedule: boolean
-  status:
-    | 'idle'
-    | 'scheduled'
-    | 'connecting'
-    | 'working'
-    | 'standby'
-    | 'paused'
-    | 'error'
-  workers: number
-  rate: number
-  tested: number
-  packets: number
-  matches: number
-  poolVolunteers: number
-  poolSearches: number
-  nextWindow?: string
-  error?: string
-}
-
-const defaultWorkers = () =>
-  typeof navigator !== 'undefined'
-    ? Math.max(
-        1,
-        Math.min(8, Math.floor((navigator.hardwareConcurrency ?? 4) / 2))
-      )
-    : 2
-
-export const $poolVolunteer = new AppStore<PoolVolunteerState>({
-  active: false,
-  pausedBySearch: false,
-  pausedBySchedule: false,
-  status: 'idle',
-  workers: defaultWorkers(),
-  rate: 0,
-  tested: 0,
-  packets: 0,
-  matches: 0,
-  poolVolunteers: 0,
-  poolSearches: 0,
-})
 
 export interface PacketResult {
   jobId: string
@@ -89,7 +49,9 @@ interface ActivePacket {
   matches: ParsedSeed[]
   matchBytes: number
   sessionId: number
-  watchdog: ReturnType<typeof setTimeout>
+  /** The watchdog, then the pacing of a finished packet. */
+  timer: ReturnType<typeof setTimeout>
+  finished: boolean
 }
 
 /** Runs one pool work packet across N local WASM scan workers. */
@@ -101,7 +63,8 @@ export class PoolPacketRunner {
 
   constructor(
     private readonly onDone: (result: PacketResult) => void,
-    private readonly onFailed: (jobId: string, leaseId: number) => void
+    private readonly onFailed: (jobId: string, leaseId: number) => void,
+    private readonly gpu: HelperGpu = new BorrowedGpu()
   ) {}
 
   get activeJobId(): string | undefined {
@@ -129,7 +92,7 @@ export class PoolPacketRunner {
       this.teardown()
       return this.onFailed(jobId, leaseId)
     }
-    const watchdog = setTimeout(() => {
+    const timer = setTimeout(() => {
       if (this.packet?.sessionId !== sessionId) return
       this.teardown()
       this.onFailed(jobId, leaseId)
@@ -150,34 +113,50 @@ export class PoolPacketRunner {
       matches: [],
       matchBytes: 2,
       sessionId,
-      watchdog,
+      timer,
+      finished: false,
     }
+    const gpuSessionId = this.gpu.use(queryJson)
     slices.forEach((segments, i) => {
       this.workers[i]?.postMessage({
         type: 'search:start',
         queryJson,
         segments,
         sessionId,
+        gpuSessionId,
       } satisfies SearchWorkerRequest)
     })
   }
 
   abort() {
     if (!this.packet) return
-    clearTimeout(this.packet.watchdog)
-    const msg: SearchWorkerRequest = {
-      type: 'search:stop',
-      sessionId: this.packet.sessionId,
-    }
-    for (const w of this.workers) w.postMessage(msg)
+    clearTimeout(this.packet.timer)
+    this.stopWorkers(this.packet)
     this.packet = undefined
+  }
+
+  private stopWorkers({ sessionId }: ActivePacket) {
+    const msg: SearchWorkerRequest = { type: 'search:stop', sessionId }
+    for (const w of this.workers) w.postMessage(msg)
+  }
+
+  /** No packets for now. The workers stay for the next one. */
+  rest() {
+    this.abort()
+    this.gpu.rest()
   }
 
   teardown() {
     this.abort()
     this.queries.clear()
-    for (const w of this.workers) w.terminate()
+    for (const w of this.workers) this.end(w)
     this.workers = []
+    this.gpu.close()
+  }
+
+  private end(worker: Worker) {
+    this.gpu.detach(worker)
+    worker.terminate()
   }
 
   private ensure(count: number) {
@@ -190,6 +169,7 @@ export class PoolPacketRunner {
       )
       w.addEventListener('error', () => this.onWorkerError(w))
       this.workers.push(w)
+      this.gpu.attach(w)
     }
   }
 
@@ -197,9 +177,9 @@ export class PoolPacketRunner {
     const idx = this.workers.indexOf(worker)
     if (idx < 0) return
     this.workers.splice(idx, 1)
-    worker.terminate()
+    this.end(worker)
     const pkt = this.packet
-    if (!pkt || idx >= pkt.slices.length) return
+    if (!pkt || pkt.finished || idx >= pkt.slices.length) return
     const { jobId, leaseId } = pkt
     this.abort()
     this.onFailed(jobId, leaseId)
@@ -242,22 +222,44 @@ export class PoolPacketRunner {
       kept.push(match)
       bytes += size
     }
-    const { jobId, leaseId, from, startedAt } = pkt
-    this.abort()
-    if (limitTo <= from) return this.onFailed(jobId, leaseId)
-    this.onDone({
-      jobId,
-      leaseId,
-      from,
-      to: limitTo,
-      elapsedMs: Math.max(1, Math.round(performance.now() - startedAt)),
-      matches: kept.filter((m) => m.value < limitTo),
-    })
+    this.stopWorkers(pkt)
+    if (limitTo <= pkt.from) {
+      this.abort()
+      return this.onFailed(pkt.jobId, pkt.leaseId)
+    }
+    this.finish(
+      pkt,
+      limitTo,
+      kept.filter((m) => m.value < limitTo)
+    )
+  }
+
+  /** Reports the packet once the guild will believe its speed. Until then it
+   * stays the active packet, so an abort still drops it. */
+  private finish(pkt: ActivePacket, to: number, matches: ParsedSeed[]) {
+    clearTimeout(pkt.timer)
+    pkt.finished = true
+    const { jobId, leaseId, from } = pkt
+    const elapsed = performance.now() - pkt.startedAt
+    const early = to < pkt.to && matches.length < MAX_PACKET_MATCHES
+    const wait = Math.max(
+      paceDelay(GUILD_PACE, to - from, elapsed),
+      early ? Math.ceil(MIN_PARTIAL_MS - elapsed) : 0
+    )
+    if (wait > 0) {
+      pkt.timer = setTimeout(() => this.finish(pkt, to, matches), wait)
+      return
+    }
+    this.packet = undefined
+    const elapsedMs = Math.max(1, Math.round(elapsed))
+    this.onDone({ jobId, leaseId, from, to, elapsedMs, matches })
   }
 
   private onMessage(worker: Worker, msg: SearchWorkerResponse) {
+    if (msg.type === 'gpu:timeout') return this.gpu.timedOut(msg)
     const pkt = this.packet
-    if (!pkt || !('sessionId' in msg) || msg.sessionId !== pkt.sessionId) return
+    if (!pkt || pkt.finished) return
+    if (!('sessionId' in msg) || msg.sessionId !== pkt.sessionId) return
     if (msg.type === 'search:progress') {
       this.recordScanned(pkt, worker, msg.scanned)
       if (!msg.matches.length) return
@@ -276,24 +278,17 @@ export class PoolPacketRunner {
     } else if (msg.type === 'search:done') {
       this.recordScanned(pkt, worker, msg.scanned)
       if (--pkt.pending > 0) return
-      clearTimeout(pkt.watchdog)
-      this.packet = undefined
       const total = pkt.slices.reduce((sum, s) => sum + s.scanned, 0)
       if (
         pkt.to > pkt.from &&
         total === 0 &&
         pkt.slices.some((s) => s.reportedScanned)
-      )
+      ) {
+        this.abort()
         return this.onFailed(pkt.jobId, pkt.leaseId)
+      }
       pkt.matches.sort((a, b) => a.value - b.value)
-      this.onDone({
-        jobId: pkt.jobId,
-        leaseId: pkt.leaseId,
-        from: pkt.from,
-        to: pkt.to,
-        elapsedMs: Math.max(1, Math.round(performance.now() - pkt.startedAt)),
-        matches: pkt.matches,
-      })
+      this.finish(pkt, pkt.to, pkt.matches)
     }
   }
 }

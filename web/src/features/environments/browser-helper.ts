@@ -1,3 +1,4 @@
+import { BorrowedGpu } from '../search/gpu-loan'
 import type { Endpoint } from './connection'
 import { Helper } from './helper'
 import { $browserHelper } from './helping'
@@ -53,7 +54,8 @@ export function startBrowserHelper(
       if (current !== helper) return
       $browserHelper.set({ origin, status })
       if (status.error) release()
-    }
+    },
+    new BorrowedGpu()
   )
   current = helper
   allowSleep = keepAwake()

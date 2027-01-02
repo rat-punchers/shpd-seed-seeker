@@ -18,6 +18,8 @@ import { isSearchActive } from './coordinator-state'
 import {
   $gpuNote,
   $gpuStatus,
+  applyNativeGpuInfo,
+  type GpuLoan,
   type GpuStatus,
   initialGpuStatus,
   type NativeGpuDetail,
@@ -32,6 +34,11 @@ export { type NativeGpuDetail, syncNativeGpuStatus }
 let session: { id: number; queryJson: string; scanned: boolean } | undefined
 /** A lost GPU gets one more chance by itself, then waits for Try Again. */
 let recovered = false
+/** Work for other people's searches, oldest first. The first one gets the GPU
+ * whenever no search of this page holds it. */
+const loans: GpuLoan[] = []
+let lent: GpuLoan | undefined
+let lentRecovered = false
 let syncingNativeGpu = false
 let nativeProbing = false
 
@@ -44,19 +51,6 @@ let client = newClient()
 const info = () => $gpuStatus.get().info
 const publish = (change: Partial<GpuStatus>) =>
   $gpuStatus.setState((status) => ({ ...status, ...change }))
-
-function applyNativeGpuInfo(gpu: NativeGpuInfo, clearFailure = false): void {
-  const host = $nativeHost.state.info
-  const locked = Boolean(
-    gpu.lockedOff || (host && (host.gpuLockedOff || !host.gpuBuilt))
-  )
-  const next = toNativeGpuInfo(gpu, locked)
-  if (next.state === 'failed' || next.state === 'unavailable')
-    publish({ info: next, state: next.state, reason: next.reason })
-  else if (clearFailure && $gpuStatus.get().state === 'failed')
-    publish({ info: next, state: 'off', reason: null })
-  else publish({ info: next })
-}
 
 /** Initializes GPU preference and hardware info from native host `/api/info`. */
 export function syncNativeGpuFromInfo(hostInfo: NativeHostInfo): void {
@@ -72,6 +66,7 @@ export function syncNativeGpuFromInfo(hostInfo: NativeHostInfo): void {
 
 /** Connects a new scan worker to the GPU worker. */
 export const attachScanWorker = (worker: Worker): void => client.attach(worker)
+export const detachScanWorker = (worker: Worker): void => client.detach(worker)
 
 /** Reports the GPU when nothing has yet: a search or the settings need it. */
 export function loadGpu(): void {
@@ -97,16 +92,50 @@ export function beginGpuSession(id: number, queryJson: string): void {
   if (isNativeHost() || session?.id === id) return
   session = { id, queryJson, scanned: false }
   $gpuNote.set(false)
-  const { state, reason } = info()
-  if (
-    state === 'failed' &&
-    (reason === 'deviceLost' || reason === 'timedOut') &&
-    !recovered
-  ) {
-    recovered = true
-    publish({ info: UNKNOWN_GPU })
-  }
+  if (!recovered) recovered = forgetLostGpu()
+  lend()
   prepare()
+}
+
+function forgetLostGpu(): boolean {
+  const { state, reason } = info()
+  const lost =
+    state === 'failed' && (reason === 'deviceLost' || reason === 'timedOut')
+  if (lost) publish({ info: UNKNOWN_GPU })
+  return lost
+}
+
+/** Gives the GPU to the first loan, or takes it back for a search here. */
+function lend(): void {
+  const { state } = info()
+  const usable =
+    $gpuEnabled.get() && state !== 'failed' && state !== 'unavailable'
+  const next = session || !usable ? undefined : loans[0]
+  if (lent === next) return
+  if (lent) client.end(lent.id)
+  lent = next
+  if (!next) return
+  try {
+    client.prepare(next.id, next.queryJson)
+  } catch {
+    fail('failed', 'initFailed')
+  }
+}
+
+/** Replaces `previous`, which keeps its turn, with `next`, or ends it. */
+export function changeGpuLoan(previous?: GpuLoan, next?: GpuLoan): void {
+  if (isNativeHost()) return
+  const at = previous ? loans.indexOf(previous) : -1
+  const added = next ? [next] : []
+  if (at < 0) loans.push(...added)
+  else loans.splice(at, 1, ...added)
+  if (next && !session && !lentRecovered) lentRecovered = forgetLostGpu()
+  lend()
+}
+
+/** Ends the GPU worker unless a search or another loan still needs it. */
+export function releaseGpu(): void {
+  if (!session && !loans.length) client.stop()
 }
 
 /** Brings the running search's status and the GPU worker in line with the
@@ -140,21 +169,25 @@ export function retryGpu(): void {
     return
   }
   client.stop()
-  recovered = false
+  lent = undefined
+  recovered = lentRecovered = false
   $gpuStatus.set(initialGpuStatus())
   if (session) prepare()
   else loadGpu()
+  lend()
 }
 
 /** A scan worker waited too long for the GPU worker. */
 export function gpuTimedOut({ sessionId }: GpuTimeout): void {
-  if (session?.id === sessionId && $gpuStatus.get().state === 'active')
-    fail('failed', 'timedOut')
+  const searching =
+    session?.id === sessionId && $gpuStatus.get().state === 'active'
+  if (searching || lent?.id === sessionId) fail('failed', 'timedOut')
 }
 
 /** The scan workers carry on alone; nothing about the search changes. */
 function fail(state: 'failed' | 'unavailable', reason: GpuReason | null): void {
   client.stop()
+  lent = undefined
   publish({
     info: { ...info(), state, reason },
     ...(session ? { state, reason } : {}),
@@ -169,11 +202,12 @@ function onMessage(message: GpuWorkerResponse): void {
     return
   }
   const { sessionId, state, reason } = message
-  if (sessionId !== session?.id) return
+  const searching = sessionId === session?.id
+  if (!searching && sessionId !== lent?.id) return
   if (state === 'failed' || state === 'unavailable') fail(state, reason)
   else {
-    publish({ state, reason })
-    client.setScreening(state === 'active')
+    if (searching) publish({ state, reason })
+    client.setScreening(state === 'active' ? sessionId : undefined)
   }
 }
 
@@ -197,10 +231,12 @@ $gpuEnabled.subscribe((enabled) => {
   if (enabled) {
     prepare()
     loadGpu()
+    lend()
     return
   }
   // Ends the worker, so nothing touches the GPU while the switch is off.
   client.stop()
+  lent = undefined
   if (session && info().state !== 'unavailable')
     publish({ state: 'off', reason: null })
 })
@@ -216,6 +252,7 @@ export function stopLocalGpu(id: number): void {
   session = undefined
   client.end(id)
   forgetSearch()
+  lend()
 }
 
 resultsTabsStore.subscribe(({ tabs }) => {
@@ -230,6 +267,7 @@ resultsTabsStore.subscribe(({ tabs }) => {
       client.end(id)
       // It only re-checked saved seeds, which is no work for the GPU.
       if (!scanned) forgetSearch()
+      lend()
     }
   }
   const { sessionId } = $gpuStatus.get()
@@ -250,10 +288,10 @@ export function openGpuNote(): void {
 export function resetGpu(): void {
   client.stop()
   client = newClient()
-  session = undefined
-  recovered = false
-  syncingNativeGpu = false
-  nativeProbing = false
+  session = lent = undefined
+  loans.length = 0
+  recovered = lentRecovered = false
+  syncingNativeGpu = nativeProbing = false
   $gpuNote.set(false)
   $gpuStatus.set(initialGpuStatus())
 }

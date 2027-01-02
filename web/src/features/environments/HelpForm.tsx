@@ -71,8 +71,8 @@ export function HelpForm({ target }: { target: HelpTarget }) {
         <PlugsConnectedIcon aria-hidden /> Start helping
       </Button>
       <p className="text-xs text-muted-foreground">
-        Keep this tab open. Helping uses CPU and battery, and you can stop
-        anytime.
+        Keep this tab open. Helping uses CPU and battery, and the GPU when it is
+        faster. You can stop anytime.
       </p>
     </div>
   )

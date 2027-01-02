@@ -10,8 +10,9 @@ import type {
  */
 export class GpuClient {
   private worker: Worker | undefined
-  private readonly scanWorkers: Worker[] = []
-  private screening = false
+  private readonly scanWorkers = new Set<Worker>()
+  /** The session the GPU screens for, if any. */
+  private screening: number | undefined
 
   constructor(
     private readonly onMessage: (message: GpuWorkerResponse) => void,
@@ -41,15 +42,20 @@ export class GpuClient {
 
   /** Ends the worker, and with it everything it runs on the GPU. */
   stop(): void {
-    this.setScreening(false)
+    this.setScreening(undefined)
     this.worker?.terminate()
     this.worker = undefined
   }
 
   /** A new scan worker. It joins the running search's screening, if any. */
   attach(scanWorker: Worker): void {
-    this.scanWorkers.push(scanWorker)
+    this.scanWorkers.add(scanWorker)
     if (this.worker) this.connect(scanWorker)
+  }
+
+  /** A scan worker that was terminated. */
+  detach(scanWorker: Worker): void {
+    this.scanWorkers.delete(scanWorker)
   }
 
   prepare(sessionId: number, queryJson: string): void {
@@ -58,16 +64,24 @@ export class GpuClient {
   }
 
   end(sessionId: number): void {
-    this.setScreening(false)
+    this.setScreening(undefined)
     this.send({ type: 'gpu:end', sessionId })
   }
 
-  /** Tells the scan workers whether to ask the GPU. */
-  setScreening(on: boolean): void {
-    if (this.screening === on) return
-    this.screening = on
-    for (const scanWorker of this.scanWorkers)
-      scanWorker.postMessage({ type: 'gpu:mode', on } satisfies GpuScanRequest)
+  /** Tells the scan workers which session may ask the GPU, if any. */
+  setScreening(sessionId: number | undefined): void {
+    if (this.screening === sessionId) return
+    this.screening = sessionId
+    for (const scanWorker of this.scanWorkers) this.sendMode(scanWorker)
+  }
+
+  private sendMode(scanWorker: Worker): void {
+    const sessionId = this.screening
+    scanWorker.postMessage(
+      (sessionId === undefined
+        ? { type: 'gpu:mode', on: false }
+        : { type: 'gpu:mode', on: true, sessionId }) satisfies GpuScanRequest
+    )
   }
 
   private connect(scanWorker: Worker): void {
@@ -77,11 +91,7 @@ export class GpuClient {
       { type: 'gpu:port', port: port2 } satisfies GpuScanRequest,
       [port2]
     )
-    if (this.screening)
-      scanWorker.postMessage({
-        type: 'gpu:mode',
-        on: true,
-      } satisfies GpuScanRequest)
+    if (this.screening !== undefined) this.sendMode(scanWorker)
   }
 
   private send(message: GpuWorkerRequest, transfer: Transferable[] = []): void {

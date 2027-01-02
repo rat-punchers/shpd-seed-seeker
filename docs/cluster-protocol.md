@@ -130,8 +130,8 @@ needs an enabled worker.
 
 When `local` is `true`, native **app** controllers preserve local GPU Stage-A
 screening alongside local CPU workers, and keep the local GPU idle when
-`local` is `false`. CLI `--cluster-controller` and all helpers run CPU workers
-only.
+`local` is `false`. CLI `--cluster-controller` and native helpers run CPU
+workers only. Browser helpers may also screen with WebGPU.
 
 ### Help another controller
 
@@ -227,7 +227,10 @@ heartbeat. Limit frames to 512 KiB.
 3. `scan` assigns one slot a distinct negative safe integer `job`, a query
    string `queryJson` and a half-open `range: {startSeed, endSeedExclusive}`.
    Send `progress` with that job, contiguous absolute `from` and `to` and all
-   matches in that prefix, ascending by value. Preserve `selectedTrinket`
+   matches in that prefix, ascending by value. A controller removes a helper
+   that claims 4,096 or more seeds of a lease without a match at over 5 million
+   seeds/s, counted from when it issued the lease. Hold such a claim until it
+   is slower. Browser helpers stay under 4.5 million. Preserve `selectedTrinket`
    including explicit null. The final prefix ends at `endSeedExclusive`.
    On failure send `failed` with the job. A `stop` cancels the specified
    zero-based slot, or all slots if omitted. Between controller and hub,

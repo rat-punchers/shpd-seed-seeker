@@ -113,6 +113,23 @@ describe('preparing a search', () => {
     await waitFor(() => expect(statuses()).toEqual([[7, 'idle', 'lowGain']]))
   })
 
+  it('finishes a setup that another job interrupts, so turns pay off', async () => {
+    const known = new Set<string>() // Slow once per query, like the real one.
+    const { prepare, statuses } = serve({
+      prepare: async (queryJson) => {
+        if (!known.has(queryJson)) await Bun.sleep(20)
+        known.add(queryJson)
+        return ACTIVE
+      },
+    })
+    // Two jobs take turns, each packet far shorter than a setup.
+    for (let turn = 0; turn < 30; turn++) {
+      prepare(turn, `${turn % 2}`)
+      await Bun.sleep(4)
+    }
+    expect(statuses().length).toBeGreaterThan(10)
+  })
+
   it('has nothing to screen for in a query it cannot read', async () => {
     const { prepare, statuses } = serve({
       prepare: () => Promise.reject('missing field `requirements`'),

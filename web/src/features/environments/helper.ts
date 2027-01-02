@@ -1,11 +1,13 @@
 import type { ParsedSeed } from '../../engine/types'
-import { RESULT_CAP } from '../search/coordinator-state'
+import type { HelperGpu } from '../search/gpu-loan'
 import type {
   SearchWorkerRequest,
   SearchWorkerResponse,
 } from '../search/protocol'
 import { type Activity, Meter } from './activity'
 import { Connection, type Endpoint } from './connection'
+import { paceDelay, ROOM_PACE } from './pacing'
+import { progressFrames } from './progress-frames'
 import {
   type Assignment,
   type Credentials,
@@ -17,12 +19,9 @@ import {
 } from './protocol'
 import { canonicalizeClusterQuery } from './query-canonical'
 
-const MAX_REPORT_BYTES = 400 * 1024
-const REPORT_OVERHEAD_BYTES = 160
 const CLOUD_FLUSH_MS = 10_000
 const MAX_TASK_MATCHES = 2_048
 export const TASK_WATCHDOG_MS = 5 * 60_000
-const utf8 = new TextEncoder()
 
 type HelperCredentials =
   | Extract<Credentials, { role: 'join' }>
@@ -38,10 +37,13 @@ interface Slot {
   runId: number
   worker: Worker
   assignment?: Assignment
+  startedAt: number
   cursor: number
   sentCursor: number
   matches: number
   lastSent: number
+  /** Progress waiting for its pace. */
+  held?: ReturnType<typeof setTimeout>
   watchdog?: ReturnType<typeof setTimeout>
 }
 
@@ -61,7 +63,8 @@ export class Helper {
     endpoint: Endpoint,
     credentials: HelperCredentials,
     private readonly createWorker: () => Worker,
-    private readonly changed: (status: HelperStatus, token?: string) => void
+    private readonly changed: (status: HelperStatus, token?: string) => void,
+    private readonly gpu?: HelperGpu
   ) {
     this.batchCloud = Boolean(endpoint.room)
     this.capacity =
@@ -82,7 +85,9 @@ export class Helper {
         this.peer = undefined
         this.error = error
         this.stop()
-        if (error) clearInterval(this.timer)
+        if (!error) return
+        clearInterval(this.timer)
+        this.gpu?.close()
       }
     )
     this.timer = setInterval(() => this.publish(), 1_000)
@@ -140,9 +145,10 @@ export class Helper {
     try {
       const slot = this.slots.get(index) ?? this.open(index)
       clearTimeout(slot.watchdog)
+      clearTimeout(slot.held)
       slot.cursor = slot.sentCursor = startSeed
       slot.matches = 0
-      slot.lastSent = performance.now()
+      slot.startedAt = slot.lastSent = performance.now()
       slot.assignment = task
       slot.watchdog = setTimeout(() => {
         if (slot.assignment === task) this.failed(task)
@@ -153,6 +159,7 @@ export class Helper {
         sessionId: --slot.runId,
         segments: [task.range],
         queryJson: task.queryJson,
+        gpuSessionId: this.gpu?.use(task.queryJson),
       } satisfies SearchWorkerRequest)
       this.publish()
     } catch {
@@ -166,19 +173,27 @@ export class Helper {
     const slot: Slot = {
       worker,
       runId: 0,
+      startedAt: 0,
       cursor: 0,
       sentCursor: 0,
       matches: 0,
       lastSent: 0,
     }
     this.slots.set(index, slot)
+    this.gpu?.attach(worker)
+    const scanned = (task: Assignment) =>
+      slot.cursor === task.range.endSeedExclusive
     worker.onerror = () => {
-      if (slot.assignment) this.failed(slot.assignment)
+      const task = slot.assignment
+      if (task && !scanned(task)) this.failed(task)
     }
     worker.onmessage = ({ data }: MessageEvent<SearchWorkerResponse>) => {
+      if (data.type === 'gpu:timeout') return this.gpu?.timedOut(data)
       const task = slot.assignment
       if (!task || !('sessionId' in data) || slot.runId !== data.sessionId)
         return
+      // All tested. Only its last report may still be held.
+      if (scanned(task)) return
       if (
         data.type === 'search:error' ||
         data.type === 'search:done' ||
@@ -196,70 +211,40 @@ export class Helper {
       slot.matches += data.matches.length
       this.meter.add(to - from, data.matches.length)
       slot.cursor = to
-      const now = performance.now()
-      const finished = to === task.range.endSeedExclusive
-      if (
-        !this.batchCloud ||
-        finished ||
-        data.matches.length > 0 ||
-        now - slot.lastSent >= CLOUD_FLUSH_MS
-      ) {
-        this.sendProgress(task.job, slot.sentCursor, to, data.matches)
-        slot.sentCursor = to
-        slot.lastSent = now
-      }
-      if (finished) {
-        clearTimeout(slot.watchdog)
-        slot.watchdog = undefined
-        slot.assignment = undefined
-      }
+      this.report(slot, task, data.matches)
     }
     return slot
   }
 
-  private sendProgress(
-    job: number,
-    from: number,
-    to: number,
-    matches: ParsedSeed[]
-  ) {
+  /** Sends the progress so far. Matches go out at once: hosts do not time the
+   * seeds tested before one. */
+  private report(slot: Slot, task: Assignment, matches: ParsedSeed[] = []) {
+    clearTimeout(slot.held)
+    const now = performance.now()
+    const { startSeed, endSeedExclusive } = task.range
+    const finished = slot.cursor === endSeedExclusive
     if (!matches.length) {
-      this.connection.send({ type: 'progress', job, from, to, matches })
-      return
-    }
-    let cursor = from
-    let index = 0
-    while (index < matches.length) {
-      const chunk: ParsedSeed[] = []
-      let bytes = REPORT_OVERHEAD_BYTES
-      while (index < matches.length && chunk.length < RESULT_CAP) {
-        const entry = matches[index]
-        if (!entry) break
-        const size = utf8.encode(JSON.stringify(entry)).byteLength + 1
-        if (chunk.length > 0 && bytes + size > MAX_REPORT_BYTES) break
-        chunk.push(entry)
-        bytes += size
-        index++
+      const batched = this.batchCloud && now - slot.lastSent < CLOUD_FLUSH_MS
+      if (batched && !finished) return
+      const wait = paceDelay(
+        ROOM_PACE,
+        slot.cursor - startSeed,
+        now - slot.startedAt
+      )
+      if (wait > 0) {
+        slot.held = setTimeout(() => this.report(slot, task), wait)
+        return
       }
-      const last = chunk[chunk.length - 1]
-      const next = matches[index]
-      const canSplit =
-        index < matches.length &&
-        last !== undefined &&
-        next !== undefined &&
-        last.value + 1 > cursor &&
-        last.value + 1 <= next.value &&
-        last.value + 1 < to
-      const chunkEnd = canSplit ? last.value + 1 : to
-      this.connection.send({
-        type: 'progress',
-        job,
-        from: cursor,
-        to: chunkEnd,
-        matches: chunk,
-      })
-      cursor = chunkEnd
     }
+    const { sentCursor, cursor } = slot
+    for (const frame of progressFrames(task.job, sentCursor, cursor, matches))
+      this.connection.send(frame)
+    slot.sentCursor = cursor
+    slot.lastSent = now
+    if (!finished) return
+    clearTimeout(slot.watchdog)
+    slot.watchdog = undefined
+    slot.assignment = undefined
   }
 
   private failed(task: Assignment) {
@@ -271,11 +256,14 @@ export class Helper {
     for (const [id, slot] of this.slots) {
       if (index !== undefined && index !== id) continue
       clearTimeout(slot.watchdog)
+      clearTimeout(slot.held)
       slot.watchdog = undefined
       slot.assignment = undefined
+      this.gpu?.detach(slot.worker)
       slot.worker.terminate()
       this.slots.delete(id)
     }
+    if (!this.slots.size) this.gpu?.rest()
     this.publish()
   }
 
@@ -283,6 +271,7 @@ export class Helper {
     clearInterval(this.timer)
     this.peer = undefined
     this.stop()
+    this.gpu?.close()
     if (forget) this.connection.leave()
     else this.connection.close()
   }

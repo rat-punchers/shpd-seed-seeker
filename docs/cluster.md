@@ -21,8 +21,8 @@ offline, and its seeds/s.
 - **Server or faster PC** walks through installing the CLI, running
   `seed-seeker serve` and opening its private link over your LAN, Tailscale or
   SSH.
-- **Help it from here** lends this browser’s CPU to a search running elsewhere.
-  It keeps helping while you use the rest of the site. Keep the tab open.
+- **Help it from here** lends this browser’s CPU, and its GPU when that is
+  faster, to a search running elsewhere. It keeps helping while you use the rest of the site. Keep the tab open.
 - Select a connected device to rename it, limit its workers or forget it. Its
   switch pauses it. **Who can join** manages the link and public listing.
 
@@ -178,7 +178,7 @@ helpers or custom ports, enter the host address directly (for example
 For headless or VPS helpers, download a CLI binary from GitHub Releases or
 build it with
 `cargo build --release --locked -p shpd-seedfinder-cli --no-default-features`
-(`target/release/seed-seeker`). Helpers run CPU workers, starting at one worker
+(`target/release/seed-seeker`). Native helpers run CPU workers, starting at one worker
 by default (up to 1,024 per helper). Use matching Seed Seeker versions on both
 ends.
 
@@ -195,9 +195,11 @@ ends.
    preserve local GPU Stage-A screening when **Scan on this device** (local
    scanning) is enabled, using the device's GPU setting alongside its CPU
    workers, and keep the local GPU completely idle when off. CLI
-   `--cluster-controller` and all helpers run CPU workers only (pass
-   `--remote-only` in the CLI to leave scans to helpers). A browser controller
-   can also use WebGPU in a secure context.
+   `--cluster-controller` and native helpers run CPU workers only (pass
+   `--remote-only` in the CLI to leave scans to helpers). Browser controllers,
+   browser helpers and browser Seed Guild volunteers can also use WebGPU in a
+   secure context, which a plain `http://` LAN address is not. The **GPU
+   acceleration** switch in that browser’s Settings applies.
 4. **Pause** stops all assignments. **Resume** continues from the confirmed
    checkpoint. Changing the query starts a fresh traversal. Normal result
    limits, export, refinement and analysis controls still apply.

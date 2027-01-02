@@ -3,6 +3,19 @@ import type { Page } from '@playwright/test'
 /** What a fake GPU worker finds, and decides about every search. */
 export type FakeGpuOutcome = 'active' | 'idle' | 'checkFailed' | 'deviceLost'
 
+/** What the page asked of its fake GPU workers so far. */
+export const fakeGpuUse = (page: Page) =>
+  page.evaluate(
+    () =>
+      (window as unknown as { fakeGpuUse: FakeGpuUse }).fakeGpuUse ?? undefined
+  )
+
+export interface FakeGpuUse {
+  setups: number
+  windows: number
+  running: number
+}
+
 /** Makes `navigator.gpu` present or absent, whatever this browser has. */
 export async function stubWebGpu(page: Page, present: boolean): Promise<void> {
   await page.addInitScript((value) => {
@@ -28,6 +41,8 @@ export async function installFakeGpuWorker(
   await page.addInitScript((outcomes) => {
     const RealWorker = window.Worker
     let started = 0
+    const use = { setups: 0, windows: 0, running: 0 }
+    Object.assign(window, { fakeGpuUse: use })
 
     class FakeGpuWorker extends EventTarget {
       private readonly outcome =
@@ -36,6 +51,7 @@ export async function installFakeGpuWorker(
 
       constructor() {
         super()
+        use.running += 1
         this.info()
       }
 
@@ -76,6 +92,7 @@ export async function installFakeGpuWorker(
           this.serve(message.port)
         if (message.type !== 'gpu:prepare') return
         this.sessionId = message.sessionId ?? 0
+        use.setups += 1
         if (this.outcome === 'idle') this.status('idle', 'lowGain')
         else if (this.outcome === 'checkFailed')
           this.status('failed', 'checkFailed')
@@ -85,6 +102,7 @@ export async function installFakeGpuWorker(
       private serve(port: MessagePort) {
         port.onmessage = ({ data }) => {
           const { id, count } = data as { id: number; count: number }
+          use.windows += 1
           if (this.outcome === 'deviceLost') {
             port.postMessage({ type: 'failed', id })
             this.status('failed', 'deviceLost')
@@ -96,6 +114,7 @@ export async function installFakeGpuWorker(
       }
 
       terminate() {
+        use.running -= 1
         Object.assign(this, { dispatchEvent: () => false })
       }
     }

@@ -69,7 +69,8 @@ seed-seeker --cluster-worker --name VPS --workers 2   # auto-discovers, or pass 
 ```
 
 Native app controllers keep local GPU Stage-A screening when local scanning is on (idle
-when off); CLI `--cluster-controller` and all helpers run CPU workers only. For browser
+when off); CLI `--cluster-controller` and native helpers run CPU workers only. Browser
+helpers also screen seeds with WebGPU when it is faster. For browser
 helpers or controllers, run the optional Bun web host (`bun run cluster` or
 `seed-seeker-host.tar.gz`). See [docs/cluster.md](docs/cluster.md) for setup details.
 

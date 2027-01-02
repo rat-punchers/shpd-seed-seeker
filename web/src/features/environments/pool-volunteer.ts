@@ -167,7 +167,7 @@ export class PoolVolunteerManager {
   }
 
   private pauseLocal(patch: Partial<PoolVolunteerState>) {
-    this.runner.abort()
+    this.runner.rest()
     this.disconnectSocket()
     this.patch({ ...patch, rate: 0 })
   }

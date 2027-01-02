@@ -6,7 +6,11 @@ import {
   isGpuReason,
   UNKNOWN_GPU,
 } from '../../engine/gpu-protocol'
-import { isNativeHost, type NativeGpuInfo } from '../../engine/native-host'
+import {
+  $nativeHost,
+  isNativeHost,
+  type NativeGpuInfo,
+} from '../../engine/native-host'
 import { AppStore } from '../../shared/store/persistent'
 import type { CoordinatorState } from './coordinator-state'
 
@@ -21,6 +25,13 @@ export interface GpuStatus {
   state: GpuState
   reason: GpuReason | null
   info: GpuInfo
+}
+
+/** One query of someone else's search (./gpu-loan.ts). Its negative `id` is
+ * the scan workers' `gpuSessionId`; `$gpuStatus` never reports it. */
+export interface GpuLoan {
+  id: number
+  queryJson: string
 }
 
 export interface NativeGpuDetail {
@@ -93,6 +104,25 @@ export const spedUpByGpu = (
   search: Pick<CoordinatorState, 'sessionId'>,
   status: GpuStatus
 ): boolean => status.state === 'active' && status.sessionId === search.sessionId
+
+/** Takes over what a native host's GPU request answered. */
+export function applyNativeGpuInfo(
+  gpu: NativeGpuInfo,
+  clearFailure = false
+): void {
+  const publish = (change: Partial<GpuStatus>) =>
+    $gpuStatus.setState((status) => ({ ...status, ...change }))
+  const host = $nativeHost.state.info
+  const locked = Boolean(
+    gpu.lockedOff || (host && (host.gpuLockedOff || !host.gpuBuilt))
+  )
+  const next = toNativeGpuInfo(gpu, locked)
+  if (next.state === 'failed' || next.state === 'unavailable')
+    publish({ info: next, state: next.state, reason: next.reason })
+  else if (clearFailure && $gpuStatus.get().state === 'failed')
+    publish({ info: next, state: 'off', reason: null })
+  else publish({ info: next })
+}
 
 /** Updates live GPU status from native host `/api/status` polls. */
 export function syncNativeGpuStatus(
